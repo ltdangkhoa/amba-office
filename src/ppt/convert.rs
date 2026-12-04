@@ -750,16 +750,14 @@ impl Package {
         }
         ct.push_str("</Types>");
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        let opts = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
+        let opts = crate::zip_write::options(zip::CompressionMethod::Deflated);
         w.start_file("[Content_Types].xml", opts)?;
         w.write_all(xml(&ct).as_bytes())?;
         for (name, content) in &self.parts {
             w.start_file(name.as_str(), opts)?;
             w.write_all(content.as_bytes())?;
         }
-        let stored = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
+        let stored = crate::zip_write::options(zip::CompressionMethod::Stored);
         for (name, bytes) in &ctx.media {
             w.start_file(name.as_str(), stored)?;
             w.write_all(bytes)?;

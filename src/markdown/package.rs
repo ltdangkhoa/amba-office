@@ -3,7 +3,6 @@
 
 use std::io::Write;
 
-use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 use super::writer::{esc, Body, BULLET_NUM};
@@ -279,8 +278,8 @@ pub(super) fn zip(body: &Body, opts: &MarkdownOptions) -> Result<Vec<u8>, String
         ("word/footer1.xml".into(), footer(opts.locale).into_bytes()),
     ];
     let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let deflate = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let deflate = crate::zip_write::options(zip::CompressionMethod::Deflated);
+    let stored = crate::zip_write::options(zip::CompressionMethod::Stored);
     for (name, data) in &parts {
         zip.start_file(name.as_str(), deflate)
             .map_err(|e| e.to_string())?;

@@ -5,8 +5,6 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use zip::write::SimpleFileOptions;
-
 pub(crate) const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 pub(crate) const REL_NS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -44,7 +42,7 @@ pub(crate) fn package_with(
     extras: &Extras,
 ) -> zip::result::ZipResult<Vec<u8>> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let opts = crate::zip_write::options(zip::CompressionMethod::Deflated);
     let put = |zip: &mut zip::ZipWriter<_>, name: &str, body: &str| -> zip::result::ZipResult<()> {
         zip.start_file(name, opts)?;
         zip.write_all(body.as_bytes())?;

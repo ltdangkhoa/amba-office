@@ -569,8 +569,7 @@ pub(super) fn repack_with(
     let zerr = |e: zip::result::ZipError| fail("xlsb_corrupt", e.to_string());
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(original)).map_err(zerr)?;
     let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::with_capacity(original.len())));
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
+    let opts = crate::zip_write::options(zip::CompressionMethod::Deflated);
     for i in 0..zip.len() {
         let name = zip
             .by_index_raw(i)

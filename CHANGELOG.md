@@ -13,6 +13,8 @@ stable yet.
 
 ### Changed
 
+- Saved packages are byte-identical on every OS (zip entries record Unix as the creating system).
+- CI costs less: `no-default-features` tests run on Linux only, the weekly run is limited to cargo-deny advisories and fuzzing, and changes to `*.md` or `docs/` alone skip CI.
 - CI: actions pinned to commit SHAs; tests that need the bundled fonts are skipped without them. Clippy clean on the newest stable, the 200-page markdown timing check gets a 4x budget when `CI` is set, and a crate `.gitattributes` keeps text files LF on Windows checkouts (OSS-3a).
 - amba-office: patched zip, quick-xml, calamine and lopdf; cargo deny passes without vulnerability exceptions. `zip` 9.9, `quick-xml` 0.42, `calamine` 0.39, `lopdf` 0.47 (and `rust_xlsxwriter` 0.105, which needs zip 9). MSRV 1.89, set by zip and calamine.
 - amba-office builds and tests on its own, outside the AMBA repository (OSS-1): the OOXML verifier is a module (`verifier`, formerly the sibling crate `office-verify`), Noto Sans, Fira Mono and the neutral doc/deck templates ship in the crate, seven synthetic test files live in `tests/corpus`, and tests on third-party templates skip themselves when the AMBA corpus is absent. `zip` is built with `deflate` only (no zstd, bzip2, lzma or AES). `#![forbid(unsafe_code)]`. Stability labels in the README: stable, preview, experimental.

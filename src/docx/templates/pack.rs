@@ -2,8 +2,6 @@
 
 use std::io::Write;
 
-use zip::write::SimpleFileOptions;
-
 use super::super::builtin_styles::{heading_xml, CAPTION_XML, TITLE_XML};
 use super::TemplateFields;
 
@@ -351,7 +349,7 @@ pub(super) fn zip(body: &str, title: &str) -> Result<Vec<u8>, String> {
         ("word/settings.xml", settings),
     ];
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let opt = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let opt = crate::zip_write::options(zip::CompressionMethod::Deflated);
     for (name, data) in &parts {
         z.start_file(*name, opt).map_err(|e| e.to_string())?;
         z.write_all(data.as_bytes()).map_err(|e| e.to_string())?;

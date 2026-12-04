@@ -251,7 +251,8 @@ pub fn zip(parts: &[(&str, &[u8])]) -> Vec<u8> {
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
-        .last_modified_time(zip::DateTime::default());
+        .last_modified_time(zip::DateTime::default())
+        .system(zip::System::Unix);
     for (name, bytes) in parts {
         w.start_file(*name, opts).expect("zip entry");
         w.write_all(bytes).expect("zip write");

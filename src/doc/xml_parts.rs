@@ -6,7 +6,6 @@ use std::cell::Cell;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 use super::model::{Model, Para};
@@ -345,7 +344,7 @@ pub(super) fn package(
     ];
     parts.extend(pkg.parts);
     let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let opts = crate::zip_write::options(zip::CompressionMethod::Deflated);
     for (name, data) in parts {
         zip.start_file(name, opts).map_err(|e| e.to_string())?;
         zip.write_all(data.as_bytes()).map_err(|e| e.to_string())?;

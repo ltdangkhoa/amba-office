@@ -139,3 +139,4 @@ pub mod xlsx;
 mod xlsx_pack;
 mod xml_ref;
 pub mod zip_limits;
+mod zip_write;

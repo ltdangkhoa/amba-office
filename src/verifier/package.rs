@@ -6,7 +6,6 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 
-use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::zip_limits::{self, Limits};
@@ -128,7 +127,7 @@ impl Package {
         let mut src =
             ZipArchive::new(Cursor::new(self.original.as_slice())).map_err(|e| e.to_string())?;
         let mut w = ZipWriter::new(Cursor::new(Vec::new()));
-        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let opts = crate::zip_write::options(CompressionMethod::Deflated);
         for i in 0..src.len() {
             let raw = src.by_index_raw(i).map_err(|e| e.to_string())?;
             let name = raw.name().map_err(|e| e.to_string())?.to_string();
@@ -199,7 +198,7 @@ mod tests {
 
     fn zip_of(parts: &[(&str, &str)]) -> Vec<u8> {
         let mut w = ZipWriter::new(Cursor::new(Vec::new()));
-        let o = SimpleFileOptions::default()
+        let o = zip::write::SimpleFileOptions::default()
             .compression_method(CompressionMethod::Deflated)
             .last_modified_time(zip::DateTime::from_date_and_time(2020, 1, 2, 4, 6, 8).unwrap());
         for (n, d) in parts {

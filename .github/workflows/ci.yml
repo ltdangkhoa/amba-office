@@ -9,10 +9,15 @@
 # trailing comment (resolved 2026-12-04). Dependabot or Renovate should keep the SHAs current.
 name: CI
 
+# Cost: the repository is private, so Windows minutes bill 2x and macOS 10x. Docs-only changes
+# skip CI, macOS and Windows test default features only, and the weekly run is limited to
+# cargo-deny advisories and fuzzing.
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
   schedule:
     # Weekly: advisories change without code changes, and fuzzing runs longer.
     - cron: "17 3 * * 1"
@@ -38,6 +43,7 @@ env:
 jobs:
   fmt:
     name: rustfmt
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,6 +52,7 @@ jobs:
 
   clippy:
     name: clippy (${{ matrix.features.name }})
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -64,6 +71,7 @@ jobs:
 
   test:
     name: test (${{ matrix.os }}, ${{ matrix.features.name }})
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -72,6 +80,12 @@ jobs:
         features:
           - { name: default, flags: "" }
           - { name: no-default-features, flags: "--no-default-features" }
+        # Feature combinations are OS-independent: test them on Linux only.
+        exclude:
+          - os: macos-latest
+            features: { name: no-default-features, flags: "--no-default-features" }
+          - os: windows-latest
+            features: { name: no-default-features, flags: "--no-default-features" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -84,6 +98,7 @@ jobs:
 
   doc:
     name: rustdoc
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     # D2 (TASK-773) landed: the crate passes `#![deny(missing_docs)]`. Advisory until `cargo doc`
     # is warning-free on every toolchain CI uses.
@@ -98,6 +113,7 @@ jobs:
 
   msrv:
     name: MSRV (rust-version from Cargo.toml)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,7 +139,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        checks: [advisories, "licenses bans sources"]
+        # The weekly run checks advisories only; licenses, bans and sources change with code.
+        checks: ${{ github.event_name == 'schedule' && fromJSON('["advisories"]') || fromJSON('["advisories", "licenses bans sources"]') }}
     # A new advisory must not block unrelated pull requests; the scheduled run reports it.
     continue-on-error: ${{ matrix.checks == 'advisories' && github.event_name == 'pull_request' }}
     steps:

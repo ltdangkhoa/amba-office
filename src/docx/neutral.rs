@@ -5,7 +5,6 @@
 use std::io::Write;
 use std::sync::OnceLock;
 
-use zip::write::FileOptions;
 use zip::ZipWriter;
 
 use crate::opc::EResult;
@@ -36,7 +35,7 @@ const PARTS: &[(&str, &str)] = parts![
 
 fn build() -> EResult<Vec<u8>> {
     let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let opts = FileOptions::<()>::default().compression_method(zip::CompressionMethod::Deflated);
+    let opts = crate::zip_write::options(zip::CompressionMethod::Deflated);
     for (name, xml) in PARTS {
         zip.start_file(*name, opts)
             .map_err(|e| format!("neutral template: {e}"))?;
