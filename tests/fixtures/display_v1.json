@@ -1,0 +1,572 @@
+{
+  "cssFont": [
+    {
+      "css": "400 12px \"Noto Sans\"",
+      "font": {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      "size": 12.0
+    },
+    {
+      "css": "400 7.15px \"Noto Sans\"",
+      "font": {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      "size": 7.150000095367432
+    },
+    {
+      "css": "400 0.062px \"Noto Sans\"",
+      "font": {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      "size": 0.0625
+    },
+    {
+      "css": "400 10.062px \"Noto Sans\"",
+      "font": {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      "size": 10.0625
+    },
+    {
+      "css": "400 0.188px \"Noto Sans\"",
+      "font": {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      "size": 0.1875
+    },
+    {
+      "css": "400 2px \"Noto Sans\"",
+      "font": {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      "size": 2.000499963760376
+    },
+    {
+      "css": "400 11.5px \"Noto Sans\"",
+      "font": {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      "size": 11.5
+    },
+    {
+      "css": "400 0px \"Noto Sans\"",
+      "font": {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      "size": 0.00009999999747378752
+    },
+    {
+      "css": "400 100.001px \"Noto Sans\"",
+      "font": {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      "size": 100.00050354003906
+    },
+    {
+      "css": "400 13.333px \"Noto Sans\"",
+      "font": {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      "size": 13.33329963684082
+    },
+    {
+      "css": "italic 700 12px \"Ti\\\\ếng \\\"Việt\\\"\"",
+      "font": {
+        "face": 0,
+        "family": "Ti\\ếng \"Việt\"",
+        "italic": true,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      },
+      "size": 12.0
+    },
+    {
+      "css": "italic 700 7.15px \"Ti\\\\ếng \\\"Việt\\\"\"",
+      "font": {
+        "face": 0,
+        "family": "Ti\\ếng \"Việt\"",
+        "italic": true,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      },
+      "size": 7.150000095367432
+    },
+    {
+      "css": "italic 700 0.062px \"Ti\\\\ếng \\\"Việt\\\"\"",
+      "font": {
+        "face": 0,
+        "family": "Ti\\ếng \"Việt\"",
+        "italic": true,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      },
+      "size": 0.0625
+    },
+    {
+      "css": "italic 700 10.062px \"Ti\\\\ếng \\\"Việt\\\"\"",
+      "font": {
+        "face": 0,
+        "family": "Ti\\ếng \"Việt\"",
+        "italic": true,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      },
+      "size": 10.0625
+    },
+    {
+      "css": "italic 700 0.188px \"Ti\\\\ếng \\\"Việt\\\"\"",
+      "font": {
+        "face": 0,
+        "family": "Ti\\ếng \"Việt\"",
+        "italic": true,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      },
+      "size": 0.1875
+    },
+    {
+      "css": "italic 700 2px \"Ti\\\\ếng \\\"Việt\\\"\"",
+      "font": {
+        "face": 0,
+        "family": "Ti\\ếng \"Việt\"",
+        "italic": true,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      },
+      "size": 2.000499963760376
+    },
+    {
+      "css": "italic 700 11.5px \"Ti\\\\ếng \\\"Việt\\\"\"",
+      "font": {
+        "face": 0,
+        "family": "Ti\\ếng \"Việt\"",
+        "italic": true,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      },
+      "size": 11.5
+    },
+    {
+      "css": "italic 700 0px \"Ti\\\\ếng \\\"Việt\\\"\"",
+      "font": {
+        "face": 0,
+        "family": "Ti\\ếng \"Việt\"",
+        "italic": true,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      },
+      "size": 0.00009999999747378752
+    },
+    {
+      "css": "italic 700 100.001px \"Ti\\\\ếng \\\"Việt\\\"\"",
+      "font": {
+        "face": 0,
+        "family": "Ti\\ếng \"Việt\"",
+        "italic": true,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      },
+      "size": 100.00050354003906
+    },
+    {
+      "css": "italic 700 13.333px \"Ti\\\\ếng \\\"Việt\\\"\"",
+      "font": {
+        "face": 0,
+        "family": "Ti\\ếng \"Việt\"",
+        "italic": true,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      },
+      "size": 13.33329963684082
+    }
+  ],
+  "list": {
+    "fonts": [
+      {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      }
+    ],
+    "height": 842.0,
+    "images": [
+      {
+        "data": [
+          255,
+          216,
+          255,
+          224,
+          0,
+          16
+        ],
+        "mime": "image/jpeg"
+      }
+    ],
+    "items": [
+      {
+        "color": 4294967295,
+        "kind": "fillRect",
+        "rect": {
+          "h": 842.0,
+          "w": 595.0,
+          "x": 0.0,
+          "y": 0.0
+        }
+      },
+      {
+        "kind": "pushClipRect",
+        "rect": {
+          "h": 730.0,
+          "w": 483.0,
+          "x": 56.0,
+          "y": 56.0
+        }
+      },
+      {
+        "color": 525236735,
+        "font": 1,
+        "glyphs": [
+          {
+            "id": 37,
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "id": 68,
+            "x": 10.5,
+            "y": 0.0
+          },
+          {
+            "id": 82,
+            "x": 19.25,
+            "y": 0.0
+          }
+        ],
+        "kind": "glyphs",
+        "letterSpacing": 0.0,
+        "size": 16.0,
+        "text": "Báo cáo",
+        "x": 56.0,
+        "y": 80.0
+      },
+      {
+        "color": 255,
+        "font": 0,
+        "glyphs": [
+          {
+            "id": 72,
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "id": 1020,
+            "x": 0.25,
+            "y": -1.5
+          }
+        ],
+        "kind": "glyphs",
+        "letterSpacing": 0.5,
+        "size": 11.0,
+        "text": "ệ",
+        "x": 56.0,
+        "y": 100.0
+      },
+      {
+        "color": 255,
+        "kind": "fillRect",
+        "rect": {
+          "h": 0.75,
+          "w": 40.0,
+          "x": 56.0,
+          "y": 101.5
+        }
+      },
+      {
+        "kind": "pushTransform",
+        "transform": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 300.0,
+          "f": 400.0
+        }
+      },
+      {
+        "kind": "pushOpacity",
+        "opacity": 0.5
+      },
+      {
+        "color": 7389439,
+        "kind": "fillPath",
+        "path": [
+          {
+            "op": "moveTo",
+            "x": 40.0,
+            "y": 0.0
+          },
+          {
+            "op": "cubicTo",
+            "x": 0.0,
+            "x1": 40.0,
+            "x2": 22.09139060974121,
+            "y": 20.0,
+            "y1": 11.045695304870605,
+            "y2": 20.0
+          },
+          {
+            "op": "cubicTo",
+            "x": -40.0,
+            "x1": -22.09139060974121,
+            "x2": -40.0,
+            "y": 0.0,
+            "y1": 20.0,
+            "y2": 11.045695304870605
+          },
+          {
+            "op": "cubicTo",
+            "x": 0.0,
+            "x1": -40.0,
+            "x2": -22.09139060974121,
+            "y": -20.0,
+            "y1": -11.045695304870605,
+            "y2": -20.0
+          },
+          {
+            "op": "cubicTo",
+            "x": 40.0,
+            "x1": 22.09139060974121,
+            "x2": 40.0,
+            "y": 0.0,
+            "y1": -20.0,
+            "y2": -11.045695304870605
+          },
+          {
+            "op": "close"
+          }
+        ],
+        "rule": "nonzero"
+      },
+      {
+        "kind": "pop"
+      },
+      {
+        "color": 3221225600,
+        "kind": "strokePath",
+        "path": [
+          {
+            "op": "moveTo",
+            "x": -50.0,
+            "y": 30.0
+          },
+          {
+            "op": "quadTo",
+            "x": 50.0,
+            "x1": 0.0,
+            "y": 30.0,
+            "y1": 60.0
+          },
+          {
+            "op": "lineTo",
+            "x": 50.0,
+            "y": 40.0
+          },
+          {
+            "op": "close"
+          }
+        ],
+        "stroke": {
+          "cap": "round",
+          "dash": [
+            4.0,
+            2.0
+          ],
+          "dashOffset": 1.0,
+          "join": "bevel",
+          "miterLimit": 10.0,
+          "width": 1.5
+        }
+      },
+      {
+        "kind": "pop"
+      },
+      {
+        "kind": "pushClipPath",
+        "path": [
+          {
+            "op": "moveTo",
+            "x": 100.0,
+            "y": 500.0
+          },
+          {
+            "op": "lineTo",
+            "x": 300.0,
+            "y": 500.0
+          },
+          {
+            "op": "lineTo",
+            "x": 300.0,
+            "y": 600.0
+          },
+          {
+            "op": "lineTo",
+            "x": 100.0,
+            "y": 600.0
+          },
+          {
+            "op": "close"
+          }
+        ],
+        "rule": "evenodd"
+      },
+      {
+        "crop": {
+          "h": 1.0,
+          "w": 0.5,
+          "x": 0.25,
+          "y": 0.0
+        },
+        "dest": {
+          "h": 100.0,
+          "w": 200.0,
+          "x": 100.0,
+          "y": 500.0
+        },
+        "image": 0,
+        "kind": "image"
+      },
+      {
+        "crop": null,
+        "dest": {
+          "h": 25.0,
+          "w": 50.0,
+          "x": 320.0,
+          "y": 500.0
+        },
+        "image": 0,
+        "kind": "image"
+      },
+      {
+        "color": 255,
+        "kind": "strokeRect",
+        "rect": {
+          "h": 100.0,
+          "w": 200.0,
+          "x": 100.0,
+          "y": 500.0
+        },
+        "stroke": {
+          "cap": "butt",
+          "dash": [],
+          "dashOffset": 0.0,
+          "join": "miter",
+          "miterLimit": 10.0,
+          "width": 0.5
+        }
+      },
+      {
+        "kind": "pop"
+      },
+      {
+        "kind": "pop"
+      }
+    ],
+    "regions": [],
+    "version": 1,
+    "width": 595.0
+  }
+}

@@ -1,0 +1,739 @@
+//! Read-only xlsx reader for viewers (ADR-092, TASK-750).
+//!
+//! [`ViewWorkbook::open`] reads the package once into memory and parses only what every view
+//! needs: the sheet list (`xl/workbook.xml` and its relationships), the shared strings, the
+//! 1904 date flag and the number format id of each cell style. Worksheets are parsed lazily,
+//! on the first [`ViewWorkbook::sheet`] call, by a streaming `quick-xml` pass (no DOM), into a
+//! compact sparse cell store ([`ViewSheet`]).
+//!
+//! The reader exposes raw data only:
+//! - per cell: the value (cached result for formula cells), the formula text, and the style
+//!   index (`s`, an index into `cellXfs`). Dates stay serial numbers; resolving styles and
+//!   number formats is a separate layer.
+//! - per sheet: merges, column widths, row heights, hidden rows and columns, the frozen pane
+//!   and the used range. Row heights include Excel's automatic heights for larger fonts and
+//!   wrapped text, applied when the sheet loads (`autosize.rs` holds the rules, TASK-766).
+//!
+//! Shared formulas are expanded per member on request, translating the master's relative
+//! references on characters (never bytes), so non-ASCII text in a master formula is safe
+//! (TASK-747).
+//!
+//! Coordinates are 0-based (`row`, `col`) unless a name says otherwise.
+
+mod auto_filter;
+mod charts;
+mod compute;
+mod hit;
+mod layout;
+mod print_setup;
+mod range;
+mod sheet;
+mod spill_ranges;
+mod validation;
+mod xml;
+
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod corpus;
+
+/// Corpus of the fidelity harness (TASK-754, `examples/fidelity_corpus.rs`).
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod fidelity;
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_autosize;
+#[cfg(test)]
+mod tests_bench;
+#[cfg(test)]
+mod tests_charts;
+#[cfg(test)]
+mod tests_compute;
+#[cfg(test)]
+pub(crate) mod tests_drawings;
+#[cfg(test)]
+mod tests_hit;
+
+use std::collections::HashMap;
+use std::io::{Cursor, Read};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use quick_xml::events::Event;
+use zip::ZipArchive;
+
+pub use auto_filter::{parse_auto_filter, SheetTable};
+pub(crate) use charts::BookCells;
+pub use charts::{CellPoint, SheetChart, WorkbookTheme, MAX_SHEET_CHARTS};
+pub use compute::{ComputedCell, ComputedValue, MAX_COMPUTE_CELLS, NOT_COMPUTED};
+pub use hit::{row_height_px, SheetGrid, SheetHit, HEADER_HEIGHT};
+pub use layout::{sheet_layout, AxisRun, SheetLayout};
+pub use print_setup::{DefinedName, HeaderFooter, Margins, Orientation, PageOrder, PageSetup};
+pub use sheet::{
+    col_width_px, line_height_pt, max_digit_width, text_width_px, width_from_base_col_width,
+    CellRange, ColSpan, Frozen, Hyperlink, RowMeta, Tile, TileCell, ViewSheet, DEFAULT_COL_WIDTH,
+    DEFAULT_ROW_HEIGHT, MAX_DIGIT_WIDTH_PX,
+};
+pub use spill_ranges::{parse_spill_ranges, SpillRange};
+pub use validation::{parse_list_rules, ErrorStyle, ListRule, ValidationList, MAX_LIST_ITEMS};
+pub use xml::SharedStrings;
+
+use super::style_table::StyleTable;
+use super::EResult;
+use crate::numfmt::Locale;
+use xml::{attr, attr_local, bool_attr, resolve_target, xml_reader};
+
+/// Visibility of a sheet tab (`<sheet state>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SheetState {
+    /// Shown as a tab (no `state` attribute, or `visible`). JSON `"visible"`.
+    Visible,
+    /// `hidden`: the user can unhide it from Excel's UI. JSON `"hidden"`.
+    Hidden,
+    /// `veryHidden`: only code can unhide it. JSON `"veryHidden"`.
+    VeryHidden,
+}
+
+/// What a `<sheet>` entry points to. Only worksheets have cells; the others read as empty.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SheetKind {
+    /// A grid of cells (`.../worksheet` relationship, or no relationship at all).
+    Worksheet,
+    /// A sheet holding a single chart.
+    Chartsheet,
+    /// Any other relationship type (dialog sheets, macro sheets, …).
+    Other,
+}
+
+/// One entry of the workbook's sheet list, in tab order.
+#[derive(Clone, Debug)]
+pub struct SheetEntry {
+    /// The tab name, as written in `<sheet name>`.
+    pub name: String,
+    /// Tab visibility.
+    pub state: SheetState,
+    /// What the entry points to.
+    pub kind: SheetKind,
+    /// Package part of the sheet (`xl/worksheets/sheet1.xml`), when the relationship exists.
+    pub part: Option<String>,
+}
+
+/// A cell value as stored in the file. Formula cells hold their cached result.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CellValue<'a> {
+    /// No cell, or a cell without a value (style only).
+    Empty,
+    /// Numbers and dates (serial numbers; see [`ViewWorkbook::date1904`]).
+    Number(f64),
+    /// Shared, inline and formula (`t="str"`) strings, and ISO dates (`t="d"`).
+    Text(&'a str),
+    /// A boolean (`t="b"`).
+    Bool(bool),
+    /// Error literal such as `#DIV/0!`.
+    Error(&'a str),
+}
+
+impl CellValue<'_> {
+    /// True for [`CellValue::Empty`].
+    pub fn is_empty(&self) -> bool {
+        matches!(self, CellValue::Empty)
+    }
+}
+
+/// An xlsx package opened for viewing. Cheap to share (`Arc`); sheets load on first use and
+/// stay cached for the workbook's lifetime.
+pub struct ViewWorkbook {
+    archive: ZipArchive<Cursor<Arc<[u8]>>>,
+    sheets: Vec<SheetEntry>,
+    loaded: Vec<Mutex<Option<Arc<ViewSheet>>>>,
+    sst: Arc<SharedStrings>,
+    date1904: bool,
+    active_tab: usize,
+    defined_names: Vec<DefinedName>,
+    xf_num_fmt_ids: Vec<u32>,
+    num_fmt_codes: HashMap<u32, String>,
+    styles_part: Option<String>,
+    theme_part: Option<String>,
+    /// Resolved style tables, one per locale asked for (see [`ViewWorkbook::style_table`]).
+    style_tables: Mutex<Vec<(Locale, Arc<StyleTable>)>>,
+    /// Display values of uncached formulas are computed one evaluation at a time (`compute.rs`).
+    compute_lock: Mutex<()>,
+    /// List validation rules by sheet index, parsed on first use (`validation.rs`).
+    validations: Mutex<Vec<(usize, Arc<Vec<ListRule>>)>>,
+}
+
+impl ViewWorkbook {
+    /// Reads the file at `path`; see [`ViewWorkbook::from_bytes`].
+    pub fn open(path: impl AsRef<Path>) -> EResult<Self> {
+        let bytes =
+            std::fs::read(path.as_ref()).map_err(|e| format!("cannot read workbook: {e}"))?;
+        Self::from_bytes(bytes)
+    }
+
+    /// Parses the workbook part, its relationships, the shared strings and the style list.
+    /// Worksheets are not read until [`ViewWorkbook::sheet`].
+    pub fn from_bytes(bytes: Vec<u8>) -> EResult<Self> {
+        let data: Arc<[u8]> = bytes.into();
+        let mut archive =
+            ZipArchive::new(Cursor::new(data)).map_err(|e| format!("not an xlsx package: {e}"))?;
+
+        let wb_part =
+            office_document_part(&mut archive).unwrap_or_else(|| super::WORKBOOK.to_string());
+        let rels = read_rels(&mut archive, &rels_part_of(&wb_part))?;
+        let wb_xml = read_part(&mut archive, &wb_part)?.ok_or("workbook part missing")?;
+        let book = parse_workbook(&wb_xml, &rels)?;
+
+        let by_type = |suffix: &str| {
+            rels.iter()
+                .find(|r| r.ty.ends_with(suffix))
+                .map(|r| r.target.clone())
+        };
+        let sst = match by_type("/sharedStrings") {
+            Some(part) => match open_entry(&mut archive, &part)? {
+                Some(r) => xml::parse_shared_strings(r)?,
+                None => SharedStrings::default(),
+            },
+            None => SharedStrings::default(),
+        };
+        let styles_part = by_type("/styles");
+        let theme_part = by_type("/theme");
+        let (xf_num_fmt_ids, num_fmt_codes) = match by_type("/styles") {
+            Some(part) => match read_part(&mut archive, &part)? {
+                Some(x) => parse_num_fmts(&x)?,
+                None => Default::default(),
+            },
+            None => Default::default(),
+        };
+
+        let loaded = book.sheets.iter().map(|_| Mutex::new(None)).collect();
+        Ok(Self {
+            archive,
+            sheets: book.sheets,
+            loaded,
+            sst: Arc::new(sst),
+            date1904: book.date1904,
+            active_tab: book.active_tab,
+            defined_names: book.defined_names,
+            xf_num_fmt_ids,
+            num_fmt_codes,
+            styles_part,
+            theme_part,
+            style_tables: Mutex::new(Vec::new()),
+            compute_lock: Mutex::new(()),
+            validations: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// The workbook's resolved cell styles ([`StyleTable`]) for `locale`, read from the
+    /// package on first use and cached for the workbook's lifetime (one table per locale).
+    pub fn style_table(&self, locale: Locale) -> EResult<Arc<StyleTable>> {
+        let mut cache = self.style_tables.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((_, t)) = cache.iter().find(|(l, _)| *l == locale) {
+            return Ok(t.clone());
+        }
+        let mut archive = self.archive.clone();
+        let styles = match &self.styles_part {
+            Some(p) => read_part(&mut archive, p)?,
+            None => None,
+        };
+        let theme = match &self.theme_part {
+            Some(p) => read_part(&mut archive, p)?,
+            None => None,
+        };
+        let mut table = match styles {
+            Some(xml) => StyleTable::parse(&xml, theme.as_deref(), locale)?,
+            None => StyleTable::default_for(locale),
+        };
+        table.date1904 = self.date1904;
+        let table = Arc::new(table);
+        cache.push((locale, table.clone()));
+        Ok(table)
+    }
+
+    /// A style table for its fonts and alignment, which do not depend on the locale: the
+    /// first one already resolved, else the default locale's.
+    fn font_table(&self) -> EResult<Arc<StyleTable>> {
+        let cached = self
+            .style_tables
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .first()
+            .map(|(_, t)| t.clone());
+        match cached {
+            Some(t) => Ok(t),
+            None => self.style_table(Locale::default()),
+        }
+    }
+
+    /// All sheets in tab order, hidden ones included.
+    pub fn sheets(&self) -> &[SheetEntry] {
+        &self.sheets
+    }
+
+    /// Sheet names in tab order.
+    pub fn sheet_names(&self) -> Vec<String> {
+        self.sheets.iter().map(|s| s.name.clone()).collect()
+    }
+
+    /// Index of the tab selected when the file was saved (`workbookView activeTab`).
+    pub fn active_tab(&self) -> usize {
+        self.active_tab.min(self.sheets.len().saturating_sub(1))
+    }
+
+    /// The workbook's defined names (`definedNames`), print areas and titles included.
+    pub fn defined_names(&self) -> &[DefinedName] {
+        &self.defined_names
+    }
+
+    /// The workbook uses the 1904 date system (`workbookPr date1904`): serial 0 is 1904-01-01.
+    pub fn date1904(&self) -> bool {
+        self.date1904
+    }
+
+    /// The shared string table.
+    pub fn shared_strings(&self) -> &SharedStrings {
+        &self.sst
+    }
+
+    /// `numFmtId` of each `cellXfs` entry, indexed by a cell's style index. Formatting values
+    /// is left to the style layer.
+    pub fn xf_num_fmt_ids(&self) -> &[u32] {
+        &self.xf_num_fmt_ids
+    }
+
+    /// The custom format codes of `<numFmts>`, by `numFmtId` (built-in ids are not listed).
+    pub fn num_fmt_codes(&self) -> &HashMap<u32, String> {
+        &self.num_fmt_codes
+    }
+
+    /// `numFmtId` and, for a custom format, its code, of a cell style index.
+    pub fn style_num_fmt(&self, style: u32) -> (u32, Option<&str>) {
+        let id = self
+            .xf_num_fmt_ids
+            .get(style as usize)
+            .copied()
+            .unwrap_or(0);
+        (id, self.num_fmt_codes.get(&id).map(String::as_str))
+    }
+
+    /// Position of a sheet by exact name.
+    pub fn sheet_index(&self, name: &str) -> Option<usize> {
+        self.sheets.iter().position(|s| s.name == name)
+    }
+
+    /// The sheet called `name`, parsed on first use.
+    pub fn sheet(&self, name: &str) -> EResult<Arc<ViewSheet>> {
+        let i = self
+            .sheet_index(name)
+            .ok_or_else(|| format!("no sheet named '{name}'"))?;
+        self.sheet_at(i)
+    }
+
+    /// The sheet at tab position `index`, parsed on first use. Chartsheets and other
+    /// non-worksheet entries read as an empty sheet. Formulas the file left without a cached
+    /// value get display values computed by AMBA on first use (TASK-879, `compute.rs`).
+    pub fn sheet_at(&self, index: usize) -> EResult<Arc<ViewSheet>> {
+        let sheet = self.loaded_sheet(index)?;
+        if sheet.uncached > 0 && sheet.computed.get().is_none() {
+            self.compute_values(index);
+        }
+        Ok(sheet)
+    }
+
+    /// The parsed sheet at `index`, without computing anything.
+    fn loaded_sheet(&self, index: usize) -> EResult<Arc<ViewSheet>> {
+        let entry = self
+            .sheets
+            .get(index)
+            .ok_or_else(|| format!("no sheet at index {index}"))?;
+        let mut slot = self.loaded[index].lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(s) = slot.as_ref() {
+            return Ok(s.clone());
+        }
+        let sheet = match (&entry.part, entry.kind) {
+            (Some(part), SheetKind::Worksheet) => {
+                let mut archive = self.archive.clone();
+                let mut parsed = match open_entry(&mut archive, part)? {
+                    Some(r) => ViewSheet::parse(r, self.sst.clone())?,
+                    None => ViewSheet::empty(self.sst.clone()),
+                };
+                if parsed.hyperlinks().iter().any(|h| h.rid.is_some()) {
+                    let targets = read_external_rels(&mut archive, &rels_part_of(part));
+                    parsed.resolve_hyperlinks(&targets);
+                }
+                // Excel's automatic row heights need the fonts; a broken styles part only
+                // costs them, not the sheet.
+                let fonts = self
+                    .font_table()
+                    .unwrap_or_else(|_| Arc::new(StyleTable::default_for(Locale::default())));
+                for rel in read_rels(&mut archive, &rels_part_of(part)).unwrap_or_default() {
+                    let Ok(Some(xml)) = read_part(&mut archive, &rel.target) else {
+                        continue;
+                    };
+                    let area = match rel.ty.rsplit('/').next() {
+                        Some("table") => crate::xlsx::table_style::StyleArea::parse_table(&xml),
+                        Some("pivotTable") => crate::xlsx::table_style::parse_pivot_area(&xml),
+                        _ => None,
+                    };
+                    parsed.areas.extend(area);
+                }
+                drop(archive);
+                parsed.fit_rows(&fonts);
+                parsed.measure_shown(|xf| fonts.style(xf).draws());
+                parsed
+            }
+            _ => ViewSheet::empty(self.sst.clone()),
+        };
+        let sheet = Arc::new(sheet);
+        *slot = Some(sheet.clone());
+        Ok(sheet)
+    }
+
+    /// The cells of the sheet at `index` for a values reader (`xlsx::read`): the cached
+    /// sheet when a view already loaded it, otherwise a fresh parse that is neither cached
+    /// nor laid out (no automatic row heights, no hyperlink targets, nothing computed), so
+    /// reading a large book sheet by sheet holds one sheet at a time.
+    pub(crate) fn values_sheet(&self, index: usize) -> EResult<Arc<ViewSheet>> {
+        let entry = self
+            .sheets
+            .get(index)
+            .ok_or_else(|| format!("no sheet at index {index}"))?;
+        if let Some(s) = self.loaded[index]
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+        {
+            return Ok(s.clone());
+        }
+        let sheet = match (&entry.part, entry.kind) {
+            (Some(part), SheetKind::Worksheet) => {
+                let mut archive = self.archive.clone();
+                let parsed = match open_entry(&mut archive, part)? {
+                    Some(r) => ViewSheet::parse(r, self.sst.clone())?,
+                    None => ViewSheet::empty(self.sst.clone()),
+                };
+                parsed
+            }
+            _ => ViewSheet::empty(self.sst.clone()),
+        };
+        Ok(Arc::new(sheet))
+    }
+}
+
+impl ViewWorkbook {
+    /// The workbook after a resize written as `bytes` (TASK-872): sheet `index` gets the new
+    /// `<cols>` element and row tags ([`ViewSheet`] patched in memory), every other parsed
+    /// sheet, the shared strings and the style tables are reused. The open view then follows
+    /// the write without parsing the sheet again.
+    pub fn with_sheet_sizes(
+        &self,
+        bytes: Vec<u8>,
+        index: usize,
+        cols_xml: Option<&[u8]>,
+        rows: &[(u32, Vec<u8>)],
+    ) -> EResult<Self> {
+        let data: Arc<[u8]> = bytes.into();
+        let archive =
+            ZipArchive::new(Cursor::new(data)).map_err(|e| format!("not an xlsx package: {e}"))?;
+        let loaded: Vec<Mutex<Option<Arc<ViewSheet>>>> = self
+            .loaded
+            .iter()
+            .map(|m| Mutex::new(m.lock().unwrap_or_else(|p| p.into_inner()).clone()))
+            .collect();
+        let old = loaded
+            .get(index)
+            .ok_or_else(|| format!("no sheet at index {index}"))?;
+        let patched = {
+            let slot = old.lock().unwrap_or_else(|p| p.into_inner());
+            match slot.as_ref() {
+                Some(s) => Some(Arc::new(s.with_sizes(
+                    cols_xml,
+                    rows,
+                    &*self.font_table()?,
+                )?)),
+                None => None,
+            }
+        };
+        // A sheet never loaded is parsed from the new bytes on first use.
+        *old.lock().unwrap_or_else(|p| p.into_inner()) = patched;
+        Ok(Self {
+            archive,
+            sheets: self.sheets.clone(),
+            loaded,
+            sst: self.sst.clone(),
+            date1904: self.date1904,
+            active_tab: self.active_tab,
+            defined_names: self.defined_names.clone(),
+            xf_num_fmt_ids: self.xf_num_fmt_ids.clone(),
+            num_fmt_codes: self.num_fmt_codes.clone(),
+            styles_part: self.styles_part.clone(),
+            theme_part: self.theme_part.clone(),
+            style_tables: Mutex::new(
+                self.style_tables
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .clone(),
+            ),
+            compute_lock: Mutex::new(()),
+            validations: Mutex::new(Vec::new()),
+        })
+    }
+}
+
+// ─── Package helpers ───
+
+struct Rel {
+    id: String,
+    ty: String,
+    target: String,
+}
+
+fn rels_part_of(part: &str) -> String {
+    match part.rsplit_once('/') {
+        Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
+        None => format!("_rels/{part}.rels"),
+    }
+}
+
+fn find_entry(archive: &ZipArchive<Cursor<Arc<[u8]>>>, part: &str) -> Option<usize> {
+    let want = part.trim_start_matches('/');
+    archive.index_for_name(want).or_else(|| {
+        // Some writers differ in case or use backslashes.
+        (0..archive.len()).find(|&i| {
+            archive
+                .name_for_index(i)
+                .and_then(Result::ok)
+                .is_some_and(|n| n.replace('\\', "/").eq_ignore_ascii_case(want))
+        })
+    })
+}
+
+/// A streaming reader over a part (decompressed on the fly), or `None` when it is missing.
+/// A decompressing reader over one part of a shared-buffer package.
+type EntryReader<'a> = std::io::BufReader<zip::read::ZipFile<'a, Cursor<Arc<[u8]>>>>;
+
+fn open_entry<'a>(
+    archive: &'a mut ZipArchive<Cursor<Arc<[u8]>>>,
+    part: &str,
+) -> EResult<Option<EntryReader<'a>>> {
+    let Some(i) = find_entry(archive, part) else {
+        return Ok(None);
+    };
+    let f = archive
+        .by_index(i)
+        .map_err(|e| format!("cannot open {part}: {e}"))?;
+    Ok(Some(std::io::BufReader::with_capacity(64 * 1024, f)))
+}
+
+fn read_part(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>, part: &str) -> EResult<Option<Vec<u8>>> {
+    let Some(mut r) = open_entry(archive, part)? else {
+        return Ok(None);
+    };
+    let mut v = Vec::new();
+    r.read_to_end(&mut v)
+        .map_err(|e| format!("cannot read {part}: {e}"))?;
+    Ok(Some(v))
+}
+
+fn office_document_part(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>) -> Option<String> {
+    read_rels(archive, "_rels/.rels")
+        .ok()?
+        .into_iter()
+        .find(|r| r.ty.ends_with("/officeDocument"))
+        .map(|r| r.target)
+}
+
+/// Relationships of a part, with targets resolved to package paths (no leading `/`).
+fn read_rels(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>, rels_part: &str) -> EResult<Vec<Rel>> {
+    let Some(bytes) = read_part(archive, rels_part)? else {
+        return Ok(Vec::new());
+    };
+    let base = rels_part
+        .split_once("_rels/")
+        .map(|(dir, _)| dir.to_string())
+        .unwrap_or_default();
+    let mut reader = xml_reader(&bytes[..]);
+    let mut buf = Vec::new();
+    let mut out = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e) | Event::Empty(e))
+                if e.local_name().as_ref().as_bytes() == b"Relationship" =>
+            {
+                if attr(&e, b"TargetMode").as_deref() == Some("External") {
+                    continue;
+                }
+                if let (Some(id), Some(ty), Some(target)) =
+                    (attr(&e, b"Id"), attr(&e, b"Type"), attr(&e, b"Target"))
+                {
+                    out.push(Rel {
+                        id,
+                        ty,
+                        target: resolve_target(&base, &target),
+                    });
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(format!("{rels_part}: {e}")),
+            _ => {}
+        }
+        buf.clear();
+    }
+    Ok(out)
+}
+
+/// The external relationships (`TargetMode="External"`) of a part: id and target as written.
+fn read_external_rels(
+    archive: &mut ZipArchive<Cursor<Arc<[u8]>>>,
+    rels_part: &str,
+) -> Vec<(String, String)> {
+    let Ok(Some(bytes)) = read_part(archive, rels_part) else {
+        return Vec::new();
+    };
+    let mut reader = xml_reader(&bytes[..]);
+    let mut buf = Vec::new();
+    let mut out = Vec::new();
+    while let Ok(ev) = reader.read_event_into(&mut buf) {
+        match ev {
+            Event::Start(e) | Event::Empty(e)
+                if e.local_name().as_ref().as_bytes() == b"Relationship" =>
+            {
+                if attr(&e, b"TargetMode").as_deref() == Some("External") {
+                    if let (Some(id), Some(target)) = (attr(&e, b"Id"), attr(&e, b"Target")) {
+                        out.push((id, target));
+                    }
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    out
+}
+
+struct BookInfo {
+    sheets: Vec<SheetEntry>,
+    date1904: bool,
+    active_tab: usize,
+    defined_names: Vec<DefinedName>,
+}
+
+fn parse_workbook(bytes: &[u8], rels: &[Rel]) -> EResult<BookInfo> {
+    let mut reader = xml_reader(bytes);
+    let mut buf = Vec::new();
+    let mut info = BookInfo {
+        sheets: Vec::new(),
+        date1904: false,
+        active_tab: 0,
+        defined_names: Vec::new(),
+    };
+    // The defined name whose formula text is being read.
+    let mut name: Option<DefinedName> = None;
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) if e.local_name().as_ref().as_bytes() == b"definedName" => {
+                name = Some(DefinedName {
+                    name: attr(&e, b"name").unwrap_or_default(),
+                    local_sheet: attr(&e, b"localSheetId").and_then(|v| v.parse().ok()),
+                    value: String::new(),
+                });
+            }
+            Ok(Event::Text(t)) if name.is_some() => {
+                if let Some(n) = name.as_mut() {
+                    n.value.push_str(&t);
+                }
+            }
+            Ok(Event::GeneralRef(r)) if name.is_some() => {
+                if let (Some(n), Ok(v)) = (name.as_mut(), crate::xml_ref::ref_text(&r)) {
+                    n.value.push_str(&v);
+                }
+            }
+            Ok(Event::End(e)) if e.local_name().as_ref().as_bytes() == b"definedName" => {
+                if let Some(n) = name.take() {
+                    info.defined_names.push(n);
+                }
+            }
+            Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref().as_bytes() {
+                b"workbookPr" => info.date1904 = bool_attr(&e, b"date1904"),
+                b"workbookView" => {
+                    info.active_tab = attr(&e, b"activeTab")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0)
+                }
+                b"sheet" => {
+                    let name = attr(&e, b"name").unwrap_or_default();
+                    let state = match attr(&e, b"state").as_deref() {
+                        Some("hidden") => SheetState::Hidden,
+                        Some("veryHidden") => SheetState::VeryHidden,
+                        _ => SheetState::Visible,
+                    };
+                    let rel = attr_local(&e, b"id").and_then(|id| rels.iter().find(|r| r.id == id));
+                    let kind = match rel.map(|r| r.ty.rsplit('/').next().unwrap_or("")) {
+                        Some("worksheet") => SheetKind::Worksheet,
+                        Some("chartsheet") => SheetKind::Chartsheet,
+                        // Without a relationship, assume a worksheet at the usual place.
+                        None => SheetKind::Worksheet,
+                        _ => SheetKind::Other,
+                    };
+                    info.sheets.push(SheetEntry {
+                        name,
+                        state,
+                        kind,
+                        part: rel.map(|r| r.target.clone()),
+                    });
+                }
+                _ => {}
+            },
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(format!("workbook.xml: {e}")),
+            _ => {}
+        }
+        buf.clear();
+    }
+    Ok(info)
+}
+
+/// `numFmtId` of each `<cellXfs><xf>`, and the custom codes of `<numFmts>`.
+fn parse_num_fmts(bytes: &[u8]) -> EResult<(Vec<u32>, HashMap<u32, String>)> {
+    let mut reader = xml_reader(bytes);
+    let mut buf = Vec::new();
+    let mut in_cell_xfs = false;
+    let mut out = Vec::new();
+    let mut codes = HashMap::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e) | Event::Empty(e))
+                if e.local_name().as_ref().as_bytes() == b"numFmt" =>
+            {
+                if let (Some(id), Some(code)) = (
+                    attr(&e, b"numFmtId").and_then(|v| v.parse().ok()),
+                    attr(&e, b"formatCode"),
+                ) {
+                    codes.insert(id, code);
+                }
+            }
+            Ok(Event::Start(e)) if e.local_name().as_ref().as_bytes() == b"cellXfs" => {
+                in_cell_xfs = true
+            }
+            Ok(Event::End(e)) if e.local_name().as_ref().as_bytes() == b"cellXfs" => break,
+            Ok(Event::Start(e) | Event::Empty(e))
+                if in_cell_xfs && e.local_name().as_ref().as_bytes() == b"xf" =>
+            {
+                out.push(
+                    attr(&e, b"numFmtId")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0),
+                );
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(format!("styles.xml: {e}")),
+            _ => {}
+        }
+        buf.clear();
+    }
+    Ok((out, codes))
+}

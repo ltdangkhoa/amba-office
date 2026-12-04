@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ltdangkhoa/amba-office/schema/activity-event.v1.json",
+  "title": "ActivityEvent v1",
+  "description": "Something wrote (or is about to write) an office file. A new optional field stays v1; changing the meaning of a field or removing one is v2. source.id is opaque and source.label is display text only: neither is used for a permission check.",
+  "type": "object",
+  "required": ["v", "source", "file", "phase", "seq", "at", "targets"],
+  "properties": {
+    "v": { "const": 1 },
+    "source": {
+      "type": "object",
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": { "enum": ["amba_run", "mcp", "external"], "description": "Consumers read an unknown kind as \"other\"." },
+        "id": { "type": "string" },
+        "label": { "type": "string" }
+      }
+    },
+    "file": {
+      "type": "object",
+      "required": ["relPath", "kind"],
+      "properties": {
+        "relPath": { "type": "string", "description": "/-separated path under the project folder; empty without a project." },
+        "projectId": { "type": "string", "description": "The project the path is under, when the writer had one." },
+        "kind": { "enum": ["xlsx", "docx", "pptx", "other"] },
+        "version": { "type": "string", "description": "Opaque token of the file version after the write." }
+      }
+    },
+    "phase": { "enum": ["intent", "applied", "external_change"] },
+    "seq": { "type": "integer", "minimum": 0 },
+    "at": { "type": "string", "format": "date-time" },
+    "targets": {
+      "type": "object",
+      "required": ["targets", "collapsed"],
+      "properties": {
+        "targets": { "type": "array", "items": { "type": "object" } },
+        "collapsed": { "type": "boolean" }
+      }
+    },
+    "revisionId": { "type": "string" }
+  }
+}

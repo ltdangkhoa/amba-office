@@ -1,0 +1,470 @@
+//! Functions of a flat argument list (TASK-564): the aggregates, rounding, and the text
+//! functions models write in derived columns (`="Q"&ROUNDUP(VALUE(RIGHT(A2,2))/3,0)`).
+//! A function the evaluator does not know leaves the formula without a value and is named
+//! in [`SheetGrid::unsupported`](super::SheetGrid) for the workbook warning.
+
+use super::{general, numeric_text, text_of, FnArg, Parser, Token, Val};
+
+/// Rounds away from zero (`ROUNDUP`) or toward it (`ROUNDDOWN`) at `digits` decimals,
+/// ignoring binary noise (`4/3*3` is 4, not 4.000000000000001).
+fn round_dir(v: f64, digits: f64, up: bool) -> f64 {
+    let f = 10f64.powi(digits.trunc() as i32);
+    let x = denoise(v.abs() * f);
+    let r = if up { x.ceil() } else { x.floor() };
+    v.signum() * r / f
+}
+
+/// `x` snapped to the nearest multiple of 1e-9 of its integer part when that close (the
+/// noise of binary fractions); large values are left as they are.
+fn denoise(x: f64) -> f64 {
+    let nearest = x.round();
+    if (x - nearest).abs() <= 1e-9 * nearest.abs().max(1.0) {
+        return nearest;
+    }
+    if x.abs() < 1e6 {
+        (x * 1e9).round() / 1e9
+    } else {
+        x
+    }
+}
+
+/// `TEXT(value, format)` for number formats (`0`, `00`, `0.00`, `#,##0`, `0%`, `0.0%`,
+/// `General`, `@`); `None` for dates and other formats.
+fn text_format(v: &Val, fmt: &str) -> Option<String> {
+    let f = fmt.trim();
+    if f.eq_ignore_ascii_case("general") {
+        return Some(text_of(v));
+    }
+    if f == "@" {
+        return Some(text_of(v));
+    }
+    let n = match v {
+        Val::Num(n) => *n,
+        Val::Empty => 0.0,
+        Val::Text(t) => numeric_text(t)?,
+        // `TEXT(TRUE,"0")` is "TRUE".
+        Val::Bool(_) => return Some(text_of(v)),
+    };
+    let (body, percent) = match f.strip_suffix('%') {
+        Some(b) => (b, true),
+        None => (f, false),
+    };
+    if body.is_empty()
+        || !body.chars().all(|c| matches!(c, '0' | '#' | ',' | '.'))
+        || body.matches('.').count() > 1
+    {
+        return None;
+    }
+    let (int_part, frac_part) = body.split_once('.').unwrap_or((body, ""));
+    let decimals = frac_part.chars().filter(|c| matches!(c, '0' | '#')).count();
+    let min_int = int_part.chars().filter(|c| *c == '0').count();
+    let grouped = int_part.contains(',');
+    let value = if percent { n * 100.0 } else { n };
+    let s = format!("{:.*}", decimals, value.abs());
+    let (ip, fp) = s.split_once('.').unwrap_or((s.as_str(), ""));
+    let mut ip = ip.trim_start_matches('0').to_string();
+    while ip.len() < min_int {
+        ip.insert(0, '0');
+    }
+    if grouped {
+        let digits: Vec<char> = ip.chars().collect();
+        let mut g = String::new();
+        for (i, c) in digits.iter().enumerate() {
+            if i > 0 && (digits.len() - i).is_multiple_of(3) {
+                g.push(',');
+            }
+            g.push(*c);
+        }
+        ip = g;
+    }
+    let negative = value < 0.0 && s.chars().any(|c| c.is_ascii_digit() && c != '0');
+    let mut out = String::new();
+    if negative {
+        out.push('-');
+    }
+    out.push_str(&ip);
+    if decimals > 0 {
+        out.push('.');
+        out.push_str(fp);
+    }
+    if percent {
+        out.push('%');
+    }
+    Some(out)
+}
+
+impl Parser<'_> {
+    /// `IF(cond, then, else)`, evaluating only the branch taken: `IF(B4=0,0,C4/B4)` has a
+    /// value when B4 is 0.
+    pub(super) fn lazy_if(&mut self) -> Option<Val> {
+        let cond = self.parse_expression()?;
+        let truthy = match cond {
+            Val::Num(n) => n.abs() > 1e-9,
+            Val::Bool(b) => b,
+            Val::Empty => false,
+            Val::Text(t) => match t.to_ascii_uppercase().as_str() {
+                "TRUE" => true,
+                "FALSE" => false,
+                _ => return self.excel_error("IF condition is a text"),
+            },
+        };
+        // `IF(test, yes)` is FALSE when the test fails; `IF(test, yes, )` is 0.
+        let mut result = if truthy { None } else { Some(Val::Bool(false)) };
+        match self.next_token() {
+            Some(Token::Comma) => {}
+            Some(Token::RParen) => return Some(Val::Bool(truthy)),
+            _ => return None,
+        }
+        if truthy {
+            result = Some(self.parse_expression()?);
+        } else {
+            self.skip_arg();
+        }
+        match self.next_token() {
+            Some(Token::RParen) => return result,
+            Some(Token::Comma) => {}
+            _ => return None,
+        }
+        if truthy {
+            self.skip_arg();
+        } else if matches!(self.peek(), Some(Token::RParen)) {
+            result = Some(Val::Num(0.0));
+        } else {
+            result = Some(self.parse_expression()?);
+        }
+        match self.next_token() {
+            Some(Token::RParen) => result,
+            _ => None,
+        }
+    }
+
+    fn scalar_text(&mut self, a: Option<&FnArg>) -> Option<String> {
+        match a {
+            Some(FnArg::Scalar(v)) => Some(text_of(v)),
+            Some(FnArg::Range(_)) => self.excel_error("a range where one value is needed"),
+            None => Some(String::new()),
+        }
+    }
+
+    fn scalar_num(&mut self, a: Option<&FnArg>) -> Option<f64> {
+        match a {
+            Some(FnArg::Scalar(v)) => self.num(v.clone()),
+            Some(FnArg::Range(v)) if v.len() == 1 => Some(v[0]),
+            Some(FnArg::Range(_)) => self.excel_error("a range where one value is needed"),
+            None => None,
+        }
+    }
+
+    pub(super) fn evaluate_function(&mut self, name: &str, args: Vec<FnArg>) -> Option<Val> {
+        // Numbers for the aggregates: a range gives its numbers; a value that is a text
+        // which does not read as a number is skipped (a referenced text cell).
+        let numbers = |args: &[FnArg]| -> Vec<f64> {
+            args.iter()
+                .flat_map(|a| match a {
+                    FnArg::Range(v) => v.clone(),
+                    FnArg::Scalar(Val::Num(n)) => vec![*n],
+                    // A logical typed as an argument counts (`SUM(TRUE,1)` is 2).
+                    FnArg::Scalar(Val::Bool(b)) => vec![f64::from(u8::from(*b))],
+                    FnArg::Scalar(Val::Text(t)) => numeric_text(t).into_iter().collect(),
+                    FnArg::Scalar(Val::Empty) => vec![],
+                })
+                .collect()
+        };
+        let n = |p: &mut Self, i: usize| p.scalar_num(args.get(i));
+        let num = |v: f64| Some(Val::Num(v));
+        match name {
+            // `+ 0.0`: the sum of no numbers is 0, not -0.
+            "SUM" => num(numbers(&args).iter().sum::<f64>() + 0.0),
+            "AVERAGE" | "AVG" => {
+                let v = numbers(&args);
+                if v.is_empty() {
+                    return self.excel_error_as("#DIV/0!", "AVERAGE of no numbers");
+                }
+                num(v.iter().sum::<f64>() / v.len() as f64)
+            }
+            "COUNT" => num(numbers(&args).len() as f64),
+            "MAX" => num(numbers(&args).into_iter().reduce(f64::max).unwrap_or(0.0)),
+            "MIN" => num(numbers(&args).into_iter().reduce(f64::min).unwrap_or(0.0)),
+            "PRODUCT" => num(numbers(&args).iter().product()),
+            "ABS" => num(n(self, 0)?.abs()),
+            "INT" => num(n(self, 0)?.floor()),
+            "SQRT" => {
+                let v = n(self, 0)?;
+                if v < 0.0 {
+                    return self.excel_error("SQRT of a negative number");
+                }
+                num(v.sqrt())
+            }
+            "POWER" => num(n(self, 0)?.powf(n(self, 1)?)),
+            "MOD" => {
+                let (a, d) = (n(self, 0)?, n(self, 1)?);
+                if d.abs() < 1e-12 {
+                    return self.excel_error("division by zero");
+                }
+                num(a - d * (a / d).floor())
+            }
+            "ROUND" => {
+                let v = n(self, 0)?;
+                let digits = if args.len() > 1 { n(self, 1)? } else { 0.0 };
+                let f = 10f64.powi(digits.trunc() as i32);
+                num(v.signum() * denoise(v.abs() * f).round() / f)
+            }
+            "ROUNDUP" | "ROUNDDOWN" => {
+                let v = n(self, 0)?;
+                let digits = if args.len() > 1 { n(self, 1)? } else { 0.0 };
+                num(round_dir(v, digits, name == "ROUNDUP"))
+            }
+            "AND" | "OR" => {
+                let v = numbers(&args);
+                if v.is_empty() {
+                    return self.excel_error("AND/OR without values");
+                }
+                let hit = if name == "AND" {
+                    v.iter().all(|x| x.abs() > 1e-9)
+                } else {
+                    v.iter().any(|x| x.abs() > 1e-9)
+                };
+                Some(Val::Bool(hit))
+            }
+            "XOR" => {
+                // A text typed as an argument is a #VALUE!; texts of ranges are skipped.
+                if args
+                    .iter()
+                    .any(|a| matches!(a, FnArg::Scalar(Val::Text(_))))
+                {
+                    return self.excel_error("XOR of a text");
+                }
+                let v = numbers(&args);
+                if v.is_empty() {
+                    return self.excel_error("XOR without values");
+                }
+                Some(Val::Bool(
+                    v.iter().filter(|x| x.abs() > 1e-9).count() % 2 == 1,
+                ))
+            }
+            "NOT" => Some(Val::Bool(n(self, 0)?.abs() <= 1e-9)),
+            "TRUE" | "FALSE" if args.is_empty() => Some(Val::Bool(name == "TRUE")),
+            // `N(TRUE)` is 1, `N("x")` is 0.
+            "N" => match args.first() {
+                Some(FnArg::Scalar(Val::Num(v))) => num(*v),
+                Some(FnArg::Scalar(Val::Bool(b))) => num(f64::from(u8::from(*b))),
+                Some(FnArg::Scalar(_)) => num(0.0),
+                _ => self.excel_error("N needs one value"),
+            },
+            "EXACT" => {
+                let (a, b) = (
+                    self.scalar_text(args.first())?,
+                    self.scalar_text(args.get(1))?,
+                );
+                Some(Val::Bool(a == b))
+            }
+            "LEFT" | "RIGHT" => {
+                let t = self.scalar_text(args.first())?;
+                let count = if args.len() > 1 { n(self, 1)? } else { 1.0 };
+                if count < 0.0 {
+                    return self.excel_error("negative length");
+                }
+                let chars: Vec<char> = t.chars().collect();
+                let k = (count as usize).min(chars.len());
+                let s: String = if name == "LEFT" {
+                    chars[..k].iter().collect()
+                } else {
+                    chars[chars.len() - k..].iter().collect()
+                };
+                Some(Val::Text(s))
+            }
+            "MID" => {
+                let t = self.scalar_text(args.first())?;
+                let (start, count) = (n(self, 1)?, n(self, 2)?);
+                if start < 1.0 || count < 0.0 {
+                    return self.excel_error("MID start or length out of range");
+                }
+                Some(Val::Text(
+                    t.chars()
+                        .skip(start as usize - 1)
+                        .take(count as usize)
+                        .collect(),
+                ))
+            }
+            "LEN" => {
+                let t = self.scalar_text(args.first())?;
+                num(t.chars().count() as f64)
+            }
+            "TRIM" => {
+                let t = self.scalar_text(args.first())?;
+                Some(Val::Text(
+                    t.split_whitespace().collect::<Vec<_>>().join(" "),
+                ))
+            }
+            "UPPER" | "LOWER" => {
+                let t = self.scalar_text(args.first())?;
+                Some(Val::Text(if name == "UPPER" {
+                    t.to_uppercase()
+                } else {
+                    t.to_lowercase()
+                }))
+            }
+            "VALUE" => match args.first() {
+                Some(FnArg::Scalar(Val::Num(v))) => num(*v),
+                Some(FnArg::Scalar(Val::Text(t))) => match numeric_text(t) {
+                    Some(v) => num(v),
+                    None => self.excel_error(&format!("VALUE of \"{t}\"")),
+                },
+                _ => self.excel_error("VALUE needs one value"),
+            },
+            "CONCATENATE" | "CONCAT" => {
+                let mut out = String::new();
+                for a in &args {
+                    match a {
+                        FnArg::Scalar(v) => out.push_str(&text_of(v)),
+                        FnArg::Range(v) if name == "CONCAT" => {
+                            v.iter().for_each(|x| out.push_str(&general(*x)))
+                        }
+                        FnArg::Range(_) => return self.excel_error("a range in CONCATENATE"),
+                    }
+                }
+                Some(Val::Text(out))
+            }
+            "TEXT" => {
+                let v = match args.first() {
+                    Some(FnArg::Scalar(v)) => v.clone(),
+                    _ => return self.excel_error("TEXT needs one value"),
+                };
+                let fmt = self.scalar_text(args.get(1))?;
+                match text_format(&v, &fmt) {
+                    Some(s) => Some(Val::Text(s)),
+                    None => {
+                        self.note(format!("TEXT format \"{fmt}\" is not supported here"));
+                        None
+                    }
+                }
+            }
+            _ => {
+                if let Some(v) = self.date_function(name, &args) {
+                    return v;
+                }
+                self.grid.unsupported.insert(name.to_string());
+                self.note(format!("unsupported function {name}"));
+                None
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{evaluate_formula, evaluate_formula_value, SheetGrid, Val};
+    use super::text_format;
+
+    fn text(f: &str, g: &mut SheetGrid) -> Option<String> {
+        match evaluate_formula_value(f, g) {
+            Some(Val::Text(t)) => Some(t),
+            other => panic!("{f}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_quarter_label_formula_of_the_live_run() {
+        let mut g = SheetGrid::named("Du lieu");
+        g.set_text(2, 1, "2025-04".into());
+        g.set_text(3, 1, "2025-09".into());
+        assert_eq!(
+            text("=\"Q\"&ROUNDUP(VALUE(RIGHT(A2,2))/3,0)", &mut g).as_deref(),
+            Some("Q2")
+        );
+        assert_eq!(
+            text("=\"Q\"&ROUNDUP(VALUE(RIGHT(A3,2))/3,0)", &mut g).as_deref(),
+            Some("Q3")
+        );
+    }
+
+    #[test]
+    fn text_functions() {
+        let mut g = SheetGrid::new();
+        g.set_text(1, 1, "  Hà   Nội ".into());
+        g.set_number(1, 2, 1234.5);
+        assert_eq!(text("=LEFT(\"Cần Thơ\",3)", &mut g).as_deref(), Some("Cần"));
+        assert_eq!(
+            text("=MID(\"2025-07-01\",6,2)", &mut g).as_deref(),
+            Some("07")
+        );
+        assert_eq!(text("=TRIM(A1)", &mut g).as_deref(), Some("Hà Nội"));
+        assert_eq!(text("=UPPER(\"q\")&B1", &mut g).as_deref(), Some("Q1234.5"));
+        assert_eq!(
+            text("=CONCATENATE(\"A\",1,\"-\",B1)", &mut g).as_deref(),
+            Some("A1-1234.5")
+        );
+        assert_eq!(
+            text("=TEXT(B1,\"#,##0.00\")", &mut g).as_deref(),
+            Some("1,234.50")
+        );
+        assert_eq!(text("=TEXT(7,\"00\")", &mut g).as_deref(), Some("07"));
+        assert_eq!(
+            text("=\"Say \"\"hi\"\"\"", &mut g).as_deref(),
+            Some("Say \"hi\"")
+        );
+        assert_eq!(evaluate_formula("=LEN(\"Cần Thơ\")", &mut g), Some(7.0));
+        assert_eq!(evaluate_formula("=VALUE(\"04\")", &mut g), Some(4.0));
+        assert_eq!(evaluate_formula("=VALUE(\"x\")", &mut g), None);
+        assert_eq!(
+            evaluate_formula("=IFERROR(VALUE(\"x\"),-1)", &mut g),
+            Some(-1.0)
+        );
+    }
+
+    #[test]
+    fn rounding_and_logic() {
+        let mut g = SheetGrid::new();
+        assert_eq!(evaluate_formula("=ROUNDUP(4/3,0)", &mut g), Some(2.0));
+        assert_eq!(
+            evaluate_formula("=ROUNDUP(6/3,0)", &mut g),
+            Some(2.0),
+            "no binary noise"
+        );
+        assert_eq!(evaluate_formula("=ROUNDUP(-1.21,1)", &mut g), Some(-1.3));
+        assert_eq!(evaluate_formula("=ROUNDDOWN(1.29,1)", &mut g), Some(1.2));
+        assert_eq!(evaluate_formula("=ROUND(2.5,0)", &mut g), Some(3.0));
+        assert_eq!(
+            evaluate_formula("=ROUND(1234.5678,-2)", &mut g),
+            Some(1200.0)
+        );
+        assert_eq!(evaluate_formula("=MOD(-7,3)", &mut g), Some(2.0));
+        assert_eq!(evaluate_formula("=INT(-1.5)", &mut g), Some(-2.0));
+        assert_eq!(evaluate_formula("=AND(1>0,2>1)", &mut g), Some(1.0));
+        assert_eq!(
+            evaluate_formula("=IF(0=0,0,1/0)", &mut g),
+            Some(0.0),
+            "the branch not taken is not evaluated"
+        );
+        assert_eq!(
+            evaluate_formula("=IF(\"Q2\"=\"q2\",5,6)", &mut g),
+            Some(5.0),
+            "texts compare without case"
+        );
+        assert_eq!(
+            text("=IF(1>2,\"Lãi\",\"Lỗ\")", &mut g).as_deref(),
+            Some("Lỗ")
+        );
+    }
+
+    #[test]
+    fn unknown_functions_are_named() {
+        let mut g = SheetGrid::new();
+        assert_eq!(evaluate_formula("=LOOKUP(1,A1:A3,B1:B3)", &mut g), None);
+        assert!(g.unsupported.contains("LOOKUP"), "{:?}", g.unsupported);
+    }
+
+    #[test]
+    fn text_formats() {
+        assert_eq!(
+            text_format(&Val::Num(0.1257), "0.0%").as_deref(),
+            Some("12.6%")
+        );
+        assert_eq!(
+            text_format(&Val::Num(-1234567.0), "#,##0").as_deref(),
+            Some("-1,234,567")
+        );
+        assert_eq!(text_format(&Val::Num(0.4), "0.00").as_deref(), Some("0.40"));
+        assert_eq!(text_format(&Val::Num(45000.0), "dd/mm/yyyy"), None);
+    }
+}

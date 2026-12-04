@@ -1,0 +1,75 @@
+name: Bug report
+description: Something reads, renders or edits a file incorrectly, or the crate fails.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Two rules before you start:
+
+        - **Never attach real documents** from customers, employers or anyone else, even "anonymised" ones. Attach a **minimal synthetic file** you made yourself, or code that generates one.
+        - **Security problems** (a crafted file that crashes, hangs, exhausts memory or reads files) go through private reporting, not this form. See SECURITY.md.
+  - type: dropdown
+    id: format
+    attributes:
+      label: Format
+      options:
+        - xlsx
+        - docx
+        - pptx
+        - other / not format-specific
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Edit ops
+        - Verification gate
+        - View reader
+        - Styles / number formats / conditional formats
+        - Tiles
+        - Layout
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For rendering or formatting bugs, say what Excel, Word, PowerPoint or LibreOffice shows.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The smallest code that shows the problem. Rust code that builds the file in memory is best.
+      render: rust
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Synthetic file
+      description: Drag in a small file you created yourself (no real data), or explain how it was made (application and version).
+  - type: checkboxes
+    id: no-private-data
+    attributes:
+      label: Data
+      options:
+        - label: The attached file and code contain no real customer, employer or personal data.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: Crate version or commit
+      placeholder: "0.1.0 or a commit hash"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Rust version and OS
+      placeholder: "rustc 1.xx.x, macOS 15 / Windows 11 / Ubuntu 24.04"

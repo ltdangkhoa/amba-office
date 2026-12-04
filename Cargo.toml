@@ -1,0 +1,94 @@
+[package]
+name = "amba-office"
+version = "0.1.0"
+edition = "2021"
+# MSRV (docs/POLICY.md). Floor set by the locked dependency tree: `zip` 9.9 and `calamine`
+# 0.39 declare rust-version 1.89. CI checks it in the `msrv` job.
+rust-version = "1.89"
+# Nothing is published until 0.1 (only the 0.0.0 name reservation exists on crates.io).
+publish = false
+description = "Office documents in Rust: format-preserving in-place edits of xlsx, docx and pptx behind a verification gate, a streaming xlsx reader, Excel styles and number formats, tiles and display lists for viewers, and PDF output."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ltdangkhoa/amba-office"
+homepage = "https://github.com/ltdangkhoa/amba-office"
+documentation = "https://docs.rs/amba-office"
+readme = "README.md"
+keywords = ["xlsx", "docx", "pptx", "excel", "office"]
+categories = ["parser-implementations", "encoding", "text-processing", "rendering"]
+# Repository-only files: CI, the cargo-fuzz project and the test that runs its harnesses.
+exclude = [".github/", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml"]
+
+[lib]
+name = "amba_office"
+
+[features]
+default = ["bundled-fonts"]
+# Metric twins of Office fonts, four faces each, unmodified (`fonts/`, about 7 MB): Carlito
+# (Calibri), Caladea (Cambria) and Liberation Sans, Serif and Mono (Arial, Times New Roman,
+# Courier New). With them `text::FontLibrary::bundled` lays out text in those families with
+# Office's advance widths and real bold/italic. Turn it off (`default-features = false`) to
+# ship without them: those families then fall back to Noto Sans like any other missing
+# family.
+bundled-fonts = []
+# Test helpers (corpus fixtures, the op-table parity oracle) for the app's own tests. The app
+# enables it as a dev-dependency only, so app builds never compile them.
+test-support = []
+
+# Versions come from the host workspace in the AMBA repository (one dependency build for app
+# and crate); `scripts/oss-export.mjs` there inlines them for the standalone repository.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+calamine = "0.39"
+rust_xlsxwriter = { version = "0.105", default-features = false, features = ["zlib"] }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+ttf-parser = { version = "0.21", default-features = false, features = ["std"] }
+unicode-normalization = "0.1"
+tracing = "0.1"
+# Streaming sheet reader of the xlsx view (TASK-750).
+quick-xml = { version = "0.42", features = ["serialize"] }
+# Text engine `text` (TASK-761): font database (fontdb via cosmic-text), shaping, UAX #14
+# line breaking, grapheme clusters, and the verification PNG renderer.
+cosmic-text = "0.14"
+rustybuzz = { version = "0.14", default-features = false, features = ["std"] }
+unicode-linebreak = "0.1.5"
+unicode-segmentation = "1"
+tiny-skia = "0.11"
+# PDF output `display::pdf` (TASK-768): object structure and xref (lopdf), TrueType subsetting
+# and variable-font instancing (allsorts). Both already built for the app.
+lopdf = "0.47"
+allsorts = { package = "allsorts-azul", version = "0.17", default-features = false, features = ["flate2_rust"] }
+# JPEG pictures of Word pages are decoded and written as PNG (`docx_layout`, TASK-777).
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Markdown and plain text as Word documents and PDFs (`markdown`, TASK-866).
+pulldown-cmark = { version = "0.13", default-features = false }
+# zlib for the compressed metafiles of OfficeArt pictures (`odraw`, BIN6). Already built for
+# the app (through `zip` and the app's own dependency).
+flate2 = "1.0"
+# MD5 and SHA-1 for the RC4 and RC4 CryptoAPI keys of password-protected .xls/.doc/.ppt
+# (`offcrypto`, BIN9). Same versions the app already builds.
+md-5 = "0.10"
+sha1 = "0.10"
+# Fidelity harness corpus (TASK-754): `pnpm run fidelity` runs it.
+[[example]]
+name = "fidelity_corpus"
+required-features = ["test-support"]
+
+[[example]]
+name = "cfb_noop"
+required-features = ["test-support"]
+
+[dev-dependencies]
+# Independent strict reader of the compound files `cfb::Writer` writes (tests only). Renamed so
+# it does not clash with the crate's own `cfb` module.
+cfb_ref = { package = "cfb", version = "0.7" }
+
+# Tests include timing checks (a 200-page document, a 5,000-row print) that assume an
+# optimised build of the crate and its text, PDF and zip dependencies.
+[profile.dev]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 1

@@ -1,0 +1,392 @@
+//! Verification gate (ADR-067 §Decision 3) for engine-A xlsx edits: the output must open,
+//! every XML part must be well-formed and the package consistent, every formula the batch
+//! wrote must parse, and the semantic diff against `original + declared edits` must be
+//! empty — any change outside the requested scope rejects the output.
+
+use std::io::Cursor;
+
+use crate::verifier::checks;
+use crate::verifier::model_xlsx::{self, Cell, Workbook as Model};
+use crate::verifier::package::read_all;
+use crate::verifier::refs;
+use calamine::{open_workbook_from_rs, Reader, Xlsx};
+use serde::Serialize;
+
+use super::xlsx::scope::{EditScope, Obj, Step};
+
+/// A cell the batch changed, for the Doc-Ops revision diff.
+#[derive(Debug, Clone, Serialize)]
+pub struct ChangedCell {
+    /// Sheet name.
+    pub sheet: String,
+    /// 0-based row.
+    pub row: u32,
+    /// 0-based column.
+    pub col: u32,
+    /// Value before the edit as text; `None` when empty or absent.
+    pub old_value: Option<String>,
+    /// Formula before the edit (no leading `=`); `None` when the cell had none.
+    pub old_formula: Option<String>,
+    /// Value after the edit as text; `None` when empty or absent.
+    pub new_value: Option<String>,
+    /// Formula after the edit; `None` when the cell has none.
+    pub new_formula: Option<String>,
+}
+
+/// Result of [`verify_xlsx_edit`].
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct GateReport {
+    /// `true` when `problems` is empty and the output may be written.
+    pub ok: bool,
+    /// Blocking findings, at most 20 plus a `… N more` line.
+    pub problems: Vec<String>,
+    /// Findings that do not block the write (pre-existing reader limitations).
+    pub warnings: Vec<String>,
+    /// Number of parts in the original package.
+    pub parts_total: usize,
+    /// Original parts whose bytes are unchanged in the output.
+    pub parts_identical: usize,
+    /// Names of parts present in both packages whose bytes differ.
+    pub parts_changed: Vec<String>,
+    /// Names of parts only in the output.
+    pub parts_added: Vec<String>,
+    /// Names of parts only in the original.
+    pub parts_removed: Vec<String>,
+    /// Declared cells whose value or formula changed (at most 2,000); not serialized.
+    #[serde(skip)]
+    pub changed_cells: Vec<ChangedCell>,
+}
+
+const MAX_PROBLEMS: usize = 20;
+const MAX_CHANGED_CELLS: usize = 2_000;
+
+/// Whether calamine's error `message` is about a cached error newer than calamine (`#SPILL!`
+/// of a blocked dynamic array, `#CALC!`, …): a valid value Excel itself writes, not damage.
+pub fn is_newer_error(message: &str) -> bool {
+    [
+        "#SPILL!",
+        "#CALC!",
+        "#BLOCKED!",
+        "#UNKNOWN!",
+        "#FIELD!",
+        "#CONNECT!",
+    ]
+    .iter()
+    .any(|k| message.contains(&format!("'{k}'")))
+}
+
+/// What calamine cannot read per sheet: `(sheet, problem)`; `Err` when the package does not open.
+fn calamine_failures(bytes: &[u8]) -> Result<Vec<(String, String)>, String> {
+    let mut wb = open_workbook_from_rs::<Xlsx<_>, _>(Cursor::new(bytes.to_vec()))
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    let newer = |e: &calamine::XlsxError| is_newer_error(&e.to_string());
+    for name in wb.sheet_names().to_vec() {
+        if let Err(e) = wb.worksheet_range(&name) {
+            if !newer(&e) {
+                out.push((name.clone(), format!("sheet '{name}' cannot be read: {e}")));
+            }
+        }
+        if let Err(e) = wb.worksheet_formula(&name) {
+            if !newer(&e) {
+                out.push((
+                    name.clone(),
+                    format!("formulas of '{name}' cannot be read: {e}"),
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The edited workbook must open in an independent reader (calamine). A sheet calamine
+/// already could not read in the original is a reader limitation, not something the edit
+/// did (TASK-747: calamine 0.26 fails to expand a shared formula whose master holds a
+/// non-ASCII string such as `"TRÙNG"`), so it is a warning and never blocks the write;
+/// only a failure the edit introduced is a problem.
+fn opens_in_calamine(
+    orig_bytes: &[u8],
+    after: Result<Vec<(String, String)>, String>,
+    problems: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) {
+    let after = match after {
+        Ok(f) => f,
+        Err(e) => {
+            problems.push(format!("the edited workbook does not open: {e}"));
+            return;
+        }
+    };
+    if after.is_empty() {
+        return;
+    }
+    let before = calamine_failures(orig_bytes).unwrap_or_default();
+    for (sheet, msg) in after {
+        if before.iter().any(|(s, m)| *s == sheet && *m == msg) {
+            warnings.push(format!("{msg} (already so before this change)"));
+        } else {
+            problems.push(msg);
+        }
+    }
+}
+
+fn cell_text(c: Option<&Cell>) -> (Option<String>, Option<String>) {
+    match c {
+        None => (None, None),
+        Some(c) => (
+            (!c.value.is_empty()).then(|| c.value.clone()),
+            c.formula.clone(),
+        ),
+    }
+}
+
+/// The expected model: original + declared structural edits, then the declared cells and
+/// object families taken from the output.
+fn expected_model(
+    o: &Model,
+    a: &Model,
+    scope: &EditScope,
+    changed: &mut Vec<ChangedCell>,
+) -> Model {
+    let mut ex = o.clone();
+    for s in &scope.steps {
+        if let Step::Edit(e) = s {
+            ex.apply_edit(e);
+        }
+    }
+    for (sheet, cells) in &scope.cells {
+        if scope.new_sheets.contains(sheet) {
+            continue;
+        }
+        let actual = a.sheet(sheet);
+        let Some(es) = ex.sheet_mut(sheet) else {
+            continue;
+        };
+        for pos in cells {
+            let got = actual.and_then(|s| s.cells.get(pos)).cloned();
+            let before = es.cells.get(pos).cloned();
+            if before.as_ref().map(|c| (&c.value, &c.formula))
+                != got.as_ref().map(|c| (&c.value, &c.formula))
+                && changed.len() < MAX_CHANGED_CELLS
+            {
+                let (ov, of) = cell_text(before.as_ref());
+                let (nv, nf) = cell_text(got.as_ref());
+                changed.push(ChangedCell {
+                    sheet: sheet.clone(),
+                    row: pos.0,
+                    col: pos.1,
+                    old_value: ov,
+                    old_formula: of,
+                    new_value: nv,
+                    new_formula: nf,
+                });
+            }
+            match got {
+                Some(c) => {
+                    es.cells.insert(*pos, c);
+                }
+                None => {
+                    es.cells.remove(pos);
+                }
+            }
+        }
+    }
+    for (sheet, obj) in &scope.objects {
+        let (Some(es), Some(asheet)) = (
+            ex.sheets.iter_mut().find(|s| &s.name == sheet),
+            a.sheet(sheet),
+        ) else {
+            continue;
+        };
+        match obj {
+            Obj::CondFormats => {
+                es.cond_formats = asheet.cond_formats.clone();
+                es.ext_refs = asheet.ext_refs.clone();
+            }
+            Obj::Validations => es.validations = asheet.validations.clone(),
+            Obj::Merges => es.merges = asheet.merges.clone(),
+            Obj::ColWidths => es.col_widths = asheet.col_widths.clone(),
+            Obj::Charts => {
+                es.charts = asheet.charts.clone();
+                es.anchors = asheet.anchors.clone();
+            }
+            Obj::Tables => es.tables = asheet.tables.clone(),
+            Obj::PageSetup => es.page_setup = asheet.page_setup.clone(),
+            Obj::Comments => es.comments = asheet.comments.clone(),
+            Obj::FreezePane => es.pane = asheet.pane.clone(),
+            Obj::Pivots => es.pivots = asheet.pivots.clone(),
+        }
+    }
+    for k in &scope.names {
+        match a.defined_names.get(k) {
+            Some(v) => {
+                ex.defined_names.insert(k.clone(), v.clone());
+            }
+            None => {
+                ex.defined_names.remove(k);
+            }
+        }
+    }
+    if scope.pivot_caches {
+        ex.pivot_caches = a.pivot_caches.clone();
+    }
+    if scope.sheets_moved {
+        // Moved tabs: the expected sheets take the output's order (unknown names last).
+        let pos = |n: &str| {
+            a.sheets
+                .iter()
+                .position(|s| s.name == n)
+                .unwrap_or(usize::MAX)
+        };
+        ex.sheets.sort_by_key(|s| pos(&s.name));
+    }
+    ex
+}
+
+/// Checks an edited xlsx (`out_bytes`) against the original and the batch's declared
+/// `scope`: well-formed changed parts, package structure, opens in calamine, no semantic
+/// difference outside the scope, and valid formulas in written cells. Failures are
+/// reported in [`GateReport::problems`], not as an error.
+pub fn verify_xlsx_edit(orig_bytes: &[u8], out_bytes: &[u8], scope: &EditScope) -> GateReport {
+    let mut r = GateReport::default();
+    let (orig, out) = match (read_all(orig_bytes), read_all(out_bytes)) {
+        (Ok(o), Ok(a)) => (o, a),
+        (Err(e), _) => {
+            r.problems
+                .push(format!("original is not a zip package: {e}"));
+            return r;
+        }
+        (_, Err(e)) => {
+            r.problems.push(format!("output is not a zip package: {e}"));
+            return r;
+        }
+    };
+    // Byte comparison only: every changed or added part is checked below.
+    r.parts_total = orig.len();
+    r.parts_identical = orig.iter().filter(|(k, v)| out.get(*k) == Some(*v)).count();
+    r.parts_changed = orig
+        .iter()
+        .filter(|(k, v)| out.get(*k).is_some_and(|o| o != *v))
+        .map(|(k, _)| k.clone())
+        .collect();
+    r.parts_added = out
+        .keys()
+        .filter(|k| !orig.contains_key(*k))
+        .cloned()
+        .collect();
+    r.parts_removed = orig
+        .keys()
+        .filter(|k| !out.contains_key(*k))
+        .cloned()
+        .collect();
+
+    // Well-formedness of every part the edit wrote (unchanged parts are the original bytes);
+    // content types and relationships of the whole package.
+    for name in r.parts_changed.iter().chain(&r.parts_added) {
+        if !crate::verifier::wellformed::is_xml_part(name) {
+            continue;
+        }
+        if let Err(e) = crate::verifier::wellformed::check(&out[name]) {
+            let pre_existing = orig
+                .get(name)
+                .is_some_and(|b| crate::verifier::wellformed::check(b).is_err());
+            if !pre_existing {
+                r.problems
+                    .push(format!("package: ill-formed XML in {name}: {e}"));
+            }
+        }
+    }
+    // The original's issues matter only when the output has some: with none, nothing is new.
+    let issues = checks::structure_issues(&out);
+    if !issues.is_empty() {
+        let before = checks::structure_issues(&orig);
+        r.problems.extend(
+            issues
+                .into_iter()
+                .filter(|i| !before.contains(i))
+                .map(|i| format!("package: {i}")),
+        );
+    }
+    // The two workbook models and the reader's pass over the output are independent and the
+    // slowest steps on a big workbook: one thread each.
+    let (model_o, model_a, calamine_out) = std::thread::scope(|s| {
+        let o = s.spawn(|| model_xlsx::load(&orig));
+        let c = s.spawn(|| calamine_failures(out_bytes));
+        let a = model_xlsx::load(&out);
+        (join(o), a, join(c))
+    });
+    opens_in_calamine(orig_bytes, calamine_out, &mut r.problems, &mut r.warnings);
+
+    match (model_o, model_a) {
+        (Ok(o), Ok(a)) => {
+            let ex = expected_model(&o, &a, scope, &mut r.changed_cells);
+            let ignore: Vec<String> = scope.new_sheets.iter().cloned().collect();
+            r.problems.extend(
+                model_xlsx::diff(&ex, &a, &ignore, &[])
+                    .into_iter()
+                    .map(|d| format!("outside the requested change: {d}")),
+            );
+            check_formulas(&a, scope, &mut r.problems);
+        }
+        (Err(e), _) => r.problems.push(format!("original workbook model: {e}")),
+        (_, Err(e)) => r.problems.push(format!("edited workbook model: {e}")),
+    }
+    if r.problems.len() > MAX_PROBLEMS {
+        let n = r.problems.len() - MAX_PROBLEMS;
+        r.problems.truncate(MAX_PROBLEMS);
+        r.problems.push(format!("… {n} more"));
+    }
+    r.ok = r.problems.is_empty();
+    r
+}
+
+/// The result of a scoped thread; a panic in the checked code propagates as it would inline.
+fn join<T>(h: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
+/// Formulas the batch wrote (declared cells, new sheets) must parse and reference
+/// existing sheets.
+fn check_formulas(a: &Model, scope: &EditScope, problems: &mut Vec<String>) {
+    let mut check = |sheet: &str, pos: &(u32, u32), f: &str| {
+        let at = format!(
+            "{sheet}!{}",
+            refs::fmt_cell(&refs::CellRef {
+                row: pos.0,
+                col: pos.1,
+                abs_col: false,
+                abs_row: false
+            })
+        );
+        if let Err(e) = refs::formula_looks_valid(f) {
+            problems.push(format!("{at}: formula ={f} is invalid ({e})"));
+        }
+        for sn in refs::referenced_sheets(f) {
+            if a.sheet(&sn).is_none() {
+                problems.push(format!(
+                    "{at}: formula ={f} references a missing sheet '{sn}'"
+                ));
+            }
+        }
+    };
+    for s in &a.sheets {
+        let new = scope.new_sheets.contains(&s.name);
+        let declared = scope.cells.get(&s.name);
+        let rewritten = scope.rewritten.get(&s.name);
+        for (pos, c) in &s.cells {
+            let Some(f) = &c.formula else { continue };
+            if rewritten.is_some_and(|d| d.contains(pos)) {
+                continue;
+            }
+            if new || declared.is_some_and(|d| d.contains(pos)) {
+                // Array formulas carry their range as a `{array,REF}` suffix in the model.
+                let f = f.split("{array,").next().unwrap_or(f);
+                check(&s.name, pos, f);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "gate_tests.rs"]
+mod tests;

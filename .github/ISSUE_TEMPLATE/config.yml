@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/ltdangkhoa/amba-office/security/advisories/new
+    about: Report crafted files that crash, hang or exhaust memory privately. Do not open a public issue.
+  - name: Questions and ideas
+    url: https://github.com/ltdangkhoa/amba-office/discussions
+    about: Ask how to use the crate or discuss a design before opening an issue.

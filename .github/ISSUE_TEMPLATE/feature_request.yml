@@ -1,0 +1,41 @@
+name: Feature request
+description: Suggest a new capability or an improvement.
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the feature matrix in the README and the open issues first. Do not attach real documents; describe the file structure or attach a synthetic example.
+  - type: dropdown
+    id: format
+    attributes:
+      label: Format
+      options:
+        - xlsx
+        - docx
+        - pptx
+        - all / shared
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The use case, not only the API you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: API sketch, op shape or behaviour. Mention how Excel, Word, PowerPoint or LibreOffice behave if relevant.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to implement this (with DCO sign-off).

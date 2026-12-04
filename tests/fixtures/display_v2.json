@@ -1,0 +1,683 @@
+{
+  "hits": [
+    {
+      "location": null,
+      "x": -1.0,
+      "y": -1.0
+    },
+    {
+      "location": null,
+      "x": 595.0,
+      "y": 10.0
+    },
+    {
+      "location": null,
+      "x": 10.0,
+      "y": 842.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "location": null,
+      "x": 595.0,
+      "y": 0.0
+    },
+    {
+      "location": null,
+      "x": 0.0,
+      "y": 842.0
+    },
+    {
+      "location": null,
+      "x": 595.0,
+      "y": 842.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 594.75,
+      "y": 841.75
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 297.5,
+      "y": 421.0
+    },
+    {
+      "location": null,
+      "x": -0.25,
+      "y": 1.0
+    },
+    {
+      "location": {
+        "end": 7,
+        "kind": "textSpan",
+        "paragraph": 0,
+        "start": 0
+      },
+      "x": 56.0,
+      "y": 64.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 256.0,
+      "y": 64.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 56.0,
+      "y": 84.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 256.0,
+      "y": 84.0
+    },
+    {
+      "location": {
+        "end": 7,
+        "kind": "textSpan",
+        "paragraph": 0,
+        "start": 0
+      },
+      "x": 255.75,
+      "y": 83.75
+    },
+    {
+      "location": {
+        "end": 7,
+        "kind": "textSpan",
+        "paragraph": 0,
+        "start": 0
+      },
+      "x": 156.0,
+      "y": 74.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 55.75,
+      "y": 65.0
+    },
+    {
+      "location": {
+        "kind": "cells",
+        "range": "B12:D20",
+        "sheet": "Bảng 1"
+      },
+      "x": 56.0,
+      "y": 90.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 96.0,
+      "y": 90.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 56.0,
+      "y": 102.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 96.0,
+      "y": 102.0
+    },
+    {
+      "location": {
+        "kind": "cells",
+        "range": "B12:D20",
+        "sheet": "Bảng 1"
+      },
+      "x": 95.75,
+      "y": 101.75
+    },
+    {
+      "location": {
+        "kind": "cells",
+        "range": "B12:D20",
+        "sheet": "Bảng 1"
+      },
+      "x": 76.0,
+      "y": 96.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 55.75,
+      "y": 91.0
+    },
+    {
+      "location": {
+        "index": 2,
+        "kind": "slide",
+        "shape": "7"
+      },
+      "x": 260.0,
+      "y": 380.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 340.0,
+      "y": 380.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 260.0,
+      "y": 420.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 340.0,
+      "y": 420.0
+    },
+    {
+      "location": {
+        "index": 2,
+        "kind": "slide",
+        "shape": "7"
+      },
+      "x": 339.75,
+      "y": 419.75
+    },
+    {
+      "location": {
+        "index": 2,
+        "kind": "slide"
+      },
+      "x": 300.0,
+      "y": 400.0
+    },
+    {
+      "location": {
+        "index": 0,
+        "kind": "page"
+      },
+      "x": 259.75,
+      "y": 381.0
+    },
+    {
+      "location": {
+        "index": 2,
+        "kind": "slide"
+      },
+      "x": 300.0,
+      "y": 400.0
+    },
+    {
+      "location": {
+        "index": 2,
+        "kind": "slide",
+        "shape": "7"
+      },
+      "x": 310.0,
+      "y": 400.0
+    },
+    {
+      "location": {
+        "index": 2,
+        "kind": "slide",
+        "shape": "7"
+      },
+      "x": 300.0,
+      "y": 410.0
+    },
+    {
+      "location": {
+        "index": 2,
+        "kind": "slide",
+        "shape": "7"
+      },
+      "x": 310.0,
+      "y": 410.0
+    },
+    {
+      "location": {
+        "index": 2,
+        "kind": "slide"
+      },
+      "x": 309.75,
+      "y": 409.75
+    },
+    {
+      "location": {
+        "index": 2,
+        "kind": "slide"
+      },
+      "x": 305.0,
+      "y": 405.0
+    },
+    {
+      "location": {
+        "index": 2,
+        "kind": "slide",
+        "shape": "7"
+      },
+      "x": 299.75,
+      "y": 401.0
+    }
+  ],
+  "list": {
+    "fonts": [
+      {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 400,
+        "wght": null
+      },
+      {
+        "face": 0,
+        "family": "Noto Sans",
+        "italic": false,
+        "syntheticBold": false,
+        "syntheticItalic": false,
+        "weight": 700,
+        "wght": 700.0
+      }
+    ],
+    "height": 842.0,
+    "images": [
+      {
+        "data": [
+          255,
+          216,
+          255,
+          224,
+          0,
+          16
+        ],
+        "mime": "image/jpeg"
+      }
+    ],
+    "items": [
+      {
+        "color": 4294967295,
+        "kind": "fillRect",
+        "rect": {
+          "h": 842.0,
+          "w": 595.0,
+          "x": 0.0,
+          "y": 0.0
+        }
+      },
+      {
+        "kind": "pushClipRect",
+        "rect": {
+          "h": 730.0,
+          "w": 483.0,
+          "x": 56.0,
+          "y": 56.0
+        }
+      },
+      {
+        "color": 525236735,
+        "font": 1,
+        "glyphs": [
+          {
+            "id": 37,
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "id": 68,
+            "x": 10.5,
+            "y": 0.0
+          },
+          {
+            "id": 82,
+            "x": 19.25,
+            "y": 0.0
+          }
+        ],
+        "kind": "glyphs",
+        "letterSpacing": 0.0,
+        "size": 16.0,
+        "text": "Báo cáo",
+        "x": 56.0,
+        "y": 80.0
+      },
+      {
+        "color": 255,
+        "font": 0,
+        "glyphs": [
+          {
+            "id": 72,
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "id": 1020,
+            "x": 0.25,
+            "y": -1.5
+          }
+        ],
+        "kind": "glyphs",
+        "letterSpacing": 0.5,
+        "size": 11.0,
+        "text": "ệ",
+        "x": 56.0,
+        "y": 100.0
+      },
+      {
+        "color": 255,
+        "kind": "fillRect",
+        "rect": {
+          "h": 0.75,
+          "w": 40.0,
+          "x": 56.0,
+          "y": 101.5
+        }
+      },
+      {
+        "kind": "pushTransform",
+        "transform": {
+          "a": 1.0,
+          "b": 0.0,
+          "c": 0.0,
+          "d": 1.0,
+          "e": 300.0,
+          "f": 400.0
+        }
+      },
+      {
+        "kind": "pushOpacity",
+        "opacity": 0.5
+      },
+      {
+        "color": 7389439,
+        "kind": "fillPath",
+        "path": [
+          {
+            "op": "moveTo",
+            "x": 40.0,
+            "y": 0.0
+          },
+          {
+            "op": "cubicTo",
+            "x": 0.0,
+            "x1": 40.0,
+            "x2": 22.09139060974121,
+            "y": 20.0,
+            "y1": 11.045695304870605,
+            "y2": 20.0
+          },
+          {
+            "op": "cubicTo",
+            "x": -40.0,
+            "x1": -22.09139060974121,
+            "x2": -40.0,
+            "y": 0.0,
+            "y1": 20.0,
+            "y2": 11.045695304870605
+          },
+          {
+            "op": "cubicTo",
+            "x": 0.0,
+            "x1": -40.0,
+            "x2": -22.09139060974121,
+            "y": -20.0,
+            "y1": -11.045695304870605,
+            "y2": -20.0
+          },
+          {
+            "op": "cubicTo",
+            "x": 40.0,
+            "x1": 22.09139060974121,
+            "x2": 40.0,
+            "y": 0.0,
+            "y1": -20.0,
+            "y2": -11.045695304870605
+          },
+          {
+            "op": "close"
+          }
+        ],
+        "rule": "nonzero"
+      },
+      {
+        "kind": "pop"
+      },
+      {
+        "color": 3221225600,
+        "kind": "strokePath",
+        "path": [
+          {
+            "op": "moveTo",
+            "x": -50.0,
+            "y": 30.0
+          },
+          {
+            "op": "quadTo",
+            "x": 50.0,
+            "x1": 0.0,
+            "y": 30.0,
+            "y1": 60.0
+          },
+          {
+            "op": "lineTo",
+            "x": 50.0,
+            "y": 40.0
+          },
+          {
+            "op": "close"
+          }
+        ],
+        "stroke": {
+          "cap": "round",
+          "dash": [
+            4.0,
+            2.0
+          ],
+          "dashOffset": 1.0,
+          "join": "bevel",
+          "miterLimit": 10.0,
+          "width": 1.5
+        }
+      },
+      {
+        "kind": "pop"
+      },
+      {
+        "kind": "pushClipPath",
+        "path": [
+          {
+            "op": "moveTo",
+            "x": 100.0,
+            "y": 500.0
+          },
+          {
+            "op": "lineTo",
+            "x": 300.0,
+            "y": 500.0
+          },
+          {
+            "op": "lineTo",
+            "x": 300.0,
+            "y": 600.0
+          },
+          {
+            "op": "lineTo",
+            "x": 100.0,
+            "y": 600.0
+          },
+          {
+            "op": "close"
+          }
+        ],
+        "rule": "evenodd"
+      },
+      {
+        "crop": {
+          "h": 1.0,
+          "w": 0.5,
+          "x": 0.25,
+          "y": 0.0
+        },
+        "dest": {
+          "h": 100.0,
+          "w": 200.0,
+          "x": 100.0,
+          "y": 500.0
+        },
+        "image": 0,
+        "kind": "image"
+      },
+      {
+        "crop": null,
+        "dest": {
+          "h": 25.0,
+          "w": 50.0,
+          "x": 320.0,
+          "y": 500.0
+        },
+        "image": 0,
+        "kind": "image"
+      },
+      {
+        "color": 255,
+        "kind": "strokeRect",
+        "rect": {
+          "h": 100.0,
+          "w": 200.0,
+          "x": 100.0,
+          "y": 500.0
+        },
+        "stroke": {
+          "cap": "butt",
+          "dash": [],
+          "dashOffset": 0.0,
+          "join": "miter",
+          "miterLimit": 10.0,
+          "width": 0.5
+        }
+      },
+      {
+        "kind": "pop"
+      },
+      {
+        "kind": "pop"
+      }
+    ],
+    "regions": [
+      {
+        "location": {
+          "index": 0,
+          "kind": "page"
+        },
+        "rect": {
+          "h": 842.0,
+          "w": 595.0,
+          "x": 0.0,
+          "y": 0.0
+        }
+      },
+      {
+        "location": {
+          "end": 7,
+          "kind": "textSpan",
+          "paragraph": 0,
+          "start": 0
+        },
+        "rect": {
+          "h": 20.0,
+          "w": 200.0,
+          "x": 56.0,
+          "y": 64.0
+        }
+      },
+      {
+        "location": {
+          "kind": "cells",
+          "range": "B12:D20",
+          "sheet": "Bảng 1"
+        },
+        "rect": {
+          "h": 12.0,
+          "w": 40.0,
+          "x": 56.0,
+          "y": 90.0
+        }
+      },
+      {
+        "location": {
+          "index": 2,
+          "kind": "slide",
+          "shape": "7"
+        },
+        "rect": {
+          "h": 40.0,
+          "w": 80.0,
+          "x": 260.0,
+          "y": 380.0
+        }
+      },
+      {
+        "location": {
+          "index": 2,
+          "kind": "slide"
+        },
+        "rect": {
+          "h": 10.0,
+          "w": 10.0,
+          "x": 300.0,
+          "y": 400.0
+        }
+      }
+    ],
+    "version": 2,
+    "width": 595.0
+  }
+}

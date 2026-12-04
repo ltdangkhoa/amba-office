@@ -1,0 +1,217 @@
+//! OPC package I/O that preserves untouched parts byte-for-byte.
+//!
+//! Untouched entries are copied with `raw_copy_file` (compressed bytes, CRC and
+//! local header data carried over verbatim); only modified or new parts are re-deflated.
+
+use std::collections::BTreeMap;
+use std::io::{Cursor, Read, Write};
+
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+pub struct Package {
+    original: Vec<u8>,
+    /// Entry names in original order.
+    order: Vec<String>,
+    /// Lazily read part contents.
+    cache: BTreeMap<String, Vec<u8>>,
+    modified: BTreeMap<String, Vec<u8>>,
+    removed: Vec<String>,
+    added_order: Vec<String>,
+}
+
+impl Package {
+    pub fn open(bytes: Vec<u8>) -> Result<Self, String> {
+        let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(|e| e.to_string())?;
+        let mut order = Vec::new();
+        for i in 0..zip.len() {
+            order.push(
+                zip.by_index_raw(i)
+                    .map_err(|e| e.to_string())?
+                    .name()
+                    .map_err(|e| e.to_string())?
+                    .to_string(),
+            );
+        }
+        Ok(Self {
+            original: bytes,
+            order,
+            cache: BTreeMap::new(),
+            modified: BTreeMap::new(),
+            removed: vec![],
+            added_order: vec![],
+        })
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .order
+            .iter()
+            .filter(|n| !self.removed.contains(n))
+            .cloned()
+            .collect();
+        v.extend(self.added_order.iter().cloned());
+        v
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.names().iter().any(|n| n == name)
+    }
+
+    pub fn read(&mut self, name: &str) -> Result<Vec<u8>, String> {
+        if let Some(m) = self.modified.get(name) {
+            return Ok(m.clone());
+        }
+        if let Some(c) = self.cache.get(name) {
+            return Ok(c.clone());
+        }
+        let mut zip =
+            ZipArchive::new(Cursor::new(self.original.as_slice())).map_err(|e| e.to_string())?;
+        let mut f = zip.by_name(name).map_err(|e| format!("{name}: {e}"))?;
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        self.cache.insert(name.to_string(), buf.clone());
+        Ok(buf)
+    }
+
+    pub fn read_str(&mut self, name: &str) -> Result<String, String> {
+        String::from_utf8(self.read(name)?).map_err(|e| e.to_string())
+    }
+
+    pub fn write(&mut self, name: &str, data: Vec<u8>) {
+        self.removed.retain(|n| n != name);
+        if !self.order.iter().any(|n| n == name) && !self.added_order.iter().any(|n| n == name) {
+            self.added_order.push(name.to_string());
+        }
+        self.modified.insert(name.to_string(), data);
+    }
+
+    /// Only records a modification if bytes really changed (keeps raw copy otherwise).
+    pub fn write_if_changed(&mut self, name: &str, data: Vec<u8>) -> Result<bool, String> {
+        if self.has(name) && self.read(name)? == data {
+            return Ok(false);
+        }
+        self.write(name, data);
+        Ok(true)
+    }
+
+    /// Drop a part from the package (relationships and content types are the caller's job).
+    pub fn remove(&mut self, name: &str) {
+        self.modified.remove(name);
+        self.cache.remove(name);
+        if let Some(i) = self.added_order.iter().position(|n| n == name) {
+            self.added_order.remove(i);
+        } else if self.order.iter().any(|n| n == name) && !self.removed.iter().any(|n| n == name) {
+            self.removed.push(name.to_string());
+        }
+    }
+
+    pub fn modified_parts(&self) -> Vec<String> {
+        self.modified.keys().cloned().collect()
+    }
+
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let mut src =
+            ZipArchive::new(Cursor::new(self.original.as_slice())).map_err(|e| e.to_string())?;
+        let mut w = ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        for i in 0..src.len() {
+            let raw = src.by_index_raw(i).map_err(|e| e.to_string())?;
+            let name = raw.name().map_err(|e| e.to_string())?.to_string();
+            if self.removed.contains(&name) {
+                continue;
+            }
+            if let Some(data) = self.modified.get(&name) {
+                // An entry keeps its stamp: the write time would make the same content differ
+                // between two writes (an undo must give back the same bytes).
+                let entry_opts = match raw.last_modified() {
+                    Some(t) => opts.last_modified_time(t),
+                    None => opts,
+                };
+                drop(raw);
+                w.start_file(name.as_str(), entry_opts)
+                    .map_err(|e| e.to_string())?;
+                w.write_all(data).map_err(|e| e.to_string())?;
+            } else {
+                w.raw_copy_file(raw).map_err(|e| e.to_string())?;
+            }
+        }
+        for name in &self.added_order {
+            w.start_file(name.as_str(), opts)
+                .map_err(|e| e.to_string())?;
+            w.write_all(&self.modified[name])
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(w.finish().map_err(|e| e.to_string())?.into_inner())
+    }
+}
+
+/// Read every part of a package into memory (used by the verifier).
+pub fn read_all(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    let mut out = BTreeMap::new();
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
+        if f.is_dir() {
+            continue;
+        }
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        out.insert(f.name().map_err(|e| e.to_string())?.to_string(), buf);
+    }
+    Ok(out)
+}
+
+/// Relationship targets resolved relative to the source part.
+pub fn resolve_target(source_part: &str, target: &str) -> String {
+    if let Some(t) = target.strip_prefix('/') {
+        return t.to_string();
+    }
+    let base: Vec<&str> = source_part.split('/').collect();
+    let mut parts: Vec<&str> = base[..base.len().saturating_sub(1)].to_vec();
+    for seg in target.split('/') {
+        match seg {
+            ".." => {
+                parts.pop();
+            }
+            "." | "" => {}
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+pub fn rels_path(part: &str) -> String {
+    match part.rsplit_once('/') {
+        Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
+        None => format!("_rels/{part}.rels"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn zip_of(parts: &[(&str, &str)]) -> Vec<u8> {
+        let mut w = ZipWriter::new(Cursor::new(Vec::new()));
+        let o = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .last_modified_time(zip::DateTime::from_date_and_time(2020, 1, 2, 4, 6, 8).unwrap());
+        for (n, d) in parts {
+            w.start_file(*n, o).unwrap();
+            w.write_all(d.as_bytes()).unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn rewriting_a_part_back_gives_the_same_bytes() {
+        let orig = zip_of(&[("a.xml", "<a/>"), ("b.xml", "<b/>")]);
+        let mut p = Package::open(orig.clone()).unwrap();
+        p.write("a.xml", b"<a>changed</a>".to_vec());
+        let edited = p.save().unwrap();
+        let mut q = Package::open(edited).unwrap();
+        q.write("a.xml", b"<a/>".to_vec());
+        assert_eq!(q.save().unwrap(), orig);
+    }
+}

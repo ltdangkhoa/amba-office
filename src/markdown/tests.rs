@@ -1,0 +1,325 @@
+use std::sync::Arc;
+use std::time::Instant;
+
+use lopdf::Document;
+
+use super::*;
+use crate::display::{DisplayList, Item};
+
+/// All glyph run texts of a page, in drawing order.
+fn page_text(list: &DisplayList) -> String {
+    list.items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Glyphs(g) => Some(g.text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every element the converter handles, Vietnamese text included.
+pub(crate) const SAMPLE: &str = r#"---
+title: front matter is skipped
+---
+# Báo cáo tài chính quý 3
+
+Doanh thu thuần **tăng mười hai phần trăm** so với *cùng kỳ*, ~~không giảm~~, xem `bao_cao.xlsx`.
+Dòng mềm nối tiếp.  
+Dòng sau ngắt cứng.
+
+## Mục tiêu
+
+### Cấp ba
+
+#### Cấp bốn
+
+##### Cấp năm
+
+###### Cấp sáu
+
+> Trích dẫn của kiểm toán viên.
+>
+> > Trích dẫn lồng nhau.
+
+- Mục một
+- Mục hai
+  - Mục con
+    1. Bước lồng
+
+3. Bước ba
+4. Bước bốn
+
+- [x] Việc đã xong
+- [ ] Việc còn lại
+
+---
+
+```rust
+fn main() {
+    println!("giữ nguyên dòng mã");
+}
+```
+
+| Quý | Doanh thu | Ghi chú |
+|:---|---:|:---:|
+| Q1 | 120 | ổn định |
+| Q2 | 135 | tăng |
+
+Liên kết tới [trang chủ](https://example.com) và <https://example.org>.
+
+![Biểu đồ doanh thu](images/missing.png)
+
+![Ảnh từ xa](https://example.com/x.png)
+
+<div>Khối <b>HTML</b></div>
+"#;
+
+fn load(bytes: &[u8]) -> Document {
+    Document::load_mem(bytes).expect("the PDF parses")
+}
+
+fn all_text(doc: &Document) -> String {
+    let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
+    doc.extract_text(&pages).unwrap()
+}
+
+fn squash(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+fn vi() -> MarkdownOptions {
+    MarkdownOptions::default()
+        .with_title("Báo cáo quý 3")
+        .with_locale(Locale::ViVn)
+}
+
+fn document_xml(docx: &[u8]) -> String {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(docx)).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
+        .unwrap();
+    xml
+}
+
+#[test]
+fn every_element_reaches_the_pages() {
+    let fonts = FontLibrary::bundled();
+    let doc = markdown_pages(SAMPLE, &fonts, &vi()).unwrap();
+    let n = doc.pages.len();
+    assert!((1..=3).contains(&n), "{n} pages");
+    for p in &doc.pages {
+        assert!((p.list.width - 595.3).abs() < 0.1 && (p.list.height - 841.9).abs() < 0.1);
+    }
+    let text: String = doc.pages.iter().map(|p| page_text(&p.list)).collect();
+    for needle in [
+        "Báo cáo tài chính quý 3",
+        "tăng mười hai phần trăm",
+        "Dòng mềm nối tiếp.",
+        "Cấp sáu",
+        "Trích dẫn lồng nhau.",
+        "Mục con",
+        "Bước lồng",
+        "Việc đã xong",
+        "println!(\"giữ nguyên dòng mã\");",
+        "trang chủ",
+        "[Hình: Biểu đồ doanh thu]",
+        "[Hình: Ảnh từ xa]",
+        "Khối HTML",
+        "\u{25A0} Việc đã xong",
+        "\u{25A1} Việc còn lại",
+    ] {
+        assert!(text.contains(needle), "{needle:?} not in {text:?}");
+    }
+    assert!(!text.contains("front matter"), "{text}");
+    assert!(text.contains(&format!("Trang 1/{n}")), "{text}");
+
+    let titles: Vec<(u32, &str)> = doc
+        .headings
+        .iter()
+        .map(|h| (h.level, h.text.as_str()))
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            (1, "Báo cáo tài chính quý 3"),
+            (2, "Mục tiêu"),
+            (3, "Cấp ba"),
+            (4, "Cấp bốn"),
+            (5, "Cấp năm"),
+            (6, "Cấp sáu")
+        ]
+    );
+    // List labels: bullets by level, a nested ordered list in roman numerals, and an
+    // ordered list that keeps its start number.
+    for label in [
+        "\u{2022}Mục một",
+        "\u{25E6}Mục con",
+        "i.Bước lồng",
+        "3.Bước ba",
+        "4.Bước bốn",
+    ] {
+        assert!(text.contains(label), "{label:?} not in {text:?}");
+    }
+}
+
+#[test]
+fn the_pdf_parses_with_extractable_vietnamese_and_the_footer() {
+    let fonts = FontLibrary::bundled();
+    let bytes = markdown_pdf(SAMPLE, &fonts, &vi()).unwrap();
+    let doc = load(&bytes);
+    let n = doc.get_pages().len();
+    assert!(n >= 1);
+    let text = squash(&all_text(&doc));
+    for needle in [
+        "Báocáotàichínhquý3",
+        "Doanhthuthuần",
+        "giữnguyêndòngmã",
+        "[Hình:Biểuđồdoanhthu]",
+        &format!("Trang1/{n}"),
+    ] {
+        assert!(text.contains(needle), "{needle:?} not in {text:?}");
+    }
+    // Table cells in reading order: header, then each row left to right.
+    let order = [
+        "Quý",
+        "Doanhthu",
+        "Ghichú",
+        "Q1",
+        "120",
+        "ổnđịnh",
+        "Q2",
+        "135",
+        "tăng",
+    ];
+    let mut at = 0;
+    for cell in order {
+        let found = text[at..]
+            .find(cell)
+            .unwrap_or_else(|| panic!("{cell:?} after {at} in {text:?}"));
+        at += found + cell.len();
+    }
+    // Metadata.
+    let info = doc
+        .trailer
+        .get(b"Info")
+        .and_then(|o| o.as_reference())
+        .unwrap();
+    let info = doc.get_dictionary(info).unwrap();
+    assert!(info.get(b"Title").is_ok());
+}
+
+#[test]
+fn english_footer_and_docx_package() {
+    let opts = MarkdownOptions::default().with_title("Report");
+    let docx = markdown_docx("# Report\n\nText.\n\n[link](https://example.com)\n", &opts).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&docx[..])).unwrap();
+    for part in [
+        "[Content_Types].xml",
+        "word/document.xml",
+        "word/styles.xml",
+        "word/numbering.xml",
+        "word/footer1.xml",
+        "word/_rels/document.xml.rels",
+        "docProps/core.xml",
+    ] {
+        assert!(zip.by_name(part).is_ok(), "{part}");
+    }
+    let mut rels = String::new();
+    std::io::Read::read_to_string(
+        &mut zip.by_name("word/_rels/document.xml.rels").unwrap(),
+        &mut rels,
+    )
+    .unwrap();
+    assert!(rels.contains("https://example.com") && rels.contains("TargetMode=\"External\""));
+    let doc = markdown_pages("# Report\n\nText.\n", &FontLibrary::bundled(), &opts).unwrap();
+    let text = page_text(&doc.pages[0].list);
+    assert!(text.contains("Page 1 of 1"), "{text}");
+}
+
+#[test]
+fn plain_text_keeps_every_line() {
+    let src = "# not a heading\n    indented line\n\tтab\n\nsecond paragraph\n";
+    let opts = MarkdownOptions::default().with_plain_text(true);
+    let xml = document_xml(&markdown_docx(src, &opts).unwrap());
+    assert!(!xml.contains("Heading1"));
+    assert!(xml.contains("# not a heading"));
+    assert!(xml.contains(">    indented line<"));
+    assert!(xml.contains(">    тab<"));
+    let doc = markdown_pages(src, &FontLibrary::bundled(), &opts).unwrap();
+    let text = page_text(&doc.pages[0].list);
+    assert!(
+        text.contains("# not a heading") && text.contains("second paragraph"),
+        "{text}"
+    );
+}
+
+/// A 40×20 PNG, for the picture path.
+fn tiny_png() -> Vec<u8> {
+    let mut pix = tiny_skia::Pixmap::new(40, 20).unwrap();
+    pix.fill(tiny_skia::Color::from_rgba8(200, 30, 30, 255));
+    pix.encode_png().unwrap()
+}
+
+#[test]
+fn local_pictures_come_from_the_loader_and_remote_ones_never_ask() {
+    let png = tiny_png();
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    let loader: ImageLoader = Arc::new(move |url: &str| {
+        seen.lock().unwrap().push(url.to_string());
+        (url == "images/chart.png").then(|| png.clone())
+    });
+    let opts = MarkdownOptions::default().with_images(loader);
+    let src =
+        "![chart](images/chart.png)\n\n![far](https://example.com/a.png)\n\n![gone](nope.png)\n";
+    let docx = markdown_docx(src, &opts).unwrap();
+    let xml = document_xml(&docx);
+    assert_eq!(xml.matches("<w:drawing>").count(), 1, "{xml}");
+    assert!(xml.contains("[Image: far]") && xml.contains("[Image: gone]"));
+    assert_eq!(*asked.lock().unwrap(), ["images/chart.png", "nope.png"]);
+    let bytes = markdown_pdf(src, &FontLibrary::bundled(), &opts).unwrap();
+    let doc = load(&bytes);
+    let images = doc
+        .objects
+        .values()
+        .filter(|o| {
+            o.as_stream()
+                .ok()
+                .and_then(|st| st.dict.get(b"Subtype").ok())
+                .and_then(|n| n.as_name().ok())
+                == Some(b"Image".as_slice())
+        })
+        .count();
+    assert!(images >= 1, "the picture is drawn");
+}
+
+#[test]
+fn long_code_lines_wrap_without_losing_text() {
+    let long = "x".repeat(400);
+    let src = format!("```\n{long}\n  indented\n```\n");
+    let doc = markdown_pages(&src, &FontLibrary::bundled(), &MarkdownOptions::default()).unwrap();
+    let text = page_text(&doc.pages[0].list);
+    assert_eq!(text.matches('x').count(), 400, "every character is drawn");
+    assert!(text.contains("indented"));
+}
+
+#[test]
+fn a_two_hundred_page_document_renders_quickly() {
+    let mut src = String::new();
+    let mut i = 0;
+    while src.len() < 250_000 {
+        i += 1;
+        src.push_str(&format!(
+            "## Mục {i}\n\nĐoạn văn số {i}: doanh thu thuần tăng trưởng ổn định qua các quý, chi phí được kiểm soát chặt chẽ và lợi nhuận đạt kế hoạch đề ra cho năm tài chính.\n\n- Ý một của mục {i}\n- Ý hai của mục {i}\n\n| A | B |\n|---|---|\n| {i} | giá trị |\n\n"
+        ));
+    }
+    let fonts = FontLibrary::bundled();
+    let started = Instant::now();
+    let bytes = markdown_pdf(&src, &fonts, &vi()).unwrap();
+    let took = started.elapsed();
+    let pages = load(&bytes).get_pages().len();
+    eprintln!("{pages} pages in {took:?}");
+    assert!(pages >= 200, "{pages} pages");
+    // TASK-866 budget: about 3 s for 200 pages in the test profile (amba-office at opt-level 2).
+    assert!(took.as_secs_f32() < 3.0, "{pages} pages took {took:?}");
+}

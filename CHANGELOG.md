@@ -1,0 +1,291 @@
+# Changelog
+
+All notable changes to `amba-office` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
+project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a
+minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
+
+## [Unreleased]
+
+Everything below exists in the source tree but has not been released; the public API is not
+stable yet.
+
+### Changed
+
+- amba-office: patched zip, quick-xml, calamine and lopdf; cargo deny passes without vulnerability exceptions. `zip` 9.9, `quick-xml` 0.42, `calamine` 0.39, `lopdf` 0.47 (and `rust_xlsxwriter` 0.105, which needs zip 9). MSRV 1.89, set by zip and calamine.
+- amba-office builds and tests on its own, outside the AMBA repository (OSS-1): the OOXML verifier is a module (`verifier`, formerly the sibling crate `office-verify`), Noto Sans, Fira Mono and the neutral doc/deck templates ship in the crate, seven synthetic test files live in `tests/corpus`, and tests on third-party templates skip themselves when the AMBA corpus is absent. `zip` is built with `deflate` only (no zstd, bzip2, lzma or AES). `#![forbid(unsafe_code)]`. Stability labels in the README: stable, preview, experimental.
+- `cfb` (BIN1): compound files ([MS-CFB]), the container of .xls, .doc and .ppt. `Compound::open` (lenient reader: sibling links in any order, v3 and v4 sectors, DIFAT, mini stream, bounded by `Limits`; cycles, chains and sizes outside the file are `CfbError`, never panics), `Writer` (v3, valid red-black directory in name order, `copy_of` keeps streams, CLSIDs, state bits and times), `validate` (strict structural report), `propset` (SummaryInformation: title, subject, author, keywords, comments, last author; codepages 1200, 65001, 1252). `xls::convert` now reads through it; the `cfb` crate is only a test reference.
+- `display::pdf` (TASK-868): JPEG images are drawn: one- and three-component JPEGs are embedded unchanged (`DCTDecode`), CMYK ones decoded to RGB (before, every non-PNG image was skipped, so JPEG pictures of slides and sheets were missing from their PDFs); the raster decodes JPEG too. `docx_layout` keeps JPEG pictures as JPEG (scaled and re-encoded as JPEG only above 200 dpi at the size shown) instead of converting them to PNG. `PdfOptions::producer` defaults to `"AMBA Office"`.
+
+### Added
+
+- `doc` (BIN4): Word 97–2003 documents read into a docx package. `doc::convert` reads the FIB (Word 97 and later), the piece table (fast-saved and 8-bit pieces too), character and paragraph properties (fonts, sizes, bold, italic, underline, colours, highlight, spacing, indents, alignment, tabs, keep and widow control), styles with inheritance, sections (page size, margins, orientation, columns), tables (cell widths, merges, borders, shading) and lists (`numbering.xml`). Field results show as text; headers, notes, comments, pictures and tracked changes are listed in `Report::left`. Encrypted and Word 6/95 files are refused with stable codes; limits on pieces, sprms and nesting. Fuzz target `doc_read`.
+- `xlsx::read` (TASK-901): typed cell values for programs that used calamine. `Workbook` (open, sheet names, 1904 flag) → `Sheet` (dimensions, merges, `cells()`, `cell()`, `display_text`) → `Cell { value, formula, source }` with `Value::{Empty, Number, Text, Bool, Error, DateTime(ExcelDateTime)}`; numbers in date or time formats are `DateTime`. Formulas without a cached result read `Empty` with `Source::Uncached`, or AMBA's evaluated value with `Formulas::Evaluated`. Cached reads parse one sheet at a time without caching it. Example `xlsx_diff` compares it with calamine cell by cell.
+- `activity` (TASK-877): where an op batch lands, for following an agent's edits. `intent_xlsx`, `intent_docx`, `intent_pptx` (pure: sheet + A1 ranges, docx block spans, slides + shapes, with batch-internal shifts and renames), `resolve_docx` (heading/anchor/table/body → block span from the bytes), `applied_xlsx`, `applied_docx`, `applied_pptx` (from the gate scopes; `pptx_slide_ids` for the slide order), `whole_file`. Serde `Target` / `TargetSet` in camelCase with a closed `SummaryKey` list; sets merge, dedupe and cap at 20 targets.
+- `display` (TASK-868): navigation on display lists: `DisplayList::links` (`Link { rect, target: LinkTarget::Uri | Anchor }`), `anchors` (named places) and `outline` (`OutlineEntry { level, title, y }`), with `DisplayListBuilder::link` (merges a continued rectangle), `anchor` and `outline`; not carried by the `AMBD` codec. `display::pdf` writes them as `/Link` annotations (`/URI` for `http:`, `https:`, `mailto:` only, percent-encoded to ASCII; `/Dest` to the anchor's page and top; unknown anchors and other schemes dropped) and as the document outline nested by level (`/PageMode /UseOutlines`); `PdfOptions::outline` / `with_outline_entry` add entries by page. Producers: `docx_layout` (hyperlinks from `w:hyperlink` `r:id`/`w:anchor` and `HYPERLINK` fields, bookmarks, headings as outline), `markdown` (external and `#slug` links, heading bookmarks with the app preview's slugs), `xlsx::print` (one entry per printed sheet; `PrintOptions::creation_date`), `pptx_layout::pdf` (one entry per slide: title or "Slide N"). `MarkdownOptions::with_creation_date`.
+- `markdown` (TASK-866): Markdown (CommonMark + GFM tables, task lists, strikethrough) and plain text as a `.docx` package (`markdown_docx`), laid out pages (`markdown_pages`) and a PDF (`markdown_pdf`) through `docx_layout` and `display::pdf`: A4, 20 mm margins, Noto Sans body, Fira Mono code, Heading 1–6, nested lists, shaded code blocks, bordered tables with a repeated header row, pictures from a caller-supplied `ImageLoader` (placeholder otherwise), a `Page N of M` / `Trang N/M` footer. New dependency: `pulldown-cmark` 0.13 without default features.
+- `pptx`: `Deck::keep_empty_placeholders` keeps the empty placeholders of slides the batch
+  created (a person's "New Slide", TASK-860); by default they are still dropped at save.
+- `docx`: layout ops for `document_edit` (TASK-849). `set_page` sets a section's page size
+  (`A4`, `A5`, `Letter`, `Legal` or `{w_mm, h_mm}`), orientation and margins (only the
+  given keys) and reports the resulting page in mm; `format_paragraphs` (alignment, spacing,
+  line spacing, indents, keep/page-break flags) and `format_runs` (size with `szCs`, font,
+  bold, italic, underline, colour; paragraph marks too, field codes untouched) take a
+  `Target` (`block`, `blocks`, `heading` with its section, `body`); `insert_page_break`
+  inserts a page-break paragraph before a block. Tracked: `w:sectPrChange`,
+  `w:pPrChange`, `w:rPrChange`. `DocScope::page_setup` lets the gate accept new `w:pgSz` /
+  `w:pgMar` of declared sections only.
+
+- `chart`: native chart rendering. `parse` / `parse_xml` read a `c:chartSpace` into a
+  `Chart` from its cached values (`c:numCache`, `c:strCache`, `c:numLit`, `c:strLit`; a
+  `DataSource` may supply stored cells for parts without a cache), resolving colours and fonts
+  with a `ChartTheme` (`OfficeTheme` built in). Bar and column (clustered, stacked, 100 %,
+  gap and overlap), line (markers, smoothing, stacked), area, pie and doughnut, combinations
+  on a secondary value axis; 3D bar, line, area and pie as 2D. Axes with Excel's automatic
+  scale (`nice_scale`), fixed min/max/unit, reversed order, deleted axes, crossing, tick label
+  position, number formats through `numfmt`, major gridlines and titles; chart title (also the
+  automatic one), legend, data labels, manual plot layout. `draw` / `render` produce a
+  display list; other types return `ChartError::Unsupported`.
+- `xlsx::view::ViewWorkbook::sheet_charts`: the charts anchored on a worksheet with their
+  anchors in grid pixels, drawn with the workbook theme (`WorkbookTheme`).
+- `pptx_layout`: slides drawn as display lists (`layout_pptx` → `SlideDeck` with one
+  `DisplayList`, title, notes and positioned text lines per slide). Placeholder inheritance
+  across master, layout and slide; theme colours, colour transforms and fonts; backgrounds;
+  preset and custom geometry; fills, outlines and arrowheads; groups, rotation and flips;
+  pictures with crop; text with bullets, numbering and autofit; tables with table styles.
+  Charts are drawn natively by `chart` when their type is supported; other charts and
+  graphic frames draw their stored picture (`mc:AlternateContent`,
+  `p:oleObj/p:pic`), else a stand-in at their frame (also in groups and placeholders): a light
+  box with a chart glyph, "Chart: <title>" (`c:title` rich text or cached cell text, else the
+  frame's name) and "Open in PowerPoint to view", in `SlideOptions::locale` (en, vi, ja, ko).
+
+### Changed
+
+- `text::FontLibrary`: the metric aliases (`DEFAULT_ALIASES`: Calibri → Carlito, Cambria →
+  Caladea, Arial/Helvetica → Liberation Sans, Times New Roman/Times → Liberation Serif,
+  Courier New/Courier → Liberation Mono) now win even when the original family is loaded
+  (for example from `load_system_fonts`), so those families lay out the same on every machine;
+  `set_alias` turns one into an ordinary alias, `set_metric_alias` adds one. New class aliases
+  (`CLASS_ALIASES`, then `class_substitute` by name) send missing serif, sans-serif and
+  monospace families (Georgia, .VnTime, Tahoma, Segoe UI, Consolas, …) to Liberation Serif,
+  Sans or Mono instead of Noto Sans. Bundled faces win over system faces of the same family,
+  and system faces are no longer per-character fallback (which could read every font file on
+  the machine for one missing character).
+- `text::ParagraphProps` gains `justify_shrink` (serde default 0): a justified line may shrink
+  its spaces by that fraction to hold one more word. A line's height now comes from its runs'
+  own fonts, not from a per-character fallback face (a Vietnamese letter that Caladea lacks no
+  longer makes a Cambria line taller).
+- `docx_layout` (TASK-820, page fidelity against ONLYOFFICE and Word's own page breaks): the
+  space between two paragraphs is the larger of the first one's space after and the second
+  one's space before (was their sum); in Word 2013+ documents (`compatibilityMode` ≥ 15)
+  justified lines shrink their spaces by up to 20 %; a table row grows by the width of the
+  border line above it (and the last row by its bottom line); rows whose paragraphs are all
+  keep-with-next stay on one page with the next row and with a keep-with-next paragraph
+  before the table; a page break followed only by its paragraph mark keeps the mark on the old
+  page and the next paragraph starts the new page without its space before; an empty
+  paragraph that only carries a section break takes no list number; the columns of a
+  continuous section start level, below the space after the paragraph above the break.
+  `docx_lines` example: `--y` prints each line's baseline.
+
+### Fixed
+
+- `chart` (TASK-808): axis ids are signed (`PlotGroup::axes`, `Axis::id`, `Axis::cross_axis`
+  are `i64`). python-pptx writes negative ids (`-2068027336`), which were dropped, so every
+  bar, line and area chart it made had no axes and was refused. A reference whose cache has no
+  point counts as uncached; `needs_source` tells whether a part needs a `DataSource`, and
+  `DataSource::preferred` lets the workbook a chart lives in win over a possibly stale cache.
+  Slides read the chart's embedded workbook (`c:externalData`) for uncached series. Line and
+  area category axes keep room for the first and last centred labels.
+- `xlsx` `add_chart` writes `c:numCache` / `c:strCache` filled from the stored cells (text
+  categories become a `c:strRef`); `pptx` caches created by `set_chart_data` always carry a
+  `c:formatCode`. Example `slide_charts` reports how each chart of a deck is drawn.
+- `docx_layout`: a continuous section after a page that carries footnotes starts on a new page
+  (as ONLYOFFICE), and the ending section's columns are not balanced then.
+
+### Added
+
+- `xlsx::tile_text::encode_text_tile` (with `TextCell`, `TextGridSize`): tile v1 bytes for a
+  plain text grid such as a CSV file, one default style and text cells carrying their General
+  alignment, so a viewer shows delimited text with the worksheet tile decoder.
+
+- **Documentation bar (D2)**: the crate builds with `#![deny(missing_docs)]` and
+  `cargo doc --no-deps` is clean with `-D warnings`. Every public item outside `docx` and `layout`
+  has rustdoc for outside readers (units, 0- vs 1-based rows and columns, JSON field names of
+  ops, what an absent field means); `evaluator` has a module doc with a doc test. `docx` and
+  `layout` are still exempt (`#[allow(missing_docs)]`) until their page layout work lands.
+- **Examples** `read_workbook`, `edit_with_gate`, `render_tile` and `number_format_vi`, next to
+  `text_layout` (text into a PNG); all use workbooks generated in code.
+- The README feature matrix links each row to the tests (and example) that cover it.
+- **CI for the standalone repository** (`.github/workflows/ci.yml`): rustfmt; Clippy with
+  `-D warnings` for default, no-default and all features; tests on Linux, macOS and Windows
+  with and without default features; rustdoc with `-D warnings` (allowed to fail until the
+  documentation bar is met); an MSRV build; `cargo-deny` licences, advisories, bans and
+  sources (`deny.toml`); `cargo-semver-checks` from 0.1; weekly and manual fuzzing.
+- **MSRV 1.88** declared as `rust-version`; the reasons and the policy are in
+  [docs/POLICY.md](docs/POLICY.md).
+- **Fuzz targets** (`fuzz/`, cargo-fuzz): `package` (zip reader, OPC part store, xlsx, docx,
+  pptx and the xlsx view reader), `xml_parts` (one XML part of a valid package replaced by
+  the input) and `numfmt` (format codes and values), with a generated seed corpus.
+  `tests/fuzz_seeds.rs` runs every harness over the seeds on stable.
+- **Word page layout** (`docx_layout`): `layout_docx(bytes, &FontLibrary, &LayoutOptions)`
+  (and `layout_document` for a `docx::Document` with unsaved edits) lays a `.docx` out into
+  a `PagedDocument`: one `DisplayList` per page (page size in points), the place of every
+  body paragraph (`ParagraphFragment`: page, box, character range; also hit regions as
+  `Location::TextSpan`), the document map (`Heading`: level, list label, text, page, y) and
+  the paragraph texts; `to_pdf` writes all pages. Covers style inheritance (document
+  defaults, table, paragraph and character styles, theme fonts and colours), runs, spacing,
+  line spacing, indents, alignment, tabs with leaders, paragraph shading and borders,
+  multi-level and legal-style numbering with start overrides and bullets, sections (size,
+  orientation, margins, section starts, page number restarts and formats), page breaks,
+  keep with next, keep lines together, widow and orphan control, headers and footers
+  (default, first, even) with `PAGE`/`NUMPAGES`/`SECTIONPAGES`, tables (grid, fixed and
+  scaled widths, `gridSpan`, `vMerge`, borders, shading, table style header row and banding,
+  repeated header rows, rows broken across pages) and inline pictures (W1a; W1b below).
+  Deterministic; bounded by `LayoutOptions::max_pages`. `examples/docx_pages.rs` writes a
+  PDF and PNGs of any `.docx`.
+- **Word page layout, W1b** (`docx_layout`, no public API change): text columns (`w:cols`
+  equal or explicit widths, space, separator line, column breaks, balanced columns before a
+  continuous section, continuous sections as new column regions); footnotes at the page
+  bottom below Word's separator, continued on the next page below the continuation
+  separator, and endnotes at the document or section end, numbered by `footnotePr` /
+  `endnotePr` (format, start, restart; `chicago` symbols); floating pictures and text boxes
+  (`wp:anchor`, also in `mc:AlternateContent`) positioned relative to the page, margin,
+  column or paragraph, with square and top-and-bottom wrapping, and drawn in front of or
+  behind the text without wrapping; nested tables laid out at their cell's width; inline
+  pictures on the baseline inside the line; `PAGE`, `NUMPAGES` and `SECTIONPAGES` in the
+  body show real values. JPEG pictures are decoded (new dependency `image`, `jpeg` feature
+  only) and stored as PNG at most 200 dpi at their shown size, so raster and PDF output draw
+  them. A line feed inside `w:t` shows as a space. New example `docx_lines` prints each
+  page's text lines as JSON.
+- **Bundled metric-compatible fonts** (feature `bundled-fonts`, default on): Carlito
+  (Calibri) and Caladea (Cambria), four faces each, unmodified, with their licences and a
+  README in `fonts/` (`fonts::CARLITO_*_TTF`, `fonts::CALADEA_*_TTF`,
+  `fonts::METRIC_COMPATIBLE_TTFS`). `text::FontLibrary::bundled` loads them after Noto Sans and
+  Fira Mono (faces 2–9), so Calibri and Cambria resolve to real faces with real bold and
+  italic instead of Noto Sans with synthetic styles.
+- **Liberation Sans, Serif and Mono** (TASK-772, feature `bundled-fonts`): the metric twins
+  of Arial, Times New Roman and Courier New, four faces each, unmodified, from the official
+  2.1.5 release, with their licence (`fonts/Liberation-OFL.txt`, Reserved Font Names
+  "Liberation", "Arimo", "Tinos", "Cousine") (`fonts::LIBERATION_*_TTF`). They are appended to
+  `fonts::METRIC_COMPATIBLE_TTFS`, so `text::FontLibrary::bundled` loads them as faces 10–21
+  and the existing face ids do not move. Arial and Helvetica, Times New Roman and Times, and
+  Courier New and Courier now resolve to them with real bold and italic instead of Noto Sans;
+  a loaded face of the requested family still wins. All three cover every precomposed
+  Vietnamese letter. Wrapped text in these families is measured with them when sizing xlsx
+  rows. Calibration against ONLYOFFICE with the Office fonts: identical line breaks 100 % for
+  all three, mean line-width error 0.05 pt (Arial), 0.08 pt (Times New Roman), 0.02 pt
+  (Courier New). Row heights for them still come from Excel's Calibri table (see
+  `xlsx::view` autosize docs).
+- **`text::RunStyle::kerning`** (default `false`): pair kerning is off unless asked for, as in
+  Word. Calibration against ONLYOFFICE: identical line breaks 88.9 % → 94.4 % of paragraphs,
+  mean line-width error 0.67 → 0.15 pt.
+- **`xlsx::view::line_height_pt_for(family, size)`**: row heights from the font metrics for
+  Calibri and Cambria up to 22 pt.
+- **Example `text_calibration`**: docx paragraphs and our lines for `pnpm run fidelity:text`.
+- **PDF output** (`display::pdf`): `render_pdf(pages, fonts, &PdfOptions)` writes one page
+  per `DisplayList` (page size from the list) with every item kind: rectangles and paths
+  (quadratics raised to cubics), strokes with width, cap, join, miter limit and dash, rect
+  and path clips and transforms as balanced `q`/`Q`, opacity groups as transparency-group
+  form XObjects with an `ExtGState` alpha, PNG images (once per document, alpha soft mask,
+  crop). Glyph runs are real text: Type 0 / `CIDFontType2` fonts with TrueType subsets
+  (`allsorts`; the variable Noto Sans instanced at `wght`), exact glyph positions, a
+  ToUnicode map aligned from the run's text (one CID per glyph and text; separate mark
+  glyphs folded into their base letter), `/ActualText` where the map cannot reproduce a run,
+  and the raster's synthetic bold and italic. `PdfOptions` sets title, producer, creator,
+  language and an optional creation date; output is deterministic. Invalid lists are refused.
+  `examples/display_pdf.rs`. New dependencies (already in the host's tree): `lopdf` 0.34
+  (MIT) and `allsorts-azul` 0.17 (Apache-2.0).
+- **Locations** (`location`): `Location::{Cells, Page, TextSpan, Slide}`, a host-agnostic
+  place in a document (sheet + A1 range, page, paragraph character span, slide + optional
+  shape id), with serde (`kind` tag, camelCase) and `cells` / `cell` / `cell_range` helpers.
+- **Grid hit testing** (`xlsx::view`): `SheetLayout::grid` → `SheetGrid` (CSS pixels as a
+  canvas grid draws them: sizes, hidden rows and columns, padding, headers, frozen panes,
+  merges), `SheetGrid::hit` / `SheetLayout::hit` → `SheetHit::{Cell, RowHeader, ColHeader,
+  Corner}`, `SheetLayout::cell_at`, plus `row_height_px` (columns use `col_width_px` and the
+  layout's `default_col_width_px`). A shared case
+  table (`tests/fixtures/sheet_hit_cases.json`) keeps it identical to the host's TS geometry.
+- **Display list hit regions** (`display`): `HitRegion`, `DisplayListBuilder::region(rect,
+  location)` and `DisplayList::hit(x, y)` (topmost region). `AMBD` version 2 adds a regions
+  section; lists without regions still encode as version 1 byte for byte, and `decode` reads
+  both (`tests/fixtures/display_v2.bin`). `codec::VERSION` is now 2 (newest readable);
+  `codec::VERSION_1` is the version written without regions.
+- **Crate extraction.** The office engine became a library crate with no dependency on any
+  application framework: the OPC part store, the in-place edit engines for xlsx, docx and pptx,
+  their verification gates, layout estimates, the formula evaluator, A1 references and the
+  typed op tables.
+- **xlsx view reader** (`xlsx::view`): `ViewWorkbook::open` / `from_bytes`, lazily parsed
+  sheets through a streaming `quick-xml` pass into a sparse cell store, cached formula results,
+  shared formulas expanded per cell on characters (safe for non-ASCII text), style index per
+  cell, merges, column widths, row heights, hidden rows and columns, frozen panes, gridlines,
+  dimension / used / value ranges, the 1904 date system, inline, `str`, `e`, `b` and `d` cell
+  types, `_xHHHH_` escapes. `ViewSheet::tile` returns a window of cells and layout.
+- **Colours** (`color`): `Rgba`, theme colours with tint, the indexed palette with
+  `<indexedColors>` overrides.
+- **Number formats** (`numfmt`): `NumFormat::parse` / `format`, `builtin_code`, locales
+  `en-US` and `vi-VN`. General, up to four sections, conditions, colours, literals, `_x` and
+  `*x`, `0 # ?` placeholders, thousands and scaling commas, percent, scientific and engineering
+  notation, fractions, dates and times including elapsed time and sub-seconds, 1900 and 1904
+  date systems, locale and currency tags such as `[$-42A]` and `[$₫-42A]`.
+- **Resolved styles** (`xlsx::style_table`): `StyleTable` resolves every `cellXfs` entry into
+  a `CellStyle` (font, fill, border, alignment, number format) with colours as RGBA,
+  differential formats (`dxfs`), and `format_cell`.
+- **Conditional formats** (`xlsx::cond_format`): `cellIs` rules with every operator and simple
+  `expression` rules are evaluated; colour scales, data bars, icon sets and `x14` rules are
+  parsed and marked unsupported. `matching_dxfs` honours priority and `stopIfTrue`.
+- **Cell painting** (`xlsx::paint`): `paint_cell` returns the display text and the effective
+  style of a cell with conditional formats applied. `ViewWorkbook::style_table` caches a table
+  per locale.
+- **Binary tiles** (`xlsx::tile_codec`): tile format version 1 (little-endian header, string
+  table, resolved style table, cells, merges, sizes), `encode_tile` and `decode_tile`, with a
+  golden file under `tests/fixtures/`.
+- **Text layout engine** (`text`): `FontLibrary` with bundled Noto Sans and Fira Mono, an
+  Office alias table and per-character fallback; shaping with `rustybuzz`; UAX #14 line
+  breaking; tabs with leaders, alignment and justification, line spacing, super/subscript,
+  underline, strike-through and highlight; glyph spans for canvas and raster; hit testing and
+  carets; a PNG renderer for checks.
+- **Display lists** (`display`): `DisplayList` (filled and stroked rectangles and paths, glyph
+  runs with their source text, images with crop, clip / transform / opacity-group stack, font
+  and image resource tables), `DisplayListBuilder` with resource deduplication and
+  `paragraph` / `paragraphs` to emit text engine output, `render_png` / `render_pixmap` /
+  `paint` with `tiny-skia`, and the binary format `AMBD` version 1 (`encode` / `decode`,
+  specified in `display::codec`, golden file under `tests/fixtures/`). Example
+  `examples/display_list.rs`. `text::render_png` draws through a display list.
+- Project files: README, dual MIT / Apache-2.0 licence, contributing guide (DCO), code of
+  conduct, security policy, architecture overview, versioning and MSRV policy, issue and pull
+  request templates.
+
+### Changed
+
+- Text runs are shaped without the font's `kern` feature by default (see `RunStyle::kerning`);
+  line widths change slightly (the Noto Sans English golden: 233.18 → 234.06 pt).
+- Automatic row heights: Calibri and Cambria up to 22 pt now come from the fonts' win metrics
+  (same values as Excel's table at its sizes, 15 pt Calibri → 19.5 pt instead of the
+  interpolated 20.25 pt; Cambria 11 pt → 14.25 pt); wrapped Calibri and Cambria text is
+  measured with the bundled faces instead of estimated.
+
+- **Excel row heights and column widths in `xlsx::view`** (TASK-766). Rows without
+  `customHeight` take Excel's automatic height when the sheet loads: the tallest line height
+  of their non-empty cells' fonts (`line_height_pt`, Excel's Calibri row heights, 11 pt →
+  15 pt, 14 pt → 18.75 pt, 18 pt → 23.25 pt), and rows with no stored `ht` also grow for
+  wrapped text (estimated line count). Custom heights, `ht="0"`, hidden rows, `zeroHeight`
+  sheets and merges across rows are kept; `RowMeta::fitted` marks a computed height. Without
+  `defaultRowHeight` the default row is the default font's line height. The default column
+  is now a stored width (`DEFAULT_COL_WIDTH` 9.140625 = 64 px instead of 8.43 = 59 px),
+  `baseColWidth` follows Excel's rule (`width_from_base_col_width`: `base × 7 + 5` px rounded
+  up to a multiple of 8), and `col_width_px`, `MAX_DIGIT_WIDTH_PX`,
+  `ViewSheet::default_col_width_px` and `SheetLayout::default_col_width_px` (additive JSON
+  field `defaultColWidthPx`) give viewers the pixels. Rules and approximations are documented
+  in `xlsx/view/autosize.rs`. The tile format is unchanged (golden fixture values updated).
+- **vi-VN month names** (`numfmt`): January is "Tháng Giêng" as in Windows and Excel, not
+  "Tháng Một". All 12 long and short months and the 7 long and short days are tested and agree
+  with ONLYOFFICE `x2t` at LCID 1066.
+
+## [0.0.0] - 2026-11-07
+
+### Added
+
+- Name reservation on crates.io. The published package contains no code.
+
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.0.0...HEAD
+[0.0.0]: https://github.com/ltdangkhoa/amba-office/releases/tag/v0.0.0

@@ -1,0 +1,914 @@
+//! Applying [`Op`]s to a [`Workbook`]; each op records what it changes in the
+//! [`EditScope`] the verification gate checks against.
+
+use std::collections::HashMap;
+
+use crate::verifier::refs::{self, Axis, RefEdit};
+use serde_json::Value;
+
+use super::cells::{check_cell_count, iso_date_serial, CellValue};
+use super::chart_xml::Series;
+use super::objects::{CfRule, Validation};
+use super::ops::{CellSpec, Op, StyleSpec};
+use super::scope::{EditScope, Obj};
+use super::{parse_range, EResult, Workbook};
+
+fn cell_pos(r: &str) -> EResult<(u32, u32)> {
+    let c = refs::parse_cell(&r.trim().replace('$', "").to_ascii_uppercase())
+        .ok_or_else(|| format!("bad cell reference '{r}'"))?;
+    Ok((c.row, c.col))
+}
+
+fn col_index(letters: &str) -> EResult<u32> {
+    refs::letters_to_col(&letters.trim().replace('$', "").to_ascii_uppercase())
+        .ok_or_else(|| format!("bad column '{letters}'"))
+}
+
+fn row_index(one_based: u32) -> EResult<u32> {
+    if one_based == 0 || one_based > 1_048_576 {
+        return Err(format!("row {one_based} out of range 1–1048576"));
+    }
+    Ok(one_based - 1)
+}
+
+fn cells_in(range: &str) -> EResult<Vec<(u32, u32)>> {
+    let (a, b) = parse_range(&range.to_ascii_uppercase())?;
+    let n = (b.row - a.row + 1) as usize * (b.col - a.col + 1) as usize;
+    check_cell_count(n)?;
+    Ok((a.row..=b.row)
+        .flat_map(|r| (a.col..=b.col).map(move |c| (r, c)))
+        .collect())
+}
+
+fn literal(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// `set_range` rows as `set_cells` specs, starting at the top-left cell of `start`.
+fn range_cells(start: &str, rows: &[Vec<Value>]) -> EResult<Vec<CellSpec>> {
+    use crate::a1::{col_idx_to_letters, parse_cell_ref};
+    let first = start
+        .split(':')
+        .next()
+        .unwrap_or(start)
+        .trim()
+        .replace('$', "")
+        .to_ascii_uppercase();
+    let (col0, row0) =
+        parse_cell_ref(&first).ok_or_else(|| format!("set_range: bad start cell '{start}'"))?;
+    let mut out = Vec::new();
+    for (r, row) in rows.iter().enumerate() {
+        for (c, v) in row.iter().enumerate() {
+            let cell = format!("{}{}", col_idx_to_letters(col0 + c), row0 + r);
+            let spec = match v {
+                Value::Null => continue,
+                Value::String(s) if s.starts_with('=') && s.len() > 1 => CellSpec {
+                    cell,
+                    value: None,
+                    formula: Some(s.clone()),
+                    date: None,
+                    style_from: None,
+                    text: false,
+                },
+                Value::Object(o) => CellSpec {
+                    cell,
+                    value: o.get("value").cloned(),
+                    formula: o.get("formula").and_then(Value::as_str).map(str::to_string),
+                    date: o.get("date").and_then(Value::as_str).map(str::to_string),
+                    style_from: o
+                        .get("style_from")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    text: o.get("text").and_then(Value::as_bool).unwrap_or(false),
+                },
+                other => CellSpec {
+                    cell,
+                    value: Some(other.clone()),
+                    formula: None,
+                    date: None,
+                    style_from: None,
+                    text: false,
+                },
+            };
+            out.push(spec);
+        }
+    }
+    Ok(out)
+}
+
+impl Workbook {
+    /// Style index for a `style_from` reference (`B2` on `part`, or `Sheet!B2`), or a
+    /// `cellXfs` index itself as `#12` (the viewer's undo of a fill puts formats back, TASK-804).
+    fn style_from(&mut self, part: &str, r: &str) -> EResult<u32> {
+        if let Some(ix) = r.strip_prefix('#') {
+            let ix: u32 = ix.parse().map_err(|_| format!("bad style index '{r}'"))?;
+            return self.check_style_index(ix).map(|_| ix);
+        }
+        match r.rsplit_once('!') {
+            Some((sheet, cell)) => {
+                let p = self.sheet_part(sheet.trim_matches('\''))?;
+                let (row, col) = cell_pos(cell)?;
+                self.style_index(&p, row, col)
+            }
+            None => {
+                let (row, col) = cell_pos(r)?;
+                self.style_index(part, row, col)
+            }
+        }
+    }
+
+    /// Final style per cell: explicit `style_from`, else the current one; then `style` on top.
+    fn resolve_styles(
+        &mut self,
+        part: &str,
+        cells: &[(u32, u32, Option<String>)],
+        style_from: Option<&str>,
+        style: Option<&StyleSpec>,
+    ) -> EResult<Vec<Option<u32>>> {
+        let change = style.map(|s| s.change()).unwrap_or_default();
+        let mut cache: HashMap<u32, u32> = HashMap::new();
+        let mut out = vec![];
+        for (row, col, own_from) in cells {
+            let from = own_from.as_deref().or(style_from);
+            let base = match from {
+                Some(f) => Some(self.style_from(part, f)?),
+                None if change.from_default => Some(0),
+                None if !change.is_empty() => Some(self.style_index(part, *row, *col)?),
+                None => None,
+            };
+            out.push(match base {
+                Some(b) if !change.is_empty() => {
+                    let d = match cache.get(&b) {
+                        Some(d) => *d,
+                        None => {
+                            let d = self.derive_style(b, &change)?;
+                            cache.insert(b, d);
+                            d
+                        }
+                    };
+                    Some(d)
+                }
+                other => other,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Applies one op; returns a one-line summary for the tool result.
+    pub fn apply_op(&mut self, op: &Op, scope: &mut EditScope) -> EResult<String> {
+        match op {
+            Op::SetCells {
+                sheet,
+                cells,
+                style,
+                style_from,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                check_cell_count(cells.len())?;
+                let mut positions = vec![];
+                let mut values = vec![];
+                for c in cells {
+                    let (r, col) = cell_pos(&c.cell)?;
+                    let v = if let Some(f) = &c.formula {
+                        let f = f.trim().trim_start_matches('=');
+                        refs::formula_looks_valid(f)
+                            .map_err(|e| format!("{}: formula '{f}' is invalid: {e}", c.cell))?;
+                        CellValue::Formula(self.canonical_sheet_refs(f)?)
+                    } else if let Some(d) = &c.date {
+                        CellValue::Number(iso_date_serial(d)?)
+                    } else {
+                        match &c.value {
+                            None => return Err(format!("{}: give a value, formula or date (\"value\": null clears the cell; use set_format to change formats only)", c.cell)),
+                            Some(Value::Null) => CellValue::Blank,
+                            Some(Value::Bool(b)) => CellValue::Bool(*b),
+                            Some(Value::Number(n)) => CellValue::Number(n.as_f64().ok_or("bad number")?),
+                            Some(Value::String(s)) if s.starts_with('=') && s.len() > 1 && !c.text => {
+                                return Err(format!("{}: put formulas in \"formula\", not \"value\" ('{s}')", c.cell));
+                            }
+                            Some(Value::String(s)) => CellValue::Text(s.clone()),
+                            Some(other) => return Err(format!("{}: unsupported value {other}", c.cell)),
+                        }
+                    };
+                    positions.push((r, col, c.style_from.clone()));
+                    values.push(v);
+                }
+                let styles =
+                    self.resolve_styles(&part, &positions, style_from.as_deref(), style.as_ref())?;
+                let items: Vec<_> = positions
+                    .iter()
+                    .zip(values)
+                    .zip(styles)
+                    .map(|(((r, c, _), v), s)| (*r, *c, v, s))
+                    .collect();
+                self.write_cells(&part, &items)?;
+                for (r, c, _, _) in &items {
+                    scope.cell(&name, *r, *c);
+                }
+                Ok(format!("{name}: set {} cell(s)", items.len()))
+            }
+            Op::SetRange {
+                sheet,
+                start,
+                rows,
+                style,
+                style_from,
+            } => {
+                let cells = range_cells(start, rows)?;
+                if cells.is_empty() {
+                    return Err("set_range: 'rows' holds no cell to write".into());
+                }
+                let op = Op::SetCells {
+                    sheet: sheet.clone(),
+                    cells,
+                    style: style.clone(),
+                    style_from: style_from.clone(),
+                };
+                let done = self.apply_op(&op, scope)?;
+                Ok(format!(
+                    "{done} from {}",
+                    start.split(':').next().unwrap_or(start)
+                ))
+            }
+            Op::ClearCells { sheet, range } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let cells = cells_in(range)?;
+                let existing: Vec<(u32, u32, CellValue, Option<u32>)> = {
+                    let d = self.doc(&part)?;
+                    cells
+                        .into_iter()
+                        .filter(|(r, c)| super::cells::find_cell(&d.root, *r, *c).is_some())
+                        .map(|(r, c)| (r, c, CellValue::Blank, None))
+                        .collect()
+                };
+                self.write_cells(&part, &existing)?;
+                for (r, c, _, _) in &existing {
+                    scope.cell(&name, *r, *c);
+                }
+                Ok(format!(
+                    "{name}: cleared {} cell(s) in {range}",
+                    existing.len()
+                ))
+            }
+            Op::SetFormat {
+                sheet,
+                range,
+                style,
+                style_from,
+            } => {
+                if style.is_none() && style_from.is_none() {
+                    return Err("set_format needs 'style' or 'style_from'".into());
+                }
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let cells: Vec<(u32, u32, Option<String>)> = cells_in(range)?
+                    .into_iter()
+                    .map(|(r, c)| (r, c, None))
+                    .collect();
+                let styles =
+                    self.resolve_styles(&part, &cells, style_from.as_deref(), style.as_ref())?;
+                let items: Vec<(u32, u32, u32)> = cells
+                    .iter()
+                    .zip(styles)
+                    .filter_map(|((r, c, _), s)| s.map(|s| (*r, *c, s)))
+                    .collect();
+                self.set_styles(&part, &items)?;
+                for (r, c, _) in &items {
+                    scope.cell(&name, *r, *c);
+                }
+                Ok(format!("{name}: formatted {range}"))
+            }
+            Op::SetCellXf { sheet, cells } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let mut items = Vec::with_capacity(cells.len());
+                for c in cells {
+                    self.check_style_index(c.xf)?;
+                    for (r, col) in cells_in(&c.cell)? {
+                        items.push((r, col, c.xf));
+                    }
+                }
+                self.set_styles(&part, &items)?;
+                for (r, c, _) in &items {
+                    scope.cell(&name, *r, *c);
+                }
+                Ok(format!(
+                    "{name}: restored the format of {} cell(s)",
+                    items.len()
+                ))
+            }
+            Op::CopyFormat { sheet, from, to } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                self.copy_format(&part, from, to)?;
+                for (r, c) in cells_in(to)? {
+                    scope.cell(&name, r, c);
+                }
+                scope.object(&name, Obj::ColWidths);
+                Ok(format!("{name}: copied formats {from} → {to}"))
+            }
+            Op::InsertRows {
+                sheet,
+                before,
+                count,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let at = row_index(*before)?;
+                self.insert(&name, Axis::Row, at, *count)?;
+                let formatted = self.inherit_insert_format(&name, Axis::Row, at, *count)?;
+                scope.edit(RefEdit::Insert {
+                    sheet: name.clone(),
+                    axis: Axis::Row,
+                    at,
+                    n: *count,
+                });
+                for (r, c) in formatted {
+                    scope.cell(&name, r, c);
+                }
+                Ok(format!(
+                    "{name}: inserted {count} row(s) before row {before}"
+                ))
+            }
+            Op::DeleteRows {
+                sheet,
+                from,
+                count,
+                allow_ref_errors,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let at = row_index(*from)?;
+                self.delete(&name, Axis::Row, at, *count, *allow_ref_errors)?;
+                scope.edit(RefEdit::Delete {
+                    sheet: name.clone(),
+                    axis: Axis::Row,
+                    at,
+                    n: *count,
+                });
+                Ok(format!("{name}: deleted rows {from}–{}", from + count - 1))
+            }
+            Op::InsertCols {
+                sheet,
+                before,
+                count,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let at = col_index(before)?;
+                self.insert(&name, Axis::Col, at, *count)?;
+                let formatted = self.inherit_insert_format(&name, Axis::Col, at, *count)?;
+                scope.object(&name, Obj::ColWidths);
+                scope.edit(RefEdit::Insert {
+                    sheet: name.clone(),
+                    axis: Axis::Col,
+                    at,
+                    n: *count,
+                });
+                self.declare_table_effects(scope);
+                for (r, c) in formatted {
+                    scope.cell(&name, r, c);
+                }
+                Ok(format!(
+                    "{name}: inserted {count} column(s) before {before}"
+                ))
+            }
+            Op::DeleteCols {
+                sheet,
+                from,
+                count,
+                allow_ref_errors,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let at = col_index(from)?;
+                self.delete(&name, Axis::Col, at, *count, *allow_ref_errors)?;
+                scope.edit(RefEdit::Delete {
+                    sheet: name.clone(),
+                    axis: Axis::Col,
+                    at,
+                    n: *count,
+                });
+                self.declare_table_effects(scope);
+                Ok(format!("{name}: deleted {count} column(s) from {from}"))
+            }
+            Op::AppendRows {
+                sheet,
+                after_last_row_of,
+                rows,
+                style_from_row,
+                totals_row,
+                fill_formulas,
+                extend_refs,
+            } => {
+                let spec = super::append::AppendSpec {
+                    sheet,
+                    after_last_row_of,
+                    rows,
+                    style_from_row: style_from_row.map(row_index).transpose()?,
+                    totals: super::append::TotalsRow::parse(totals_row.as_ref())?,
+                    fill_formulas: *fill_formulas,
+                    extend_refs: *extend_refs,
+                };
+                self.append_rows(&spec, scope)
+            }
+            Op::AddSheet { name } => {
+                self.add_sheet(name)?;
+                scope.add_sheet(name);
+                Ok(format!("added sheet '{name}'"))
+            }
+            Op::RenameSheet { from, to } => {
+                let from = self.sheet(from)?.name;
+                self.rename_sheet(&from, to)?;
+                scope.edit(RefEdit::Rename {
+                    from: from.clone(),
+                    to: to.clone(),
+                });
+                Ok(format!("renamed sheet '{from}' → '{to}'"))
+            }
+            Op::DeleteSheet {
+                name,
+                allow_ref_errors,
+            } => {
+                let name = self.sheet(name)?.name;
+                self.delete_sheet(&name, *allow_ref_errors)?;
+                scope.edit(RefEdit::DeleteSheet { name: name.clone() });
+                Ok(format!("deleted sheet '{name}'"))
+            }
+            Op::CopySheet { from, name } => {
+                let from = self.sheet(from)?.name;
+                self.copy_sheet(&from, name)?;
+                scope.add_sheet(name);
+                // Sheet-scoped names (print area) are copied with the sheet.
+                scope.names.insert(format!("{name}!_xlnm.Print_Area"));
+                scope.names.insert(format!("{name}!_xlnm.Print_Titles"));
+                Ok(format!("copied sheet '{from}' → '{name}'"))
+            }
+            Op::MoveSheet { name, to } => {
+                let name = self.sheet(name)?.name;
+                self.move_sheet(&name, *to as usize)?;
+                scope.sheets_moved = true;
+                Ok(format!("moved sheet '{name}' to position {}", to + 1))
+            }
+            Op::SetSheetHidden { name, hidden } => {
+                let name = self.sheet(name)?.name;
+                self.set_sheet_hidden(&name, *hidden)?;
+                // Sheet visibility is not part of the verifier's model: nothing to declare.
+                Ok(format!(
+                    "{} sheet '{name}'",
+                    if *hidden { "hid" } else { "showed" }
+                ))
+            }
+            Op::SetTabColor { name, color } => {
+                let name = self.sheet(name)?.name;
+                self.set_tab_color(&name, color.as_deref())?;
+                // Tab colours are not part of the verifier's model: nothing to declare.
+                Ok(format!(
+                    "{name}: tab colour {}",
+                    color.as_deref().unwrap_or("cleared")
+                ))
+            }
+            Op::SetColWidth { sheet, cols } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                for (col, w) in cols {
+                    self.set_col_width(&part, col_index(col)?, *w)?;
+                }
+                scope.object(&name, Obj::ColWidths);
+                Ok(format!("{name}: set {} column width(s)", cols.len()))
+            }
+            Op::SetRowHeight { sheet, rows } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                for (row, h) in rows {
+                    self.set_row_height(&part, row_index(*row)?, *h)?;
+                }
+                // Row heights are not part of the verifier's model: nothing to declare.
+                Ok(format!("{name}: set {} row height(s)", rows.len()))
+            }
+            Op::GrowRowHeight { sheet, rows } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let mut grown = 0;
+                for (row, h) in rows {
+                    grown += usize::from(self.grow_row_height(&part, row_index(*row)?, *h)?);
+                }
+                Ok(format!("{name}: grew {grown} row(s)"))
+            }
+            Op::SortRange {
+                sheet,
+                range,
+                key,
+                descending,
+                header,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let r = super::sort::Rect::parse(range)
+                    .ok_or_else(|| format!("bad range '{range}'"))?;
+                let spec = super::sort_apply::SortSpec {
+                    range: r,
+                    key_col: col_index(key)?,
+                    descending: *descending,
+                    header: *header,
+                };
+                let (cells, moved) = self.sort_rows(&part, &spec)?;
+                for (row, col) in cells {
+                    scope.cell(&name, row, col);
+                }
+                for o in [
+                    Obj::Merges,
+                    Obj::CondFormats,
+                    Obj::Validations,
+                    Obj::Comments,
+                ] {
+                    scope.object(&name, o);
+                }
+                Ok(if moved {
+                    format!("{name}: sorted {range} by {key}")
+                } else {
+                    format!("{name}: {range} was already in order")
+                })
+            }
+            Op::SetAutoFilter {
+                sheet,
+                table,
+                range,
+                set,
+                clear,
+                hide,
+                show,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let r = match range {
+                    Some(a) => Some(
+                        super::sort::Rect::parse(a).ok_or_else(|| format!("bad range '{a}'"))?,
+                    ),
+                    None => None,
+                };
+                if let Some(t) = table {
+                    self.set_table_filter(&part, t, r.is_some(), set, clear)?;
+                    scope.object(&name, Obj::Tables);
+                } else {
+                    self.set_auto_filter(&part, r, set, clear)?;
+                    self.set_filter_database(&name, r)?;
+                    scope
+                        .names
+                        .insert(format!("{name}!{}", super::auto_filter::FILTER_DATABASE));
+                }
+                let rows = |v: &[u32]| {
+                    v.iter()
+                        .map(|x| row_index(*x))
+                        .collect::<EResult<Vec<u32>>>()
+                };
+                self.set_rows_hidden(&part, &rows(hide)?, true)?;
+                self.set_rows_hidden(&part, &rows(show)?, false)?;
+                // The filter and hidden rows are not part of the verifier's model.
+                Ok(match range {
+                    Some(a) => format!(
+                        "{name}: filter on {a}, {} row(s) hidden, {} shown",
+                        hide.len(),
+                        show.len()
+                    ),
+                    None => format!("{name}: filter removed, {} row(s) shown", show.len()),
+                })
+            }
+            Op::SetFreeze { sheet, rows, cols } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                self.set_freeze(&part, *rows, *cols)?;
+                scope.object(&name, Obj::FreezePane);
+                Ok(if *rows == 0 && *cols == 0 {
+                    format!("{name}: unfrozen")
+                } else {
+                    format!("{name}: froze {rows} row(s) and {cols} column(s)")
+                })
+            }
+            Op::SetComment {
+                sheet,
+                cell,
+                text,
+                author,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let (r, c) = cell_pos(cell)?;
+                self.set_comment(&part, r, c, text, author.as_deref().unwrap_or("AMBA"))?;
+                scope.object(&name, Obj::Comments);
+                Ok(format!("{name}: note on {cell}"))
+            }
+            Op::DeleteComment { sheet, cell } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let (r, c) = cell_pos(cell)?;
+                if !self.delete_comment(&part, r, c)? {
+                    return Err(format!("{name}!{cell} has no note"));
+                }
+                scope.object(&name, Obj::Comments);
+                Ok(format!("{name}: removed the note on {cell}"))
+            }
+            Op::SetHyperlink {
+                sheet,
+                cell,
+                url,
+                location,
+                tooltip,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let (r, c) = cell_pos(cell)?;
+                let target = match (url, location) {
+                    (Some(u), _) if !u.trim().is_empty() => {
+                        super::notes::LinkTarget::Url(u.clone())
+                    }
+                    (_, Some(l)) => super::notes::LinkTarget::Location(l.clone()),
+                    _ => return Err("set_hyperlink: give a url or a location".into()),
+                };
+                self.set_hyperlink(&part, r, c, &target, tooltip.as_deref())?;
+                Ok(format!("{name}: link on {cell}"))
+            }
+            Op::DeleteHyperlink { sheet, cell } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let (r, c) = cell_pos(cell)?;
+                if !self.delete_hyperlink(&part, r, c)? {
+                    return Err(format!("{name}!{cell} has no link"));
+                }
+                Ok(format!("{name}: removed the link on {cell}"))
+            }
+            Op::SetPageSetup { sheet, setup } => {
+                let name = self.sheet(sheet)?.name;
+                let mut keys = Vec::new();
+                for n in ["_xlnm.Print_Area", "_xlnm.Print_Titles"] {
+                    keys.push(format!("{name}!{n}"));
+                    keys.push(self.name_key(n, Some(&name))?);
+                }
+                self.set_page_setup(&name, setup)?;
+                scope.object(&name, Obj::PageSetup);
+                scope.names.extend(keys);
+                Ok(format!("{name}: page setup written"))
+            }
+            Op::MoveReferences {
+                sheet,
+                range,
+                to_sheet,
+                to,
+            } => self.move_references_op(sheet, range, to_sheet, to, scope),
+            Op::MergeCells { sheet, range } | Op::UnmergeCells { sheet, range } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                if matches!(op, Op::MergeCells { .. }) {
+                    self.merge_cells(&part, range)?;
+                } else {
+                    self.unmerge_cells(&part, range)?;
+                }
+                scope.object(&name, Obj::Merges);
+                for (r, c) in cells_in(range)? {
+                    scope.cell(&name, r, c);
+                }
+                Ok(format!(
+                    "{name}: {} {range}",
+                    if matches!(op, Op::MergeCells { .. }) {
+                        "merged"
+                    } else {
+                        "unmerged"
+                    }
+                ))
+            }
+            Op::AddConditionalFormat {
+                sheet,
+                range,
+                kind,
+                operator,
+                value,
+                value2,
+                formula,
+                fill,
+                font_color,
+                bold,
+                colors,
+                color,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let rule = match kind.as_str() {
+                    "cell" | "cell_is" | "cellIs" => CfRule::CellIs {
+                        operator: operator.clone().unwrap_or_else(|| "greaterThan".into()),
+                        values: [value, value2].into_iter().flatten().map(literal).collect(),
+                        fill: fill.clone(),
+                        font_color: font_color.clone(),
+                        bold: *bold,
+                    },
+                    "expression" | "formula" => CfRule::Expression {
+                        formula: self.canonical_sheet_refs(
+                            formula.as_deref().ok_or("an expression rule needs 'formula'")?,
+                        )?,
+                        fill: fill.clone(),
+                        font_color: font_color.clone(),
+                        bold: *bold,
+                    },
+                    "color_scale" => CfRule::ColorScale { colors: colors.clone() },
+                    "data_bar" => CfRule::DataBar { color: color.clone().unwrap_or_else(|| "638EC6".into()) },
+                    other => return Err(format!("unknown conditional format type '{other}' (cell, expression, color_scale, data_bar)")),
+                };
+                self.add_conditional_format(&part, range, &rule)?;
+                scope.object(&name, Obj::CondFormats);
+                Ok(format!("{name}: conditional format on {range}"))
+            }
+            Op::SetCfRange { sheet, from, to } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                self.set_cf_range(&part, from, to)?;
+                scope.object(&name, Obj::CondFormats);
+                Ok(format!("{name}: conditional format {from} → {to}"))
+            }
+            Op::AddDataValidation {
+                sheet,
+                range,
+                kind,
+                values,
+                source,
+                operator,
+                min,
+                max,
+                formula,
+                allow_blank,
+                prompt,
+                error,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let (formula1, formula2) = match kind.as_str() {
+                    "list" => match (source, values.is_empty()) {
+                        (Some(s), _) => {
+                            (self.canonical_sheet_refs(s.trim_start_matches('='))?, None)
+                        }
+                        (None, false) => {
+                            let joined = values.iter().map(literal).collect::<Vec<_>>().join(",");
+                            if joined.chars().count() > 255 {
+                                return Err("list values exceed 255 characters; put them in cells and use 'source'".into());
+                            }
+                            (format!("\"{}\"", joined.replace('"', "\"\"")), None)
+                        }
+                        (None, true) => {
+                            return Err("a list validation needs 'values' or 'source'".into())
+                        }
+                    },
+                    "custom" => (
+                        self.canonical_sheet_refs(
+                            formula
+                                .as_deref()
+                                .ok_or("a custom validation needs 'formula'")?,
+                        )?,
+                        None,
+                    ),
+                    _ => {
+                        let lo = min
+                            .as_ref()
+                            .map(literal)
+                            .ok_or("this validation needs 'min'")?;
+                        (lo, max.as_ref().map(literal))
+                    }
+                };
+                let op_name = match (kind.as_str(), operator) {
+                    ("list" | "custom", _) => None,
+                    (_, Some(o)) => Some(o.clone()),
+                    (_, None) if formula2.is_some() => Some("between".into()),
+                    _ => Some("greaterThanOrEqual".into()),
+                };
+                let v = Validation {
+                    kind: kind.clone(),
+                    operator: op_name,
+                    formula1,
+                    formula2,
+                    allow_blank: *allow_blank,
+                    prompt: prompt.clone(),
+                    error: error.clone(),
+                };
+                self.add_data_validation(&part, range, &v)?;
+                scope.object(&name, Obj::Validations);
+                Ok(format!("{name}: data validation on {range}"))
+            }
+            Op::SetDefinedName {
+                name,
+                refers_to,
+                sheet,
+            } => {
+                refs::formula_looks_valid(refers_to)
+                    .map_err(|e| format!("defined name '{name}': {e}"))?;
+                let refers_to = &self.canonical_sheet_refs(refers_to)?;
+                self.set_defined_name(name, refers_to, sheet.as_deref())?;
+                scope.names.insert(self.name_key(name, sheet.as_deref())?);
+                Ok(format!("defined name {name} = {refers_to}"))
+            }
+            Op::DeleteDefinedName { name, sheet } => {
+                let key = self.name_key(name, sheet.as_deref())?;
+                self.delete_defined_name(name, sheet.as_deref())?;
+                scope.names.insert(key);
+                Ok(format!("deleted defined name {name}"))
+            }
+            Op::ResizeTable { table, range } => {
+                let (sheet, old, new) = self.resize_table(table, range)?;
+                scope.object(&sheet, Obj::Tables);
+                scope.pivot_caches = true;
+                Ok(format!("table {table}: {old} → {new}"))
+            }
+            Op::AddTable {
+                sheet,
+                range,
+                name,
+                style,
+            } => {
+                let sname = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&sname)?;
+                let t = self.add_table(&part, range, name.as_deref(), style.as_deref())?;
+                scope.object(&sname, Obj::Tables);
+                Ok(format!("{sname}: added table {t} over {range}"))
+            }
+            Op::RefreshPivot { sheet, name } => {
+                let done = self.refresh_pivots(sheet.as_deref(), name.as_deref(), scope)?;
+                let lines: Vec<String> = done
+                    .iter()
+                    .map(|r| {
+                        format!(
+                            "{}: refreshed pivot {} ({} → {}, {} records)",
+                            r.sheet, r.name, r.old_ref, r.new_ref, r.records
+                        )
+                    })
+                    .collect();
+                Ok(lines.join("; "))
+            }
+            Op::CreatePivot(super::pivot::PivotOp::Edit(e)) => {
+                let c = self.edit_pivot(e, scope)?;
+                Ok(format!(
+                    "{}: edited pivot {} at {} ({} records)",
+                    c.sheet, c.name, c.location, c.records
+                ))
+            }
+            Op::CreatePivot(super::pivot::PivotOp::Create(spec)) => {
+                let c = self.create_pivot(spec, scope)?;
+                let new = if c.new_sheet { " (new sheet)" } else { "" };
+                Ok(format!(
+                    "{}: created pivot {} at {}{new} ({} records)",
+                    c.sheet, c.name, c.location, c.records
+                ))
+            }
+            Op::AddChart {
+                sheet,
+                kind,
+                title,
+                anchor,
+                size,
+                series,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let (w, h) = size.unwrap_or((8, 15));
+                let mut s: Vec<Series> = vec![];
+                for x in series {
+                    s.push(Series {
+                        name: x.name.clone(),
+                        categories: self.canonical_sheet_refs(&x.categories)?,
+                        values: self.canonical_sheet_refs(&x.values)?,
+                    });
+                }
+                self.add_chart(&part, kind, title, anchor, w, h, &s)?;
+                scope.object(&name, Obj::Charts);
+                Ok(format!("{name}: added {kind} chart at {anchor}"))
+            }
+        }
+    }
+
+    /// Defined-name key as the verifier model writes it (names are stored with their
+    /// existing spelling when they exist).
+    fn name_key(&mut self, name: &str, sheet: Option<&str>) -> EResult<String> {
+        let existing = {
+            let d = self.doc(super::WORKBOOK)?;
+            d.root.child("definedNames").and_then(|dn| {
+                dn.els()
+                    .find(|e| e.get("name").is_some_and(|n| n.eq_ignore_ascii_case(name)))
+                    .and_then(|e| e.get("name"))
+                    .map(String::from)
+            })
+        };
+        let n = existing.unwrap_or_else(|| name.to_string());
+        Ok(match sheet {
+            Some(s) => format!("{}!{n}", self.sheet(s)?.name),
+            None => n,
+        })
+    }
+}
+
+/// Applies a batch in order; the first failing op aborts the batch (nothing is written).
+pub fn apply_ops(wb: &mut Workbook, ops: &[Op]) -> EResult<(EditScope, Vec<String>)> {
+    let mut scope = EditScope::default();
+    let mut log = vec![];
+    for (i, op) in ops.iter().enumerate() {
+        log.push(
+            wb.apply_op(op, &mut scope)
+                .map_err(|e| format!("ops[{i}]: {e}"))?,
+        );
+    }
+    Ok((scope, log))
+}

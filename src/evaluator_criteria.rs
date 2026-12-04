@@ -1,0 +1,678 @@
+//! Functions that need cell positions or text, not just a flat list of numbers (TASK-561):
+//! `SUMIF(S)`, `COUNTIF(S)`, `AVERAGEIF(S)`, `SUMPRODUCT` (in `arrays`) and `IFERROR`. A summary built
+//! from a detail sheet (`=SUMIFS('Chi tiết'!C:C,'Chi tiết'!B:B,A2)`, then `=SUM(B2:B5)`)
+//! otherwise has no cached value, and neither has every total over it.
+//!
+//! A cell that waits for a value (a formula not computed yet) makes the result unknown, as
+//! in the rest of the evaluator: no partial sums are cached.
+
+#[path = "evaluator_arrays.rs"]
+mod arrays;
+
+#[path = "evaluator_lookup.rs"]
+mod lookup;
+
+#[path = "evaluator_xlookup.rs"]
+mod xlookup;
+
+#[path = "evaluator_spill.rs"]
+pub(crate) mod spill;
+
+#[path = "evaluator_nested.rs"]
+mod nested;
+
+#[path = "evaluator_spill_fns.rs"]
+mod spill_fns;
+
+#[path = "evaluator_spill_wrap.rs"]
+mod spill_wrap;
+
+#[path = "evaluator_spill_lift.rs"]
+mod spill_lift;
+
+use super::{
+    parse_cell_ref, parse_col_ref, split_sheet_prefix, CellEntry, Parser, Token, Val,
+    MAX_RANGE_CELLS,
+};
+
+/// A rectangular block on this sheet (`None`) or another (`Some(key)`), 1-based.
+#[derive(Debug, Clone)]
+struct Rect {
+    target: Option<String>,
+    r1: usize,
+    c1: usize,
+    rows: usize,
+    cols: usize,
+}
+
+enum Arg {
+    Range(Rect),
+    Scalar(Val),
+    /// An argument left empty (`VLOOKUP(a,b,2,)`, `XLOOKUP(a,b,c,,1)`).
+    Omitted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Op {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+struct Criterion {
+    op: Op,
+    num: Option<f64>,
+    text: String,
+    /// The criterion is TRUE or FALSE (typed, or after the operator: `">FALSE"`): it compares
+    /// with logicals only, as in Excel.
+    logical: Option<bool>,
+}
+
+impl Criterion {
+    fn of(v: &Val) -> Self {
+        let raw = match v {
+            Val::Num(n) => {
+                return Self {
+                    op: Op::Eq,
+                    num: Some(*n),
+                    text: String::new(),
+                    logical: None,
+                }
+            }
+            Val::Text(t) => t.as_str(),
+            Val::Bool(b) => super::parser::logical_text(*b),
+            Val::Empty => "",
+        };
+        let (op, rest) = [
+            ("<>", Op::Ne),
+            (">=", Op::Ge),
+            ("<=", Op::Le),
+            (">", Op::Gt),
+            ("<", Op::Lt),
+            ("=", Op::Eq),
+        ]
+        .iter()
+        .find_map(|(p, op)| raw.strip_prefix(p).map(|r| (*op, r)))
+        .unwrap_or((Op::Eq, raw));
+        let num = rest.trim().replace(',', "").parse::<f64>().ok();
+        let logical = match rest.trim().to_ascii_uppercase().as_str() {
+            "TRUE" => Some(true),
+            "FALSE" => Some(false),
+            _ => None,
+        };
+        Self {
+            op,
+            num,
+            text: rest.to_lowercase(),
+            logical,
+        }
+    }
+
+    fn matches(&self, v: &Val) -> bool {
+        let ord = |a: f64, b: f64| match self.op {
+            Op::Eq => (a - b).abs() < 1e-9,
+            Op::Ne => (a - b).abs() >= 1e-9,
+            Op::Lt => a < b,
+            Op::Le => a <= b,
+            Op::Gt => a > b,
+            Op::Ge => a >= b,
+        };
+        // A logical criterion (`TRUE`, `">FALSE"`) holds for logicals only, which compare
+        // FALSE < TRUE; every other value differs from it and is neither above nor below.
+        if let Some(want) = self.logical {
+            let Val::Bool(b) = v else {
+                return self.op == Op::Ne;
+            };
+            return match self.op {
+                Op::Eq => *b == want,
+                Op::Ne => *b != want,
+                Op::Lt => !*b & want,
+                Op::Le => *b <= want,
+                Op::Gt => *b & !want,
+                Op::Ge => *b >= want,
+            };
+        }
+        match (v, self.num) {
+            // A logical never meets a number or text criterion (it is only unequal).
+            (Val::Bool(_), _) => self.op == Op::Ne,
+            (Val::Num(n), Some(want)) => ord(*n, want),
+            (Val::Num(_), None) => self.op == Op::Ne,
+            (Val::Text(t), _) => {
+                let t = t.to_lowercase();
+                match self.op {
+                    Op::Eq => self.num.is_none() && wildcard(&self.text, &t),
+                    Op::Ne => self.num.is_some() || !wildcard(&self.text, &t),
+                    // A text compares with a text criterion in collation order, never with a number.
+                    _ if self.num.is_some() => false,
+                    Op::Lt => t < self.text,
+                    Op::Le => t <= self.text,
+                    Op::Gt => t > self.text,
+                    Op::Ge => t >= self.text,
+                }
+            }
+            (Val::Empty, _) => match self.op {
+                // An empty cell is never equal to the number 0 (`COUNTIF(A:A,0)`).
+                Op::Eq => self.num.is_none() && self.text.is_empty(),
+                Op::Ne => self.num.is_some() || !self.text.is_empty(),
+                _ => false,
+            },
+        }
+    }
+}
+
+/// Excel wildcards: `*` any run, `?` one character, `~` escapes.
+fn wildcard(pattern: &str, text: &str) -> bool {
+    fn go(p: &[char], t: &[char]) -> bool {
+        match p.first() {
+            None => t.is_empty(),
+            Some('*') => (0..=t.len()).any(|i| go(&p[1..], &t[i..])),
+            Some('?') => !t.is_empty() && go(&p[1..], &t[1..]),
+            Some('~') if p.len() > 1 => t.first() == Some(&p[1]) && go(&p[2..], &t[1..]),
+            Some(c) => t.first() == Some(c) && go(&p[1..], &t[1..]),
+        }
+    }
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    go(&p, &t)
+}
+
+impl Parser<'_> {
+    /// The value of a function this module handles, after its name and `(`; `None` when
+    /// `name` is not one of them (the caller evaluates it as before).
+    pub(super) fn special_function(&mut self, name: &str) -> Option<Option<Val>> {
+        let result = match name {
+            "IF" => Some(self.lazy_if()),
+            "IFERROR" => self.iferror(false),
+            "IFNA" => self.iferror(true),
+            n if spill_lift::IS_FNS.contains(&n) => Some(self.is_function(n)),
+            "SUMPRODUCT" => Some(self.sumproduct().map(Val::Num)),
+            "INDEX" | "MATCH" | "VLOOKUP" | "HLOOKUP" => {
+                let Some(args) = self.criteria_args() else {
+                    self.note(format!("{name}: arguments not understood"));
+                    return Some(None);
+                };
+                Some(self.lookup(name, &args))
+            }
+            "XLOOKUP" | "XMATCH" => {
+                // The call is the whole formula when it starts at the first token and its
+                // `)` is the last: only then may a result of several cells keep its first.
+                let start = self.pos.saturating_sub(2);
+                let Some(args) = self.criteria_args() else {
+                    self.note(format!("{name}: arguments not understood"));
+                    return Some(None);
+                };
+                let whole = start == 0 && self.pos == self.tokens.len();
+                Some(self.xlookup(name, &args, whole))
+            }
+            "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS" | "MAXIFS"
+            | "MINIFS" | "COUNTA" | "COUNTBLANK" => {
+                let args = self.criteria_args();
+                let Some(args) = args else {
+                    self.note(format!("{name}: arguments not understood"));
+                    return Some(None);
+                };
+                Some(
+                    match name {
+                        "COUNTA" | "COUNTBLANK" => self.count_filled(name, &args),
+                        _ => self.conditional(name, &args),
+                    }
+                    .map(Val::Num),
+                )
+            }
+            "ROWS" | "COLUMNS" => Some(self.rows_cols(name)),
+            _ => return None,
+        };
+        // A malformed argument list leaves the formula without a value.
+        Some(result.flatten())
+    }
+
+    /// `IFERROR(value, fallback)`: the fallback when the value is an error the evaluator
+    /// can tell (a division by zero); unknown when the value is merely not computable here.
+    /// `IFNA` (`only_na`) catches `#N/A` only; any other error travels on.
+    fn iferror(&mut self, only_na: bool) -> Option<Option<Val>> {
+        let start = self.pos;
+        self.error_value = false;
+        self.error_kind = None;
+        let issue = self.issue.take();
+        let first = self.parse_expression();
+        let errored = self.error_value;
+        let kind = self.error_kind;
+        let caught = errored && (!only_na || kind == Some("#N/A"));
+        self.error_value = false;
+        self.error_kind = None;
+        if caught {
+            // The error is caught: it is not why the formula has no value.
+            self.issue = issue;
+        } else if self.issue.is_none() {
+            self.issue = issue;
+        }
+        if first.is_none() {
+            self.pos = start;
+            self.skip_arg();
+        }
+        if self.next_token() != Some(&Token::Comma) {
+            return Some(None);
+        }
+        let fallback = self.parse_expression();
+        if self.next_token() != Some(&Token::RParen) {
+            return Some(None);
+        }
+        Some(match first {
+            Some(v) => Some(v),
+            None if caught => fallback,
+            None => {
+                if errored {
+                    self.error_value = true;
+                    self.error_kind = kind;
+                }
+                None
+            }
+        })
+    }
+
+    /// Advances past one argument (to the next top-level `,` or the closing `)`).
+    pub(super) fn skip_arg(&mut self) {
+        let mut depth = 0usize;
+        while let Some(t) = self.peek() {
+            match t {
+                Token::LParen => depth += 1,
+                Token::RParen if depth == 0 => return,
+                Token::RParen => depth -= 1,
+                Token::Comma if depth == 0 => return,
+                _ => {}
+            }
+            self.pos += 1;
+        }
+    }
+
+    /// Arguments as ranges (kept as positions) or scalars (number or text), through `)`.
+    fn criteria_args(&mut self) -> Option<Vec<Arg>> {
+        let mut args = Vec::new();
+        loop {
+            let arg = match (
+                self.tokens.get(self.pos),
+                self.tokens.get(self.pos + 1),
+                self.tokens.get(self.pos + 2),
+            ) {
+                // `A1:A3*2`, `(A1:A3=x)*(B1:B3=y)`, `SORT(…)`: an array made first.
+                _ if self.arg_is_array() => Arg::Range(self.array_arg_rect()?),
+                (Some(Token::Ident(a)), Some(Token::Colon), Some(Token::Ident(b))) => {
+                    let (a, b) = (a.clone(), b.clone());
+                    self.pos += 3;
+                    Arg::Range(self.rect(&a, &b)?)
+                }
+                (Some(Token::Ident(a)), Some(Token::Hash), _) => {
+                    let a = a.clone();
+                    self.pos += 2;
+                    Arg::Range(self.spill_rect(&a)?)
+                }
+                (Some(Token::Ident(a)), Some(Token::Comma | Token::RParen), _)
+                    if parse_cell_ref(split_sheet_prefix(a).1).is_some() =>
+                {
+                    let a = a.clone();
+                    self.pos += 1;
+                    Arg::Range(self.rect(&a, &a)?)
+                }
+                (Some(Token::StringLit(s)), Some(Token::Comma | Token::RParen), _) => {
+                    let s = s.clone();
+                    self.pos += 1;
+                    Arg::Scalar(Val::Text(s))
+                }
+                (Some(Token::Comma | Token::RParen), _, _) => Arg::Omitted,
+                _ => Arg::Scalar(self.parse_expression()?),
+            };
+            args.push(arg);
+            match self.next_token() {
+                Some(Token::Comma) => continue,
+                Some(Token::RParen) => return Some(args),
+                _ => return None,
+            }
+        }
+    }
+
+    fn rect(&self, a: &str, b: &str) -> Option<Rect> {
+        let (s1, a) = split_sheet_prefix(a);
+        let (s2, b) = split_sheet_prefix(b);
+        let sheet = match (s1, s2) {
+            (Some(x), Some(y)) if super::sheet_key(&x) != super::sheet_key(&y) => return None,
+            (x, y) => x.or(y),
+        };
+        let target = self.target_sheet(sheet).ok()?;
+        let ((c1, r1), (c2, r2)) = match (parse_cell_ref(a), parse_cell_ref(b)) {
+            (Some(s), Some(e)) => (s, e),
+            _ => (
+                (parse_col_ref(a)?, 1),
+                (parse_col_ref(b)?, super::EXCEL_MAX_ROW),
+            ),
+        };
+        Some(Rect {
+            target,
+            r1: r1.min(r2),
+            c1: c1.min(c2),
+            rows: r1.abs_diff(r2) + 1,
+            cols: c1.abs_diff(c2) + 1,
+        })
+    }
+
+    fn used_rows(&self, target: &Option<String>) -> usize {
+        match target {
+            None => self.grid.max_row,
+            Some(k) => self.grid.external.get(k).map_or(0, |e| e.max_row),
+        }
+    }
+
+    /// The cell at an offset of a block; `Err` while it waits for a value.
+    fn cell_at(&mut self, rect: &Rect, dr: usize, dc: usize) -> Result<Val, ()> {
+        let (r, c) = (rect.r1 + dr, rect.c1 + dc);
+        if !self.grid.spend() {
+            return Err(());
+        }
+        match &rect.target {
+            None => {
+                if self.visited.contains(&(r, c)) {
+                    return Ok(Val::Empty);
+                }
+                match self.grid.get(r, c).cloned() {
+                    None | Some(CellEntry::Empty) => Ok(Val::Empty),
+                    Some(CellEntry::Number(n)) => Ok(Val::Num(n)),
+                    Some(CellEntry::Text(t)) => Ok(Val::Text(t)),
+                    Some(CellEntry::Bool(b)) => Ok(Val::Bool(b)),
+                    Some(CellEntry::Formula { .. }) => {
+                        match self.grid.evaluate_value(r, c, self.visited) {
+                            Some(v) => Ok(v),
+                            None => {
+                                let error = self.grid.errors.get(&(r, c)).copied();
+                                self.takes_error(error);
+                                let at = format!("{}{r}", crate::a1::col_idx_to_letters(c));
+                                let why = self.grid.issues.get(&(r, c)).cloned();
+                                self.note(match why {
+                                    Some(i) if i.starts_with("needs ") => i,
+                                    Some(i) => format!("needs {at} ({i})"),
+                                    None => format!("needs {at}"),
+                                });
+                                Err(())
+                            }
+                        }
+                    }
+                }
+            }
+            Some(key) => {
+                let ext = self.grid.external.get(key).ok_or(())?;
+                if let Some(e) = ext.errors.get(&(r, c)).copied() {
+                    self.takes_error(Some(e));
+                    return Err(());
+                }
+                if ext.pending.contains(&(r, c)) {
+                    self.note(format!(
+                        "needs a cell of another sheet at {}{r}",
+                        crate::a1::col_idx_to_letters(c)
+                    ));
+                    return Err(());
+                }
+                if let Some(b) = ext.bools.get(&(r, c)) {
+                    return Ok(Val::Bool(*b));
+                }
+                Ok(match (ext.texts.get(&(r, c)), ext.values.get(&(r, c))) {
+                    (Some(t), _) => Val::Text(t.clone()),
+                    (None, Some(n)) => Val::Num(*n),
+                    (None, None) => Val::Empty,
+                })
+            }
+        }
+    }
+
+    /// Rows of a block that can hold anything (whole columns stop at the used range).
+    fn live_rows(&self, rect: &Rect) -> usize {
+        rect.rows
+            .min(self.used_rows(&rect.target).saturating_sub(rect.r1 - 1))
+    }
+
+    fn conditional(&mut self, name: &str, args: &[Arg]) -> Option<f64> {
+        let range = |a: &Arg| match a {
+            Arg::Range(r) => Some(r.clone()),
+            Arg::Scalar(_) | Arg::Omitted => None,
+        };
+        let scalar = |a: &Arg, p: &mut Self| -> Option<Val> {
+            match a {
+                Arg::Scalar(v) => Some(v.clone()),
+                Arg::Range(r) if r.rows == 1 && r.cols == 1 => p.cell_at(r, 0, 0).ok(),
+                Arg::Range(_) | Arg::Omitted => None,
+            }
+        };
+        // (value block, [(criteria block, criterion)])
+        let (values, pairs): (Option<Rect>, Vec<(Rect, Criterion)>) = match name {
+            "SUMIF" | "AVERAGEIF" | "COUNTIF" => {
+                if !(2..=3).contains(&args.len()) || (name == "COUNTIF" && args.len() != 2) {
+                    return None;
+                }
+                let crit_range = range(&args[0])?;
+                let crit = Criterion::of(&scalar(&args[1], self)?);
+                let values = match args.get(2) {
+                    Some(a) => Some(range(a)?),
+                    None if name == "COUNTIF" => None,
+                    None => Some(crit_range.clone()),
+                };
+                (values, vec![(crit_range, crit)])
+            }
+            _ => {
+                let (values, rest) = if name == "COUNTIFS" {
+                    (None, args)
+                } else {
+                    (Some(range(args.first()?)?), &args[1..])
+                };
+                if rest.is_empty() || rest.len() % 2 != 0 {
+                    return None;
+                }
+                let mut pairs = Vec::new();
+                for pair in rest.chunks(2) {
+                    let r = range(&pair[0])?;
+                    let c = Criterion::of(&scalar(&pair[1], self)?);
+                    pairs.push((r, c));
+                }
+                (values, pairs)
+            }
+        };
+        let shape = &pairs[0].0;
+        if pairs
+            .iter()
+            .any(|(r, _)| r.rows != shape.rows || r.cols != shape.cols)
+        {
+            return None;
+        }
+        let rows = pairs
+            .iter()
+            .map(|(r, _)| self.live_rows(r))
+            .max()
+            .unwrap_or(0);
+        if rows.saturating_mul(shape.cols) > MAX_RANGE_CELLS {
+            return None;
+        }
+        let (mut sum, mut count) = (0.0, 0usize);
+        let mut extreme: Option<f64> = None;
+        for dr in 0..rows {
+            for dc in 0..shape.cols {
+                let mut hit = true;
+                for (r, c) in &pairs {
+                    if !c.matches(&self.cell_at(r, dr, dc).ok()?) {
+                        hit = false;
+                        break;
+                    }
+                }
+                if !hit {
+                    continue;
+                }
+                match &values {
+                    None => count += 1,
+                    Some(v) => {
+                        if let Val::Num(n) = self.cell_at(v, dr, dc).ok()? {
+                            sum += n;
+                            count += 1;
+                            extreme = Some(match (extreme, name) {
+                                (Some(e), "MAXIFS") => e.max(n),
+                                (Some(e), "MINIFS") => e.min(n),
+                                _ => n,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        match name {
+            "COUNTIF" | "COUNTIFS" => Some(count as f64),
+            "AVERAGEIF" | "AVERAGEIFS" if count == 0 => self.excel_error("division by zero"),
+            "AVERAGEIF" | "AVERAGEIFS" => Some(sum / count as f64),
+            "MAXIFS" | "MINIFS" => Some(extreme.unwrap_or(0.0)),
+            _ => Some(sum),
+        }
+    }
+
+    /// `COUNTA` (cells that are not empty) and `COUNTBLANK` (empty cells) over ranges.
+    fn count_filled(&mut self, name: &str, args: &[Arg]) -> Option<f64> {
+        let mut filled = 0usize;
+        let mut blank = 0usize;
+        for a in args {
+            match a {
+                Arg::Scalar(Val::Empty) => blank += 1,
+                Arg::Scalar(_) => filled += 1,
+                Arg::Omitted => return None,
+                Arg::Range(rect) => {
+                    let rows = self.live_rows(rect);
+                    if rows.saturating_mul(rect.cols) > MAX_RANGE_CELLS {
+                        return None;
+                    }
+                    for dr in 0..rows {
+                        for dc in 0..rect.cols {
+                            match self.cell_at(rect, dr, dc).ok()? {
+                                Val::Empty => blank += 1,
+                                _ => filled += 1,
+                            }
+                        }
+                    }
+                    // Rows below the used range are empty.
+                    blank += (rect.rows - rows) * rect.cols;
+                }
+            }
+        }
+        Some(if name == "COUNTA" { filled } else { blank } as f64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{evaluate_formula, evaluate_workbook, SheetGrid};
+
+    fn detail() -> SheetGrid {
+        let mut g = SheetGrid::named("Chi tiết");
+        for (r, (month, region, amount)) in [
+            ("2025-07", "Hà Nội", 382.0),
+            ("2025-08", "Hà Nội", 362.0),
+            ("2025-07", "Cần Thơ", 894.0),
+            ("2025-04", "Cần Thơ", 785.0),
+        ]
+        .iter()
+        .enumerate()
+        {
+            g.set_text(r + 2, 1, month.to_string());
+            g.set_text(r + 2, 2, region.to_string());
+            g.set_number(r + 2, 3, *amount);
+        }
+        g.set_text(1, 1, "Tháng".into());
+        g.set_text(1, 2, "Khu vực".into());
+        g.set_text(1, 3, "Doanh thu".into());
+        g
+    }
+
+    #[test]
+    fn conditional_sums_on_the_same_sheet() {
+        let mut g = detail();
+        assert_eq!(
+            evaluate_formula("=SUMIF(B:B,\"Hà Nội\",C:C)", &mut g),
+            Some(744.0)
+        );
+        assert_eq!(
+            evaluate_formula("=SUMIF(B2:B5,\"hà nội\",C2:C5)", &mut g),
+            Some(744.0),
+            "case-insensitive"
+        );
+        assert_eq!(
+            evaluate_formula("=SUMIFS(C:C,B:B,\"Cần Thơ\",A:A,\">=2025-07\")", &mut g),
+            Some(894.0),
+            "text criteria compare as text"
+        );
+        assert_eq!(
+            evaluate_formula("=SUMIFS(C2:C5,B2:B5,\"Cần Thơ\",A2:A5,\"2025-07\")", &mut g),
+            Some(894.0)
+        );
+        assert_eq!(
+            evaluate_formula("=COUNTIF(B2:B5,\"C*\")", &mut g),
+            Some(2.0),
+            "wildcard"
+        );
+        assert_eq!(
+            evaluate_formula("=COUNTIFS(B2:B5,\"Hà Nội\",C2:C5,\">370\")", &mut g),
+            Some(1.0)
+        );
+        assert_eq!(
+            evaluate_formula("=SUMIF(C2:C5,\">500\")", &mut g),
+            Some(1679.0)
+        );
+        assert_eq!(
+            evaluate_formula("=AVERAGEIF(B2:B5,\"Hà Nội\",C2:C5)", &mut g),
+            Some(372.0)
+        );
+        assert_eq!(
+            evaluate_formula("=SUMPRODUCT(C2:C3,C2:C3)", &mut g),
+            Some(382.0 * 382.0 + 362.0 * 362.0)
+        );
+        assert_eq!(
+            evaluate_formula("=SUMIF(B2:B5,\"Đà Nẵng\",C2:C5)", &mut g),
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn a_summary_sheet_over_a_detail_sheet_gets_values() {
+        let mut summary = SheetGrid::named("Tổng hợp Q3");
+        summary.set_text(2, 1, "Hà Nội".into());
+        summary.set_text(3, 1, "Cần Thơ".into());
+        summary.set_formula(
+            2,
+            2,
+            "=SUMIFS('Chi tiết'!C:C,'Chi tiết'!B:B,A2,'Chi tiết'!A:A,\"2025-0*\")".into(),
+            None,
+        );
+        summary.set_formula(
+            3,
+            2,
+            "=SUMIFS('Chi tiết'!C:C,'Chi tiết'!B:B,A3)".into(),
+            None,
+        );
+        summary.set_formula(4, 2, "=SUM(B2:B3)".into(), None);
+        summary.set_formula(5, 2, "=IFERROR(B4/0,0)".into(), None);
+        summary.set_formula(6, 2, "=IFERROR(B4/2,0)".into(), None);
+        summary.set_formula(7, 2, "=IFERROR(NOSUCH(B4),0)".into(), None);
+        let mut sheets = vec![summary, detail()];
+        evaluate_workbook(&mut sheets);
+        let v = |r: usize| match sheets[0].get(r, 2) {
+            Some(super::CellEntry::Formula { cached_result, .. }) => *cached_result,
+            _ => None,
+        };
+        assert_eq!(v(2), Some(744.0));
+        assert_eq!(v(3), Some(1679.0));
+        assert_eq!(
+            v(4),
+            Some(2423.0),
+            "the total over SUMIFS cells is computed too"
+        );
+        assert_eq!(v(5), Some(0.0), "IFERROR of a division by zero");
+        assert_eq!(v(6), Some(1211.5));
+        assert_eq!(
+            v(7),
+            None,
+            "an unknown function is not an error the evaluator can tell"
+        );
+    }
+}

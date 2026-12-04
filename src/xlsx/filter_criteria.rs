@@ -1,0 +1,642 @@
+//! AutoFilter criteria other than a value list (F-x-sort-filter follow-ups): custom filters
+//! (`<customFilters>`, one or two comparisons joined by And/Or, text wildcards `*` `?` with
+//! `~` as escape), top/bottom N or percent (`<top10>`) and dynamic filters
+//! (`<dynamicFilter>`: date buckets relative to today, quarters and months of any year,
+//! above/below the column average).
+//!
+//! A filter is evaluated through [`FilterEval`], built once per filter with the column
+//! statistics a criterion needs (the top-N threshold, the average) and an injected "today"
+//! ([`EvalContext`]), so date buckets are testable.
+
+use crate::verifier::xml::El;
+use chrono::{Datelike, Duration, NaiveDate};
+use serde::{Deserialize, Serialize};
+
+use super::auto_filter::{AutoFilter, FilterColumn};
+use super::sort::compare_text;
+
+/// A comparison of a custom filter (the XML `operator` names).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CustomOp {
+    /// `=` (text with wildcards).
+    #[default]
+    Equal,
+    /// `<>` (text with wildcards).
+    NotEqual,
+    /// `>`.
+    GreaterThan,
+    /// `>=`.
+    GreaterThanOrEqual,
+    /// `<`.
+    LessThan,
+    /// `<=`.
+    LessThanOrEqual,
+}
+
+impl CustomOp {
+    const ALL: [CustomOp; 6] = [
+        Self::Equal,
+        Self::NotEqual,
+        Self::GreaterThan,
+        Self::GreaterThanOrEqual,
+        Self::LessThan,
+        Self::LessThanOrEqual,
+    ];
+
+    /// The XML name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Equal => "equal",
+            Self::NotEqual => "notEqual",
+            Self::GreaterThan => "greaterThan",
+            Self::GreaterThanOrEqual => "greaterThanOrEqual",
+            Self::LessThan => "lessThan",
+            Self::LessThanOrEqual => "lessThanOrEqual",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|o| o.name() == s)
+    }
+}
+
+/// One comparison: `op` against `val` (a number, a date serial or a text with wildcards).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomCond {
+    /// The comparison.
+    #[serde(default)]
+    pub op: CustomOp,
+    /// What the cell is compared with.
+    #[serde(default)]
+    pub val: String,
+}
+
+/// `<customFilters>`: one or two comparisons; both must hold when `and`, else either.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomFilters {
+    /// Both comparisons must hold (else either).
+    #[serde(default)]
+    pub and: bool,
+    /// One or two comparisons.
+    pub conds: Vec<CustomCond>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// `<top10>`: the `val` largest (`top`) or smallest numbers, or that percent of them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Top10 {
+    /// Largest (else smallest).
+    #[serde(default = "yes")]
+    pub top: bool,
+    /// `val` is a percent of the numbers (else a count).
+    #[serde(default)]
+    pub percent: bool,
+    /// How many, or what percent.
+    pub val: f64,
+    /// The threshold last worked out (written for Excel; recomputed on evaluation).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter_val: Option<f64>,
+}
+
+/// The dynamic filter types AMBA evaluates.
+pub const DYNAMIC_KINDS: &[&str] = &[
+    "today",
+    "yesterday",
+    "tomorrow",
+    "thisWeek",
+    "lastWeek",
+    "nextWeek",
+    "thisMonth",
+    "lastMonth",
+    "nextMonth",
+    "thisQuarter",
+    "lastQuarter",
+    "nextQuarter",
+    "thisYear",
+    "lastYear",
+    "nextYear",
+    "yearToDate",
+    "Q1",
+    "Q2",
+    "Q3",
+    "Q4",
+    "M1",
+    "M2",
+    "M3",
+    "M4",
+    "M5",
+    "M6",
+    "M7",
+    "M8",
+    "M9",
+    "M10",
+    "M11",
+    "M12",
+    "aboveAverage",
+    "belowAverage",
+];
+
+/// `<dynamicFilter type>`; `val`/`maxVal` are the bounds (or average) last worked out,
+/// written for Excel and recomputed on evaluation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DynamicFilter {
+    /// One of [`DYNAMIC_KINDS`].
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The first serial of a date bucket, or the average.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub val: Option<f64>,
+    /// The serial after a date bucket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_val: Option<f64>,
+}
+
+/// What the evaluator knows of the moment and the workbook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EvalContext {
+    /// The day date buckets are relative to.
+    pub today: NaiveDate,
+    /// The workbook counts dates from 1904.
+    pub date1904: bool,
+}
+
+impl EvalContext {
+    fn epoch(&self) -> NaiveDate {
+        if self.date1904 {
+            NaiveDate::from_ymd_opt(1904, 1, 1).expect("date")
+        } else {
+            NaiveDate::from_ymd_opt(1899, 12, 30).expect("date")
+        }
+    }
+
+    /// The serial number of `d`.
+    pub fn serial(&self, d: NaiveDate) -> f64 {
+        (d - self.epoch()).num_days() as f64
+    }
+
+    /// The date of serial `n` (time of day dropped).
+    pub fn date(&self, n: f64) -> Option<NaiveDate> {
+        if !n.is_finite() || n < 0.0 || n > 2_958_465.0 {
+            return None;
+        }
+        self.epoch()
+            .checked_add_signed(Duration::days(n.floor() as i64))
+    }
+}
+
+/// A cell as a criterion sees it: the shown text and its number (dates are serials).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FilterCell {
+    /// What the cell shows (`""` when empty).
+    pub text: String,
+    /// Its number, when it holds one.
+    pub number: Option<f64>,
+}
+
+/// `pattern` (Excel wildcards: `*` any run, `?` one character, `~` escapes) against `text`,
+/// ignoring case.
+pub fn wildcard_match(pattern: &str, text: &str) -> bool {
+    #[derive(Clone, Copy, PartialEq)]
+    enum T {
+        Any,
+        One,
+        Ch(char),
+    }
+    let mut toks = vec![];
+    let mut it = pattern.chars().flat_map(char::to_lowercase).peekable();
+    while let Some(c) = it.next() {
+        toks.push(match c {
+            '~' => match it.peek() {
+                Some('*' | '?' | '~') => T::Ch(it.next().unwrap_or('~')),
+                _ => T::Ch('~'),
+            },
+            '*' => T::Any,
+            '?' => T::One,
+            c => T::Ch(c),
+        });
+    }
+    let s: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
+    // Iterative glob match with one backtrack point.
+    let (mut p, mut i) = (0usize, 0usize);
+    let mut star: Option<(usize, usize)> = None;
+    while i < s.len() {
+        match toks.get(p) {
+            Some(T::Any) => {
+                star = Some((p, i));
+                p += 1;
+            }
+            Some(T::One) => {
+                p += 1;
+                i += 1;
+            }
+            Some(T::Ch(c)) if *c == s[i] => {
+                p += 1;
+                i += 1;
+            }
+            _ => match star {
+                Some((sp, si)) => {
+                    p = sp + 1;
+                    i = si + 1;
+                    star = Some((sp, si + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    toks[p..].iter().all(|t| *t == T::Any)
+}
+
+fn parse_num(s: &str) -> Option<f64> {
+    s.trim().parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+impl CustomCond {
+    /// Whether `cell` meets this comparison.
+    pub fn passes(&self, cell: &FilterCell) -> bool {
+        let text = cell.text.trim();
+        let val = parse_num(&self.val);
+        let equal = || {
+            if text.is_empty() {
+                return self.val.trim().is_empty();
+            }
+            match (cell.number, val) {
+                (Some(n), Some(v)) => (n - v).abs() <= 1e-9 * v.abs().max(1.0),
+                _ => wildcard_match(&self.val, text),
+            }
+        };
+        let order = || -> Option<std::cmp::Ordering> {
+            if text.is_empty() {
+                return None;
+            }
+            match (cell.number, val) {
+                (Some(n), Some(v)) => n.partial_cmp(&v),
+                (None, None) => Some(compare_text(text, self.val.trim())),
+                _ => None,
+            }
+        };
+        use std::cmp::Ordering::*;
+        match self.op {
+            CustomOp::Equal => equal(),
+            CustomOp::NotEqual => !equal(),
+            CustomOp::GreaterThan => order() == Some(Greater),
+            CustomOp::GreaterThanOrEqual => matches!(order(), Some(Greater | Equal)),
+            CustomOp::LessThan => order() == Some(Less),
+            CustomOp::LessThanOrEqual => matches!(order(), Some(Less | Equal)),
+        }
+    }
+}
+
+impl CustomFilters {
+    /// Whether `cell` meets the comparisons.
+    pub fn passes(&self, cell: &FilterCell) -> bool {
+        if self.and {
+            self.conds.iter().all(|c| c.passes(cell))
+        } else {
+            self.conds.iter().any(|c| c.passes(cell))
+        }
+    }
+}
+
+/// What a criterion needs beyond the cell, worked out once per filter.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Prepared {
+    /// Nothing (value lists, custom filters, criteria kept but not evaluated).
+    None,
+    /// Top/bottom N: numbers at or beyond this pass (`None`: the column has no numbers).
+    Threshold(Option<f64>),
+    /// Above/below the column average (`None`: no numbers).
+    Average(Option<f64>),
+    /// Dates in `[from, to)`, as serials.
+    Range(f64, f64),
+    /// Dates in these months (bit `m - 1`), of any year.
+    Months(u16),
+}
+
+fn first_of_month(y: i32, m: i32) -> NaiveDate {
+    // Months outside 1..=12 roll into the neighbouring years.
+    let total = y * 12 + m - 1;
+    NaiveDate::from_ymd_opt(total.div_euclid(12), total.rem_euclid(12) as u32 + 1, 1).expect("date")
+}
+
+/// The prepared form of dynamic filter `kind`; `numbers` are the column's numbers.
+pub fn prepare_dynamic(kind: &str, ctx: &EvalContext, numbers: &[f64]) -> Option<Prepared> {
+    let t = ctx.today;
+    let range = |a: NaiveDate, b: NaiveDate| Some(Prepared::Range(ctx.serial(a), ctx.serial(b)));
+    let months = |first: i32, n: i32| {
+        let a = first_of_month(t.year(), first);
+        range(a, first_of_month(a.year(), a.month() as i32 + n))
+    };
+    let month = |shift: i32| months(t.month() as i32 + shift, 1);
+    let quarter = |shift: i32| months((t.month() as i32 - 1) / 3 * 3 + 1 + shift * 3, 3);
+    let year = |shift: i32| {
+        let a = NaiveDate::from_ymd_opt(t.year() + shift, 1, 1).expect("date");
+        range(
+            a,
+            NaiveDate::from_ymd_opt(t.year() + shift + 1, 1, 1).expect("date"),
+        )
+    };
+    let week = |shift: i64| {
+        let a = t - Duration::days(i64::from(t.weekday().num_days_from_sunday()))
+            + Duration::days(7 * shift);
+        range(a, a + Duration::days(7))
+    };
+    let day = |shift: i64| {
+        let a = t + Duration::days(shift);
+        range(a, a + Duration::days(1))
+    };
+    let avg = || (!numbers.is_empty()).then(|| numbers.iter().sum::<f64>() / numbers.len() as f64);
+    match kind {
+        "today" => day(0),
+        "yesterday" => day(-1),
+        "tomorrow" => day(1),
+        "thisWeek" => week(0),
+        "lastWeek" => week(-1),
+        "nextWeek" => week(1),
+        "thisMonth" => month(0),
+        "lastMonth" => month(-1),
+        "nextMonth" => month(1),
+        "thisQuarter" => quarter(0),
+        "lastQuarter" => quarter(-1),
+        "nextQuarter" => quarter(1),
+        "thisYear" => year(0),
+        "lastYear" => year(-1),
+        "nextYear" => year(1),
+        "yearToDate" => range(
+            NaiveDate::from_ymd_opt(t.year(), 1, 1).expect("date"),
+            t + Duration::days(1),
+        ),
+        "aboveAverage" | "belowAverage" => Some(Prepared::Average(avg())),
+        k => {
+            if let Some(q) = k.strip_prefix('Q').and_then(|q| q.parse::<u32>().ok()) {
+                return (1..=4)
+                    .contains(&q)
+                    .then(|| Prepared::Months(0b111 << ((q - 1) * 3)));
+            }
+            let m = k.strip_prefix('M').and_then(|m| m.parse::<u32>().ok())?;
+            (1..=12)
+                .contains(&m)
+                .then(|| Prepared::Months(1 << (m - 1)))
+        }
+    }
+}
+
+/// The top/bottom-N threshold of `numbers`.
+pub fn top10_threshold(t: &Top10, numbers: &[f64]) -> Option<f64> {
+    if numbers.is_empty() {
+        return None;
+    }
+    let mut v: Vec<f64> = numbers.to_vec();
+    v.sort_by(|a, b| {
+        if t.top {
+            b.total_cmp(a)
+        } else {
+            a.total_cmp(b)
+        }
+    });
+    let n = v.len() as f64;
+    let k = if t.percent {
+        (n * t.val / 100.0).floor()
+    } else {
+        t.val.floor()
+    };
+    let k = (k.max(1.0) as usize).min(v.len());
+    Some(v[k - 1])
+}
+
+/// A filter ready to test rows.
+#[derive(Clone, Debug)]
+pub struct FilterEval {
+    cols: Vec<(FilterColumn, Prepared)>,
+    ctx: EvalContext,
+}
+
+impl AutoFilter {
+    /// Prepares the filter for rows; `numbers_of(col)` lists the numbers of a column's data
+    /// rows (asked only for top-N and average criteria).
+    pub fn evaluator(&self, ctx: EvalContext, numbers_of: impl Fn(u32) -> Vec<f64>) -> FilterEval {
+        let cols = self
+            .columns
+            .iter()
+            .map(|c| {
+                let p = if c.other {
+                    Prepared::None
+                } else if let Some(t) = &c.top10 {
+                    Prepared::Threshold(top10_threshold(t, &numbers_of(c.col)))
+                } else if let Some(d) = &c.dynamic {
+                    let needs = matches!(d.kind.as_str(), "aboveAverage" | "belowAverage");
+                    let nums = if needs { numbers_of(c.col) } else { vec![] };
+                    prepare_dynamic(&d.kind, &ctx, &nums).unwrap_or(Prepared::None)
+                } else {
+                    Prepared::None
+                };
+                (c.clone(), p)
+            })
+            .collect();
+        FilterEval { cols, ctx }
+    }
+}
+
+impl FilterEval {
+    fn column_passes(&self, c: &FilterColumn, p: &Prepared, cell: &FilterCell) -> bool {
+        if c.other {
+            return true;
+        }
+        if let Some(cf) = &c.custom {
+            return cf.passes(cell);
+        }
+        if let Some(t) = &c.top10 {
+            return match (p, cell.number) {
+                (Prepared::Threshold(Some(th)), Some(n)) => {
+                    if t.top {
+                        n >= *th
+                    } else {
+                        n <= *th
+                    }
+                }
+                _ => false,
+            };
+        }
+        if let Some(d) = &c.dynamic {
+            let Some(n) = cell.number else { return false };
+            return match p {
+                Prepared::Average(Some(a)) => {
+                    if d.kind == "aboveAverage" {
+                        n > *a
+                    } else {
+                        n < *a
+                    }
+                }
+                Prepared::Average(None) => false,
+                Prepared::Range(lo, hi) => {
+                    let day = n.floor();
+                    *lo <= day && day < *hi
+                }
+                Prepared::Months(mask) => self
+                    .ctx
+                    .date(n)
+                    .is_some_and(|d| mask & (1 << (d.month() - 1)) != 0),
+                _ => true,
+            };
+        }
+        c.passes(&cell.text)
+    }
+
+    /// Whether a row passes every column; `cell_of(col)` is the row's cell in that column.
+    pub fn passes(&self, cell_of: impl Fn(u32) -> FilterCell) -> bool {
+        self.cols
+            .iter()
+            .all(|(c, p)| self.column_passes(c, p, &cell_of(c.col)))
+    }
+
+    /// Whether a row passes every column but `col` (the checklist of `col` lists such rows).
+    pub fn passes_except(&self, col: u32, cell_of: impl Fn(u32) -> FilterCell) -> bool {
+        self.cols
+            .iter()
+            .filter(|(c, _)| c.col != col)
+            .all(|(c, p)| self.column_passes(c, p, &cell_of(c.col)))
+    }
+
+    /// Column `col` as it is written: the worked-out bounds, average or threshold filled in.
+    pub fn written(&self, col: u32) -> Option<FilterColumn> {
+        let (c, p) = self.cols.iter().find(|(c, _)| c.col == col)?;
+        let mut c = c.clone();
+        if let (Some(t), Prepared::Threshold(th)) = (c.top10.as_mut(), p) {
+            t.filter_val = *th;
+        }
+        if let Some(d) = c.dynamic.as_mut() {
+            match p {
+                Prepared::Range(lo, hi) => {
+                    d.val = Some(*lo);
+                    d.max_val = Some(*hi);
+                }
+                Prepared::Average(a) => {
+                    d.val = *a;
+                    d.max_val = None;
+                }
+                _ => {
+                    d.val = None;
+                    d.max_val = None;
+                }
+            }
+        }
+        Some(c)
+    }
+}
+
+fn num_text(n: f64) -> String {
+    format!("{n}")
+}
+
+fn flag(e: &El, k: &str) -> Option<bool> {
+    e.get(k).map(|v| matches!(v, "1" | "true"))
+}
+
+/// Reads a criterion element other than `<filters>` into `c`; false when it is not one AMBA
+/// evaluates (the column is then kept as `other`).
+pub fn read_criterion(e: &El, c: &mut FilterColumn) -> bool {
+    match e.local() {
+        "customFilters" => {
+            let mut conds = vec![];
+            for f in e.els() {
+                if f.local() != "customFilter" {
+                    return false;
+                }
+                let Some(op) = CustomOp::parse(f.get("operator").unwrap_or("equal")) else {
+                    return false;
+                };
+                conds.push(CustomCond {
+                    op,
+                    val: f.get("val").unwrap_or("").to_string(),
+                });
+            }
+            if conds.is_empty() || conds.len() > 2 {
+                return false;
+            }
+            c.custom = Some(CustomFilters {
+                and: flag(e, "and").unwrap_or(false),
+                conds,
+            });
+            true
+        }
+        "top10" => {
+            let Some(val) = e.get("val").and_then(parse_num) else {
+                return false;
+            };
+            c.top10 = Some(Top10 {
+                top: flag(e, "top").unwrap_or(true),
+                percent: flag(e, "percent").unwrap_or(false),
+                val,
+                filter_val: e.get("filterVal").and_then(parse_num),
+            });
+            true
+        }
+        "dynamicFilter" => {
+            let Some(kind) = e.get("type").filter(|k| DYNAMIC_KINDS.contains(k)) else {
+                return false;
+            };
+            c.dynamic = Some(DynamicFilter {
+                kind: kind.to_string(),
+                val: e.get("val").and_then(parse_num),
+                max_val: e.get("maxVal").and_then(parse_num),
+            });
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The criterion element of `c` when it is not a value list.
+pub fn criterion_el(c: &FilterColumn) -> Option<El> {
+    if let Some(cf) = &c.custom {
+        let mut e = El::new("customFilters");
+        if cf.and {
+            e.set("and", "1");
+        }
+        for k in &cf.conds {
+            let mut f = El::new("customFilter");
+            if k.op != CustomOp::Equal {
+                f.set("operator", k.op.name());
+            }
+            f.set("val", &k.val);
+            e = e.with_child(f);
+        }
+        return Some(e);
+    }
+    if let Some(t) = &c.top10 {
+        let mut e = El::new("top10");
+        if !t.top {
+            e.set("top", "0");
+        }
+        if t.percent {
+            e.set("percent", "1");
+        }
+        e.set("val", &num_text(t.val));
+        if let Some(v) = t.filter_val {
+            e.set("filterVal", &num_text(v));
+        }
+        return Some(e);
+    }
+    if let Some(d) = &c.dynamic {
+        let mut e = El::new("dynamicFilter").with_attr("type", &d.kind);
+        if let Some(v) = d.val {
+            e.set("val", &num_text(v));
+        }
+        if let Some(v) = d.max_val {
+            e.set("maxVal", &num_text(v));
+        }
+        return Some(e);
+    }
+    None
+}
+
+#[cfg(test)]
+#[path = "filter_criteria_tests.rs"]
+mod tests;

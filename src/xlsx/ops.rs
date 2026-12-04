@@ -1,0 +1,841 @@
+//! The typed op batch of `spreadsheet_edit` (JSON `{"op": "...", ...}` objects). Each op
+//! runs against the in-memory [`Workbook`](super::Workbook) and declares what it changes in the
+//! [`EditScope`](super::scope::EditScope) that the verification gate checks the output against.
+//!
+//! Conventions shared by every op: `sheet` names are matched like Excel (exact, then
+//! case-insensitive); cells and ranges are A1 strings (`B5`, `A1:D40`, `$` ignored); row
+//! numbers are 1-based as in Excel; columns are letters. A batch is all-or-nothing: the
+//! first failing op aborts it and nothing is written.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::cells::StyleChange;
+use super::EResult;
+
+/// Most ops one batch may hold; a longer (or empty) batch is rejected before anything runs.
+pub const MAX_OPS: usize = 500;
+
+/// A format change (JSON `style` object) applied on top of each target cell's current
+/// format. Every field is optional; `None` (absent) leaves that property as it is.
+/// Colours are hex `RRGGBB`, `#RRGGBB` or `AARRGGBB`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct StyleSpec {
+    /// `true` makes the font bold, `false` removes bold.
+    pub bold: Option<bool>,
+    /// `true` makes the font italic, `false` removes italic.
+    pub italic: Option<bool>,
+    /// Font size in points.
+    pub size: Option<f64>,
+    /// Font colour, hex `RRGGBB`.
+    pub font_color: Option<String>,
+    /// Solid background fill colour, hex `RRGGBB`.
+    pub fill: Option<String>,
+    /// Excel number format code, e.g. `#,##0.00` or `0%`.
+    pub num_format: Option<String>,
+    /// Horizontal alignment: `left`, `center`, `right`, `general`, `justify`, `fill`,
+    /// `centerContinuous` or `distributed`.
+    pub align: Option<String>,
+    /// `true` turns text wrapping on, `false` turns it off.
+    pub wrap: Option<bool>,
+    /// `true` underlines the text (single), `false` removes the underline.
+    #[serde(default)]
+    pub underline: Option<bool>,
+    /// Font name, e.g. `Times New Roman`.
+    #[serde(default)]
+    pub font: Option<String>,
+    /// Vertical alignment: `top`, `center`, `bottom`, `justify` or `distributed`.
+    #[serde(default)]
+    pub valign: Option<String>,
+    /// The four border lines (`{"left": {"style": "thin", "color": "000000"}, ...}`); replaces
+    /// the cell's border.
+    #[serde(default)]
+    pub border: Option<super::styles::CellBorders>,
+    /// `true` strikes the text through, `false` removes the strikethrough.
+    #[serde(default)]
+    pub strike: Option<bool>,
+    /// Per-side border edits kept on top of the cell's border (`{"bottom": {"style": "thin"},
+    /// "top": null}`: draw the bottom line, remove the top one, keep the others).
+    #[serde(default)]
+    pub border_edges: Option<super::styles::BorderEdges>,
+    /// A cell style of the workbook by name (`Good`, `Heading 1`, a custom style): the
+    /// format starts from that style. A built-in style the workbook lacks (`Normal`, `Title`,
+    /// `Heading 1/2`, `Total`, `Good`, `Bad`, `Neutral`) is added to it first, as Excel does.
+    #[serde(default)]
+    pub cell_style: Option<String>,
+    /// `true` starts from the workbook's default format instead of each cell's own, so the
+    /// cell gets exactly this format (the owner's paste in the viewer); default `false`.
+    #[serde(default)]
+    pub replace: bool,
+}
+
+impl StyleSpec {
+    pub(super) fn change(&self) -> StyleChange {
+        StyleChange {
+            bold: self.bold,
+            italic: self.italic,
+            size: self.size,
+            font_color: self.font_color.clone(),
+            fill: self.fill.clone(),
+            num_format: self.num_format.clone(),
+            h_align: self.align.clone(),
+            wrap: self.wrap,
+            underline: self.underline,
+            font_name: self.font.clone(),
+            v_align: self.valign.clone(),
+            borders: self.border.clone(),
+            strike: self.strike,
+            border_edges: self.border_edges.clone(),
+            cell_style: self.cell_style.clone(),
+            from_default: self.replace,
+        }
+    }
+}
+
+/// One cell of a `set_cells` op. `formula`, `date` and `value` are tried in that order; a
+/// cell with none of them is an error.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CellSpec {
+    /// A1 address of the cell (JSON `ref`, alias `cell`); `$` and case are ignored.
+    #[serde(rename = "ref", alias = "cell")]
+    pub cell: String,
+    /// Literal number, text or boolean. `Some(Value::Null)` when the JSON has
+    /// `"value": null` (clear), `None` when absent. Text starting with `=` is refused:
+    /// formulas go in `formula`.
+    #[serde(default, deserialize_with = "present")]
+    pub value: Option<Value>,
+    /// Formula, with or without the leading `=`; its syntax is checked before writing.
+    #[serde(default)]
+    pub formula: Option<String>,
+    /// ISO date `YYYY-MM-DD` (optional `T12:30[:00]`), written as an Excel date serial
+    /// (days since 1899-12-30). The cell's number format is not changed.
+    #[serde(default)]
+    pub date: Option<String>,
+    /// Cell whose format this cell takes (`B2` on the same sheet, or `Sheet!B2`); wins over
+    /// the op-level `style_from`.
+    #[serde(default)]
+    pub style_from: Option<String>,
+    /// `value` is literal text even when it starts with `=` (typed with a leading `'`, or
+    /// pasted from another app): it is not refused as a misplaced formula.
+    #[serde(default)]
+    pub text: bool,
+}
+
+/// One cell of a `set_cell_xf` op.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CellXf {
+    /// A1 address of the cell (JSON `ref`).
+    #[serde(rename = "ref")]
+    pub cell: String,
+    /// `cellXfs` index.
+    pub xf: u32,
+}
+
+/// One data series of an `add_chart` op. `values` must be sheet-qualified
+/// (`'Data'!$B$2:$B$13`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct SeriesSpec {
+    /// Legend name; empty (default) for none.
+    #[serde(default)]
+    pub name: String,
+    /// Range of the category (x-axis) labels; empty (default) for none.
+    #[serde(default)]
+    pub categories: String,
+    /// Range of the series values (required).
+    pub values: String,
+}
+
+/// Print settings written by [`Op::SetPageSetup`]. Every field is optional; `None` leaves
+/// the file's setting. Print area and titles are A1 references without a sheet (`A1:H40`,
+/// `1:3`, `A:B`); an empty string removes them.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PageSetupSpec {
+    /// `portrait` or `landscape`.
+    pub orientation: Option<String>,
+    /// Excel `paperSize` code (1 Letter, 8 A3, 9 A4, …).
+    pub paper_size: Option<u32>,
+    /// A fixed scale in percent (10–400); turns fitting off.
+    pub scale: Option<u32>,
+    /// Pages wide when fitting (0 = automatic); with `fit_to_height`, turns fitting on.
+    pub fit_to_width: Option<u32>,
+    /// Pages tall when fitting (0 = automatic).
+    pub fit_to_height: Option<u32>,
+    /// `printOptions gridLines`.
+    pub grid_lines: Option<bool>,
+    /// `printOptions headings`.
+    pub headings: Option<bool>,
+    /// `printOptions horizontalCentered`.
+    pub center_horizontally: Option<bool>,
+    /// `printOptions verticalCentered`.
+    pub center_vertically: Option<bool>,
+    /// Margins in inches: left, right, top, bottom, header, footer.
+    pub margins: Option<[f64; 6]>,
+    /// `_xlnm.Print_Area` of the sheet.
+    pub print_area: Option<String>,
+    /// The rows part of `_xlnm.Print_Titles`.
+    pub title_rows: Option<String>,
+    /// The columns part of `_xlnm.Print_Titles`.
+    pub title_cols: Option<String>,
+}
+
+/// One edit op, tagged by its JSON `op` field in snake_case (`SetCells` is
+/// `{"op": "set_cells", ...}`). Fields marked optional may be absent from the JSON.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Op {
+    /// Writes individual cells (values, formulas or dates), optionally reformatting them.
+    SetCells {
+        /// Target sheet.
+        sheet: String,
+        /// The cells to write.
+        cells: Vec<CellSpec>,
+        /// Format change applied on top of each cell's format (after `style_from`).
+        #[serde(default)]
+        style: Option<StyleSpec>,
+        /// Cell (`B2` or `Sheet!B2`) whose format every written cell takes; `None` keeps
+        /// each cell's own format.
+        #[serde(default)]
+        style_from: Option<String>,
+    },
+    /// A block of values/formulas from `start` (TASK-543): one array per row; a string
+    /// starting with `=` is a formula, `{formula|date|value}` objects as in `set_cells`, and
+    /// `null` leaves that cell as it is.
+    SetRange {
+        /// Target sheet.
+        sheet: String,
+        /// Top-left cell (JSON aliases `range`, `start_cell`, `anchor`; a range uses its
+        /// first cell). Default `A1`.
+        #[serde(
+            default = "a1",
+            alias = "range",
+            alias = "start_cell",
+            alias = "anchor"
+        )]
+        start: String,
+        /// Rows of cell values, top to bottom.
+        rows: Vec<Vec<Value>>,
+        /// Format change applied to every written cell, as in `set_cells`.
+        #[serde(default)]
+        style: Option<StyleSpec>,
+        /// Cell whose format every written cell takes, as in `set_cells`.
+        #[serde(default)]
+        style_from: Option<String>,
+    },
+    /// Empties the value of every existing cell of `range`; formats are kept.
+    ClearCells {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range to clear.
+        range: String,
+    },
+    /// Changes the format of every cell of `range`; needs `style`, `style_from` or both.
+    SetFormat {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range to format.
+        range: String,
+        /// Format change applied on top (after `style_from`).
+        #[serde(default)]
+        style: Option<StyleSpec>,
+        /// Cell (`B2` or `Sheet!B2`) whose format the range takes first.
+        #[serde(default)]
+        style_from: Option<String>,
+    },
+    /// Copies cell formats from range `from` to range `to`, tiling the source pattern to
+    /// fill a larger target; a whole-column source also carries its column width.
+    CopyFormat {
+        /// Target sheet (both ranges are on it).
+        sheet: String,
+        /// Source A1 range.
+        from: String,
+        /// Destination A1 range.
+        to: String,
+    },
+    /// Puts cells back to the format with `cellXfs` index `xf` (the owner's undo of an
+    /// agent's format change, TASK-741); an index the workbook does not have is refused.
+    SetCellXf {
+        /// Target sheet.
+        sheet: String,
+        /// The cells and their format index.
+        cells: Vec<CellXf>,
+    },
+    /// Inserts rows, shifting cells and references below them; new rows take the format
+    /// of the row above (not its values).
+    InsertRows {
+        /// Target sheet.
+        sheet: String,
+        /// 1-based row the new rows go before (number or numeric string).
+        #[serde(deserialize_with = "num")]
+        before: u32,
+        /// How many rows to insert; default 1.
+        #[serde(default = "one", deserialize_with = "num")]
+        count: u32,
+    },
+    /// Deletes rows. References into them become `#REF!`; such an edit is refused unless
+    /// `allow_ref_errors`.
+    DeleteRows {
+        /// Target sheet.
+        sheet: String,
+        /// 1-based first row to delete.
+        #[serde(deserialize_with = "num")]
+        from: u32,
+        /// How many rows to delete; default 1.
+        #[serde(default = "one", deserialize_with = "num")]
+        count: u32,
+        /// Accept new `#REF!` errors instead of refusing the edit; default `false`.
+        #[serde(default)]
+        allow_ref_errors: bool,
+    },
+    /// Inserts columns, shifting references to their right; new columns inherit the
+    /// format of the column to the left.
+    InsertCols {
+        /// Target sheet.
+        sheet: String,
+        /// Column letter(s) the new columns go before, e.g. `D`.
+        before: String,
+        /// How many columns to insert; default 1.
+        #[serde(default = "one", deserialize_with = "num")]
+        count: u32,
+    },
+    /// Deletes columns; `#REF!` handling as in `DeleteRows`.
+    DeleteCols {
+        /// Target sheet.
+        sheet: String,
+        /// Column letter(s) of the first column to delete.
+        from: String,
+        /// How many columns to delete; default 1.
+        #[serde(default = "one", deserialize_with = "num")]
+        count: u32,
+        /// Accept new `#REF!` errors instead of refusing the edit; default `false`.
+        #[serde(default)]
+        allow_ref_errors: bool,
+    },
+    /// Rows after the last row of a block, above its totals row; ranges ending at that row
+    /// grow (see `append.rs`).
+    AppendRows {
+        /// Target sheet.
+        sheet: String,
+        /// The block: an A1 range, an Excel table name, or `"used"` (default, the sheet's
+        /// used area). JSON alias `after`.
+        #[serde(default = "used_block", alias = "after")]
+        after_last_row_of: String,
+        /// Rows of values; formulas are `{"formula": ...}` objects here, `null` or a short
+        /// row leaves the cell to `fill_formulas`. A row wider than the block is refused.
+        rows: Vec<Vec<Value>>,
+        /// 1-based template row for formats and formulas; default the block's last data row.
+        #[serde(default, deserialize_with = "opt_num")]
+        style_from_row: Option<u32>,
+        /// `"auto"` (default, detected by formula structure), `"none"`, or a 1-based row number.
+        #[serde(default)]
+        totals_row: Option<Value>,
+        /// Fill cells left empty with the template row's formulas, shifted; default `true`.
+        #[serde(default = "yes")]
+        fill_formulas: bool,
+        /// Grow multi-row references ending at the block's last row; default `true`.
+        #[serde(default = "yes")]
+        extend_refs: bool,
+    },
+    /// Adds an empty worksheet at the end.
+    AddSheet {
+        /// Name of the new sheet.
+        name: String,
+    },
+    /// Renames a sheet and rewrites every reference to it.
+    RenameSheet {
+        /// Current sheet name.
+        from: String,
+        /// New sheet name.
+        to: String,
+    },
+    /// Deletes a sheet; references to it become `#REF!`, refused unless `allow_ref_errors`.
+    DeleteSheet {
+        /// Sheet to delete.
+        name: String,
+        /// Accept new `#REF!` errors instead of refusing the edit; default `false`.
+        #[serde(default)]
+        allow_ref_errors: bool,
+    },
+    /// Duplicates a sheet (with its sheet-scoped names such as the print area).
+    CopySheet {
+        /// Sheet to copy.
+        from: String,
+        /// Name of the copy (JSON alias `to`).
+        #[serde(alias = "to")]
+        name: String,
+    },
+    /// Moves a sheet to 0-based tab position `to` (TASK-873: the owner's tab bar; not in the
+    /// agents' op table). Sheet-local names and the workbook view follow.
+    MoveSheet {
+        /// Sheet to move.
+        name: String,
+        /// 0-based target position; past the end means last.
+        to: u32,
+    },
+    /// Hides (`hidden`) or shows a sheet (TASK-873; not in the agents' op table). Hiding the
+    /// last visible sheet is refused; `veryHidden` is never written.
+    SetSheetHidden {
+        /// Target sheet.
+        name: String,
+        /// `true` hides, `false` shows.
+        hidden: bool,
+    },
+    /// Sets (`RRGGBB`) or clears (`null`) a sheet's tab colour (TASK-873; not in the agents'
+    /// op table).
+    SetTabColor {
+        /// Target sheet.
+        name: String,
+        /// `RRGGBB`, or `null` to clear.
+        #[serde(default)]
+        color: Option<String>,
+    },
+    /// Sets column widths.
+    SetColWidth {
+        /// Target sheet.
+        sheet: String,
+        /// Column letter → width in Excel character units (0–255).
+        cols: BTreeMap<String, f64>,
+    },
+    /// Sets row heights (TASK-793, the owner's row resize in the viewer; not in the agents'
+    /// op table). Row number (1-based) → points (0–409, 0 hides the row), or `null` to let
+    /// Excel size the row automatically.
+    SetRowHeight {
+        /// Target sheet.
+        sheet: String,
+        /// 1-based row number → height in points or `null`.
+        rows: BTreeMap<u32, Option<f64>>,
+    },
+    /// Grows rows to at least a height as Excel's automatic height (`ht` without
+    /// `customHeight`): the owner typed a line break into a cell (TASK-841; not in the
+    /// agents' op table). Rows with a custom height and hidden rows are left alone.
+    GrowRowHeight {
+        /// Target sheet.
+        sheet: String,
+        /// 1-based row number → least height in points.
+        rows: BTreeMap<u32, f64>,
+    },
+    /// Sorts the rows of a range by one column (F-x-sort-filter; the owner's sort in the
+    /// viewer, not in the agents' op table). Whole rows of the range move with their values,
+    /// formulas (relative references follow the new row) and formats; see
+    /// [`super::sort_apply`].
+    SortRange {
+        /// Target sheet.
+        sheet: String,
+        /// The range, header row included when `header`.
+        range: String,
+        /// The key column, letters.
+        key: String,
+        /// Largest first (Z→A).
+        #[serde(default)]
+        descending: bool,
+        /// The first row of `range` is a header row and stays in place.
+        #[serde(default)]
+        header: bool,
+    },
+    /// Writes or removes a sheet's AutoFilter and hides or shows the rows it filters
+    /// (F-x-sort-filter; the owner's filter in the viewer, not in the agents' op table).
+    SetAutoFilter {
+        /// Target sheet.
+        sheet: String,
+        /// An Excel table on the sheet whose own filter this is (its `range` is then the
+        /// table's header and data rows; `None` range turns its filter buttons off).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        table: Option<String>,
+        /// The filter range, header row first; `None` removes the filter.
+        #[serde(default)]
+        range: Option<String>,
+        /// Value filters that replace those columns' criteria.
+        #[serde(default)]
+        set: Vec<super::auto_filter::FilterColumn>,
+        /// Columns (0-based on the sheet) whose criteria are removed.
+        #[serde(default)]
+        clear: Vec<u32>,
+        /// 1-based rows to hide.
+        #[serde(default)]
+        hide: Vec<u32>,
+        /// 1-based rows to show again.
+        #[serde(default)]
+        show: Vec<u32>,
+    },
+    /// Freezes the first `rows` rows and `cols` columns of a sheet, or unfreezes with `0, 0`
+    /// (F-x-freeze-zoom; the owner's freeze in the viewer, not in the agents' op table).
+    SetFreeze {
+        /// Target sheet.
+        sheet: String,
+        /// Frozen rows above the split.
+        rows: u32,
+        /// Frozen columns left of the split.
+        cols: u32,
+    },
+    /// Writes or replaces the note (legacy comment) on a cell (the owner's Comment item;
+    /// not in the agents' op table).
+    SetComment {
+        /// Target sheet.
+        sheet: String,
+        /// A1 address of the cell.
+        cell: String,
+        /// The note text.
+        text: String,
+        /// The note's author (default `AMBA`).
+        #[serde(default)]
+        author: Option<String>,
+    },
+    /// Removes the note on a cell (owner only).
+    DeleteComment {
+        /// Target sheet.
+        sheet: String,
+        /// A1 address of the cell.
+        cell: String,
+    },
+    /// Sets the hyperlink of a cell: an external `url`, or a `location` in the workbook
+    /// (`Sheet2!A1`); the owner's Link item (not in the agents' op table).
+    SetHyperlink {
+        /// Target sheet.
+        sheet: String,
+        /// A1 address of the cell.
+        cell: String,
+        /// External address (`https://...`, `mailto:...`).
+        #[serde(default)]
+        url: Option<String>,
+        /// Place in this workbook; used when there is no `url`.
+        #[serde(default)]
+        location: Option<String>,
+        /// Hover text.
+        #[serde(default)]
+        tooltip: Option<String>,
+    },
+    /// Removes the hyperlink of a cell (owner only).
+    DeleteHyperlink {
+        /// Target sheet.
+        sheet: String,
+        /// A1 address of the cell.
+        cell: String,
+    },
+    /// Writes a sheet's print settings (TASK-864: the owner's "save the page setup to the
+    /// file" from the PDF dialog; not in the agents' op table).
+    SetPageSetup {
+        /// Target sheet.
+        sheet: String,
+        /// The settings; absent fields are left as they are.
+        setup: Box<PageSetupSpec>,
+    },
+    /// Merges a range of at least two cells; refused when it overlaps an existing merge.
+    MergeCells {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range to merge.
+        range: String,
+    },
+    /// Removes the merge whose range is exactly `range`.
+    UnmergeCells {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range of the existing merge.
+        range: String,
+    },
+    /// Cut and paste (owner only; not in the agents' op table): every reference to the cells
+    /// of `range` on `sheet` follows them to `to` (the top-left) on `to_sheet`, as Excel's
+    /// move does. Runs before the batch writes the moved cells.
+    MoveReferences {
+        /// The cut sheet.
+        sheet: String,
+        /// A1 range that moves.
+        range: String,
+        /// The sheet it lands on.
+        to_sheet: String,
+        /// A1 top-left cell it lands on.
+        to: String,
+    },
+    /// Adds one conditional-format rule on `range`.
+    AddConditionalFormat {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range (or space-separated ranges) the rule applies to.
+        range: String,
+        /// Rule type (JSON `type`): `cell` (default), `expression`, `color_scale` or `data_bar`.
+        #[serde(rename = "type", default = "cell_kind")]
+        kind: String,
+        /// `cell` rules: `lessThan`, `equal`, `between`, … ; default `greaterThan`.
+        #[serde(default)]
+        operator: Option<String>,
+        /// `cell` rules: the compared value (number, text or formula).
+        #[serde(default)]
+        value: Option<Value>,
+        /// `cell` rules: the upper bound for `between` / `notBetween`.
+        #[serde(default)]
+        value2: Option<Value>,
+        /// `expression` rules: the formula (required there).
+        #[serde(default)]
+        formula: Option<String>,
+        /// Highlight fill colour, hex `RRGGBB` (`cell` / `expression`).
+        #[serde(default)]
+        fill: Option<String>,
+        /// Highlight font colour, hex `RRGGBB` (`cell` / `expression`).
+        #[serde(default)]
+        font_color: Option<String>,
+        /// Highlight with bold text (`cell` / `expression`); default `false`.
+        #[serde(default)]
+        bold: bool,
+        /// `color_scale`: 2 or 3 hex colours, low to high.
+        #[serde(default)]
+        colors: Vec<String>,
+        /// `data_bar`: bar colour, hex; default `638EC6`.
+        #[serde(default)]
+        color: Option<String>,
+    },
+    /// Moves the conditional format whose range is exactly `from` to range `to`.
+    SetCfRange {
+        /// Target sheet.
+        sheet: String,
+        /// Current range of the conditional format, spelled as stored.
+        from: String,
+        /// New A1 range.
+        to: String,
+    },
+    /// Adds a data-validation rule on `range`.
+    AddDataValidation {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range (or space-separated ranges) to validate.
+        range: String,
+        /// Validation type (JSON `type`): `list`, `whole`, `decimal`, `date`, `textLength`
+        /// or `custom`.
+        #[serde(rename = "type")]
+        kind: String,
+        /// `list`: the allowed values (at most 255 characters joined).
+        #[serde(default)]
+        values: Vec<Value>,
+        /// `list`: a range or formula holding the allowed values; wins over `values`.
+        #[serde(default)]
+        source: Option<String>,
+        /// Numeric/date/length types: comparison operator; default `between` with `max`,
+        /// else `greaterThanOrEqual`.
+        #[serde(default)]
+        operator: Option<String>,
+        /// Numeric/date/length types: lower bound (required there).
+        #[serde(default)]
+        min: Option<Value>,
+        /// Numeric/date/length types: upper bound.
+        #[serde(default)]
+        max: Option<Value>,
+        /// `custom`: the validating formula (required there).
+        #[serde(default)]
+        formula: Option<String>,
+        /// Accept empty cells; default `true`.
+        #[serde(default = "yes")]
+        allow_blank: bool,
+        /// Input message shown when the cell is selected.
+        #[serde(default)]
+        prompt: Option<String>,
+        /// Error message shown for an invalid entry.
+        #[serde(default)]
+        error: Option<String>,
+    },
+    /// Creates or replaces a defined name.
+    SetDefinedName {
+        /// The name (Excel name rules; not a cell address).
+        name: String,
+        /// What it refers to, e.g. `=Data!$B$2:$B$13` (leading `=` optional).
+        refers_to: String,
+        /// Sheet for a sheet-local name; `None` for a workbook-wide name.
+        #[serde(default)]
+        sheet: Option<String>,
+    },
+    /// Deletes a defined name.
+    DeleteDefinedName {
+        /// The name (case-insensitive).
+        name: String,
+        /// Sheet of a sheet-local name; `None` for a workbook-wide name.
+        #[serde(default)]
+        sheet: Option<String>,
+    },
+    /// Grows or shrinks an Excel table's rows; the header row and columns stay fixed, and
+    /// pivot caches built on it follow.
+    ResizeTable {
+        /// Table name (any sheet).
+        table: String,
+        /// New A1 range of the whole table (JSON `ref`, alias `range`).
+        #[serde(rename = "ref", alias = "range")]
+        range: String,
+    },
+    /// A new Excel table over a block whose first row holds the headers (TASK-549).
+    AddTable {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range: header row plus at least one data row; must not overlap a table.
+        range: String,
+        /// Table name; default the first free `TableN`.
+        #[serde(default)]
+        name: Option<String>,
+        /// Table style name; default `TableStyleMedium2`.
+        #[serde(default)]
+        style: Option<String>,
+    },
+    /// Recomputes pivot tables from their source data (X2P-P1): the one named `name`,
+    /// every pivot on `sheet`, or every pivot of the workbook.
+    RefreshPivot {
+        /// Sheet holding the pivot; `None` for every sheet.
+        #[serde(default)]
+        sheet: Option<String>,
+        /// Pivot table name; `None` for every pivot on the sheet(s).
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Creates a pivot table from a source range or table (X2P-P2A), or changes an
+    /// existing one when no source is given (X2P-P2B).
+    CreatePivot(super::pivot::PivotOp),
+    /// Adds a chart anchored on a sheet.
+    AddChart {
+        /// Sheet the chart is drawn on.
+        sheet: String,
+        /// Chart type (JSON `type`): `column` (default), `bar`, `line`, `area` or `pie`.
+        #[serde(rename = "type", default = "column_kind")]
+        kind: String,
+        /// Chart title; empty (default) for none.
+        #[serde(default)]
+        title: String,
+        /// Top-left cell of the chart, e.g. `H2`.
+        anchor: String,
+        /// Size as (columns, rows) of cells; default (8, 15).
+        #[serde(default)]
+        size: Option<(u32, u32)>,
+        /// 1–32 data series.
+        series: Vec<SeriesSpec>,
+    },
+}
+
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
+
+/// A row number or count given as a number or a numeric string.
+fn num<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    match Value::deserialize(d)? {
+        Value::Number(n) => n
+            .as_u64()
+            .and_then(|x| u32::try_from(x).ok())
+            .ok_or_else(|| serde::de::Error::custom("expected a positive whole number")),
+        Value::String(s) => s
+            .trim()
+            .parse()
+            .map_err(|_| serde::de::Error::custom(format!("expected a number, got '{s}'"))),
+        other => Err(serde::de::Error::custom(format!(
+            "expected a number, got {other}"
+        ))),
+    }
+}
+
+fn opt_num<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    num(d).map(Some)
+}
+
+fn a1() -> String {
+    "A1".into()
+}
+
+fn used_block() -> String {
+    "used".into()
+}
+
+fn one() -> u32 {
+    1
+}
+fn yes() -> bool {
+    true
+}
+fn cell_kind() -> String {
+    "cell".into()
+}
+fn column_kind() -> String {
+    "column".into()
+}
+
+/// One invalid op of a batch: its index, its (normalized) name and serde's complaint.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpIssue {
+    /// 0-based position of the op in the batch.
+    pub index: usize,
+    /// Op name after normalizing aliases, or `?` when it has none.
+    pub op: String,
+    /// Why the op is invalid.
+    pub message: String,
+}
+
+/// Parses every op, collecting all invalid ones. `Err(Err(msg))` is a batch-level problem
+/// (not an array, empty, too long).
+pub fn parse_all(v: &Value) -> Result<Vec<Op>, Result<Vec<OpIssue>, String>> {
+    use super::op_shapes::{normalize, semantic_error};
+    let arr = v
+        .as_array()
+        .ok_or_else(|| Err("'ops' must be an array of operations".to_string()))?;
+    if arr.is_empty() || arr.len() > MAX_OPS {
+        return Err(Err(format!("'ops' must contain 1–{MAX_OPS} operations")));
+    }
+    let mut ops = Vec::with_capacity(arr.len());
+    let mut issues = Vec::new();
+    for (i, raw) in arr.iter().enumerate() {
+        let o = normalize(raw);
+        let name = o
+            .get("op")
+            .and_then(|x| x.as_str())
+            .unwrap_or("?")
+            .to_string();
+        let parsed = match semantic_error(&o) {
+            Some(e) => Err(e.to_string()),
+            None => serde_json::from_value::<Op>(o).map_err(|e| e.to_string()),
+        };
+        match parsed {
+            Ok(op) => ops.push(op),
+            Err(message) => issues.push(OpIssue {
+                index: i,
+                op: name,
+                message,
+            }),
+        }
+    }
+    if issues.is_empty() {
+        Ok(ops)
+    } else {
+        Err(Ok(issues))
+    }
+}
+
+/// The shape line of `op`, or the op names when it is unknown.
+pub fn expected_line(op: &str) -> String {
+    super::op_shapes::shape_of(op)
+        .unwrap_or_else(|| format!("one of: {}", super::op_shapes::op_names().join(", ")))
+}
+
+/// Parse and bound-check an op batch. Common near-miss shapes are read as the canonical op
+/// ([`super::op_shapes::normalize`]); every invalid op is reported in one error, each with
+/// its exact expected shape and an example (TASK-545).
+pub fn parse_ops(v: &Value) -> EResult<Vec<Op>> {
+    match parse_all(v) {
+        Ok(ops) => Ok(ops),
+        Err(Err(batch)) => Err(batch),
+        Err(Ok(issues)) => {
+            let lines: Vec<String> = issues
+                .iter()
+                .map(|x| {
+                    format!(
+                        "ops[{}] ({}): {}. Expected: {}",
+                        x.index,
+                        x.op,
+                        x.message,
+                        expected_line(&x.op)
+                    )
+                })
+                .collect();
+            Err(format!(
+                "{} of {} op(s) are invalid, nothing was applied:\n{}",
+                issues.len(),
+                v.as_array().map_or(0, Vec::len),
+                lines.join("\n")
+            ))
+        }
+    }
+}
+
+pub use super::apply::apply_ops;

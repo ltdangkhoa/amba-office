@@ -1,0 +1,340 @@
+//! Find and replace (X2): case, entire cell, formulas against values, the number round trip,
+//! the skip when a formula would no longer parse, the workbook scope and the cap.
+
+use rust_xlsxwriter::{Format, Formula, Workbook as Writer};
+
+use super::*;
+use crate::numfmt::Locale;
+use crate::xlsx::view::ViewWorkbook;
+
+fn book() -> ViewWorkbook {
+    let mut wb = Writer::new();
+    let money = Format::new().set_num_format("#,##0");
+    let d = wb.add_worksheet().set_name("Data").unwrap();
+    d.write_string(0, 0, "Doanh thu").unwrap();
+    d.write_string(1, 0, "doanh thu cuối").unwrap();
+    d.write_string(2, 0, "DOANH").unwrap();
+    d.write_number_with_format(0, 1, 1_234_567.0, &money)
+        .unwrap();
+    d.write_number(1, 1, 120.0).unwrap();
+    d.write_formula(2, 1, Formula::new("=SUM(B1:B2)").set_result("1234687"))
+        .unwrap();
+    d.write_formula(
+        0,
+        2,
+        Formula::new("=Other!A1&\"x\"").set_result("doanh thux"),
+    )
+    .unwrap();
+    d.write_boolean(0, 3, true).unwrap();
+    let o = wb.add_worksheet().set_name("Other").unwrap();
+    o.write_string(0, 0, "doanh thu").unwrap();
+    o.write_string(1, 0, "100").unwrap();
+    ViewWorkbook::from_bytes(wb.save_to_buffer().unwrap()).unwrap()
+}
+
+fn run(
+    wb: &ViewWorkbook,
+    find: &str,
+    with: &str,
+    o: Options,
+    only: Option<(u32, u32)>,
+    limit: usize,
+) -> Scan {
+    let table = wb.style_table(Locale::ViVn).unwrap();
+    scan(wb, &table, "Data", find, with, &o, only, limit).unwrap()
+}
+
+fn cells(s: &Scan) -> Vec<(&str, u32, u32)> {
+    s.hits
+        .iter()
+        .map(|h| (h.sheet.as_str(), h.row, h.col))
+        .collect()
+}
+
+fn replaced(s: &Scan, row: u32, col: u32) -> Option<&str> {
+    s.hits
+        .iter()
+        .find(|h| h.row == row && h.col == col)
+        .and_then(|h| match &h.outcome {
+            Outcome::Replace(t) => Some(t.as_str()),
+            Outcome::Skipped => None,
+        })
+}
+
+#[test]
+fn text_replacement_ignores_case_unless_asked_and_keeps_the_rest() {
+    let o = Options::default();
+    assert_eq!(
+        replace_in_text("Doanh thu, doanh THU", "doanh thu", "DT", &o).as_deref(),
+        Some("DT, DT")
+    );
+    assert_eq!(
+        replace_in_text(
+            "Doanh thu, doanh thu",
+            "doanh thu",
+            "DT",
+            &Options {
+                match_case: true,
+                ..o
+            }
+        )
+        .as_deref(),
+        Some("Doanh thu, DT")
+    );
+    assert_eq!(replace_in_text("abc", "x", "y", &o), None);
+    assert_eq!(replace_in_text("abc", "", "y", &o), None);
+    // Vietnamese letters fold per character, so offsets hold.
+    assert_eq!(
+        replace_in_text("ĐỒNG đồng", "đồng", "VND", &o).as_deref(),
+        Some("VND VND")
+    );
+    assert_eq!(replace_in_text("aaa", "aa", "b", &o).as_deref(), Some("ba"));
+}
+
+#[test]
+fn match_case_narrows_the_cells() {
+    let wb = book();
+    let any = run(&wb, "doanh", "x", Options::default(), None, 100);
+    assert_eq!(
+        cells(&any),
+        vec![("Data", 0, 0), ("Data", 1, 0), ("Data", 2, 0)]
+    );
+    let exact = run(
+        &wb,
+        "doanh",
+        "x",
+        Options {
+            match_case: true,
+            ..Default::default()
+        },
+        None,
+        100,
+    );
+    // "Doanh thu" and "DOANH" no longer match; the formula text has no "doanh".
+    assert_eq!(cells(&exact), vec![("Data", 1, 0)]);
+}
+
+#[test]
+fn entire_cell_matches_only_the_whole_text() {
+    let wb = book();
+    let o = Options {
+        entire_cell: true,
+        ..Default::default()
+    };
+    let s = run(&wb, "doanh", "Doanh số", o, None, 100);
+    assert_eq!(cells(&s), vec![("Data", 2, 0)]);
+    assert_eq!(replaced(&s, 2, 0), Some("'Doanh số"));
+    let s = run(&wb, "doanh thu", "x", o, None, 100);
+    assert_eq!(cells(&s), vec![("Data", 0, 0)]);
+    assert_eq!(replace_in_text("a b", "a", "x", &o), None);
+}
+
+#[test]
+fn formulas_are_replaced_inside_their_text_and_values_leave_them_alone() {
+    let wb = book();
+    let f = run(&wb, "SUM", "AVERAGE", Options::default(), None, 100);
+    assert_eq!(cells(&f), vec![("Data", 2, 1)]);
+    assert_eq!(replaced(&f, 2, 1), Some("=AVERAGE(B1:B2)"));
+    // Values: a formula cell is never replaced, even when its shown result matches.
+    let v = run(
+        &wb,
+        "1234687",
+        "x",
+        Options {
+            look_in: LookIn::Values,
+            ..Default::default()
+        },
+        None,
+        100,
+    );
+    assert!(v.hits.is_empty());
+    let v = run(
+        &wb,
+        "SUM",
+        "x",
+        Options {
+            look_in: LookIn::Values,
+            ..Default::default()
+        },
+        None,
+        100,
+    );
+    assert!(v.hits.is_empty());
+    // Values match the shown text of a number (vi-VN groups with dots); formulas its editor text.
+    let shown = run(
+        &wb,
+        "1.234.567",
+        "5",
+        Options {
+            look_in: LookIn::Values,
+            ..Default::default()
+        },
+        None,
+        100,
+    );
+    assert_eq!(cells(&shown), vec![("Data", 0, 1)]);
+    assert!(run(&wb, "1.234.567", "5", Options::default(), None, 100)
+        .hits
+        .is_empty());
+    assert_eq!(
+        cells(&run(&wb, "1234567", "5", Options::default(), None, 100)),
+        vec![("Data", 0, 1)]
+    );
+    // The text of a formula that shows text is not "text": values skip it too.
+    assert!(run(
+        &wb,
+        "thux",
+        "x",
+        Options {
+            look_in: LookIn::Values,
+            ..Default::default()
+        },
+        None,
+        100
+    )
+    .hits
+    .is_empty());
+}
+
+#[test]
+fn a_number_that_still_parses_stays_a_number() {
+    let wb = book();
+    let f = Options::default();
+    // 120 -> 190 and 1234567 -> 1999567 read as numbers: no text marker.
+    assert_eq!(
+        replaced(&run(&wb, "2", "9", f, Some((1, 1)), 100), 1, 1),
+        Some("190")
+    );
+    assert_eq!(
+        replaced(&run(&wb, "234", "999", f, Some((0, 1)), 100), 0, 1),
+        Some("1999567")
+    );
+    // A shown grouped number: 1.234.567 -> 1.234.000 is still a number in vi-VN.
+    let v = Options {
+        look_in: LookIn::Values,
+        ..Default::default()
+    };
+    assert_eq!(
+        replaced(&run(&wb, "567", "000", v, Some((0, 1)), 100), 0, 1),
+        Some("1.234.000")
+    );
+    // A percentage-like or decimal result is a number too.
+    assert_eq!(
+        replaced(&run(&wb, "2", "5.5", f, Some((1, 1)), 100), 1, 1),
+        Some("15.50")
+    );
+    // Letters make it text, as in Excel; the marker keeps the edit from guessing again.
+    assert_eq!(
+        replaced(&run(&wb, "2", "x", f, Some((1, 1)), 100), 1, 1),
+        Some("'1x0")
+    );
+    // Replacing with nothing from a whole number clears the cell.
+    assert_eq!(
+        replaced(
+            &run(
+                &wb,
+                "120",
+                "",
+                Options {
+                    entire_cell: true,
+                    ..f
+                },
+                Some((1, 1)),
+                100
+            ),
+            1,
+            1
+        ),
+        Some("")
+    );
+    // A boolean stays one only when the new text is TRUE or FALSE.
+    assert_eq!(
+        replaced(&run(&wb, "TRUE", "false", f, Some((0, 3)), 100), 0, 3),
+        Some("false")
+    );
+    assert_eq!(
+        replaced(&run(&wb, "TRUE", "yes", f, Some((0, 3)), 100), 0, 3),
+        Some("'yes")
+    );
+    // Text that looks like a number stays text.
+    let o = Options {
+        within: Within::Workbook,
+        ..f
+    };
+    let table = wb.style_table(Locale::ViVn).unwrap();
+    let s = scan(&wb, &table, "Other", "1", "2", &o, Some((1, 0)), 100).unwrap();
+    assert_eq!(replaced(&s, 1, 0), Some("'200"));
+}
+
+#[test]
+fn a_formula_that_would_not_parse_is_skipped_and_counted() {
+    let wb = book();
+    let f = Options::default();
+    let s = run(&wb, "(", "", f, None, 100);
+    assert_eq!(cells(&s), vec![("Data", 2, 1)]);
+    assert_eq!(s.skipped(), 1);
+    assert_eq!(s.replaced(), 0);
+    // A sheet that does not exist is as bad as a syntax error.
+    let s = run(&wb, "Other", "Missing", f, None, 100);
+    assert_eq!((s.replaced(), s.skipped()), (0, 1));
+    let s = run(&wb, "Other", "Data", f, None, 100);
+    assert_eq!(replaced(&s, 0, 2), Some("=Data!A1&\"x\""));
+    // Replacing the leading = makes it text, not a formula: skipped.
+    let s = run(&wb, "=SUM", "SUM", f, None, 100);
+    assert_eq!((s.replaced(), s.skipped()), (0, 1));
+}
+
+#[test]
+fn the_workbook_scope_visits_every_sheet_and_the_sheet_scope_one() {
+    let wb = book();
+    let o = Options {
+        match_case: true,
+        ..Default::default()
+    };
+    let sheet = run(&wb, "doanh thu", "DT", o, None, 100);
+    assert_eq!(cells(&sheet), vec![("Data", 1, 0)]);
+    let book_wide = run(
+        &wb,
+        "doanh thu",
+        "DT",
+        Options {
+            within: Within::Workbook,
+            ..o
+        },
+        None,
+        100,
+    );
+    assert_eq!(cells(&book_wide), vec![("Data", 1, 0), ("Other", 0, 0)]);
+    // The formula in C1 matches the lower-case text only through its result, which Formulas ignores.
+    assert_eq!(book_wide.skipped(), 0);
+}
+
+#[test]
+fn the_limit_stops_the_scan_and_says_so() {
+    let wb = book();
+    let o = Options {
+        within: Within::Workbook,
+        ..Default::default()
+    };
+    let all = run(&wb, "doanh", "x", o, None, 100);
+    assert_eq!(all.replaced(), 4);
+    assert!(!all.capped);
+    let cut = run(&wb, "doanh", "x", o, None, 2);
+    assert_eq!(cut.replaced(), 2);
+    assert!(cut.capped);
+    // Exactly at the limit is not capped.
+    assert!(!run(&wb, "doanh", "x", o, None, 4).capped);
+}
+
+#[test]
+fn only_looks_at_one_cell_of_the_shown_sheet() {
+    let wb = book();
+    let o = Options {
+        within: Within::Workbook,
+        ..Default::default()
+    };
+    let s = run(&wb, "doanh", "x", o, Some((1, 0)), 100);
+    assert_eq!(cells(&s), vec![("Data", 1, 0)]);
+    assert_eq!(replaced(&s, 1, 0), Some("'x thu cuối"));
+    assert!(run(&wb, "doanh", "x", o, Some((5, 5)), 100).hits.is_empty());
+}

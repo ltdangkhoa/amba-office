@@ -1,0 +1,356 @@
+//! The grid side of the evaluator: setting cells, evaluating them within the work budget,
+//! and storing results (split from `evaluator.rs`).
+
+use std::collections::HashSet;
+use std::time::Instant;
+
+use super::{
+    error_literal, evaluate_formula_internal, numeric_text, spill, CellEntry, EvalBudget,
+    ExternalSheet, SheetGrid, Val, EVAL_TIME_BUDGET, MAX_EVAL_DEPTH, MAX_EVAL_STEPS,
+};
+
+impl SheetGrid {
+    /// An empty, unnamed grid.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets a number at 1-based `(row, col)`.
+    pub fn set_number(&mut self, row: usize, col: usize, val: f64) {
+        self.max_row = self.max_row.max(row);
+        self.max_col = self.max_col.max(col);
+        self.cells.insert((row, col), CellEntry::Number(val));
+    }
+
+    /// Sets a text constant at 1-based `(row, col)`.
+    pub fn set_text(&mut self, row: usize, col: usize, val: String) {
+        self.max_row = self.max_row.max(row);
+        self.max_col = self.max_col.max(col);
+        self.cells.insert((row, col), CellEntry::Text(val));
+    }
+
+    /// Sets a logical (`TRUE`/`FALSE`) at 1-based `(row, col)`.
+    pub fn set_bool(&mut self, row: usize, col: usize, val: bool) {
+        self.max_row = self.max_row.max(row);
+        self.max_col = self.max_col.max(col);
+        self.cells.insert((row, col), CellEntry::Bool(val));
+    }
+
+    /// Sets a formula (`raw` with its leading `=`) at 1-based `(row, col)`, with a known
+    /// numeric result if the file cached one; `None` leaves it to be evaluated.
+    pub fn set_formula(&mut self, row: usize, col: usize, raw: String, precomputed: Option<f64>) {
+        self.max_row = self.max_row.max(row);
+        self.max_col = self.max_col.max(col);
+        self.text_results.remove(&(row, col));
+        self.bool_results.remove(&(row, col));
+        self.cells.insert(
+            (row, col),
+            CellEntry::Formula {
+                raw,
+                cached_result: precomputed,
+            },
+        );
+    }
+
+    /// A formula whose known value is a text (a cached `t="str"` result).
+    pub fn set_formula_text(&mut self, row: usize, col: usize, raw: String, text: String) {
+        self.set_formula(row, col, raw, None);
+        self.text_results.insert((row, col), text);
+    }
+
+    /// A formula whose known value is a logical (a cached `t="b"` result).
+    pub fn set_formula_bool(&mut self, row: usize, col: usize, raw: String, val: bool) {
+        self.set_formula(row, col, raw, None);
+        self.bool_results.insert((row, col), val);
+    }
+
+    /// The cell at 1-based `(row, col)`, if set.
+    pub fn get(&self, row: usize, col: usize) -> Option<&CellEntry> {
+        self.cells.get(&(row, col))
+    }
+
+    /// The value of a formula cell after evaluation: a number, a text, a logical, or `None`.
+    pub fn formula_value(&self, row: usize, col: usize) -> Option<Val> {
+        match self.cells.get(&(row, col))? {
+            CellEntry::Formula {
+                cached_result: Some(v),
+                ..
+            } => Some(Val::Num(*v)),
+            CellEntry::Formula { .. } => self.known_result(&(row, col)),
+            _ => None,
+        }
+    }
+
+    /// The text or logical result of a formula without a numeric one.
+    fn known_result(&self, coord: &(usize, usize)) -> Option<Val> {
+        if let Some(b) = self.bool_results.get(coord) {
+            return Some(Val::Bool(*b));
+        }
+        self.text_results.get(coord).map(|t| Val::Text(t.clone()))
+    }
+
+    /// A cell whose cached value is an Excel error literal (`#N/A`): references to it get
+    /// that error, as in Excel. Unknown literals read as `#VALUE!`.
+    pub fn set_error(&mut self, row: usize, col: usize, literal: &str) {
+        self.set_formula(row, col, String::new(), None);
+        self.errors.insert((row, col), error_literal(literal));
+    }
+
+    /// The Excel error of a formula cell after evaluation (`#N/A`), if it has one.
+    pub fn formula_error(&self, row: usize, col: usize) -> Option<&'static str> {
+        self.errors.get(&(row, col)).copied()
+    }
+
+    /// An empty grid for the sheet called `name` (needed by [`super::evaluate_workbook`]).
+    pub fn named(name: &str) -> Self {
+        Self {
+            name: Some(name.to_string()),
+            ..Self::default()
+        }
+    }
+
+    /// Values of this sheet as seen from other sheets (see [`ExternalSheet`]).
+    pub fn snapshot(&self) -> ExternalSheet {
+        let mut ext = ExternalSheet {
+            max_row: self.max_row,
+            max_col: self.max_col,
+            spills: self.spills.clone(),
+            ..ExternalSheet::default()
+        };
+        for (&coord, entry) in &self.cells {
+            match entry {
+                CellEntry::Number(n) => {
+                    ext.values.insert(coord, *n);
+                }
+                CellEntry::Bool(b) => {
+                    ext.bools.insert(coord, *b);
+                }
+                CellEntry::Text(t) => {
+                    if let Some(n) = numeric_text(t) {
+                        ext.values.insert(coord, n);
+                    }
+                    ext.texts.insert(coord, t.clone());
+                }
+                CellEntry::Formula {
+                    cached_result: Some(v),
+                    ..
+                } => {
+                    ext.values.insert(coord, *v);
+                }
+                CellEntry::Formula {
+                    cached_result: None,
+                    ..
+                } => match self.text_results.get(&coord) {
+                    Some(t) => {
+                        ext.texts.insert(coord, t.clone());
+                        ext.formula_texts.insert(coord);
+                    }
+                    None if self.bool_results.contains_key(&coord) => {
+                        ext.bools.insert(coord, self.bool_results[&coord]);
+                    }
+                    None => {
+                        if let Some(e) = self.errors.get(&coord) {
+                            ext.errors.insert(coord, e);
+                        }
+                        ext.pending.insert(coord);
+                    }
+                },
+                CellEntry::Empty => {}
+            }
+        }
+        ext
+    }
+
+    pub(super) fn has_value(&self, coord: &(usize, usize)) -> bool {
+        match self.cells.get(coord) {
+            Some(CellEntry::Formula {
+                cached_result: None,
+                ..
+            }) => {
+                self.text_results.contains_key(coord)
+                    || self.bool_results.contains_key(coord)
+                    || self.errors.contains_key(coord)
+            }
+            _ => true,
+        }
+    }
+
+    pub(super) fn uncached_formulas(&self) -> usize {
+        self.cells.keys().filter(|c| !self.has_value(c)).count()
+    }
+
+    pub(super) fn begin_budget(&mut self, deadline: Instant) {
+        self.budget = EvalBudget {
+            steps: 0,
+            deadline: Some(deadline),
+            exhausted: false,
+        };
+    }
+
+    /// Counts one unit of work; false once the step or time budget is spent.
+    pub(super) fn spend(&mut self) -> bool {
+        let b = &mut self.budget;
+        if b.exhausted {
+            return false;
+        }
+        b.steps += 1;
+        if b.steps > MAX_EVAL_STEPS
+            || (b.steps.is_multiple_of(1024) && b.deadline.is_some_and(|d| Instant::now() > d))
+        {
+            b.exhausted = true;
+            tracing::warn!(
+                steps = b.steps,
+                "formula evaluation budget exhausted; remaining formulas left uncomputed"
+            );
+            return false;
+        }
+        true
+    }
+
+    /// Evaluates all formulas in the grid, caching results into each formula cell.
+    pub fn evaluate_all(&mut self) {
+        self.evaluate_all_until(Instant::now() + EVAL_TIME_BUDGET);
+    }
+
+    /// Like [`Self::evaluate_all`] with an explicit wall-clock deadline.
+    pub fn evaluate_all_until(&mut self, deadline: Instant) {
+        let mut coords: Vec<(usize, usize)> = self
+            .cells
+            .keys()
+            .filter(|c| !self.has_value(c))
+            .copied()
+            .collect();
+        // Top-down order keeps running-total chains shallow (each row's predecessor is cached).
+        coords.sort_unstable();
+
+        self.begin_budget(deadline);
+        let mut visited = HashSet::new();
+        // Formulas that spill go first: the cells they fill are inputs of the others.
+        for &coord in &coords {
+            if self.budget.exhausted {
+                break;
+            }
+            if matches!(self.cells.get(&coord), Some(CellEntry::Formula { raw, .. }) if spill::may_spill(raw))
+            {
+                let _ = self.evaluate_value(coord.0, coord.1, &mut visited);
+            }
+        }
+        for coord in coords {
+            if self.budget.exhausted {
+                break;
+            }
+            let _ = self.evaluate_value(coord.0, coord.1, &mut visited);
+        }
+    }
+
+    /// Recursively evaluate a single cell with cycle detection. A text value counts as a
+    /// number only when it reads as one (`"1,200"`).
+    pub fn evaluate_cell(
+        &mut self,
+        row: usize,
+        col: usize,
+        visited: &mut HashSet<(usize, usize)>,
+    ) -> Option<f64> {
+        match self.evaluate_value(row, col, visited)? {
+            Val::Num(n) => Some(n),
+            Val::Text(t) => numeric_text(&t),
+            Val::Bool(b) => Some(f64::from(u8::from(b))),
+            Val::Empty => Some(0.0),
+        }
+    }
+
+    /// The value of a cell: numbers, texts and empty cells as they are, formulas evaluated
+    /// (and cached) on first use; `None` while a formula has no value.
+    pub fn evaluate_value(
+        &mut self,
+        row: usize,
+        col: usize,
+        visited: &mut HashSet<(usize, usize)>,
+    ) -> Option<Val> {
+        if visited.len() >= MAX_EVAL_DEPTH || !self.spend() {
+            return None;
+        }
+        if !visited.insert((row, col)) {
+            self.issues
+                .entry((row, col))
+                .or_insert_with(|| "circular reference".into());
+            return None;
+        }
+        let result = match self.cells.get(&(row, col)) {
+            Some(CellEntry::Number(n)) => Some(Val::Num(*n)),
+            Some(CellEntry::Text(s)) => Some(Val::Text(s.clone())),
+            Some(CellEntry::Bool(b)) => Some(Val::Bool(*b)),
+            Some(CellEntry::Formula {
+                cached_result: Some(v),
+                ..
+            }) => Some(Val::Num(*v)),
+            Some(CellEntry::Formula { raw, .. }) => match self.known_result(&(row, col)) {
+                Some(v) => Some(v),
+                // An Excel error is known: the referring formula takes it (see `Parser::cell_value`).
+                None if self.errors.contains_key(&(row, col)) => None,
+                None => {
+                    let raw = raw.clone();
+                    let (mut value, mut issue, mut error, array) =
+                        evaluate_formula_internal(&raw, self, visited);
+                    // An anchor showing an error still spills the rest (`=1/A1:A3`).
+                    if let Some(arr) = array {
+                        if !self.place_spill(row, col, &arr) {
+                            value = None;
+                            error = Some("#SPILL!");
+                            issue = Some("spill range is not empty".into());
+                        }
+                    }
+                    if value.is_none() {
+                        if let Some(e) = error {
+                            self.errors.insert((row, col), e);
+                        }
+                    }
+                    self.store(row, col, value, issue)
+                }
+            },
+            Some(CellEntry::Empty) | None => Some(Val::Empty),
+        };
+        visited.remove(&(row, col));
+        result
+    }
+
+    pub(super) fn store(
+        &mut self,
+        row: usize,
+        col: usize,
+        value: Option<Val>,
+        issue: Option<String>,
+    ) -> Option<Val> {
+        let value = match value {
+            Some(Val::Num(n)) if !n.is_finite() => None,
+            Some(Val::Empty) => Some(Val::Num(0.0)),
+            v => v,
+        };
+        match &value {
+            Some(Val::Num(n)) => {
+                if let Some(CellEntry::Formula { cached_result, .. }) =
+                    self.cells.get_mut(&(row, col))
+                {
+                    *cached_result = Some(*n);
+                }
+            }
+            Some(Val::Text(t)) => {
+                self.text_results.insert((row, col), t.clone());
+            }
+            Some(Val::Bool(b)) => {
+                self.bool_results.insert((row, col), *b);
+            }
+            _ => {}
+        }
+        if value.is_some() {
+            self.issues.remove(&(row, col));
+            self.errors.remove(&(row, col));
+        } else if !self.budget.exhausted {
+            self.issues.insert(
+                (row, col),
+                issue.unwrap_or_else(|| "not computable here".into()),
+            );
+        }
+        value
+    }
+}

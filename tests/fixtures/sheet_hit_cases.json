@@ -1,0 +1,59 @@
+{
+  "about": "Canvas grid hit testing, shared by the crate (xlsx::view::hit) and the app's TS geometry (src/components/spreadsheet/canvas/geometry.ts). Layouts are SheetLayout JSON; points are view CSS pixels (headers included) with the scroll offset; hits use the TS Hit shape.",
+  "layouts": [
+    {
+      "name": "plain",
+      "layout": { "lastRow": 9, "lastCol": 4, "defaultRowHeight": 15, "defaultColWidth": 9.140625, "defaultColWidthPx": 64, "rowsHiddenByDefault": false, "rows": [], "cols": [], "frozen": null, "showGridLines": true, "merges": [] },
+      "cases": [
+        { "x": 10, "y": 10, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "corner" } },
+        { "x": 42, "y": 25, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "cell", "row": 0, "col": 0 } },
+        { "x": 101, "y": 40, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "cell", "row": 1, "col": 1 } },
+        { "x": 36.9, "y": 25, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "rowHeader", "row": 0 } },
+        { "x": 167, "y": 5, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "colHeader", "col": 2 } },
+        { "x": 47, "y": 30, "scrollLeft": 640, "scrollTop": 200, "hit": { "area": "cell", "row": 10, "col": 10 } }
+      ]
+    },
+    {
+      "name": "frozen_hidden_merge",
+      "layout": {
+        "lastRow": 49, "lastCol": 9, "defaultRowHeight": 15, "defaultColWidth": 9.140625, "defaultColWidthPx": 64, "rowsHiddenByDefault": false,
+        "rows": [{ "first": 2, "last": 3, "size": 30, "hidden": false }, { "first": 5, "last": 5, "size": 15, "hidden": true }],
+        "cols": [{ "first": 1, "last": 1, "size": 20, "hidden": false }, { "first": 3, "last": 3, "size": 9, "hidden": true }],
+        "frozen": { "rows": 2, "cols": 1, "topLeft": [2, 1] }, "showGridLines": true,
+        "merges": [{ "firstRow": 10, "firstCol": 4, "lastRow": 12, "lastCol": 6 }]
+      },
+      "cases": [
+        { "x": 47, "y": 30, "scrollLeft": 1000, "scrollTop": 1000, "hit": { "area": "cell", "row": 0, "col": 0 } },
+        { "x": 305, "y": 160, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "cell", "row": 6, "col": 4 } },
+        { "x": 437, "y": 270, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "cell", "row": 10, "col": 4 } },
+        { "x": 107, "y": 65, "scrollLeft": 100, "scrollTop": 60, "hit": { "area": "cell", "row": 3, "col": 1 } },
+        { "x": 5, "y": 65, "scrollLeft": 100, "scrollTop": 60, "hit": { "area": "rowHeader", "row": 3 } },
+        { "x": 47, "y": 5, "scrollLeft": 100, "scrollTop": 60, "hit": { "area": "colHeader", "col": 0 } },
+        { "x": 10000037, "y": 10000020, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "cell", "row": 99, "col": 25 } }
+      ]
+    },
+    {
+      "name": "rows_hidden_by_default",
+      "layout": {
+        "lastRow": 4, "lastCol": 0, "defaultRowHeight": 15, "defaultColWidth": 10, "defaultColWidthPx": 70, "rowsHiddenByDefault": true,
+        "rows": [{ "first": 0, "last": 0, "size": 15, "hidden": false }, { "first": 4, "last": 4, "size": 15, "hidden": false }],
+        "cols": [], "frozen": null, "showGridLines": false, "merges": []
+      },
+      "cases": [
+        { "x": 38, "y": 45, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "cell", "row": 4, "col": 0 } },
+        { "x": 38, "y": 40, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "cell", "row": 4, "col": 0 } },
+        { "x": 38, "y": 120, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "cell", "row": 4, "col": 0 } },
+        { "x": 112, "y": 25, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "cell", "row": 0, "col": 1 } }
+      ]
+    },
+    {
+      "name": "wide_row_header",
+      "layout": { "lastRow": 99999, "lastCol": 2, "defaultRowHeight": 15, "defaultColWidth": 9.140625, "defaultColWidthPx": 64, "rowsHiddenByDefault": false, "rows": [], "cols": [], "frozen": null, "showGridLines": true, "merges": [] },
+      "cases": [
+        { "x": 57, "y": 30, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "rowHeader", "row": 0 } },
+        { "x": 58, "y": 30, "scrollLeft": 0, "scrollTop": 0, "hit": { "area": "cell", "row": 0, "col": 0 } },
+        { "x": 58, "y": 30, "scrollLeft": 0, "scrollTop": 1999980, "hit": { "area": "cell", "row": 99999, "col": 0 } }
+      ]
+    }
+  ]
+}

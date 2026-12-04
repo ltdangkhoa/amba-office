@@ -1,0 +1,153 @@
+//! "Kiểm số" (KS1) on a ledger whose formulas carry hand-made caches: three stale values (a
+//! product, a total and a text), two within tolerance, one unsupported function.
+
+use crate::verifier::package::Package;
+
+use super::{accept, check, error_of, NumberDiff};
+use crate::gate::verify_xlsx_edit;
+use crate::xlsx::test_support::part_text;
+
+const SHEET: &str = "xl/worksheets/sheet1.xml";
+
+/// `Sổ`: amounts 100..500 in C2:C6 and formulas with the given `<c>` cells appended.
+fn book(extra: &str) -> Vec<u8> {
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    wb.add_worksheet().set_name("Sổ").unwrap();
+    let mut p = Package::open(wb.save_to_buffer().unwrap()).unwrap();
+    let mut rows = String::new();
+    for r in 2..=6 {
+        rows += &format!(
+            r#"<row r="{r}"><c r="B{r}" t="inlineStr"><is><t>TK{r}</t></is></c><c r="C{r}"><v>{}</v></c></row>"#,
+            (r - 1) * 100
+        );
+    }
+    rows += extra;
+    p.write(
+        SHEET,
+        format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#).into_bytes(),
+    );
+    p.save().unwrap()
+}
+
+const LEDGER: &str = concat!(
+    r#"<row r="8"><c r="C8"><f>SUM(C2:C6)</f><v>1400</v></c>"#,
+    r#"<c r="D8"><f>C3*2</f><v>999</v></c>"#,
+    r#"<c r="E8" t="str"><f>B2&amp;"-x"</f><v>cũ</v></c>"#,
+    r#"<c r="F8"><f>C4/3</f><v>100.004</v></c>"#,
+    r#"<c r="G8"><f>C2*0.1+C3*0.2</f><v>50.00000000000001</v></c>"#,
+    r#"<c r="H8"><f>LOOKUP(C2,C2:C6,B2:B6)</f><v>7</v></c>"#,
+    r#"<c r="I8"><f>C2*3</f></c></row>"#,
+);
+
+fn cell(bytes: &[u8], at: &str) -> String {
+    let xml = part_text(bytes, SHEET);
+    let i = xml
+        .find(&format!(r#"<c r="{at}""#))
+        .unwrap_or_else(|| panic!("{at}"));
+    xml[i..i + xml[i..].find("</c>").unwrap() + 4].to_string()
+}
+
+fn diff(sheet: &str, row: u32, col: u32, stored: &str, fresh: &str) -> NumberDiff {
+    NumberDiff {
+        sheet: sheet.into(),
+        row,
+        col,
+        stored: stored.into(),
+        fresh: fresh.into(),
+    }
+}
+
+#[test]
+fn stale_caches_are_listed_and_tolerance_and_unsupported_are_not() {
+    let r = check(&book(LEDGER)).unwrap();
+    assert_eq!(
+        r.diffs,
+        vec![
+            diff("Sổ", 7, 2, "1400", "1500"),
+            diff("Sổ", 7, 3, "999", "400"),
+            diff("Sổ", 7, 4, "cũ", "TK2-x"),
+        ]
+    );
+    assert_eq!(r.diff_total, 3);
+    assert_eq!(r.unchecked, 1, "{r:?}");
+    assert_eq!(r.unchecked_cells[0].cell, "Sổ!H8");
+    assert!(r.unchecked_cells[0].reason.contains("LOOKUP"));
+    // C8, D8, E8, F8, G8 compared; H8 unchecked; I8 has no cache to compare.
+    assert_eq!(r.checked, 5);
+    assert!(!r.skipped);
+}
+
+#[test]
+fn checking_does_not_change_the_input() {
+    let input = book(LEDGER);
+    let copy = input.clone();
+    check(&input).unwrap();
+    assert_eq!(input, copy);
+}
+
+#[test]
+fn accepting_one_cell_writes_only_that_cell() {
+    let input = book(LEDGER);
+    let out = accept(&input, &["Sổ!D8".into()]).unwrap();
+    assert_eq!(out.applied, vec!["accepted 1 recalculated values"]);
+    assert!(
+        cell(&out.bytes, "D8").ends_with("<v>400</v></c>"),
+        "{}",
+        cell(&out.bytes, "D8")
+    );
+    assert_eq!(cell(&out.bytes, "C8"), cell(&input, "C8"));
+    assert_eq!(cell(&out.bytes, "E8"), cell(&input, "E8"));
+    assert_eq!(cell(&out.bytes, "I8"), cell(&input, "I8"));
+    let gate = verify_xlsx_edit(&input, &out.bytes, &out.scope);
+    assert!(gate.ok, "{:?}", gate.problems);
+    let again = check(&out.bytes).unwrap();
+    assert_eq!(again.diff_total, 2);
+}
+
+#[test]
+fn accepting_all_clears_every_difference_and_keeps_unchecked_cells() {
+    let input = book(LEDGER);
+    let out = accept(&input, &[]).unwrap();
+    assert_eq!(out.applied, vec!["accepted 3 recalculated values"]);
+    assert_eq!(
+        cell(&out.bytes, "E8"),
+        r#"<c r="E8" t="str"><f>B2&amp;"-x"</f><v>TK2-x</v></c>"#
+    );
+    assert_eq!(cell(&out.bytes, "H8"), cell(&input, "H8"));
+    assert_eq!(cell(&out.bytes, "F8"), cell(&input, "F8"));
+    assert!(verify_xlsx_edit(&input, &out.bytes, &out.scope).ok);
+    let again = check(&out.bytes).unwrap();
+    assert_eq!(again.diff_total, 0);
+    assert_eq!(again.unchecked, 1);
+}
+
+#[test]
+fn errors_compare_exactly_and_are_accepted_as_errors() {
+    let input = book(concat!(
+        r#"<row r="8"><c r="C8" t="e"><f>1/0</f><v>#DIV/0!</v></c>"#,
+        r#"<c r="D8"><f>C2/0</f><v>5</v></c>"#,
+        r#"<c r="E8" t="b"><f>C2&gt;C3</f><v>1</v></c></row>"#,
+    ));
+    let r = check(&input).unwrap();
+    assert_eq!(
+        r.diffs,
+        vec![
+            diff("Sổ", 7, 3, "5", "#DIV/0!"),
+            diff("Sổ", 7, 4, "TRUE", "FALSE"),
+        ]
+    );
+    assert_eq!(r.unchecked, 0);
+    let out = accept(&input, &["'Sổ'!$D$8".into()]).unwrap();
+    assert_eq!(
+        cell(&out.bytes, "D8"),
+        r#"<c r="D8" t="e"><f>C2/0</f><v>#DIV/0!</v></c>"#
+    );
+}
+
+#[test]
+fn the_error_code_is_read_from_the_reason() {
+    assert_eq!(error_of("#N/A: MATCH: no match").as_deref(), Some("#N/A"));
+    assert_eq!(error_of("#DIV/0!").as_deref(), Some("#DIV/0!"));
+    assert_eq!(error_of("unsupported function LOOKUP"), None);
+    assert_eq!(error_of("circular reference"), None);
+}

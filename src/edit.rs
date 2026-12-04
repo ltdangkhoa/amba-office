@@ -1,0 +1,183 @@
+//! In-memory flow of a workbook edit: apply ops → recompute cached values → (autofit) →
+//! save. Verification ([`crate::gate`]) and writing the file are the caller's part.
+
+use super::xlsx::ops::{apply_ops, Op};
+use super::xlsx::recalc::{recalc, RecalcStats};
+use super::xlsx::scope::EditScope;
+use super::xlsx::{EResult, Workbook};
+
+/// The result of an in-memory edit, ready for [`crate::gate::verify_xlsx_edit`].
+pub struct Edited {
+    /// The saved xlsx package.
+    pub bytes: Vec<u8>,
+    /// What the ops declared they change (input to the gate).
+    pub scope: EditScope,
+    /// One summary line per applied op, in batch order.
+    pub applied: Vec<String>,
+    /// What cached-value recalculation did.
+    pub recalc: RecalcStats,
+}
+
+/// Applies `ops` to an xlsx package in memory (no verification).
+pub fn edit_xlsx_bytes(input: &[u8], ops: &[Op]) -> EResult<Edited> {
+    edit_with(input, ops, false, |_| Ok(()))
+}
+
+/// [`edit_xlsx_bytes`] with a hook that runs after the ops, before saving. Tests use it to
+/// make undeclared changes and prove the gate rejects them. `autofit` sizes the written
+/// columns after recalculation, so formula results count.
+pub fn edit_with(
+    input: &[u8],
+    ops: &[Op],
+    autofit: bool,
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+) -> EResult<Edited> {
+    let mut wb = Workbook::open(input.to_vec())?;
+    let (mut scope, applied) = apply_ops(&mut wb, ops)?;
+    hook(&mut wb)?;
+    let recalc = recalc(&mut wb)?;
+    for (sheet, row, col) in &recalc.spilled {
+        scope.cell(sheet, *row, *col);
+    }
+    if autofit {
+        wb.autofit_written(&mut scope)?;
+    }
+    Ok(Edited {
+        bytes: wb.save()?,
+        scope,
+        applied,
+        recalc,
+    })
+}
+
+/// The result of an edit saved back into a `.xls`.
+pub struct EditedXls {
+    /// The saved `.xls` bytes, verified by both gates.
+    pub bytes: Vec<u8>,
+    /// The edit as it ran on the xlsx twin.
+    pub twin: Edited,
+    /// What the binary save re-encoded.
+    pub report: crate::xls::SaveReport,
+    /// The OOXML gate's report on the twin (its changed cells feed the revision diff).
+    pub gate: crate::gate::GateReport,
+}
+
+/// [`edit_xlsx_bytes`] for a `.xls`: converts it, applies `ops` to the xlsx twin, checks the
+/// twin with [`crate::gate::verify_xlsx_edit`], saves the declared cells back into the
+/// original binary ([`crate::xls::save`]) and checks that with
+/// [`crate::gate_bin::verify_xls_save`]. Any refusal leaves nothing written.
+///
+/// A workbook protected with Excel's default password is opened and locked again without
+/// asking; any other password goes through [`edit_locked_xls_with`].
+pub fn edit_xls_bytes(input: &[u8], ops: &[Op]) -> Result<EditedXls, crate::xls::SaveError> {
+    match crate::offcrypto::unlock_default(input) {
+        Some(u) => edit_locked_xls_with(input, &u.key, ops, |_| Ok(())),
+        None => edit_xls_with(input, ops, |_| Ok(()), |_| {}),
+    }
+}
+
+/// [`edit_xls_with`] for a password-protected `.xls` opened with `key`: the edit runs on the
+/// plain workbook through both gates, the saved workbook is locked again with the same
+/// password and method, and [`crate::gate_bin::verify_relock`] checks that the locked output
+/// opens with the key back to exactly the saved workbook.
+pub fn edit_locked_xls_with(
+    input: &[u8],
+    key: &crate::offcrypto::Key,
+    ops: &[Op],
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+) -> Result<EditedXls, crate::xls::SaveError> {
+    use crate::xls::SaveError;
+    let fail = |e: crate::offcrypto::CryptoError| SaveError {
+        code: e.code(),
+        reason: e.to_string(),
+    };
+    let plain = crate::offcrypto::unlock_with(input, key).map_err(fail)?;
+    let mut edited = edit_xls_with(&plain, ops, hook, |_| {})?;
+    let locked = crate::offcrypto::relock(&edited.bytes, key).map_err(fail)?;
+    let check = crate::gate_bin::verify_relock(&edited.bytes, &locked, key);
+    if !check.ok {
+        return Err(SaveError {
+            code: "gate_bin_rejected",
+            reason: check.problems.join("; "),
+        });
+    }
+    edited.bytes = locked;
+    Ok(edited)
+}
+
+/// [`edit_xlsx_bytes`] for a `.xlsb`: converts it, applies `ops` to the xlsx twin, checks
+/// the twin with [`crate::gate::verify_xlsx_edit`], saves the declared cells back into the
+/// original package ([`crate::xlsb::save`]) and checks that with
+/// [`crate::gate_bin::verify_xlsb_save`]. Any refusal leaves nothing written.
+pub fn edit_xlsb_bytes(input: &[u8], ops: &[Op]) -> Result<EditedXls, crate::xls::SaveError> {
+    edit_xlsb_with(input, ops, |_| Ok(()), |_| {})
+}
+
+/// [`edit_xlsb_bytes`] with hooks for gate tests: `hook` changes the twin after the ops,
+/// `tamper` changes the saved package before the binary gate.
+pub fn edit_xlsb_with(
+    input: &[u8],
+    ops: &[Op],
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+    tamper: impl FnOnce(&mut Vec<u8>),
+) -> Result<EditedXls, crate::xls::SaveError> {
+    use crate::xls::SaveError;
+    let fail = |code: &'static str, reason: String| SaveError { code, reason };
+    let original = crate::xlsb::convert(input)?.xlsx;
+    let twin = edit_with(&original, ops, false, hook).map_err(|e| fail("xlsb_edit_failed", e))?;
+    let links = ops
+        .iter()
+        .any(|o| matches!(o, Op::SetHyperlink { .. } | Op::DeleteHyperlink { .. }));
+    if links && crate::xlsb::is_structural(&twin.scope) {
+        return Err(fail(
+            "xlsb_edit_unsupported",
+            "save the hyperlink edit apart from row, column or sheet edits in .xlsb".into(),
+        ));
+    }
+    let gate = crate::gate::verify_xlsx_edit(&original, &twin.bytes, &twin.scope);
+    if !gate.ok {
+        return Err(fail("gate_rejected", gate.problems.join("; ")));
+    }
+    let mut saved = crate::xlsb::save_with_base(input, &original, &twin.bytes, &twin.scope)?;
+    tamper(&mut saved.bytes);
+    let bin = crate::gate_bin::verify_xlsb_save(input, &twin.bytes, &saved.bytes, &twin.scope);
+    if !bin.ok {
+        return Err(fail("gate_bin_rejected", bin.problems.join("; ")));
+    }
+    Ok(EditedXls {
+        bytes: saved.bytes,
+        twin,
+        report: saved.report,
+        gate,
+    })
+}
+
+/// [`edit_xls_bytes`] with hooks for gate tests: `hook` changes the twin after the ops,
+/// `tamper` changes the saved binary before the binary gate.
+pub fn edit_xls_with(
+    input: &[u8],
+    ops: &[Op],
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+    tamper: impl FnOnce(&mut Vec<u8>),
+) -> Result<EditedXls, crate::xls::SaveError> {
+    use crate::xls::SaveError;
+    let fail = |code: &'static str, reason: String| SaveError { code, reason };
+    let original = crate::xls::convert(input)?.xlsx;
+    let twin = edit_with(&original, ops, false, hook).map_err(|e| fail("xls_edit_failed", e))?;
+    let gate = crate::gate::verify_xlsx_edit(&original, &twin.bytes, &twin.scope);
+    if !gate.ok {
+        return Err(fail("gate_rejected", gate.problems.join("; ")));
+    }
+    let mut saved = crate::xls::save_with_base(input, &original, &twin.bytes, &twin.scope)?;
+    tamper(&mut saved.bytes);
+    let bin = crate::gate_bin::verify_xls_save(input, &twin.bytes, &saved.bytes, &twin.scope);
+    if !bin.ok {
+        return Err(fail("gate_bin_rejected", bin.problems.join("; ")));
+    }
+    Ok(EditedXls {
+        bytes: saved.bytes,
+        twin,
+        report: saved.report,
+        gate,
+    })
+}

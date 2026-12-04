@@ -1,0 +1,101 @@
+# cargo-fuzz project for amba-office (nightly only; see CONTRIBUTING.md, "Fuzzing").
+# Its own workspace: never a member of the host workspace, never built by `cargo test`.
+# The harness logic lives in `src/lib.rs`; `tests/fuzz_seeds.rs` in the crate runs it on stable.
+[package]
+name = "amba-office-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# Bundled fonts are not needed to parse files; leaving them out keeps fuzz builds small.
+amba-office = { path = "..", default-features = false }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+
+[[bin]]
+name = "package"
+path = "fuzz_targets/package.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xml_parts"
+path = "fuzz_targets/xml_parts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "numfmt"
+path = "fuzz_targets/numfmt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cfb_read"
+path = "fuzz_targets/cfb_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cfb_roundtrip"
+path = "fuzz_targets/cfb_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "odraw_read"
+path = "fuzz_targets/odraw_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "metafile"
+path = "fuzz_targets/metafile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ppt_read"
+path = "fuzz_targets/ppt_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "doc_read"
+path = "fuzz_targets/doc_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "offcrypto"
+path = "fuzz_targets/offcrypto.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xlsb_convert"
+path = "fuzz_targets/xlsb_convert.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1

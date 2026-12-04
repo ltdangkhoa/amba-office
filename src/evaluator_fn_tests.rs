@@ -1,0 +1,328 @@
+//! F-x-fn: ISERROR/ISERR/ISNA, XOR, EXACT, the `IS*` tests and `N` over arrays, and
+//! TRUE/FALSE criteria with `>`/`<` in the criteria functions (incl. MAXIFS/MINIFS).
+
+use super::super::super::{general, SheetGrid, Val};
+use crate::evaluator::CellEntry;
+
+fn grid(cells: &[(&str, &str)]) -> SheetGrid {
+    let mut g = SheetGrid::named("S");
+    for (at, v) in cells {
+        let (c, r) = crate::a1::parse_cell_ref(at).unwrap();
+        if let Some(e) = v.strip_prefix('!') {
+            g.set_error(r, c, e);
+        } else if *v == "TRUE" || *v == "FALSE" {
+            g.set_bool(r, c, *v == "TRUE");
+        } else if v.starts_with('=') {
+            g.set_formula(r, c, v.to_string(), None);
+        } else if let Ok(n) = v.parse::<f64>() {
+            g.set_number(r, c, n);
+        } else {
+            g.set_text(r, c, v.to_string());
+        }
+    }
+    g.evaluate_all();
+    g
+}
+
+fn show(g: &SheetGrid, at: &str) -> String {
+    let (c, r) = crate::a1::parse_cell_ref(at).unwrap();
+    if let Some(e) = g.formula_error(r, c) {
+        return e.to_string();
+    }
+    let text = |v: Option<Val>| match v {
+        Some(Val::Num(n)) => general(n),
+        Some(Val::Text(t)) => t,
+        Some(Val::Bool(b)) => if b { "TRUE" } else { "FALSE" }.into(),
+        Some(Val::Empty) => String::new(),
+        None => "-".into(),
+    };
+    match g.cells.get(&(r, c)) {
+        Some(CellEntry::Number(n)) => general(*n),
+        Some(CellEntry::Text(t)) => t.clone(),
+        Some(CellEntry::Bool(b)) => if *b { "TRUE" } else { "FALSE" }.into(),
+        Some(CellEntry::Formula { .. }) => text(g.formula_value(r, c)),
+        _ => String::new(),
+    }
+}
+
+/// The value of `formula` in Z1 over the cells.
+fn eval(cells: &[(&str, &str)], formula: &str) -> String {
+    let mut all = cells.to_vec();
+    all.push(("Z1", formula));
+    show(&grid(&all), "Z1")
+}
+
+/// A1:A5 = 1, #N/A, "x", empty, #DIV/0!.
+const MIXED: &[(&str, &str)] = &[
+    ("A1", "1"),
+    ("A2", "!#N/A"),
+    ("A3", "x"),
+    ("A5", "!#DIV/0!"),
+];
+
+fn column(cells: &[(&str, &str)], formula: &str, rows: usize) -> Vec<String> {
+    let mut all = cells.to_vec();
+    all.push(("C1", formula));
+    let g = grid(&all);
+    (1..=rows).map(|r| show(&g, &format!("C{r}"))).collect()
+}
+
+#[test]
+fn iserror_iserr_isna_tell_the_kind_of_error() {
+    let at = |f: &str| eval(MIXED, f);
+    assert_eq!(at("=ISERROR(A2)"), "TRUE");
+    assert_eq!(at("=ISERROR(A5)"), "TRUE");
+    assert_eq!(at("=ISERROR(A1)"), "FALSE");
+    assert_eq!(at("=ISERROR(A3)"), "FALSE");
+    assert_eq!(at("=ISERROR(A4)"), "FALSE");
+    assert_eq!(at("=ISERR(A2)"), "FALSE", "#N/A is not ISERR");
+    assert_eq!(at("=ISERR(A5)"), "TRUE");
+    assert_eq!(at("=ISNA(A2)"), "TRUE");
+    assert_eq!(at("=ISNA(A5)"), "FALSE");
+    assert_eq!(at("=ISERROR(1/0)"), "TRUE");
+    assert_eq!(at("=ISERR(1/0)"), "TRUE");
+    assert_eq!(at("=ISERROR(\"x\"+1)"), "TRUE", "#VALUE!");
+    assert_eq!(at("=ISERROR(SUM(1/0,1))"), "TRUE", "a nested error");
+    assert_eq!(at("=ISNA(MATCH(\"zz\",A1:A3,0))"), "TRUE");
+    assert_eq!(at("=ISERROR(MATCH(\"zz\",A1:A3,0))"), "TRUE");
+    assert_eq!(at("=ISERR(MATCH(\"zz\",A1:A3,0))"), "FALSE");
+    assert_eq!(at("=IF(ISERROR(A5),\"bad\",\"ok\")"), "bad");
+    assert_eq!(
+        at("=ISERROR(A1)+ISERROR(A2)+1"),
+        "2",
+        "logicals count as numbers"
+    );
+    assert_eq!(at("=NOT(ISERROR(A2))"), "FALSE");
+}
+
+#[test]
+fn is_tests_see_an_error_as_a_value() {
+    let at = |f: &str| eval(MIXED, f);
+    assert_eq!(at("=ISNUMBER(A2)"), "FALSE");
+    assert_eq!(at("=ISTEXT(A2)"), "FALSE");
+    assert_eq!(at("=ISNONTEXT(A2)"), "TRUE");
+    assert_eq!(at("=ISBLANK(A2)"), "FALSE");
+    assert_eq!(at("=ISLOGICAL(A5)"), "FALSE");
+    assert_eq!(at("=ISNUMBER(1/0)"), "FALSE");
+    assert_eq!(at("=ISBLANK(A4)"), "TRUE");
+    assert_eq!(at("=ISTEXT(A3)"), "TRUE");
+}
+
+#[test]
+fn is_tests_lift_over_ranges_and_spill() {
+    let col = |f: &str| column(MIXED, f, 5);
+    assert_eq!(
+        col("=ISERROR(A1:A5)"),
+        ["FALSE", "TRUE", "FALSE", "FALSE", "TRUE"]
+    );
+    assert_eq!(
+        col("=ISERR(A1:A5)"),
+        ["FALSE", "FALSE", "FALSE", "FALSE", "TRUE"]
+    );
+    assert_eq!(
+        col("=ISNA(A1:A5)"),
+        ["FALSE", "TRUE", "FALSE", "FALSE", "FALSE"]
+    );
+    assert_eq!(
+        col("=ISNUMBER(A1:A5)"),
+        ["TRUE", "FALSE", "FALSE", "FALSE", "FALSE"]
+    );
+    assert_eq!(
+        col("=ISTEXT(A1:A5)"),
+        ["FALSE", "FALSE", "TRUE", "FALSE", "FALSE"]
+    );
+    assert_eq!(
+        col("=ISBLANK(A1:A5)"),
+        ["FALSE", "FALSE", "FALSE", "TRUE", "FALSE"]
+    );
+    assert_eq!(
+        col("=ISNONTEXT(A1:A5)"),
+        ["TRUE", "TRUE", "FALSE", "TRUE", "TRUE"]
+    );
+    assert_eq!(col("=ISLOGICAL(A1:A5)"), ["FALSE"; 5]);
+    // An array made by an expression: errors per element.
+    assert_eq!(
+        col("=ISERROR(1/A1:A5)"),
+        ["FALSE", "TRUE", "TRUE", "TRUE", "TRUE"]
+    );
+    assert_eq!(col("=IF(ISERROR(A1:A5),0,1)"), ["1", "0", "1", "1", "0"]);
+    assert_eq!(col("=IFERROR(A1:A5,\"e\")"), ["1", "e", "x", "0", "e"]);
+}
+
+#[test]
+fn is_tests_apply_per_element_inside_aggregates_and_sumproduct() {
+    let at = |f: &str| eval(MIXED, f);
+    assert_eq!(at("=SUM(--ISERROR(A1:A5))"), "2");
+    assert_eq!(at("=SUM(--ISNA(A1:A5))"), "1");
+    assert_eq!(at("=SUMPRODUCT(--ISERROR(A1:A5))"), "2");
+    assert_eq!(at("=SUMPRODUCT(--ISERR(A1:A5))"), "1");
+    assert_eq!(at("=SUMPRODUCT(--ISNUMBER(A1:A5))"), "1");
+    assert_eq!(at("=SUMPRODUCT(--ISBLANK(A1:A5))"), "1");
+    assert_eq!(
+        at("=SUMPRODUCT(--ISERROR(A1:A5/1))"),
+        "3",
+        "A2, A3 text, A5"
+    );
+    assert_eq!(at("=SUMPRODUCT(--ISERROR(1/A1:A5))"), "4");
+    assert_eq!(at("=SUMPRODUCT(ISERROR(A1:A5)*1)"), "2");
+    assert_eq!(at("=COUNT(IF(ISERROR(A1:A5),A1:A5))"), "0");
+    assert_eq!(at("=OR(ISERROR(A1:A5))"), "TRUE");
+    assert_eq!(at("=AND(ISERROR(A1:A5))"), "FALSE");
+    assert_eq!(at("=SUM(IF(ISNUMBER(A1:A5),A1:A5,0))"), "1");
+}
+
+#[test]
+fn n_lifts_over_arrays() {
+    let cells = &[("A1", "5"), ("A2", "!#N/A"), ("A3", "x"), ("A4", "TRUE")];
+    assert_eq!(column(cells, "=N(A1:A4)", 4), ["5", "#N/A", "0", "1"]);
+    assert_eq!(eval(cells, "=SUM(N(A3:A4))"), "1");
+    assert_eq!(eval(cells, "=SUMPRODUCT(N(A3:A4))"), "1");
+    assert_eq!(eval(cells, "=N(A1)"), "5");
+    assert_eq!(eval(cells, "=N(A2)"), "#N/A");
+    assert_eq!(eval(cells, "=N(\"x\")"), "0");
+}
+
+#[test]
+fn exact_is_a_case_sensitive_text_match() {
+    let cells = &[
+        ("A1", "Hello"),
+        ("A2", "hello"),
+        ("A3", "1"),
+        ("A4", "!#N/A"),
+    ];
+    let at = |f: &str| eval(cells, f);
+    assert_eq!(at("=EXACT(\"a\",\"a\")"), "TRUE");
+    assert_eq!(at("=EXACT(\"a\",\"A\")"), "FALSE");
+    assert_eq!(at("=EXACT(A1,A2)"), "FALSE");
+    assert_eq!(at("=EXACT(A1,\"Hello\")"), "TRUE");
+    assert_eq!(at("=EXACT(\"a \",\"a\")"), "FALSE", "spaces count");
+    assert_eq!(at("=EXACT(A3,1)"), "TRUE", "a number is its text");
+    assert_eq!(at("=EXACT(1,\"1.0\")"), "FALSE");
+    assert_eq!(at("=EXACT(TRUE,\"TRUE\")"), "TRUE");
+    assert_eq!(at("=EXACT(A5,\"\")"), "TRUE", "an empty cell is empty text");
+    assert_eq!(at("=EXACT(A4,\"a\")"), "#N/A");
+    assert_eq!(at("=IFERROR(EXACT(A4,\"a\"),\"e\")"), "e");
+    assert_eq!(
+        column(cells, "=EXACT(A1:A3,\"hello\")", 3),
+        ["FALSE", "TRUE", "FALSE"]
+    );
+    assert_eq!(
+        column(cells, "=EXACT(A1:A3,A2:A4)", 3),
+        ["FALSE", "FALSE", "#N/A"]
+    );
+    assert_eq!(at("=SUMPRODUCT(--EXACT(A1:A3,\"hello\"))"), "1");
+}
+
+#[test]
+fn xor_counts_true_values_and_is_odd() {
+    let cells = &[
+        ("A1", "1"),
+        ("A2", "0"),
+        ("A3", "TRUE"),
+        ("A4", "x"),
+        ("B1", "!#N/A"),
+        ("B2", "y"),
+        ("B3", "z"),
+    ];
+    let at = |f: &str| eval(cells, f);
+    assert_eq!(at("=XOR(TRUE,FALSE)"), "TRUE");
+    assert_eq!(at("=XOR(TRUE,TRUE)"), "FALSE");
+    assert_eq!(at("=XOR(FALSE,FALSE)"), "FALSE");
+    assert_eq!(at("=XOR(1,1,1)"), "TRUE");
+    assert_eq!(at("=XOR(1>0,2>1,3>2)"), "TRUE");
+    assert_eq!(at("=XOR(A1:A3)"), "FALSE", "1, 0 and TRUE: two are true");
+    assert_eq!(at("=XOR(A1:A2)"), "TRUE");
+    assert_eq!(at("=XOR(A1:A4)"), "FALSE", "text in a range is skipped");
+    assert_eq!(at("=XOR(A1,A2)"), "TRUE");
+    assert_eq!(at("=XOR(A1:A2,TRUE)"), "FALSE");
+    assert_eq!(at("=XOR(\"a\")"), "#VALUE!");
+    assert_eq!(at("=XOR(B2:B3)"), "#VALUE!", "no logical value at all");
+    assert_eq!(at("=XOR(B1,TRUE)"), "#N/A");
+    assert_eq!(at("=XOR(A1:A2>0,TRUE)"), "FALSE");
+    assert_eq!(at("=XOR(A1:A2>0)"), "TRUE", "an array of comparisons");
+    assert_eq!(at("=IF(XOR(A1>0,A2>0),\"one\",\"no\")"), "one");
+}
+
+/// B1:B6 = TRUE, FALSE, TRUE, 1, "TRUE" (text), empty; C = 10, 20, 30, 40, 50, 60.
+const FLAGS: &[(&str, &str)] = &[
+    ("B1", "TRUE"),
+    ("B2", "FALSE"),
+    ("B3", "TRUE"),
+    ("B4", "1"),
+    ("B5", "TRUE "),
+    ("C1", "10"),
+    ("C2", "20"),
+    ("C3", "30"),
+    ("C4", "40"),
+    ("C5", "50"),
+    ("C6", "60"),
+];
+
+#[test]
+fn logical_criteria_compare_with_logicals_only() {
+    let at = |f: &str| eval(FLAGS, f);
+    assert_eq!(at("=COUNTIF(B1:B6,TRUE)"), "2");
+    assert_eq!(at("=COUNTIF(B1:B6,FALSE)"), "1");
+    assert_eq!(at("=COUNTIF(B1:B6,\"TRUE\")"), "2");
+    assert_eq!(at("=COUNTIF(B1:B6,\"=true\")"), "2");
+    assert_eq!(at("=COUNTIF(B1:B6,\">FALSE\")"), "2");
+    assert_eq!(at("=COUNTIF(B1:B6,\">TRUE\")"), "0");
+    assert_eq!(at("=COUNTIF(B1:B6,\"<TRUE\")"), "1");
+    assert_eq!(at("=COUNTIF(B1:B6,\"<FALSE\")"), "0");
+    assert_eq!(at("=COUNTIF(B1:B6,\">=TRUE\")"), "2");
+    assert_eq!(at("=COUNTIF(B1:B6,\">=FALSE\")"), "3");
+    assert_eq!(at("=COUNTIF(B1:B6,\"<=TRUE\")"), "3");
+    assert_eq!(at("=COUNTIF(B1:B6,\"<=FALSE\")"), "1");
+    assert_eq!(
+        at("=COUNTIF(B1:B6,\"<>TRUE\")"),
+        "4",
+        "FALSE, 1, text and the empty cell"
+    );
+    assert_eq!(at("=COUNTIF(B1:B6,\"<>FALSE\")"), "5");
+    // Numbers and text never meet a logical criterion; logicals never meet a number one.
+    assert_eq!(at("=COUNTIF(B1:B6,\">0\")"), "1");
+    assert_eq!(at("=COUNTIF(B1:B6,1)"), "1");
+    assert_eq!(at("=COUNTIF(B1:B6,\"<2\")"), "1");
+}
+
+#[test]
+fn logical_criteria_in_the_other_criteria_functions() {
+    let at = |f: &str| eval(FLAGS, f);
+    assert_eq!(at("=SUMIF(B1:B6,TRUE,C1:C6)"), "40");
+    assert_eq!(at("=SUMIF(B1:B6,\">FALSE\",C1:C6)"), "40");
+    assert_eq!(at("=SUMIF(B1:B6,\"<TRUE\",C1:C6)"), "20");
+    assert_eq!(at("=SUMIF(B1:B6,\">=FALSE\",C1:C6)"), "60");
+    assert_eq!(at("=SUMIFS(C1:C6,B1:B6,\">FALSE\",C1:C6,\">10\")"), "30");
+    assert_eq!(at("=COUNTIFS(B1:B6,\">=FALSE\",C1:C6,\">=20\")"), "2");
+    assert_eq!(at("=AVERAGEIF(B1:B6,\">FALSE\",C1:C6)"), "20");
+    assert_eq!(at("=AVERAGEIFS(C1:C6,B1:B6,\"<=TRUE\")"), "20");
+    assert_eq!(at("=AVERAGEIF(B1:B6,\">TRUE\",C1:C6)"), "#DIV/0!");
+    assert_eq!(at("=MAXIFS(C1:C6,B1:B6,TRUE)"), "30");
+    assert_eq!(at("=MINIFS(C1:C6,B1:B6,TRUE)"), "10");
+    assert_eq!(at("=MAXIFS(C1:C6,B1:B6,\">=FALSE\")"), "30");
+    assert_eq!(at("=MINIFS(C1:C6,B1:B6,\"<=TRUE\")"), "10");
+    assert_eq!(at("=MINIFS(C1:C6,B1:B6,\">FALSE\",C1:C6,\">10\")"), "30");
+    assert_eq!(at("=MAXIFS(C1:C6,B1:B6,\">TRUE\")"), "0", "no match is 0");
+    assert_eq!(at("=MAXIFS(C1:C6,B1:B6,\"<>TRUE\")"), "60");
+    assert_eq!(
+        at("=MINIFS(C1:C6,C1:C6,\">25\")"),
+        "30",
+        "number criteria too"
+    );
+}
+
+#[test]
+fn the_new_functions_save_a_logical_result_and_spill() {
+    let g = grid(&[
+        ("A1", "1"),
+        ("A2", "!#N/A"),
+        ("C1", "=ISERROR(A1:A2)"),
+        ("D1", "=XOR(TRUE,FALSE)"),
+        ("D2", "=EXACT(\"a\",\"A\")"),
+    ]);
+    assert_eq!(show(&g, "C1"), "FALSE");
+    assert_eq!(show(&g, "C2"), "TRUE");
+    assert_eq!(show(&g, "D1"), "TRUE");
+    assert_eq!(show(&g, "D2"), "FALSE");
+    assert!(matches!(g.cells.get(&(2, 3)), Some(CellEntry::Bool(true))));
+}

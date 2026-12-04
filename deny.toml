@@ -1,0 +1,90 @@
+# cargo-deny configuration for amba-office (https://embarkstudios.github.io/cargo-deny/).
+#
+#   cargo deny --manifest-path Cargo.toml check            # standalone repository
+#   cargo deny --manifest-path crates/amba-office/Cargo.toml \
+#     check --config crates/amba-office/deny.toml          # inside the AMBA workspace (src-tauri/)
+#
+# CI runs all four checks: licenses, advisories, bans and sources.
+
+[graph]
+# Check what any user can turn on, not only the defaults.
+all-features = true
+
+[output]
+feature-depth = 1
+
+[advisories]
+version = 2
+# Every vulnerability fails the build. An entry here needs the advisory id, why it does not
+# apply to this crate (or why the risk is accepted for now), and what removes it.
+ignore = [
+  # Unmaintained, no fixed release. ttf-parser and rustybuzz come with cosmic-text (the text
+  # engine) and allsorts; chrono is used for dates only. Remove when the text stack moves to
+  # skrifa/harfrust and chrono has a maintained successor or new maintainers.
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained; needed by cosmic-text; no alternative release yet" },
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained; needed by cosmic-text; no alternative release yet" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice; no vulnerability; date arithmetic only" },
+]
+yanked = "deny"
+
+[licenses]
+version = 2
+# Derived from the real dependency tree (`cargo tree -p amba-office -e normal,build,dev`
+# plus `cargo metadata`, 2026-11-08: 165 crates). A crate offered under several licences
+# ("A OR B") passes when one of them is listed, so only the licences below are needed:
+#
+#   MIT, Apache-2.0      nearly everything; Apache-2.0 alone: allsorts-azul, zopfli,
+#                        unicode-linebreak, unicode-{canonical-combining-class,
+#                        general-category,joining-type}
+#   BSD-3-Clause         tiny-skia, tiny-skia-path, subtle, glyph-names, alloc-no-stdlib,
+#                        alloc-stdlib; encoding_rs is "(Apache-2.0 OR MIT) AND BSD-3-Clause"
+#   BSD-2-Clause         arrayref
+#   Zlib                 slotmap (others offer Zlib as one choice)
+#   Unicode-3.0          unicode-ident is "(MIT OR Apache-2.0) AND Unicode-3.0"
+#
+# Not needed because an allowed alternative exists: 0BSD (adler2), Unlicense (memchr,
+# byteorder), CC0-1.0 / MIT-0 (constant_time_eq), GPL-2.0-only (self_cell is
+# "Apache-2.0 OR GPL-2.0-only"; we take Apache-2.0).
+#
+# Fonts are not crates: the bundled Carlito (SIL OFL 1.1) and Caladea (OFL 1.1 and
+# Apache-2.0) faces of feature `bundled-fonts` are recorded in fonts/README.md with their
+# licence texts.
+# cargo-deny does not see them, so OFL-1.1 is deliberately not listed here.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Zlib",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.93
+# No per-crate exceptions.
+exceptions = []
+
+[licenses.private]
+# Unpublished path crates (`publish = false`) carry no licence field. Inside AMBA these are
+# the host workspace's own crates; the standalone repository has none.
+ignore = true
+
+[bans]
+# Duplicate versions come from upstream (bitflags 1/2, ttf-parser 0.20/0.21, rustc-hash 1/2,
+# syn 2/3, and the RustCrypto 0.10/0.11 generation under lopdf: digest, sha2, md-5,
+# block-buffer, crypto-common, cpufeatures): reported, not fatal.
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies of an unpublished crate are allowed without a version.
+allow-wildcard-paths = true
+highlight = "all"
+deny = [
+    # TLS and networking have no place in a file-format library.
+    { name = "openssl", reason = "no network or TLS in a file-format crate" },
+    { name = "openssl-sys", reason = "no network or TLS in a file-format crate" },
+    { name = "reqwest", reason = "no network in a file-format crate" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
