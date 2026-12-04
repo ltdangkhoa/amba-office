@@ -30,6 +30,7 @@ fn texts(l: &DisplayList) -> Vec<String> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn a_chart_the_agent_adds_is_drawn_at_its_anchor_from_the_stored_cells() {
     let (out, _) = run(
         &small_book(),
@@ -136,6 +137,7 @@ fn sheets_without_charts_and_unsupported_charts() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn excel_written_column_charts_draw_from_their_caches() {
     let mut book = rust_xlsxwriter::Workbook::new();
     let ws = book.add_worksheet().set_name("Bán hàng").unwrap();

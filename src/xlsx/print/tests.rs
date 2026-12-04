@@ -276,6 +276,7 @@ fn writes_a_pdf_that_parses_with_every_page_landscape_a4() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn overrides_change_the_layout_without_the_file() {
     let wb = ViewWorkbook::from_bytes(bctc()).unwrap();
     let mut o = opts();

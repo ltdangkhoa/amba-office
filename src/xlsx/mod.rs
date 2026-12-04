@@ -79,6 +79,7 @@ use std::ops::{Deref, DerefMut};
 
 use crate::verifier::refs;
 use crate::verifier::xml::El;
+use crate::zip_limits::Limits;
 
 pub use super::opc::{
     el_index, insert_ordered, rid_attr, EResult, Parts, Rel, CONTENT_TYPES, NS_PKG_REL, NS_REL,
@@ -206,9 +207,14 @@ pub fn parse_range(a: &str) -> EResult<(refs::CellRef, refs::CellRef)> {
 
 impl Workbook {
     /// Opens an xlsx package from its bytes. Errors when the zip cannot be read or it has
-    /// no `xl/workbook.xml`.
+    /// no `xl/workbook.xml`, or when the package is over the default [`Limits`].
     pub fn open(bytes: Vec<u8>) -> EResult<Self> {
-        let parts = Parts::open(bytes)?;
+        Self::open_with_limits(bytes, &Limits::default())
+    }
+
+    /// [`Workbook::open`] with caller-chosen package size limits.
+    pub fn open_with_limits(bytes: Vec<u8>, limits: &Limits) -> EResult<Self> {
+        let parts = Parts::open_with_limits(bytes, limits)?;
         if !parts.has_part(WORKBOOK) {
             return Err("not an xlsx workbook (xl/workbook.xml missing)".into());
         }

@@ -36,6 +36,7 @@ use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 
 use crate::verifier::xml::El;
+use crate::zip_limits::Limits;
 
 use super::opc::{rid_attr, EResult, Parts};
 
@@ -128,9 +129,14 @@ fn sld_rid(e: &El) -> String {
 
 impl Deck {
     /// Opens a `.pptx`/`.pptm`/`.potx` package from its bytes; errors when it is not a
-    /// PowerPoint deck.
+    /// PowerPoint deck or it is over the default [`Limits`].
     pub fn open(bytes: Vec<u8>) -> EResult<Self> {
-        let mut parts = Parts::open(bytes)?;
+        Self::open_with_limits(bytes, &Limits::default())
+    }
+
+    /// [`Deck::open`] with caller-chosen package size limits.
+    pub fn open_with_limits(bytes: Vec<u8>, limits: &Limits) -> EResult<Self> {
+        let mut parts = Parts::open_with_limits(bytes, limits)?;
         parts.no_name_reuse = true;
         let main = parts
             .rels_of("")?

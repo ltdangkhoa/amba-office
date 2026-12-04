@@ -60,6 +60,7 @@ const TOP: f32 = 56.7; // 1134 twips
 const RIGHT_EDGE: f32 = 595.3 - 42.5; // page width minus 850 twips
 
 #[test]
+#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn thuyet_minh_pages_headings_and_numbering() {
     let doc = layout(&thuyet_minh::document());
     let n = doc.pages.len();

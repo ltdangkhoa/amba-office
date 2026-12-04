@@ -1,8 +1,6 @@
 //! The docx side of a `.doc` save: the top-level blocks of `word/document.xml`, and each
 //! paragraph as text runs with the run and paragraph properties the B5a writer encodes.
 
-use std::io::Read;
-
 use crate::ods::dom::{self, Element};
 
 use super::SaveError;
@@ -16,15 +14,15 @@ pub(super) struct Block {
 
 /// The parts of a docx package, by name.
 pub(super) fn parts(docx: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    use crate::zip_limits::{self, Limits};
+    let limits = Limits::default().with_max_part_bytes(64 << 20);
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(docx)).map_err(|e| e.to_string())?;
+    zip_limits::check_archive(&mut zip, &limits)?;
+    let mut inflated = 0;
     let mut out = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
-        let mut bytes = Vec::new();
-        f.by_ref()
-            .take(64 << 20)
-            .read_to_end(&mut bytes)
-            .map_err(|e| e.to_string())?;
+        let bytes = zip_limits::read_entry_limited(&mut f, &limits, &mut inflated)?;
         out.push((f.name().map_err(|e| e.to_string())?.to_string(), bytes));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));

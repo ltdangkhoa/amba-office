@@ -1,0 +1,13 @@
+# Check out text with LF on every OS: a Windows runner with core.autocrlf=true otherwise gets
+# CRLF, and tests that compare golden text files byte for byte (display parity) fail.
+* text=auto eol=lf
+# Bytes that must stay exact.
+*.ttf binary
+*.bin binary
+*.xlsx binary
+*.xlsm binary
+*.docx binary
+*.pptx binary
+*.png binary
+*.pdf binary
+fuzz/seeds/** -text

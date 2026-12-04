@@ -673,8 +673,8 @@ impl MTable {
                     bottom,
                     Some(inner),
                 );
-                for l in k..j {
-                    draw_line(b, m, c.lines[l].line, cx, cy + c.lines[l].top, images);
+                for l in &c.lines[k..j] {
+                    draw_line(b, m, l.line, cx, cy + l.top, images);
                 }
                 k = j;
             }

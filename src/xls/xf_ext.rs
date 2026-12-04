@@ -100,6 +100,7 @@ pub fn read_theme(d: &[u8]) -> Theme {
 
 fn theme_xml(zip_bytes: &[u8]) -> Option<Vec<u8>> {
     let mut zip = zip::ZipArchive::new(IoCursor::new(zip_bytes)).ok()?;
+    crate::zip_limits::check_archive(&mut zip, &crate::zip_limits::Limits::default()).ok()?;
     let name = zip
         .file_names()
         .filter_map(Result::ok)

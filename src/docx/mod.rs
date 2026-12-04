@@ -66,6 +66,7 @@ use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 
 use crate::verifier::xml::{El, Node};
+use crate::zip_limits::Limits;
 
 use super::opc::{el_index, EResult, Parts, CONTENT_TYPES};
 use revise::Rev;
@@ -148,8 +149,16 @@ pub fn p_style(p: &El) -> Option<String> {
 }
 
 impl Document {
+    /// Opens a `.docx` package from its bytes; errors when it is not a Word document or it
+    /// is over the default [`Limits`].
     pub fn open(bytes: Vec<u8>) -> EResult<Self> {
-        let mut parts = Parts::open(bytes)?.with_hot(crate::hot_parts::shared());
+        Self::open_with_limits(bytes, &Limits::default())
+    }
+
+    /// [`Document::open`] with caller-chosen package size limits.
+    pub fn open_with_limits(bytes: Vec<u8>, limits: &Limits) -> EResult<Self> {
+        let mut parts =
+            Parts::open_with_limits(bytes, limits)?.with_hot(crate::hot_parts::shared());
         let main = parts
             .rels_of("")?
             .into_iter()

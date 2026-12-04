@@ -18,7 +18,7 @@
 //! twin's.
 
 use std::collections::BTreeMap;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 
 use crate::xlsx::size_patch::{find_tag, tag_attrs, tag_end};
 
@@ -141,16 +141,12 @@ pub(crate) fn of_sheet(xlsx: &[u8], part: Option<&str>) -> Layout {
     let Ok(mut zip) = zip::ZipArchive::new(Cursor::new(xlsx)) else {
         return Layout::default();
     };
-    let mut xml = Vec::new();
-    let ok = match zip.by_name(part) {
-        Ok(mut f) => f.read_to_end(&mut xml).is_ok(),
-        Err(_) => false,
+    let limits = crate::zip_limits::Limits::default();
+    let xml = match zip.by_name(part) {
+        Ok(mut f) => crate::zip_limits::read_entry_limited(&mut f, &limits, &mut 0).ok(),
+        Err(_) => None,
     };
-    if ok {
-        read(&xml)
-    } else {
-        Layout::default()
-    }
+    xml.map_or_else(Layout::default, |x| read(&x))
 }
 
 /// Two row sizes Excel shows the same way (heights to a twip; a hidden row's height aside).

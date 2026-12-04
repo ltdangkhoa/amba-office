@@ -29,7 +29,7 @@
 //! → `xlsb_shared_formula_unsupported`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::{Read, Write};
+use std::io::Write;
 
 use crate::verifier::package::rels_path;
 
@@ -616,15 +616,15 @@ fn zip_names(bytes: &[u8]) -> Result<Vec<String>, SaveError> {
 
 /// Every entry of a package by name, uncompressed (for the gate).
 pub(crate) fn entries(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    use crate::zip_limits::{self, Limits};
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    zip_limits::check_archive(&mut zip, &Limits::DEFAULT)?;
+    let mut inflated = 0;
     let mut out = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
-        let file = zip.by_index(i).map_err(|e| e.to_string())?;
+        let mut file = zip.by_index(i).map_err(|e| e.to_string())?;
         let name = file.name().map_err(|e| e.to_string())?.to_string();
-        let mut data = Vec::new();
-        file.take(MAX_PART_BYTES + 1)
-            .read_to_end(&mut data)
-            .map_err(|e| e.to_string())?;
+        let data = zip_limits::read_entry_limited(&mut file, &Limits::DEFAULT, &mut inflated)?;
         out.push((name, data));
     }
     Ok(out)

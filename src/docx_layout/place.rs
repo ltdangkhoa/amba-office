@@ -494,18 +494,17 @@ impl Flow<'_> {
                 rows_here = 0;
                 let col_h = self.c.body_bottom - self.c.region_top;
                 if r >= t.header_rows && t.header_rows > 0 && header_h <= col_h / 2.0 {
-                    for hr in 0..t.header_rows {
-                        let n = t.rows[hr].cells.len();
-                        let ends: Vec<usize> =
-                            t.rows[hr].cells.iter().map(|c| c.lines.len()).collect();
+                    for (hr, row) in t.rows.iter().enumerate().take(t.header_rows) {
+                        let n = row.cells.len();
+                        let ends: Vec<usize> = row.cells.iter().map(|c| c.lines.len()).collect();
                         frags.push(RowFrag {
                             row: hr,
                             y: self.c.y,
-                            height: t.rows[hr].height,
+                            height: row.height,
                             starts: vec![0; n],
                             ends,
                         });
-                        self.c.y += t.rows[hr].height;
+                        self.c.y += row.height;
                     }
                     self.mark_y();
                     self.c.has_content = true;

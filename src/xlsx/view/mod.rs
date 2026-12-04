@@ -57,7 +57,7 @@ pub(crate) mod tests_drawings;
 mod tests_hit;
 
 use std::collections::HashMap;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -83,6 +83,7 @@ pub use xml::SharedStrings;
 use super::style_table::StyleTable;
 use super::EResult;
 use crate::numfmt::Locale;
+use crate::zip_limits::{self, Limits};
 use xml::{attr, attr_local, bool_attr, resolve_target, xml_reader};
 
 /// Visibility of a sheet tab (`<sheet state>`).
@@ -174,11 +175,20 @@ impl ViewWorkbook {
     }
 
     /// Parses the workbook part, its relationships, the shared strings and the style list.
-    /// Worksheets are not read until [`ViewWorkbook::sheet`].
+    /// Worksheets are not read until [`ViewWorkbook::sheet`]. Errors with
+    /// `package_too_large` when the package is over the default [`Limits`].
     pub fn from_bytes(bytes: Vec<u8>) -> EResult<Self> {
+        Self::from_bytes_with_limits(bytes, &Limits::default())
+    }
+
+    /// [`ViewWorkbook::from_bytes`] with caller-chosen package size limits, checked against
+    /// the sizes the package declares (the zip reader stops any entry that inflates past its
+    /// declared size, and whole parts are also counted as they are read).
+    pub fn from_bytes_with_limits(bytes: Vec<u8>, limits: &Limits) -> EResult<Self> {
         let data: Arc<[u8]> = bytes.into();
         let mut archive =
             ZipArchive::new(Cursor::new(data)).map_err(|e| format!("not an xlsx package: {e}"))?;
+        zip_limits::check_archive(&mut archive, limits)?;
 
         let wb_part =
             office_document_part(&mut archive).unwrap_or_else(|| super::WORKBOOK.to_string());
@@ -436,8 +446,9 @@ impl ViewWorkbook {
         rows: &[(u32, Vec<u8>)],
     ) -> EResult<Self> {
         let data: Arc<[u8]> = bytes.into();
-        let archive =
+        let mut archive =
             ZipArchive::new(Cursor::new(data)).map_err(|e| format!("not an xlsx package: {e}"))?;
+        zip_limits::check_archive(&mut archive, &Limits::default())?;
         let loaded: Vec<Mutex<Option<Arc<ViewSheet>>>> = self
             .loaded
             .iter()
@@ -529,13 +540,17 @@ fn open_entry<'a>(
 }
 
 fn read_part(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>, part: &str) -> EResult<Option<Vec<u8>>> {
-    let Some(mut r) = open_entry(archive, part)? else {
+    let Some(i) = find_entry(archive, part) else {
         return Ok(None);
     };
-    let mut v = Vec::new();
-    r.read_to_end(&mut v)
-        .map_err(|e| format!("cannot read {part}: {e}"))?;
-    Ok(Some(v))
+    let mut f = archive
+        .by_index(i)
+        .map_err(|e| format!("cannot open {part}: {e}"))?;
+    Ok(Some(zip_limits::read_entry_limited(
+        &mut f,
+        &Limits::default(),
+        &mut 0,
+    )?))
 }
 
 fn office_document_part(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>) -> Option<String> {

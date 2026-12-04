@@ -221,9 +221,9 @@ pub fn read(stream: &[u8]) -> Result<Book, XlsError> {
             }
             0x0092 => {
                 let n = c.u16() as usize;
-                for i in 0..n.min(56) {
+                for slot in book.palette.iter_mut().take(n.min(56)) {
                     let [r, g, b, _] = c.u32().to_le_bytes();
-                    book.palette[i] = (r as u32) << 16 | (g as u32) << 8 | b as u32;
+                    *slot = (r as u32) << 16 | (g as u32) << 8 | b as u32;
                 }
             }
             0x01AE => {

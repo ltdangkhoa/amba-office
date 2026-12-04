@@ -39,6 +39,10 @@ Please include:
 - Malicious or malformed xlsx, docx and pptx packages: zip bombs, extreme compression ratios,
   huge or deeply nested XML, entity expansion ("billion laughs"), external entities (XXE),
   path traversal in part names or relationships, recursive or cyclic relationships.
+  Packages are capped by `zip_limits::Limits`: by default 10,000 entries, 256 MB per entry
+  and 1 GB per package (uncompressed), and a compression ratio of 200:1 for entries over
+  1 MB, counted on the bytes actually inflated (error code `package_too_large`). Callers can
+  lower them with `open_with_limits`. Entries stored without compression are not capped.
 - Panics, infinite loops, stack overflows or unbounded memory use triggered by file content,
   including number-format codes, formulas and conditional-format rules.
 - Malicious or malformed compound files (.xls, .doc, .ppt containers): FAT and DIFAT cycles,

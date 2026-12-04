@@ -147,6 +147,7 @@ fn wrapped_text_grows_rows_without_a_stored_height() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn sheet_format_defaults_follow_excel() {
     let mut wb = Writer::new();
     let ws = wb.add_worksheet();
@@ -269,6 +270,7 @@ fn normal_font_book(name: &str, size: f64) -> ViewWorkbook {
 }
 
 #[test]
+#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn column_widths_count_the_normal_fonts_digits() {
     let s = normal_font_book("Calibri", 11.0).sheet_at(0).unwrap();
     assert_eq!(s.max_digit_width(), 7.0);

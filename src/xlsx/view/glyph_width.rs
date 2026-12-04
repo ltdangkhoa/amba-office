@@ -135,6 +135,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
     fn digit_width_of_common_normal_fonts() {
         assert_eq!(max_digit_width(&font("Calibri", 11.0)), 7.0);
         assert_eq!(max_digit_width(&font("Arial", 10.0)), 7.0);

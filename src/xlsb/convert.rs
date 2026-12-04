@@ -3,8 +3,6 @@
 //! shared strings, the styles and every worksheet, and writes the xlsx package with the
 //! `.xls` converter's writer.
 
-use std::io::Read;
-
 use crate::verifier::package::{rels_path, resolve_target};
 use crate::verifier::xml;
 
@@ -15,11 +13,10 @@ use super::styles::{self, font_index, Palette};
 use super::{Converted, Report, Unsupported, XlsbError};
 use crate::xls::globals::{Book, DefinedName, NameOut, RichText, SheetKind, SheetMeta, SupBook};
 use crate::xlsx::style_table::Theme;
+use crate::zip_limits::{self, Limits};
 
-/// The largest `.bin` part read, uncompressed.
-pub(super) const MAX_PART_BYTES: u64 = 256 * 1024 * 1024;
-/// The most bytes read from one package, all parts together.
-pub(super) const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
+/// The largest `.bin` part read, uncompressed (the shared package default, 256 MB).
+pub(super) const MAX_PART_BYTES: u64 = Limits::DEFAULT.max_part_bytes;
 /// The largest XML part (relationships, theme) read.
 const MAX_XML_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -42,28 +39,23 @@ impl<'a> Package<'a> {
                 _ => XlsbError::NotXlsb,
             });
         }
-        let zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+            .map_err(|e| XlsbError::Corrupt(e.to_string()))?;
+        zip_limits::check_archive(&mut zip, &Limits::DEFAULT)
             .map_err(|e| XlsbError::Corrupt(e.to_string()))?;
         Ok(Self { zip, read: 0 })
     }
 
-    /// A part, `None` when absent; an error when it is larger than `max`.
+    /// A part, `None` when absent; an error when it is larger than `max` or the package
+    /// goes over the shared [`Limits::DEFAULT`] (1 GB in all, ratio 200:1).
     pub(super) fn part(&mut self, name: &str, max: u64) -> Result<Option<Vec<u8>>, XlsbError> {
-        let Ok(file) = self.zip.by_name(name) else {
+        let Ok(mut file) = self.zip.by_name(name) else {
             return Ok(None);
         };
-        let mut out = Vec::new();
-        file.take(max + 1)
-            .read_to_end(&mut out)
-            .map_err(|e| XlsbError::Corrupt(format!("{name}: {e}")))?;
-        self.read += out.len() as u64;
-        if out.len() as u64 > max {
-            return Err(XlsbError::Corrupt(format!("{name} is too large")));
-        }
-        if self.read > MAX_TOTAL_BYTES {
-            return Err(XlsbError::Corrupt("the package is too large".into()));
-        }
-        Ok(Some(out))
+        let limits = Limits::DEFAULT.with_max_part_bytes(max);
+        zip_limits::read_entry_limited(&mut file, &limits, &mut self.read)
+            .map(Some)
+            .map_err(|e| XlsbError::Corrupt(e.to_string()))
     }
 
     fn has_vba(&self) -> bool {

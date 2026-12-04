@@ -10,13 +10,12 @@ publish = false
 description = "Office documents in Rust: format-preserving in-place edits of xlsx, docx and pptx behind a verification gate, a streaming xlsx reader, Excel styles and number formats, tiles and display lists for viewers, and PDF output."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ltdangkhoa/amba-office"
-homepage = "https://github.com/ltdangkhoa/amba-office"
 documentation = "https://docs.rs/amba-office"
 readme = "README.md"
 keywords = ["xlsx", "docx", "pptx", "excel", "office"]
 categories = ["parser-implementations", "encoding", "text-processing", "rendering"]
 # Repository-only files: CI, the cargo-fuzz project and the test that runs its harnesses.
-exclude = [".github/", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml"]
+exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml"]
 
 [lib]
 name = "amba_office"

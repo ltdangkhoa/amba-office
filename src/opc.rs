@@ -8,6 +8,7 @@ use crate::verifier::package::{rels_path, resolve_target, Package};
 use crate::verifier::xml::{self, Doc, El, Node};
 
 use crate::hot_parts::HotParts;
+use crate::zip_limits::Limits;
 
 /// Result whose error is a human-readable message.
 pub type EResult<T> = Result<T, String>;
@@ -97,10 +98,16 @@ pub struct Parts {
 }
 
 impl Parts {
-    /// Opens a zip package from its bytes.
+    /// Opens a zip package from its bytes, within the default [`Limits`].
     pub fn open(bytes: Vec<u8>) -> EResult<Self> {
+        Self::open_with_limits(bytes, &Limits::default())
+    }
+
+    /// Opens a zip package from its bytes; errors with `package_too_large` when it is over
+    /// `limits`, now or when a part is read later.
+    pub fn open_with_limits(bytes: Vec<u8>, limits: &Limits) -> EResult<Self> {
         Ok(Self {
-            pkg: Package::open(bytes)?,
+            pkg: Package::open_with_limits(bytes, limits)?,
             docs: BTreeMap::new(),
             dirty: BTreeSet::new(),
             removed: BTreeSet::new(),

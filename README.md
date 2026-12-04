@@ -236,6 +236,29 @@ The **Tests** column links the unit tests that cover each row (run them with
 | Display list → PNG (`tiny-skia`) and binary `AMBD` v1 for canvas | ✅ | [`display`](src/display/mod.rs) | [`raster.rs`](src/display/tests/raster.rs), [`codec.rs`](src/display/tests/codec.rs), [`parity.rs`](src/display/tests/parity.rs); example [`display_list`](examples/display_list.rs) |
 | Display list → PDF (paths, clips, transforms, opacity groups, PNG images and JPEG kept as DCT, text in embedded TrueType subsets with ToUnicode, link annotations, outline/bookmarks, Flate-compressed streams) | ✅ | [`display::pdf`](src/display/pdf/mod.rs) | [`pdf.rs`](src/display/tests/pdf.rs), [`fonts.rs`](src/display/pdf/fonts.rs); example [`display_pdf`](examples/display_pdf.rs) |
 
+## Limits
+
+Every path that opens a zip package (xlsx, xlsm, xlsb, docx, pptx, ods) checks it against
+[`zip_limits::Limits`](src/zip_limits.rs) before and while it inflates parts: at most
+10,000 entries, 256 MB per entry and 1 GB in all (uncompressed), and at most 200:1
+compression for any entry larger than 1 MB. Sizes are counted as bytes are read, so a
+header that understates a size does not help. A package over a limit fails with an error
+that starts with `package_too_large`. Entries stored without compression are not capped:
+they cannot be larger than the input. Lower the limits for untrusted input:
+
+```rust,no_run
+use amba_office::docx::Document;
+use amba_office::zip_limits::Limits;
+
+let limits = Limits::default()
+    .with_max_part_bytes(32 << 20)
+    .with_max_total_bytes(128 << 20);
+let doc = Document::open_with_limits(std::fs::read("in.docx").unwrap(), &limits);
+```
+
+`Workbook`, `Deck`, `Parts` and `verifier::package::Package` have `open_with_limits` too, and
+`ViewWorkbook` has `from_bytes_with_limits`; `open` and `from_bytes` use the defaults.
+
 ## Roadmap
 
 - **0.1**: standalone repository and first crates.io release; the stable areas above; docs,

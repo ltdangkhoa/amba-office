@@ -181,7 +181,12 @@ fn open_package(bytes: &[u8]) -> Result<Package<'_>, OdsError> {
     if !bytes.starts_with(b"PK") {
         return Err(OdsError::NotOds);
     }
-    zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| OdsError::Corrupt(e.to_string()))
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        .map_err(|e| OdsError::Corrupt(e.to_string()))?;
+    let limits = crate::zip_limits::Limits::default();
+    crate::zip_limits::check_archive(&mut zip, &limits)
+        .map_err(|e| OdsError::Corrupt(e.to_string()))?;
+    Ok(zip)
 }
 
 /// The document type, encryption and `content.xml` checks.

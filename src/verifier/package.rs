@@ -4,10 +4,12 @@
 //! local header data carried over verbatim); only modified or new parts are re-deflated.
 
 use std::collections::BTreeMap;
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Write};
 
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+use crate::zip_limits::{self, Limits};
 
 pub struct Package {
     original: Vec<u8>,
@@ -18,11 +20,22 @@ pub struct Package {
     modified: BTreeMap<String, Vec<u8>>,
     removed: Vec<String>,
     added_order: Vec<String>,
+    limits: Limits,
+    /// Bytes inflated from the original so far, against `limits`.
+    inflated: u64,
 }
 
 impl Package {
+    /// Opens a package within the default [`Limits`].
     pub fn open(bytes: Vec<u8>) -> Result<Self, String> {
+        Self::open_with_limits(bytes, &Limits::default())
+    }
+
+    /// Opens a package; its entry count and declared sizes are checked now, the bytes each
+    /// part really inflates to when it is read.
+    pub fn open_with_limits(bytes: Vec<u8>, limits: &Limits) -> Result<Self, String> {
         let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(|e| e.to_string())?;
+        zip_limits::check_archive(&mut zip, limits)?;
         let mut order = Vec::new();
         for i in 0..zip.len() {
             order.push(
@@ -40,6 +53,8 @@ impl Package {
             modified: BTreeMap::new(),
             removed: vec![],
             added_order: vec![],
+            limits: *limits,
+            inflated: 0,
         })
     }
 
@@ -68,8 +83,7 @@ impl Package {
         let mut zip =
             ZipArchive::new(Cursor::new(self.original.as_slice())).map_err(|e| e.to_string())?;
         let mut f = zip.by_name(name).map_err(|e| format!("{name}: {e}"))?;
-        let mut buf = Vec::new();
-        f.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        let buf = zip_limits::read_entry_limited(&mut f, &self.limits, &mut self.inflated)?;
         self.cache.insert(name.to_string(), buf.clone());
         Ok(buf)
     }
@@ -148,18 +162,9 @@ impl Package {
 
 /// Read every part of a package into memory (used by the verifier).
 pub fn read_all(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
-    let mut out = BTreeMap::new();
-    for i in 0..zip.len() {
-        let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
-        if f.is_dir() {
-            continue;
-        }
-        let mut buf = Vec::new();
-        f.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-        out.insert(f.name().map_err(|e| e.to_string())?.to_string(), buf);
-    }
-    Ok(out)
+    Ok(zip_limits::read_all_limited(bytes, &Limits::default())?
+        .into_iter()
+        .collect())
 }
 
 /// Relationship targets resolved relative to the source part.

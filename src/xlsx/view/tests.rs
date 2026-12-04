@@ -95,6 +95,7 @@ fn sheet_list_keeps_order_and_visibility() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn layout_merges_widths_heights_hidden_and_frozen_pane() {
     let mut wb = Writer::new();
     let ws = wb.add_worksheet();

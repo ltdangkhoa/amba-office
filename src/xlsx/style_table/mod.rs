@@ -526,14 +526,15 @@ impl StyleTable {
 
     /// Reads the styles, theme and date system of an `.xlsx` package.
     pub fn from_xlsx(bytes: &[u8], locale: Locale) -> Result<StyleTable, String> {
+        use crate::zip_limits::{self, Limits};
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
             .map_err(|e| format!("not a zip package: {e}"))?;
+        let limits = Limits::default();
+        zip_limits::check_archive(&mut zip, &limits)?;
+        let mut inflated = 0;
         let mut read = |name: &str| -> Option<Vec<u8>> {
-            use std::io::Read;
             let mut f = zip.by_name(name).ok()?;
-            let mut v = Vec::new();
-            f.read_to_end(&mut v).ok()?;
-            Some(v)
+            zip_limits::read_entry_limited(&mut f, &limits, &mut inflated).ok()
         };
         let theme_part = read("xl/_rels/workbook.xml.rels")
             .and_then(|r| theme::theme_target(&r))

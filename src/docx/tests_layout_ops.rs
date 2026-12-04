@@ -433,6 +433,7 @@ fn layout_ops_are_tracked_changes() {
 /// A 3-page contract at 12 pt with 25.4 mm margins fits 2 pages after A4 with 15 mm
 /// margins, 9 pt in one heading's section and tighter paragraph spacing.
 #[test]
+#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn a_three_page_contract_shrinks_to_two_pages() {
     let clause = |n: usize, sec: &str| {
         format!(
