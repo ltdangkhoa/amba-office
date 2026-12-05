@@ -567,8 +567,7 @@ pub fn package(workbook: &[u8], styles: &[u8], sst: Option<&[u8]>, sheets: &[Vec
 /// A zip of (name, bytes) entries, deflated, with fixed timestamps.
 pub fn zip_parts(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
+    let opts = crate::zip_write::options(zip::CompressionMethod::Deflated)
         // A fixed time, so the same parts always give the same bytes (fuzz seeds).
         .last_modified_time(zip::DateTime::default());
     for (name, bytes) in parts {

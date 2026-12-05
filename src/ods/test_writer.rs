@@ -3,8 +3,6 @@
 
 use std::io::Write as _;
 
-use zip::write::SimpleFileOptions;
-
 const NAMESPACES: &str = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:calcext="urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0""#;
 
 /// `content.xml` from the automatic styles and the `table:table` elements.
@@ -53,11 +51,8 @@ pub fn package(parts: &[(&str, &str)]) -> Vec<u8> {
         } else {
             zip::CompressionMethod::Deflated
         };
-        zip.start_file(
-            *name,
-            SimpleFileOptions::default().compression_method(method),
-        )
-        .expect("zip entry");
+        zip.start_file(*name, crate::zip_write::options(method))
+            .expect("zip entry");
         zip.write_all(body.as_bytes()).expect("zip write");
     }
     zip.finish().expect("zip finish").into_inner()
