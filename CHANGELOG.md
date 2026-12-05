@@ -8,6 +8,14 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Documentation
+
+- README rewritten around diagrams (at a glance, edit → gate → save, formats, architecture,
+  roadmap); the full feature matrix moved to [docs/FEATURES.md](docs/FEATURES.md).
+- ARCHITECTURE.md reorganised: a diagram and a summary per section, details folded,
+  a new section on legacy binary formats (twin, save, binary gate), invariants with what
+  enforces them.
+
 ## [0.1.0] - 2026-12-05
 
 First release with code. The API is not stable yet: before 1.0 a minor release may break it

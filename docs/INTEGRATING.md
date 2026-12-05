@@ -82,7 +82,7 @@ own `cfb::Limits`. Malformed files return errors; the readers are fuzzed (`fuzz/
 
 ## Stability
 
-The README's [feature matrix](../README.md#stability) labels each area:
+The [feature matrix](FEATURES.md#stability) labels each area:
 
 - **stable**: xlsx read, streaming view, number formats, styles and tiles; gated in-place
   edits of xlsx, docx and pptx.
