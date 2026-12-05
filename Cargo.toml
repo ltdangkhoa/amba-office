@@ -5,8 +5,6 @@ edition = "2021"
 # MSRV (docs/POLICY.md). Floor set by the locked dependency tree: `zip` 9.9 and `calamine`
 # 0.39 declare rust-version 1.89. CI checks it in the `msrv` job.
 rust-version = "1.89"
-# Nothing is published until 0.1 (only the 0.0.0 name reservation exists on crates.io).
-publish = false
 description = "Office documents in Rust: format-preserving in-place edits of xlsx, docx and pptx behind a verification gate, a streaming xlsx reader, Excel styles and number formats, tiles and display lists for viewers, and PDF output."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ltdangkhoa/amba-office"

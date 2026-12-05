@@ -6,8 +6,7 @@ reports of such problems as security issues.
 
 ## Supported versions
 
-The crate is pre-0.1 and is not released yet. Until 0.1, only the latest commit of the default
-branch receives fixes. From 0.1 on:
+Fixes go to the latest commit of the default branch and to these releases:
 
 | Version | Supported |
 |---|---|

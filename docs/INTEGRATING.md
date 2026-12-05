@@ -5,11 +5,9 @@ public API, the same API the AMBA desktop app uses.
 
 ## Add the crate
 
-The crate is not on crates.io yet. Point to a checkout:
-
 ```toml
 [dependencies]
-amba-office = { path = "path/to/amba-office" }
+amba-office = "0.1"
 serde_json = "1" # op batches are JSON values
 ```
 

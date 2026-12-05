@@ -154,9 +154,9 @@ jobs:
   semver:
     name: cargo-semver-checks
     runs-on: ubuntu-latest
-    # Enabled from 0.1, once a real release is on crates.io (only the 0.0.0 name reservation
-    # exists today, and Cargo.toml still says publish = false). To turn it on, set the
-    # repository variable SEMVER_CHECKS=true (Settings → Secrets and variables → Variables).
+    # Compares the API with the newest release on crates.io, so it is on only once 0.1.0 is
+    # published: set the repository variable SEMVER_CHECKS=true (Settings → Secrets and
+    # variables → Variables).
     if: vars.SEMVER_CHECKS == 'true' && github.event_name != 'schedule'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

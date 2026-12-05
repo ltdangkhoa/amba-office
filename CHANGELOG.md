@@ -8,8 +8,38 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
-Everything below exists in the source tree but has not been released; the public API is not
-stable yet.
+## [0.1.0] - 2026-12-05
+
+First release with code. The API is not stable yet: before 1.0 a minor release may break it
+(see [docs/POLICY.md](docs/POLICY.md)). Stability per area is in the README feature matrix.
+
+### Highlights
+
+- **Gated in-place edits of xlsx, docx and pptx** (stable). JSON op batches change only the
+  parts they must; every other zip entry is copied raw. A verification gate per format rejects
+  any output that does not open, is inconsistent, or changes anything outside the declared
+  scope. Word edits can be written as tracked changes under a caller-chosen author (default
+  "AMBA"), and the gate checks that "accept all" equals the untracked result.
+- **Legacy binary formats.** `.xls` and `.doc` are read, edited and saved back in their binary
+  format behind a gate (preview); `.ppt` and `.xlsb` the same (experimental); `.ods` is read
+  only. Password-protected `.xls`, `.doc` and `.ppt` are read and re-encrypted on save.
+  Compound files (`cfb`) have a lenient reader, a writer and a strict validator.
+- **Reading and viewing spreadsheets** (stable). Typed cell values (`xlsx::read`), a streaming
+  viewer reader (`xlsx::view`), resolved styles, Excel number formats in en-US and vi-VN,
+  conditional formats, and versioned binary tiles for canvas grids.
+- **Layout, rendering and PDF** (preview). Shared text layout with Office metric fonts
+  (bundled, feature `bundled-fonts`), display lists rendered to PNG or written as PDF with
+  copyable text, links and outlines: Word pages, slides, printed sheets, native charts, and
+  Markdown to docx or PDF.
+- **Safe on hostile input.** `#![forbid(unsafe_code)]`; package size limits
+  (`zip_limits::Limits`, errors start with `package_too_large`); fuzz targets for the readers;
+  saved packages are byte-identical on every OS.
+- **Integration guide** (`docs/INTEGRATING.md`) and four runnable examples: edit a sheet,
+  tracked edit in a document, PDF export, legacy file round trip.
+
+MSRV 1.89. Licensed MIT OR Apache-2.0; the bundled fonts keep their own license (SIL OFL 1.1).
+
+The lists below record what was built before this release, in more detail.
 
 ### Changed
 
@@ -293,5 +323,6 @@ stable yet.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.0.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.0.0...v0.1.0
 [0.0.0]: https://github.com/ltdangkhoa/amba-office/releases/tag/v0.0.0

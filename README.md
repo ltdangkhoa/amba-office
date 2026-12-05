@@ -54,11 +54,9 @@ those projects' documentation; corrections are welcome.
 
 ## Quick start
 
-The crate is not on crates.io yet. Inside a checkout:
-
 ```toml
 [dependencies]
-amba-office = { path = "path/to/amba-office" }
+amba-office = "0.1"
 serde_json = "1" # op batches are JSON values
 ```
 
@@ -68,7 +66,8 @@ limits, features and stability. Four runnable examples go with it:
 [`docx_tracked_edit`](examples/docx_tracked_edit.rs) (a tracked paragraph insert),
 [`to_pdf`](examples/to_pdf.rs) (docx or pptx to PDF) and
 [`legacy_roundtrip`](examples/legacy_roundtrip.rs) (edit an `.xls` or `.doc` and save it back
-as binary). Run one with `cargo run --example edit_xlsx`.
+as binary). Run one from a checkout with `cargo run --example edit_xlsx`. Without the bundled fonts
+(about 7 MB), use `amba-office = { version = "0.1", default-features = false }`.
 
 ### Format a number the way Excel shows it
 

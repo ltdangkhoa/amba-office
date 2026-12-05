@@ -2,7 +2,8 @@
 //! behind a verification gate, a streaming xlsx reader for viewers, binary tiles for canvas
 //! grids, and Excel styles and number formats (including vi-VN).
 //!
-//! **Status: pre-0.1, API unstable.** Module paths and signatures may change in any release.
+//! **Status: 0.1, API not yet stable.** Before 1.0 a minor release may change module paths
+//! and signatures (see `docs/POLICY.md`).
 //!
 //! # Editing existing files
 //!
