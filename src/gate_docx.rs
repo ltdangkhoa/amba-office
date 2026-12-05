@@ -5,7 +5,8 @@
 //! for a field refresh), keep every undeclared body block canonical-equal and in order, keep
 //! section properties except declared header/footer references and declared page setup
 //! (`w:pgSz` / `w:pgMar` of the sections `set_page` changed), and — for tracked changes —
-//! carry only new revisions by AMBA whose "accept all" equals the untracked result.
+//! carry only new revisions by the scope's author ([`DocScope::revision_author`]) whose
+//! "accept all" equals the untracked result.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,8 +21,29 @@ use super::gate::GateReport;
 type Parts = BTreeMap<String, Vec<u8>>;
 
 const MAX_PROBLEMS: usize = 20;
-/// Author of every revision `document_edit` writes.
+/// Default author of tracked changes: what [`crate::edit_docx::edit_full`] and the other edit
+/// functions without an author argument write. Pick another author with
+/// [`crate::edit_docx::edit_full_as`] or [`crate::edit_docx::edit_docx_bytes_as`].
 pub const REVISION_AUTHOR: &str = "AMBA";
+/// Longest revision author accepted, in characters.
+pub const MAX_AUTHOR_CHARS: usize = 255;
+
+/// Errors unless `author` can author tracked changes: not empty after trimming, at most
+/// [`MAX_AUTHOR_CHARS`] characters, no control characters.
+pub fn check_author(author: &str) -> Result<(), String> {
+    if author.trim().is_empty() {
+        return Err("the revision author is empty".into());
+    }
+    if author.chars().count() > MAX_AUTHOR_CHARS {
+        return Err(format!(
+            "the revision author is longer than {MAX_AUTHOR_CHARS} characters"
+        ));
+    }
+    if author.chars().any(char::is_control) {
+        return Err("the revision author contains a control character".into());
+    }
+    Ok(())
+}
 
 fn rels(parts: &Parts, part: &str) -> Vec<(String, String, String)> {
     let Some(d) = parts.get(&rels_path(part)).and_then(|b| xml::parse(b).ok()) else {
@@ -520,10 +542,11 @@ pub fn verify_docx_edit(
 
     if scope.tracked {
         let (ao, aa) = (authors(&orig), authors(&out));
+        let author = scope.revision_author();
         for (who, n) in &aa {
-            if who != REVISION_AUTHOR && *n > ao.get(who).copied().unwrap_or(0) {
+            if who != author && *n > ao.get(who).copied().unwrap_or(0) {
                 p.push(format!(
-                    "tracked changes: new revisions by '{who}', expected only '{REVISION_AUTHOR}'"
+                    "tracked changes: new revisions by '{who}', expected only '{author}'"
                 ));
             }
         }

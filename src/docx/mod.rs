@@ -579,6 +579,8 @@ pub mod test_support;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_author;
+#[cfg(test)]
 mod tests_build;
 #[cfg(test)]
 mod tests_layout_ops;

@@ -62,6 +62,14 @@ amba-office = { path = "path/to/amba-office" }
 serde_json = "1" # op batches are JSON values
 ```
 
+[docs/INTEGRATING.md](docs/INTEGRATING.md) explains the edit → gate → save model, errors,
+limits, features and stability. Four runnable examples go with it:
+[`edit_xlsx`](examples/edit_xlsx.rs) (set cells and a formula, gate, save, read back),
+[`docx_tracked_edit`](examples/docx_tracked_edit.rs) (a tracked paragraph insert),
+[`to_pdf`](examples/to_pdf.rs) (docx or pptx to PDF) and
+[`legacy_roundtrip`](examples/legacy_roundtrip.rs) (edit an `.xls` or `.doc` and save it back
+as binary). Run one with `cargo run --example edit_xlsx`.
+
 ### Format a number the way Excel shows it
 
 ```rust

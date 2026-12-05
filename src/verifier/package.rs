@@ -198,8 +198,8 @@ mod tests {
 
     fn zip_of(parts: &[(&str, &str)]) -> Vec<u8> {
         let mut w = ZipWriter::new(Cursor::new(Vec::new()));
-        let o = zip::write::SimpleFileOptions::default()
-            .compression_method(CompressionMethod::Deflated)
+        // The same creating system `save` writes, so the bytes match on every OS.
+        let o = crate::zip_write::options(CompressionMethod::Deflated)
             .last_modified_time(zip::DateTime::from_date_and_time(2020, 1, 2, 4, 6, 8).unwrap());
         for (n, d) in parts {
             w.start_file(*n, o).unwrap();

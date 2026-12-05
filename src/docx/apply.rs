@@ -18,6 +18,8 @@ mod blocks;
 #[derive(Debug, Clone, Default)]
 pub struct ApplyOptions {
     pub track_changes: bool,
+    /// Author of the tracked changes, checked with
+    /// [`check_author`](crate::gate_docx::check_author) when `track_changes` is set.
     pub author: String,
     /// ISO 8601 date of the revisions (`2026-10-10T09:30:00Z`).
     pub date: String,
@@ -653,8 +655,11 @@ pub fn apply_ops(
     ops: &[Op],
     opts: &ApplyOptions,
 ) -> EResult<(DocScope, Vec<String>)> {
+    let mut author = String::new();
     if opts.track_changes {
+        crate::gate_docx::check_author(&opts.author)?;
         doc.enable_tracking(&opts.author, &opts.date)?;
+        author.clone_from(&opts.author);
     }
     doc.media = opts.media.clone();
     let original_blocks = doc.origin.len();
@@ -662,6 +667,7 @@ pub fn apply_ops(
         doc,
         scope: DocScope {
             tracked: opts.track_changes,
+            author,
             ..Default::default()
         },
     };

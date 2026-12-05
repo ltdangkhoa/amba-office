@@ -115,6 +115,27 @@ pub fn edit_docx_bytes(
     edit_with(input, ops, track_changes, limit, to_document, |_| Ok(()))
 }
 
+/// [`edit_docx_bytes`] with a caller-chosen revision author: `tracked_by: Some(author)`
+/// writes tracked changes by `author` (checked with
+/// [`check_author`](crate::gate_docx::check_author)), `None` edits untracked.
+/// [`DocEdited::scope`] records the author, so [`verify_docx_edit`] accepts new revisions by
+/// that author only.
+pub fn edit_docx_bytes_as(
+    input: &[u8],
+    ops: &[Op],
+    tracked_by: Option<&str>,
+    limit: Option<&Limit>,
+    to_document: bool,
+) -> EResult<DocEdited> {
+    let pre = Pre {
+        clear_body: false,
+        to_document,
+    };
+    edit_full_as(input, pre, ops, tracked_by, limit, Arc::default(), |_| {
+        Ok(())
+    })
+}
+
 /// [`edit_docx_bytes`] with a hook after the ops; tests use it to make undeclared changes
 /// and prove the gate rejects them.
 pub fn edit_with(
@@ -134,7 +155,8 @@ pub fn edit_with(
 
 /// [`edit_with`] with every option: the pre-step, `media` (picture paths with their bytes,
 /// as from [`read_media`]) for ops that insert images. With `track_changes`, also produces
-/// [`DocEdited::untracked`].
+/// [`DocEdited::untracked`]. Tracked changes are authored [`REVISION_AUTHOR`]; see
+/// [`edit_full_as`] for another author.
 pub fn edit_full(
     input: &[u8],
     pre: Pre,
@@ -144,9 +166,27 @@ pub fn edit_full(
     media: Arc<Vec<(String, Vec<u8>)>>,
     hook: impl FnOnce(&mut Document) -> EResult<()>,
 ) -> EResult<DocEdited> {
+    let tracked_by = track_changes.then_some(REVISION_AUTHOR);
+    edit_full_as(input, pre, ops, tracked_by, limit, media, hook)
+}
+
+/// [`edit_full`] with a caller-chosen revision author: `tracked_by: Some(author)` writes
+/// tracked changes by `author` (checked with
+/// [`check_author`](crate::gate_docx::check_author); an invalid author is an
+/// error), `None` edits untracked.
+pub fn edit_full_as(
+    input: &[u8],
+    pre: Pre,
+    ops: &[Op],
+    tracked_by: Option<&str>,
+    limit: Option<&Limit>,
+    media: Arc<Vec<(String, Vec<u8>)>>,
+    hook: impl FnOnce(&mut Document) -> EResult<()>,
+) -> EResult<DocEdited> {
+    let track_changes = tracked_by.is_some();
     let opts = ApplyOptions {
         track_changes,
-        author: REVISION_AUTHOR.into(),
+        author: tracked_by.unwrap_or(REVISION_AUTHOR).into(),
         date: now(),
         limit: limit.cloned(),
         media,

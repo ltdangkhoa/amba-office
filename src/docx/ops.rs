@@ -272,6 +272,21 @@ pub struct DocScope {
     pub converted_template: bool,
     /// The edits are tracked changes.
     pub tracked: bool,
+    /// Author of the tracked changes; empty means
+    /// [`REVISION_AUTHOR`](crate::gate_docx::REVISION_AUTHOR).
+    pub author: String,
+}
+
+impl DocScope {
+    /// The only author new revisions may carry: [`DocScope::author`], or
+    /// [`REVISION_AUTHOR`](crate::gate_docx::REVISION_AUTHOR) when that is empty.
+    pub fn revision_author(&self) -> &str {
+        if self.author.is_empty() {
+            crate::gate_docx::REVISION_AUTHOR
+        } else {
+            &self.author
+        }
+    }
 }
 
 /// A batch: an array of ops, or `{"track_changes": bool, "ops": [...]}` (eval op files).
