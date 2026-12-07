@@ -147,7 +147,7 @@ impl CellValue<'_> {
 /// An xlsx package opened for viewing. Cheap to share (`Arc`); sheets load on first use and
 /// stay cached for the workbook's lifetime.
 pub struct ViewWorkbook {
-    archive: ZipArchive<Cursor<Arc<[u8]>>>,
+    archive: ZipArchive<Cursor<Package>>,
     sheets: Vec<SheetEntry>,
     loaded: Vec<Mutex<Option<Arc<ViewSheet>>>>,
     sst: Arc<SharedStrings>,
@@ -176,16 +176,18 @@ impl ViewWorkbook {
 
     /// Parses the workbook part, its relationships, the shared strings and the style list.
     /// Worksheets are not read until [`ViewWorkbook::sheet`]. Errors with
-    /// `package_too_large` when the package is over the default [`Limits`].
+    /// `package_too_large` when the package is over [`Limits::VIEW`]: the defaults, except
+    /// that a worksheet part, which is streamed rather than held, may inflate up to the
+    /// package limit.
     pub fn from_bytes(bytes: Vec<u8>) -> EResult<Self> {
-        Self::from_bytes_with_limits(bytes, &Limits::default())
+        Self::from_bytes_with_limits(bytes, &Limits::VIEW)
     }
 
     /// [`ViewWorkbook::from_bytes`] with caller-chosen package size limits, checked against
     /// the sizes the package declares (the zip reader stops any entry that inflates past its
     /// declared size, and whole parts are also counted as they are read).
     pub fn from_bytes_with_limits(bytes: Vec<u8>, limits: &Limits) -> EResult<Self> {
-        let data: Arc<[u8]> = bytes.into();
+        let data = Package(Arc::new(bytes));
         let mut archive =
             ZipArchive::new(Cursor::new(data)).map_err(|e| format!("not an xlsx package: {e}"))?;
         zip_limits::check_archive(&mut archive, limits)?;
@@ -445,7 +447,7 @@ impl ViewWorkbook {
         cols_xml: Option<&[u8]>,
         rows: &[(u32, Vec<u8>)],
     ) -> EResult<Self> {
-        let data: Arc<[u8]> = bytes.into();
+        let data = Package(Arc::new(bytes));
         let mut archive =
             ZipArchive::new(Cursor::new(data)).map_err(|e| format!("not an xlsx package: {e}"))?;
         zip_limits::check_archive(&mut archive, &Limits::default())?;
@@ -509,7 +511,18 @@ fn rels_part_of(part: &str) -> String {
     }
 }
 
-fn find_entry(archive: &ZipArchive<Cursor<Arc<[u8]>>>, part: &str) -> Option<usize> {
+/// The package bytes, shared by every clone of the archive. Wrapping the caller's `Vec`
+/// keeps it as is: converting it to `Arc<[u8]>` copied the whole file on open.
+#[derive(Clone)]
+struct Package(Arc<Vec<u8>>);
+
+impl AsRef<[u8]> for Package {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+fn find_entry(archive: &ZipArchive<Cursor<Package>>, part: &str) -> Option<usize> {
     let want = part.trim_start_matches('/');
     archive.index_for_name(want).or_else(|| {
         // Some writers differ in case or use backslashes.
@@ -524,10 +537,10 @@ fn find_entry(archive: &ZipArchive<Cursor<Arc<[u8]>>>, part: &str) -> Option<usi
 
 /// A streaming reader over a part (decompressed on the fly), or `None` when it is missing.
 /// A decompressing reader over one part of a shared-buffer package.
-type EntryReader<'a> = std::io::BufReader<zip::read::ZipFile<'a, Cursor<Arc<[u8]>>>>;
+type EntryReader<'a> = std::io::BufReader<zip::read::ZipFile<'a, Cursor<Package>>>;
 
 fn open_entry<'a>(
-    archive: &'a mut ZipArchive<Cursor<Arc<[u8]>>>,
+    archive: &'a mut ZipArchive<Cursor<Package>>,
     part: &str,
 ) -> EResult<Option<EntryReader<'a>>> {
     let Some(i) = find_entry(archive, part) else {
@@ -539,7 +552,7 @@ fn open_entry<'a>(
     Ok(Some(std::io::BufReader::with_capacity(64 * 1024, f)))
 }
 
-fn read_part(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>, part: &str) -> EResult<Option<Vec<u8>>> {
+fn read_part(archive: &mut ZipArchive<Cursor<Package>>, part: &str) -> EResult<Option<Vec<u8>>> {
     let Some(i) = find_entry(archive, part) else {
         return Ok(None);
     };
@@ -553,7 +566,7 @@ fn read_part(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>, part: &str) -> EResult
     )?))
 }
 
-fn office_document_part(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>) -> Option<String> {
+fn office_document_part(archive: &mut ZipArchive<Cursor<Package>>) -> Option<String> {
     read_rels(archive, "_rels/.rels")
         .ok()?
         .into_iter()
@@ -562,7 +575,7 @@ fn office_document_part(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>) -> Option<S
 }
 
 /// Relationships of a part, with targets resolved to package paths (no leading `/`).
-fn read_rels(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>, rels_part: &str) -> EResult<Vec<Rel>> {
+fn read_rels(archive: &mut ZipArchive<Cursor<Package>>, rels_part: &str) -> EResult<Vec<Rel>> {
     let Some(bytes) = read_part(archive, rels_part)? else {
         return Ok(Vec::new());
     };
@@ -602,7 +615,7 @@ fn read_rels(archive: &mut ZipArchive<Cursor<Arc<[u8]>>>, rels_part: &str) -> ER
 
 /// The external relationships (`TargetMode="External"`) of a part: id and target as written.
 fn read_external_rels(
-    archive: &mut ZipArchive<Cursor<Arc<[u8]>>>,
+    archive: &mut ZipArchive<Cursor<Package>>,
     rels_part: &str,
 ) -> Vec<(String, String)> {
     let Ok(Some(bytes)) = read_part(archive, rels_part) else {

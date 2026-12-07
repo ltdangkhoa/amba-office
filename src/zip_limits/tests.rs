@@ -198,3 +198,98 @@ fn lowered_limits_refuse_what_the_defaults_accept() {
         &few,
     ));
 }
+
+#[test]
+fn worksheet_names_are_matched_without_their_relationships() {
+    for name in [
+        "xl/worksheets/sheet1.xml",
+        "/xl/worksheets/Sheet2.XML",
+        "XL\\worksheets\\sheet3.xml",
+    ] {
+        assert!(is_worksheet(name), "{name}");
+    }
+    for name in [
+        "xl/worksheets/_rels/sheet1.xml.rels",
+        "xl/worksheets/sub/sheet1.xml",
+        "xl/sharedStrings.xml",
+        "xl/chartsheets/sheet1.xml",
+        "word/document.xml",
+    ] {
+        assert!(!is_worksheet(name), "{name}");
+    }
+}
+
+#[test]
+fn a_worksheet_bomb_is_refused_on_the_view_path_too() {
+    // 64 MB of zeros, declared as 3 GB: past the ratio cap and the package limit.
+    let honest = zip_of(&[deflated("xl/worksheets/sheet1.xml", vec![b'0'; 64 * MB])]);
+    assert!(honest.len() < MB);
+    let bomb = lie_about_sizes(honest.clone(), 3 << 30);
+    let mut zip = ZipArchive::new(Cursor::new(&bomb[..])).unwrap();
+    assert!(
+        check_archive(&mut zip, &Limits::VIEW).is_err_and(|e| e.code() == LimitError::TOO_LARGE)
+    );
+    // Declared truthfully, it is still refused for its ratio, from the header and while reading.
+    let mut zip = ZipArchive::new(Cursor::new(&honest[..])).unwrap();
+    let e = check_archive(&mut zip, &Limits::VIEW).unwrap_err();
+    assert!(e.to_string().contains("200:1"), "{e}");
+    let mut f = zip.by_index(0).unwrap();
+    assert!(read_entry_limited(&mut f, &Limits::VIEW, &mut 0)
+        .is_err_and(|e| e.code() == LimitError::TOO_LARGE));
+    drop(f);
+    // A header that understates the size is stopped while reading.
+    let liar = lie_about_sizes(honest, 1000);
+    let mut zip = ZipArchive::new(Cursor::new(&liar[..])).unwrap();
+    assert!(check_archive(&mut zip, &Limits::VIEW).is_ok());
+    let mut f = zip.by_index(0).unwrap();
+    assert!(read_entry_limited(&mut f, &Limits::VIEW, &mut 0).is_err());
+}
+
+#[test]
+fn a_big_honest_worksheet_passes_the_view_limits_but_not_the_edit_limits() {
+    // 2 MB that barely compresses, declared as 300 MB: a 150:1 ratio (under the 200:1 cap),
+    // over the 256 MB per-part cap and under the 1 GB package cap.
+    let declared = 300 << 20;
+    let sheet = lie_about_sizes(
+        zip_of(&[deflated("xl/worksheets/sheet1.xml", noise(2 * MB, 7))]),
+        declared,
+    );
+    let mut zip = ZipArchive::new(Cursor::new(&sheet[..])).unwrap();
+    assert!(check_archive(&mut zip, &Limits::VIEW).is_ok());
+    let e = check_archive(&mut zip, &Limits::DEFAULT).unwrap_err();
+    assert!(e.to_string().contains("per-part limit"), "{e}");
+    // The edit paths (whole parts in memory) keep the defaults.
+    assert_too_large(crate::xlsx::Workbook::open(sheet.clone()));
+    assert!(read_all_limited(&sheet, &Limits::DEFAULT)
+        .is_err_and(|e| e.code() == LimitError::TOO_LARGE));
+
+    // Only worksheets: any other part of that size is refused on the view path as well.
+    let other = lie_about_sizes(
+        zip_of(&[deflated("xl/sharedStrings.xml", noise(2 * MB, 7))]),
+        declared,
+    );
+    let mut zip = ZipArchive::new(Cursor::new(&other[..])).unwrap();
+    assert!(
+        check_archive(&mut zip, &Limits::VIEW).is_err_and(|e| e.code() == LimitError::TOO_LARGE)
+    );
+
+    // The package limit still counts worksheets.
+    let small_total = Limits::VIEW.with_max_total_bytes(100 << 20);
+    let mut zip = ZipArchive::new(Cursor::new(&sheet[..])).unwrap();
+    let e = check_archive(&mut zip, &small_total).unwrap_err();
+    assert!(e.to_string().contains("package limit"), "{e}");
+}
+
+#[test]
+fn a_worksheet_over_the_part_cap_is_read_whole_only_under_its_own_cap() {
+    // Real inflation, scaled down: a 3 MB worksheet against a 1 MB per-part cap.
+    let data = noise(3 * MB, 3);
+    let zip = zip_of(&[deflated("xl/worksheets/sheet1.xml", data.clone())]);
+    let base = Limits::DEFAULT.with_max_part_bytes(MB as u64);
+    assert_too_large(read_all_limited(&zip, &base).map_err(String::from));
+    let view = base.with_max_worksheet_bytes(Some(4 * MB as u64));
+    let parts = read_all_limited(&zip, &view).unwrap();
+    assert_eq!(parts[0].1, data);
+    assert_eq!(Limits::DEFAULT.max_worksheet_bytes, None);
+    assert_eq!(Limits::VIEW.max_worksheet_bytes, Some(1 << 30));
+}

@@ -446,7 +446,13 @@ impl ViewWorkbook {
                         continue;
                     };
                     if objects.is_none() {
-                        let bytes = self.archive.clone().into_inner().into_inner().to_vec();
+                        let bytes = self
+                            .archive
+                            .clone()
+                            .into_inner()
+                            .into_inner()
+                            .as_ref()
+                            .to_vec();
                         objects = Some(ObjectPainter::new(bytes, self.theme_part.as_deref()));
                     }
                     let Some(painter) = objects.as_mut().and_then(Option::as_mut) else {

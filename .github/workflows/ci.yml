@@ -202,3 +202,32 @@ jobs:
           name: fuzz-artifacts-${{ matrix.target }}
           path: fuzz/artifacts/${{ matrix.target }}
           if-no-files-found: ignore
+
+  alloc-bench:
+    name: allocation benches (report only)
+    # Weekly and manual runs only. Reports peak and total heap bytes of the main entry points
+    # (tests/perf_alloc.rs) as JSON lines. The ceilings of the regular cases are enforced by
+    # the test job (plain `cargo test`); this job only keeps the numbers.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: alloc-bench
+      - name: Run the regular cases
+        shell: bash
+        run: |
+          set -o pipefail
+          AMBA_OFFICE_ALLOC_JSON=1 cargo test --locked --test perf_alloc -- --nocapture \
+            | tee bench-output.txt
+          grep '^{"' bench-output.txt > alloc-bench.jsonl
+      - name: Upload the JSON
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alloc-bench
+          path: alloc-bench.jsonl
+          if-no-files-found: warn

@@ -16,6 +16,10 @@
 //!     .with_max_total_bytes(64 << 20);
 //! assert_eq!(small.max_part_bytes, 16 << 20);
 //! ```
+//!
+//! A reader that streams worksheets instead of holding them whole (a viewer) can open
+//! [`Limits::VIEW`]: worksheet parts may then inflate up to the package limit, while every
+//! other part, the package total and the ratio cap stay as in [`Limits::DEFAULT`].
 
 use std::fmt;
 use std::io::{Read, Seek};
@@ -37,6 +41,8 @@ use zip::{CompressionMethod, ZipArchive};
 ///   compresses about 5:1 to 30:1, very repetitive sheets up to about 100:1, while a zip
 ///   bomb inflates about 1000:1. Small parts (relationships, styles) may compress better and
 ///   are left alone by the 1 MB floor.
+/// - Worksheets have no cap of their own by default ([`Limits::max_worksheet_bytes`] is
+///   `None`): they follow the per-entry cap. [`Limits::VIEW`] lifts it for streaming readers.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -50,6 +56,10 @@ pub struct Limits {
     pub max_ratio: u64,
     /// The size up to which an entry may have any ratio. Default 1 MB.
     pub ratio_floor: u64,
+    /// The most bytes one worksheet part (`xl/worksheets/*.xml`) may inflate to, in place of
+    /// [`Limits::max_part_bytes`], for readers that stream worksheets rather than hold them.
+    /// The ratio and package limits still apply. Default `None`: the per-entry cap.
+    pub max_worksheet_bytes: Option<u64>,
 }
 
 impl Limits {
@@ -60,6 +70,16 @@ impl Limits {
         max_total_bytes: 1 << 30,
         max_ratio: 200,
         ratio_floor: 1 << 20,
+        max_worksheet_bytes: None,
+    };
+
+    /// [`Limits::DEFAULT`] for a reader that streams worksheets (a viewer): a worksheet part
+    /// may inflate up to the 1 GB package limit, so a sheet of a million rows opens. Entry
+    /// count, every other part, the package total and the ratio cap are unchanged. Paths that
+    /// hold whole parts in memory (edit, save) keep [`Limits::DEFAULT`].
+    pub const VIEW: Limits = Limits {
+        max_worksheet_bytes: Some(1 << 30),
+        ..Limits::DEFAULT
     };
 
     /// Sets [`Limits::max_parts`].
@@ -92,14 +112,39 @@ impl Limits {
         self
     }
 
-    /// The most bytes an entry of `compressed` bytes may inflate to under the per-entry and
-    /// ratio limits.
-    fn entry_cap(&self, compressed: u64) -> u64 {
+    /// Sets [`Limits::max_worksheet_bytes`].
+    pub fn with_max_worksheet_bytes(mut self, n: Option<u64>) -> Self {
+        self.max_worksheet_bytes = n;
+        self
+    }
+
+    /// The per-entry size cap of the entry `name`.
+    fn part_cap(&self, name: &str) -> u64 {
+        match self.max_worksheet_bytes {
+            Some(n) if is_worksheet(name) => n,
+            _ => self.max_part_bytes,
+        }
+    }
+
+    /// The most bytes the entry `name` of `compressed` bytes may inflate to under the
+    /// per-entry and ratio limits.
+    fn entry_cap(&self, name: &str, compressed: u64) -> u64 {
         let by_ratio = compressed
             .saturating_mul(self.max_ratio)
             .max(self.ratio_floor);
-        self.max_part_bytes.min(by_ratio)
+        self.part_cap(name).min(by_ratio)
     }
+}
+
+/// A worksheet part of a spreadsheet package: `xl/worksheets/<name>.xml` (any case, either
+/// slash), not its relationships.
+fn is_worksheet(name: &str) -> bool {
+    let n = name
+        .trim_start_matches(['/', '\\'])
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+    n.strip_prefix("xl/worksheets/")
+        .is_some_and(|rest| !rest.contains('/') && rest.ends_with(".xml"))
 }
 
 impl Default for Limits {
@@ -174,8 +219,8 @@ pub fn check_archive<R: Read + Seek>(
             continue;
         }
         let size = f.size();
-        if size > limits.entry_cap(f.compressed_size()) {
-            let name = f.name().map(|n| n.to_string()).unwrap_or_default();
+        let name = f.name().map(|n| n.to_string()).unwrap_or_default();
+        if size > limits.entry_cap(&name, f.compressed_size()) {
             return Err(entry_error(&name, size, f.compressed_size(), limits));
         }
         total = total.saturating_add(size);
@@ -201,7 +246,7 @@ pub fn read_entry_limited<R: Read>(
         return Ok(out);
     }
     let compressed = file.compressed_size();
-    let cap = limits.entry_cap(compressed);
+    let cap = limits.entry_cap(&name, compressed);
     if file.size() > cap {
         return Err(entry_error(&name, file.size(), compressed, limits));
     }
@@ -248,10 +293,10 @@ pub fn read_all_limited(
 }
 
 fn entry_error(name: &str, size: u64, compressed: u64, limits: &Limits) -> LimitError {
-    if size > limits.max_part_bytes {
+    let part_cap = limits.part_cap(name);
+    if size > part_cap {
         too_large(format!(
-            "{name} inflates past {} bytes, the per-part limit",
-            limits.max_part_bytes
+            "{name} inflates past {part_cap} bytes, the per-part limit"
         ))
     } else {
         too_large(format!(

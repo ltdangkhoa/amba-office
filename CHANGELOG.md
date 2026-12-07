@@ -8,6 +8,26 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Added
+
+- `zip_limits::Limits::VIEW` and `Limits::max_worksheet_bytes`: a reader that streams
+  worksheets may let worksheet parts (`xl/worksheets/*.xml`) inflate past the 256 MB
+  per-part cap, up to the 1 GB package limit. The entry count, every other part, the
+  package total and the 200:1 ratio cap still apply. `Limits::DEFAULT` is unchanged
+  (`max_worksheet_bytes: None`), so edit and save paths keep the per-part cap.
+
+### Changed
+
+- `xlsx::view::ViewWorkbook::open` and `from_bytes` check packages against
+  `Limits::VIEW`, so a sheet of a million rows opens for viewing.
+  `from_bytes_with_limits` is unchanged.
+
+### Tests
+
+- `tests/perf_alloc.rs`: the regular allocation benches now have ceilings on peak heap
+  bytes and allocation count (the measured value + 25 %), so an allocation regression
+  fails `cargo test`. The large benches still only report.
+
 ### Documentation
 
 - README rewritten around diagrams (at a glance, edit → gate → save, formats, architecture,
