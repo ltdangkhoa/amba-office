@@ -21,6 +21,20 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - `xlsx::view::ViewWorkbook::open` and `from_bytes` check packages against
   `Limits::VIEW`, so a sheet of a million rows opens for viewing.
   `from_bytes_with_limits` is unchanged.
+- Less memory for an xlsx edit and its gate; the results are the same. On a 20,000-row
+  sheet with one cell set, `edit::edit_xlsx_bytes` peaks at 92 MB instead of 180 MB and
+  `gate::verify_xlsx_edit` at 109 MB instead of 416 MB (heap, counted):
+  - `verifier::xml::parse` trims each element's attribute and child lists to their
+    length, which halves the tree of a worksheet;
+  - `verifier::model_xlsx::load` reads worksheet cells as the parser finishes them, without
+    keeping a tree of the sheet's cells;
+  - `zip_limits::read_all_limited` drops the spare capacity of each part it read;
+  - the gate reads the reader pass and the two workbook models one after another instead of
+    on three threads at once, and drops each package once its model is built;
+  - the gate leaves out the cells of a sheet when they cannot differ: no structural edit,
+    shared strings and styles byte-identical, the same sheet names on the same
+    byte-identical part, and no cell of the sheet declared. Everything else about such a
+    sheet is still compared.
 
 ### Fixed
 

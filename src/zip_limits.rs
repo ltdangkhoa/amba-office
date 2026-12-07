@@ -282,7 +282,9 @@ pub fn read_all_limited(
         if f.is_dir() {
             continue;
         }
-        let data = read_entry_limited(&mut f, limits, &mut total)?;
+        let mut data = read_entry_limited(&mut f, limits, &mut total)?;
+        // Every part is held at once: drop the spare capacity reading left (up to half).
+        data.shrink_to_fit();
         let name = f
             .name()
             .map_err(|e| LimitError::Corrupt(e.to_string()))?

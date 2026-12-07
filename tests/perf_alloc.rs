@@ -8,6 +8,7 @@
 //! cargo test --test perf_alloc -- --nocapture                # regular sizes
 //! cargo test --test perf_alloc -- --ignored --nocapture      # large sizes
 //! AMBA_OFFICE_ALLOC_JSON=1 cargo test --test perf_alloc -- --nocapture   # JSON lines on stdout
+//! AMBA_OFFICE_ALLOC_STEPS=1 cargo test --test perf_alloc -- --nocapture  # edit/gate steps
 //! ```
 //!
 //! Every input is generated in memory (synthetic values only) and temporary files are deleted.
@@ -27,15 +28,15 @@ use std::time::Instant;
 
 use amba_office::display::pdf::{render_pdf, PdfOptions};
 use amba_office::docx_layout::{layout_docx, LayoutOptions};
-use amba_office::edit::edit_xlsx_bytes;
-use amba_office::gate::verify_xlsx_edit;
 use amba_office::numfmt::Locale;
 use amba_office::text::FontLibrary;
-use amba_office::xlsx::ops::Op;
 use amba_office::xlsx::tile_codec::encode_tile;
 use amba_office::xlsx::view::{sheet_layout, RowMeta, ViewWorkbook};
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
+
+#[path = "alloc_steps/mod.rs"]
+mod steps;
 
 // ---------------------------------------------------------------------------------------------
 // Counting allocator
@@ -580,22 +581,8 @@ fn xlsx_cases(rows: u32, edit: bool, out: &mut Vec<Sample>) {
     std::fs::remove_file(&path).ok();
 
     if let Some(input) = edit_input {
-        let op: Op = serde_json::from_value(serde_json::json!({
-            "op": "set_cells",
-            "sheet": "Data",
-            "cells": [{ "ref": "C5", "value": 42 }],
-        }))
-        .unwrap();
-        let p = Probe::start();
-        let edited = edit_xlsx_bytes(&input, &[op]).unwrap();
-        let mut s = p.finish(&format!("{tag} edit_xlsx_bytes (1 cell)"));
-        s.note = format!("out {} MB", mb(edited.bytes.len() as f64));
-        out.push(s);
-        let p = Probe::start();
-        let gate = verify_xlsx_edit(&input, &edited.bytes, &edited.scope);
-        let mut s = p.finish(&format!("{tag} verify_xlsx_edit"));
-        s.note = format!("ok {}", gate.ok);
-        out.push(s);
+        let steps = std::env::var_os("AMBA_OFFICE_ALLOC_STEPS").is_some_and(|v| v != "0");
+        steps::edit_gate_cases(&tag, &input, steps, out);
     }
 }
 
@@ -688,8 +675,8 @@ const CEILINGS: &[Ceiling] = &[
     // xlsx, 20,000 rows x 8 columns (1.3 MB file). Comments: the measured peak and allocations.
     ceiling("xlsx 20k ViewWorkbook::open", 1_940_000, 249), // 1_544_705 B, 185
     ceiling("xlsx 20k sheet_layout", 65_700, 68),           // 117 B, 4
-    ceiling("xlsx 20k edit_xlsx_bytes (1 cell)", 236_000_000, 5_100_000), // 188_737_700 B, 4_075_013
-    ceiling("xlsx 20k verify_xlsx_edit", 545_000_000, 9_850_000), // 435_980_371 B, 7_874_431
+    ceiling("xlsx 20k edit_xlsx_bytes (1 cell)", 121_000_000, 5_750_000), // 96_702_138 B, 4_599_091
+    ceiling("xlsx 20k verify_xlsx_edit", 141_000_000, 10_450_000), // 112_424_681 B, 8_350_676
     // .xls, 3 sheets x 1,700 rows (debug builds only: the synthetic writer).
     ceiling("xls 3x1700 xls::convert", 10_200_000, 186_000), // 8_126_508 B, 148_452
 ];
@@ -780,5 +767,15 @@ fn alloc_benches_large() {
         String::new(),
     ));
     xls_case(3, 17_000, &mut out);
+    check(&out);
+}
+
+/// The xlsx edit and its gate on a 200 000-row sheet, with their steps.
+#[test]
+#[ignore]
+fn alloc_edit_gate_large() {
+    let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let mut out = Vec::new();
+    steps::edit_gate_cases("xlsx 200k", &long_xlsx(200_000), true, &mut out);
     check(&out);
 }

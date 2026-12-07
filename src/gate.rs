@@ -3,6 +3,7 @@
 //! wrote must parse, and the semantic diff against `original + declared edits` must be
 //! empty — any change outside the requested scope rejects the output.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 
 use crate::verifier::checks;
@@ -56,6 +57,8 @@ pub struct GateReport {
     #[serde(skip)]
     pub changed_cells: Vec<ChangedCell>,
 }
+
+type Parts = BTreeMap<String, Vec<u8>>;
 
 const MAX_PROBLEMS: usize = 20;
 const MAX_CHANGED_CELLS: usize = 2_000;
@@ -142,13 +145,8 @@ fn cell_text(c: Option<&Cell>) -> (Option<String>, Option<String>) {
 
 /// The expected model: original + declared structural edits, then the declared cells and
 /// object families taken from the output.
-fn expected_model(
-    o: &Model,
-    a: &Model,
-    scope: &EditScope,
-    changed: &mut Vec<ChangedCell>,
-) -> Model {
-    let mut ex = o.clone();
+fn expected_model(o: Model, a: &Model, scope: &EditScope, changed: &mut Vec<ChangedCell>) -> Model {
+    let mut ex = o;
     for s in &scope.steps {
         if let Step::Edit(e) = s {
             ex.apply_edit(e);
@@ -307,19 +305,23 @@ pub fn verify_xlsx_edit(orig_bytes: &[u8], out_bytes: &[u8], scope: &EditScope) 
                 .map(|i| format!("package: {i}")),
         );
     }
-    // The two workbook models and the reader's pass over the output are independent and the
-    // slowest steps on a big workbook: one thread each.
-    let (model_o, model_a, calamine_out) = std::thread::scope(|s| {
-        let o = s.spawn(|| model_xlsx::load(&orig));
-        let c = s.spawn(|| calamine_failures(out_bytes));
-        let a = model_xlsx::load(&out);
-        (join(o), a, join(c))
-    });
-    opens_in_calamine(orig_bytes, calamine_out, &mut r.problems, &mut r.warnings);
+    // The reader's pass, then the two workbook models, one after the other: run at once, their
+    // memory added up. Each package is dropped once its model is built.
+    opens_in_calamine(
+        orig_bytes,
+        calamine_failures(out_bytes),
+        &mut r.problems,
+        &mut r.warnings,
+    );
+    let skip = cells_unchanged(&orig, &out, scope);
+    let model_o = model_xlsx::load_skipping(&orig, &skip).map(packed);
+    drop(orig);
+    let model_a = model_xlsx::load_skipping(&out, &skip);
+    drop(out);
 
     match (model_o, model_a) {
         (Ok(o), Ok(a)) => {
-            let ex = expected_model(&o, &a, scope, &mut r.changed_cells);
+            let ex = expected_model(o, &a, scope, &mut r.changed_cells);
             let ignore: Vec<String> = scope.new_sheets.iter().cloned().collect();
             r.problems.extend(
                 model_xlsx::diff(&ex, &a, &ignore, &[])
@@ -340,9 +342,69 @@ pub fn verify_xlsx_edit(orig_bytes: &[u8], out_bytes: &[u8], scope: &EditScope) 
     r
 }
 
-/// The result of a scoped thread; a panic in the checked code propagates as it would inline.
-fn join<T>(h: std::thread::ScopedJoinHandle<'_, T>) -> T {
-    h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+/// `m` with each cell map rebuilt from its entries: the same contents in full tree nodes.
+/// Cells arrive in order, which leaves the nodes about half full; the original model is held
+/// while the output's is read, so packing it lowers the gate's peak (by about a quarter of
+/// the model).
+fn packed(mut m: Model) -> Model {
+    for s in &mut m.sheets {
+        s.cells = std::mem::take(&mut s.cells).into_iter().collect();
+    }
+    m
+}
+
+/// Worksheet parts whose cells both models may leave out, because comparing them could not
+/// find a difference.
+///
+/// The cells [`model_xlsx::load`] reads for a sheet depend only on the worksheet part, the
+/// shared strings (`xl/sharedStrings.xml`) and the styles (`xl/styles.xml`). A part is left
+/// out when all of these hold:
+/// - the batch made no structural edit, since one may rewrite formulas on any sheet;
+/// - the shared strings and the styles are byte-identical in both packages;
+/// - the same sheet names point to the part in both packages;
+/// - none of those sheets is declared by the batch (cells, rewritten formulas, new sheet);
+/// - the part itself is byte-identical.
+///
+/// Then the original and the output have the same cells there, and the expected model keeps
+/// the original's cells for an undeclared sheet, so the diff of those cells is empty by
+/// construction. Everything else about the sheet (merges, formats, objects, …) is still read
+/// and compared, and any doubt keeps the cells in.
+fn cells_unchanged(orig: &Parts, out: &Parts, scope: &EditScope) -> BTreeSet<String> {
+    let mut skip = BTreeSet::new();
+    if scope.steps.iter().any(|s| matches!(s, Step::Edit(_))) {
+        return skip;
+    }
+    if ["xl/sharedStrings.xml", "xl/styles.xml"]
+        .iter()
+        .any(|p| orig.get(*p) != out.get(*p))
+    {
+        return skip;
+    }
+    let (Ok(so), Ok(sa)) = (model_xlsx::sheet_parts(orig), model_xlsx::sheet_parts(out)) else {
+        return skip;
+    };
+    let names = |list: &[(String, String)], part: &str| -> Vec<String> {
+        list.iter()
+            .filter(|(_, p)| p == part)
+            .map(|(n, _)| n.clone())
+            .collect()
+    };
+    let declared = |n: &String| {
+        scope.cells.contains_key(n)
+            || scope.rewritten.contains_key(n)
+            || scope.new_sheets.contains(n)
+    };
+    for (_, part) in &so {
+        let here = names(&so, part);
+        let same = !part.is_empty()
+            && here == names(&sa, part)
+            && !here.iter().any(declared)
+            && orig.get(part).is_some_and(|b| out.get(part) == Some(b));
+        if same {
+            skip.insert(part.clone());
+        }
+    }
+    skip
 }
 
 /// Formulas the batch wrote (declared cells, new sheets) must parse and reference
@@ -390,3 +452,7 @@ fn check_formulas(a: &Model, scope: &EditScope, problems: &mut Vec<String>) {
 #[cfg(test)]
 #[path = "gate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "gate_skip_tests.rs"]
+mod skip_tests;

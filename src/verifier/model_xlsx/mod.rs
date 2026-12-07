@@ -25,6 +25,7 @@ mod styles;
 
 pub use diff::diff;
 pub use load::load;
+pub(crate) use load::{load_skipping, sheet_parts};
 pub use norm::{hex, norm_formula, norm_operand, norm_width, COL_COMPARE_LIMIT, COL_MODEL_LIMIT};
 pub use styles::{norm_style_el, parse_styles, Styles};
 

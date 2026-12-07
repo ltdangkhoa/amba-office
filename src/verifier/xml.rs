@@ -138,6 +138,21 @@ fn push_text(el: &mut El, text: &str, joins: bool) {
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Doc, String> {
+    parse_split(bytes, &mut |_, el| Some(el))
+}
+
+/// [`parse`] that hands each finished element to `take` before it joins its parent:
+/// `take(ancestors, el)` returns the element to keep it in the tree, or `None` when it
+/// consumed it. `ancestors` starts with a `#document` node, then the root, down to the
+/// parent. Elements are finished in document order, children before their parent.
+///
+/// Every finished element's attribute and child lists are trimmed to their length: a
+/// worksheet holds hundreds of thousands of small elements, and the spare capacity of
+/// their lists was most of the tree's memory.
+pub(crate) fn parse_split(
+    bytes: &[u8],
+    take: &mut dyn FnMut(&[El], El) -> Option<El>,
+) -> Result<Doc, String> {
     let mut reader = Reader::from_reader(bytes);
     reader.config_mut().trim_text(false);
     let mut stack: Vec<El> = vec![El::new("#document")];
@@ -168,19 +183,24 @@ pub fn parse(bytes: &[u8]) -> Result<Doc, String> {
                         v,
                     ));
                 }
+                el.attrs.shrink_to_fit();
                 if is_empty {
-                    stack.last_mut().unwrap().children.push(Node::El(el));
+                    if let Some(el) = take(&stack, el) {
+                        stack.last_mut().unwrap().children.push(Node::El(el));
+                    }
                 } else {
                     stack.push(el);
                 }
             }
             Event::End(_) => {
-                let el = stack.pop().ok_or("unbalanced")?;
-                stack
-                    .last_mut()
-                    .ok_or("unbalanced")?
-                    .children
-                    .push(Node::El(el));
+                let mut el = stack.pop().ok_or("unbalanced")?;
+                el.children.shrink_to_fit();
+                if stack.is_empty() {
+                    return Err("unbalanced".into());
+                }
+                if let Some(el) = take(&stack, el) {
+                    stack.last_mut().unwrap().children.push(Node::El(el));
+                }
             }
             Event::Text(t) => push_text(stack.last_mut().unwrap(), &t, joins),
             Event::GeneralRef(r) => {

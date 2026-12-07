@@ -90,6 +90,49 @@ fn chart_model(parts: &Parts, part: &str) -> ChartModel {
 }
 
 pub fn load(parts: &Parts) -> Result<Workbook, String> {
+    load_skipping(parts, &BTreeSet::new())
+}
+
+/// Each `<sheet>` of the workbook in order: its name and its resolved worksheet part (empty
+/// when the relationship is missing). This is the mapping [`load`] reads sheets by.
+pub(crate) fn sheet_parts(parts: &Parts) -> Result<Vec<(String, String)>, String> {
+    let wb_doc = xml::parse(parts.get("xl/workbook.xml").ok_or("no workbook.xml")?)?;
+    let wb_rels = rels(parts, "xl/workbook.xml");
+    Ok(sheet_list(&wb_doc.root, &wb_rels))
+}
+
+fn sheet_list(wb: &xml::El, wb_rels: &BTreeMap<String, (String, String)>) -> Vec<(String, String)> {
+    wb.child("sheets")
+        .map(|s| {
+            s.els()
+                .map(|s| {
+                    let name = s.get("name").unwrap_or("").to_string();
+                    let rid = s
+                        .attrs
+                        .iter()
+                        .find(|(k, _)| xml::local(k) == "id" && k.contains(':'))
+                        .map(|(_, v)| v.clone())
+                        .unwrap_or_default();
+                    let part = wb_rels.get(&rid).map(|r| r.1.clone()).unwrap_or_default();
+                    (name, part)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether an element finished with `up` as its ancestors lies inside the worksheet's first
+/// `sheetData`, at `depth` below it (1: a row, 2: what a row holds).
+fn in_sheet_data(up: &[xml::El], depth: usize) -> bool {
+    up.len() == 2 + depth
+        && up[2].local() == "sheetData"
+        && up[0].els().next().is_none()
+        && !up[1].els().any(|e| e.local() == "sheetData")
+}
+
+/// [`load`] without the cells of the worksheet parts in `skip`: those sheets come out with
+/// an empty cell map and everything else as [`load`] reads it.
+pub(crate) fn load_skipping(parts: &Parts, skip: &BTreeSet<String>) -> Result<Workbook, String> {
     let wb_doc = xml::parse(parts.get("xl/workbook.xml").ok_or("no workbook.xml")?)?;
     let wb_rels = rels(parts, "xl/workbook.xml");
     let styles = parse_styles(parts.get("xl/styles.xml"));
@@ -126,20 +169,7 @@ pub fn load(parts: &Parts) -> Result<Workbook, String> {
             out.defined_names.insert(key, norm_formula(&d.text()));
         }
     }
-    for s in wb_doc
-        .root
-        .child("sheets")
-        .map(|s| s.els().cloned().collect::<Vec<_>>())
-        .unwrap_or_default()
-    {
-        let name = s.get("name").unwrap_or("").to_string();
-        let rid = s
-            .attrs
-            .iter()
-            .find(|(k, _)| xml::local(k) == "id" && k.contains(':'))
-            .map(|(_, v)| v.clone())
-            .unwrap_or_default();
-        let part = wb_rels.get(&rid).map(|r| r.1.clone()).unwrap_or_default();
+    for (name, part) in sheet_list(&wb_doc.root, &wb_rels) {
         let mut sh = Sheet {
             name: name.clone(),
             part: part.clone(),
@@ -149,103 +179,111 @@ pub fn load(parts: &Parts) -> Result<Workbook, String> {
             out.sheets.push(sh);
             continue;
         };
-        let d = xml::parse(bytes)?;
         let srels = rels(parts, &part);
         let mut shared_masters: BTreeMap<String, (u32, u32, String)> = BTreeMap::new();
         // Ranges of dynamic arrays (an anchor with `cm`): the cells below the anchor are its result.
         let mut spill_refs: Vec<String> = Vec::new();
-        if let Some(sd) = d.root.child("sheetData") {
-            for row in sd.els() {
-                for c in row.els().filter(|e| e.local() == "c") {
-                    let Some(r) = c.get("r").and_then(refs::parse_cell) else {
-                        continue;
-                    };
-                    let kind = c.get("t").unwrap_or("n").to_string();
-                    let style = c
-                        .get("s")
-                        .and_then(|s| s.parse::<usize>().ok())
-                        .unwrap_or(0);
-                    let v = c.child("v").map(|v| v.text()).unwrap_or_default();
-                    let mut formula = None;
-                    if let Some(f) = c.child("f") {
-                        let t = f.text();
-                        if f.get("t") == Some("shared") {
-                            let si = f.get("si").unwrap_or("").to_string();
-                            if !t.is_empty() {
-                                shared_masters.insert(si, (r.row, r.col, t.clone()));
-                                formula = Some(norm_formula(&t));
-                            } else if let Some((mr, mc, mt)) = shared_masters.get(&si) {
-                                let tr = refs::edit_formula(
-                                    mt,
-                                    &RefEdit::Translate {
-                                        drow: r.row as i64 - *mr as i64,
-                                        dcol: r.col as i64 - *mc as i64,
-                                    },
-                                    None,
-                                );
-                                formula = Some(norm_formula(&tr));
-                            }
-                        } else if f.get("t") == Some("array") {
-                            if c.get("cm").is_some() {
-                                spill_refs.extend(f.get("ref").map(str::to_string));
-                            }
-                            formula = Some(format!(
-                                "{}{{array,{}}}",
-                                norm_formula(&t),
-                                f.get("ref").unwrap_or("")
-                            ));
-                        } else {
-                            formula = Some(norm_formula(&t));
-                        }
+        let skip_cells = skip.contains(&part);
+        let mut cell = |c: &xml::El| {
+            let Some(r) = c.get("r").and_then(refs::parse_cell) else {
+                return;
+            };
+            let kind = c.get("t").unwrap_or("n").to_string();
+            let style = c
+                .get("s")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(0);
+            let v = c.child("v").map(|v| v.text()).unwrap_or_default();
+            let mut formula = None;
+            if let Some(f) = c.child("f") {
+                let t = f.text();
+                if f.get("t") == Some("shared") {
+                    let si = f.get("si").unwrap_or("").to_string();
+                    if !t.is_empty() {
+                        shared_masters.insert(si, (r.row, r.col, t.clone()));
+                        formula = Some(norm_formula(&t));
+                    } else if let Some((mr, mc, mt)) = shared_masters.get(&si) {
+                        let tr = refs::edit_formula(
+                            mt,
+                            &RefEdit::Translate {
+                                drow: r.row as i64 - *mr as i64,
+                                dcol: r.col as i64 - *mc as i64,
+                            },
+                            None,
+                        );
+                        formula = Some(norm_formula(&tr));
                     }
-                    if formula.is_some() {
-                        out.formula_cells += 1;
-                        if !v.is_empty() {
-                            out.cached_formula_values += 1;
-                        }
+                } else if f.get("t") == Some("array") {
+                    if c.get("cm").is_some() {
+                        spill_refs.extend(f.get("ref").map(str::to_string));
                     }
-                    let value = match kind.as_str() {
-                        "s" => v
-                            .parse::<usize>()
-                            .ok()
-                            .and_then(|i| sst.get(i).cloned())
-                            .unwrap_or_default(),
-                        "inlineStr" => c
-                            .child("is")
-                            .map(|x| x.find_all("t").iter().map(|t| t.text()).collect::<String>())
-                            .unwrap_or_default(),
-                        _ if formula.is_some() => String::new(), // cached values are not compared
-                        _ => v.parse::<f64>().map(|n| format!("{n}")).unwrap_or(v),
-                    };
-                    let kind = match kind.as_str() {
-                        "s" | "inlineStr" | "str" => "string".to_string(),
-                        k => k.to_string(),
-                    };
-                    let kind = if formula.is_some() {
-                        "formula".to_string()
-                    } else {
-                        kind
-                    };
-                    // Empty, unstyled cells carry no information.
-                    if value.is_empty() && formula.is_none() && style == 0 {
-                        continue;
-                    }
-                    sh.cells.insert(
-                        (r.row, r.col),
-                        Cell {
-                            kind,
-                            value,
-                            formula,
-                            style: styles
-                                .xf_keys
-                                .get(style)
-                                .cloned()
-                                .unwrap_or_else(|| format!("xf#{style}")),
-                        },
-                    );
+                    formula = Some(format!(
+                        "{}{{array,{}}}",
+                        norm_formula(&t),
+                        f.get("ref").unwrap_or("")
+                    ));
+                } else {
+                    formula = Some(norm_formula(&t));
                 }
             }
-        }
+            if formula.is_some() {
+                out.formula_cells += 1;
+                if !v.is_empty() {
+                    out.cached_formula_values += 1;
+                }
+            }
+            let value = match kind.as_str() {
+                "s" => v
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| sst.get(i).cloned())
+                    .unwrap_or_default(),
+                "inlineStr" => c
+                    .child("is")
+                    .map(|x| x.find_all("t").iter().map(|t| t.text()).collect::<String>())
+                    .unwrap_or_default(),
+                _ if formula.is_some() => String::new(), // cached values are not compared
+                _ => v.parse::<f64>().map(|n| format!("{n}")).unwrap_or(v),
+            };
+            let kind = match kind.as_str() {
+                "s" | "inlineStr" | "str" => "string".to_string(),
+                k => k.to_string(),
+            };
+            let kind = if formula.is_some() {
+                "formula".to_string()
+            } else {
+                kind
+            };
+            // Empty, unstyled cells carry no information.
+            if value.is_empty() && formula.is_none() && style == 0 {
+                return;
+            }
+            sh.cells.insert(
+                (r.row, r.col),
+                Cell {
+                    kind,
+                    value,
+                    formula,
+                    style: styles
+                        .xf_keys
+                        .get(style)
+                        .cloned()
+                        .unwrap_or_else(|| format!("xf#{style}")),
+                },
+            );
+        };
+        // The cells of the first `sheetData` are read as the parser finishes each one and are
+        // not kept in the tree: the same cells in the same order as walking the full tree. The
+        // rows are dropped too once read; nothing else looks at them.
+        let d = xml::parse_split(bytes, &mut |up, el| {
+            if in_sheet_data(up, 2) && el.local() == "c" {
+                if !skip_cells {
+                    cell(&el);
+                }
+                return None;
+            }
+            (!in_sheet_data(up, 1)).then_some(el)
+        })?;
         // A spilled value is a formula result like the anchor's cached value: not compared; an
         // unformatted spilled cell does not exist as far as the model is concerned.
         for r in &spill_refs {
