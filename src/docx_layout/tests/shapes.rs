@@ -297,3 +297,77 @@ fn page_borders_are_drawn_from_the_page_edge_or_around_the_text() {
     ))
     .is_empty());
 }
+
+/// A header holding a classic VML WordArt watermark: silver, half transparent, turned 315
+/// degrees, scaled to its 750 by 60 pt box.
+const WATERMARK: &str = r##"<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:path textpathok="t" o:connecttype="custom"/><v:textpath on="t" fitshape="t"/></v:shapetype><v:shape id="PowerPlusWaterMarkObject1" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:750pt;height:60pt;rotation:315;z-index:-251656192;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="silver" stroked="f"><v:fill opacity=".5"/><v:textpath style="font-family:&quot;Times New Roman&quot;;font-size:54pt" fitpath="t" string="CONFIDENTIAL"/></v:shape>"##;
+
+#[test]
+fn vml_word_art_draws_its_letters_not_a_box() {
+    let silver = Rgba::rgb(0xC0, 0xC0, 0xC0);
+    // A plain rectangle with the same fill still fills its box.
+    let rect = pict(
+        r##"<v:rect style="position:absolute;margin-left:72pt;margin-top:600pt;width:100pt;height:50pt;mso-position-horizontal-relative:page;mso-position-vertical-relative:page" fillcolor="silver" stroked="f"/>"##,
+    );
+    // WordArt known only by its `v:textpath` string, without a text shapetype.
+    let bare = pict(
+        r##"<v:shape style="position:absolute;margin-left:72pt;margin-top:700pt;width:200pt;height:40pt;mso-position-horizontal-relative:page;mso-position-vertical-relative:page" fillcolor="red" stroked="t"><v:textpath string="DRAFT"/></v:shape>"##,
+    );
+    let fx = Fx {
+        body: format!("<w:p>{rect}{bare}{}</w:p>", r("", "Body")),
+        sect: format!(
+            r#"<w:headerReference w:type="default" r:id="rIdH1"/>{}"#,
+            super::fixture::A4
+        ),
+        headers: vec![format!("<w:p>{}</w:p>", pict(WATERMARK))],
+        ..Fx::default()
+    };
+    let d = layout(&fx.build());
+    let items = &d.pages[0].list.items;
+    let filled = |c: Rgba| {
+        items
+            .iter()
+            .filter(|i| match i {
+                Item::FillRect { color, .. } | Item::FillPath { color, .. } => *color == c,
+                _ => false,
+            })
+            .count()
+    };
+    assert_eq!(filled(silver), 1, "only the plain rectangle is filled");
+    assert!(items.iter().any(|i| matches!(i,
+        Item::FillRect { rect, color } if *color == silver && near(*rect, Rect::new(72.0, 600.0, 100.0, 50.0)))));
+    assert_eq!(filled(Rgba::rgb(255, 0, 0)), 0);
+    assert!(!items.iter().any(|i| matches!(i,
+        Item::StrokeRect { rect, .. } if (rect.y - 700.0).abs() < 0.1)));
+    // The letters: silver at half opacity, scaled into the box, inside a 315 degree turn.
+    let page = runs(&d.pages[0].list);
+    let mark = page
+        .iter()
+        .find(|g| g.text.contains("CONFIDENTIAL"))
+        .expect("watermark text");
+    assert_eq!(mark.color.0 >> 8, 0xC0C0C0);
+    assert!(
+        (0x7F..=0x81).contains(&mark.color.a()),
+        "{:x}",
+        mark.color.0
+    );
+    assert!(mark.size > 20.0 && mark.size < 60.0, "{}", mark.size);
+    let t = items
+        .iter()
+        .find_map(|i| match i {
+            Item::PushTransform(t) => Some(*t),
+            _ => None,
+        })
+        .expect("a rotation");
+    let s = 315f32.to_radians().sin();
+    assert!((t.b - s).abs() < 1e-3 && (t.c + s).abs() < 1e-3, "{t:?}");
+    // Turned about the margins' centre: the box is wider than the page, but centred.
+    let (w, h) = (11906.0 / 20.0, 16838.0 / 20.0);
+    let (cx, cy) = ((LEFT + w - 42.5) / 2.0, h / 2.0);
+    let (x, y) = (t.a * cx + t.c * cy + t.e, t.b * cx + t.d * cy + t.f);
+    assert!(
+        (x - cx).abs() < 0.1 && (y - cy).abs() < 0.1,
+        "{x},{y} vs {cx},{cy}"
+    );
+    assert!(page.iter().any(|g| g.text.contains("DRAFT")));
+}

@@ -22,6 +22,16 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `Limits::VIEW`, so a sheet of a million rows opens for viewing.
   `from_bytes_with_limits` is unchanged.
 
+### Fixed
+
+- Word layout: a VML WordArt shape (`v:textpath`, such as a classic watermark) no longer
+  fills and outlines its box with its fill colour, which drew a solid bar across every
+  page. Its text is now drawn as one line in the fill colour at the `v:fill` opacity,
+  scaled to the box with `fitshape`/`fitpath` and turned by the `rotation` style.
+- Word layout: a floating object larger than the page is no longer pinned to the page's
+  top-left edge; it keeps its position (centred when centred). Objects that fit are still
+  kept on the page.
+
 ### Tests
 
 - `tests/perf_alloc.rs`: the regular allocation benches now have ceilings on peak heap

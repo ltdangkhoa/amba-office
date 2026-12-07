@@ -8,6 +8,7 @@ use super::measure::Band;
 use super::paint::draw_picture;
 use super::read::{Block, Section};
 use super::stack::{draw_stack, stack, StackCtx};
+use super::vml::draw_word_art;
 use crate::color::Rgba;
 use crate::display::{DisplayListBuilder, FillRule, Path, PathCmd, Rect, Stroke};
 
@@ -53,9 +54,14 @@ pub(crate) fn float_rect(f: &Float, sec: &Section, col: (f32, f32), para_y: f32)
     };
     let mut x = place(f.h_pos, x0, w0, f.w);
     let mut y = place(f.v_pos, y0, h0, f.h);
-    // Keep the object on the page, as Word does.
-    x = x.min(sec.page_w - f.w).max(0.0);
-    y = y.min(sec.page_h - f.h).max(0.0);
+    // Keep the object on the page, as Word does, when it fits; one larger than the page
+    // (a WordArt watermark box) stays where its position puts it, centred if centred.
+    if f.w <= sec.page_w {
+        x = x.min(sec.page_w - f.w).max(0.0);
+    }
+    if f.h <= sec.page_h {
+        y = y.min(sec.page_h - f.h).max(0.0);
+    }
     Rect::new(x, y, f.w, f.h)
 }
 
@@ -127,6 +133,7 @@ pub(crate) fn draw_float(
             draw_text_box(b, ctx, blocks, *insets, rect, behind)
         }
         FloatContent::Shape => {}
+        FloatContent::WordArt(wa) => draw_word_art(b, ctx, wa, rect),
         FloatContent::Group(parts) => {
             for p in parts {
                 draw_part(b, p, rect, ctx);

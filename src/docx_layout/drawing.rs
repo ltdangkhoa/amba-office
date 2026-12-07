@@ -107,6 +107,8 @@ pub(crate) enum FloatContent {
     Shape,
     /// A group of shapes and pictures (their text is not drawn).
     Group(Vec<Part>),
+    /// VML WordArt text (its box is not drawn).
+    WordArt(Box<super::vml::WordArt>),
 }
 
 /// A floating object (`wp:anchor`), in points.

@@ -12,8 +12,11 @@
 //!   `v:fill` and `v:stroke` children, falling back to the `v:shapetype` the shape names.
 //! - **Inline groups** (a drawing canvas in a `SHAPE` field) take a box at the top of their
 //!   paragraph with no text beside it.
-//! - **Not drawn:** gradients and patterns (their first colour is used), rotation, shadows
-//!   and WordArt text.
+//! - **WordArt** (`v:textpath`, see [`wordart`]): the fill colours the letters, so the box
+//!   is neither filled nor outlined; the text is drawn as one line, rotated.
+//! - **Not drawn:** gradients and patterns (their first colour is used), rotation of other
+//!   shapes, shadows, WordArt letter outlines and path effects (the text follows a straight
+//!   line), and WordArt inside a group (neither its box nor its text).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,6 +29,9 @@ use super::drawing::{
 use super::read::{Inline, Reader};
 use crate::color::Rgba;
 use crate::display::Path;
+
+mod wordart;
+pub(crate) use wordart::{draw as draw_word_art, WordArt};
 
 /// Shape elements drawn (others, such as `v:shapetype`, only describe them).
 const SHAPES: [&str; 7] = [
@@ -300,8 +306,21 @@ fn vml_path(p: &str, (ox, oy): (f32, f32), (w, h): (f32, f32)) -> Option<Path> {
     (out.cmds.len() > 1).then_some(out)
 }
 
-/// Fill and outline of a shape; pictures have neither unless they ask.
+/// Fill and outline of a shape; pictures have neither unless they ask. WordArt has
+/// neither: its fill colours the letters (see [`letter_fill`]).
 fn paint(src: &Src<'_>, picture: bool) -> (Option<Rgba>, Option<(f32, Rgba)>) {
+    if wordart::is_word_art(src) {
+        return (None, None);
+    }
+    box_paint(src, picture)
+}
+
+/// The colour that fills WordArt letters (the shape's fill, which is not drawn as a box).
+fn letter_fill(src: &Src<'_>) -> Option<Rgba> {
+    box_paint(src, false).0
+}
+
+fn box_paint(src: &Src<'_>, picture: bool) -> (Option<Rgba>, Option<(f32, Rgba)>) {
     let fill_el = src.child("fill");
     let filled = src
         .get("filled")
@@ -382,6 +401,8 @@ impl Reader<'_> {
             FloatContent::Picture(part)
         } else if let Some(content) = e.child("textbox").and_then(|t| t.child("txbxContent")) {
             FloatContent::TextBox(self.story_blocks(content, depth + 1), insets(e))
+        } else if wordart::is_word_art(&src) {
+            wordart::content(&src, letter_fill(&src)).unwrap_or(FloatContent::Shape)
         } else {
             FloatContent::Shape
         };
