@@ -40,6 +40,7 @@ mod notes;
 mod notes_out;
 mod objects_out;
 mod order;
+mod pivots_out;
 pub(crate) mod ptg12;
 mod ranges;
 pub(crate) mod records;
@@ -60,6 +61,11 @@ use sha2::{Digest, Sha256};
 
 pub use crate::xls::Unsupported;
 
+/// A synthetic BIFF12 workbook with a pivot table, like `test_writer`'s.
+#[cfg(any(test, feature = "test-support", debug_assertions))]
+#[doc(hidden)]
+#[allow(missing_docs)]
+pub mod test_pivot;
 /// Synthetic BIFF12 workbooks for tests (the app's tests use it through `test-support`) and
 /// for the debug app's QA fixtures. Release builds do not contain it.
 #[cfg(any(test, feature = "test-support", debug_assertions))]
@@ -76,6 +82,8 @@ mod tests_malformed;
 mod tests_notes;
 #[cfg(test)]
 mod tests_objects;
+#[cfg(test)]
+mod tests_pivots;
 #[cfg(test)]
 mod tests_rich;
 #[cfg(test)]

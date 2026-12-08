@@ -15,12 +15,29 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   per-part cap, up to the 1 GB package limit. The entry count, every other part, the
   package total and the 200:1 ratio cap still apply. `Limits::DEFAULT` is unchanged
   (`max_worksheet_bytes: None`), so edit and save paths keep the per-part cap.
+- `xlsx::view::ViewWorkbook::parsed_sheet_count`, `xlsx::view::MAX_PARSED_SHEETS` and
+  `ViewWorkbook::with_sheet_sizes_at` (a resize already written to a file, read from it).
 
 ### Changed
 
+- `.xlsb` structural edits on a workbook with pivot tables are saved (they were all refused):
+  a row or column edit moves each pivot table's location (BrtBeginSXLocation: area, first
+  header and data rows, first data column) and grows, shrinks or moves its cache source
+  (BrtBeginPCDSRange); renaming the source sheet renames the source. Refused with
+  `xlsb_structure_unsupported`: an edit that cuts a pivot table or its page fields, one that
+  deletes all of a source, deleting the source sheet, and a source whose layout is not read.
+  The `.xlsb` save gate checks the pivot parts against the original moved by the steps.
+- An `.xlsb` row or column edit that leaves a sheet's records unchanged (rows inserted below
+  every cell) keeps the sheet part and its binary index instead of rewriting them.
 - `xlsx::view::ViewWorkbook::open` and `from_bytes` check packages against
   `Limits::VIEW`, so a sheet of a million rows opens for viewing.
   `from_bytes_with_limits` is unchanged.
+- An open `xlsx::view::ViewWorkbook` keeps at most `MAX_PARSED_SHEETS` (3) parsed sheets,
+  the most recently used; another sheet is parsed again on its next use. A view made by
+  `ViewWorkbook::open` no longer holds the package: it reads parts from the file when
+  needed and refuses to read once the file's length or modification time changes. Five
+  sheets of 200,000 rows hold 168 MB after all are visited instead of 346 MB, and 0 MB
+  instead of 67 MB right after opening (heap, counted).
 - Less memory for an xlsx edit and its gate; the results are the same. On a 20,000-row
   sheet with one cell set, `edit::edit_xlsx_bytes` peaks at 92 MB instead of 180 MB and
   `gate::verify_xlsx_edit` at 109 MB instead of 416 MB (heap, counted):

@@ -32,7 +32,7 @@ const TABLE_RECORDS: [u16; 12] = [
 ];
 
 /// Relationship kinds of a worksheet whose parts a row or column edit can carry.
-const MOVABLE_RELS: [&str; 7] = [
+const MOVABLE_RELS: [&str; 8] = [
     "printerSettings",
     "hyperlink",
     "comments",
@@ -40,6 +40,8 @@ const MOVABLE_RELS: [&str; 7] = [
     "xlBinaryIndex",
     "drawing",
     "table",
+    // Pivot tables move with their sheet (`pivots_out`).
+    "pivotTable",
 ];
 
 /// Why a sheet with these relationship types cannot take a row or column edit, if so.
@@ -52,7 +54,6 @@ pub(super) fn blocked_by(types: &[String]) -> Option<String> {
         .collect();
     let first = stuck.first()?;
     Some(match first.as_str() {
-        "pivotTable" => "pivot tables".into(),
         "threadedComment" => "threaded comments".into(),
         k => format!("related parts ({k})"),
     })

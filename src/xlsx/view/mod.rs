@@ -25,9 +25,11 @@ mod charts;
 mod compute;
 mod hit;
 mod layout;
+mod parsed;
 mod print_setup;
 mod range;
 mod sheet;
+mod source;
 mod spill_ranges;
 mod validation;
 mod xml;
@@ -55,9 +57,10 @@ mod tests_compute;
 pub(crate) mod tests_drawings;
 #[cfg(test)]
 mod tests_hit;
+#[cfg(test)]
+mod tests_memory;
 
 use std::collections::HashMap;
-use std::io::Cursor;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -70,6 +73,7 @@ pub use charts::{CellPoint, SheetChart, WorkbookTheme, MAX_SHEET_CHARTS};
 pub use compute::{ComputedCell, ComputedValue, MAX_COMPUTE_CELLS, NOT_COMPUTED};
 pub use hit::{row_height_px, SheetGrid, SheetHit, HEADER_HEIGHT};
 pub use layout::{sheet_layout, AxisRun, SheetLayout};
+pub use parsed::MAX_PARSED_SHEETS;
 pub use print_setup::{DefinedName, HeaderFooter, Margins, Orientation, PageOrder, PageSetup};
 pub use sheet::{
     col_width_px, line_height_pt, max_digit_width, text_width_px, width_from_base_col_width,
@@ -84,6 +88,8 @@ use super::style_table::StyleTable;
 use super::EResult;
 use crate::numfmt::Locale;
 use crate::zip_limits::{self, Limits};
+use parsed::ParsedSheets;
+use source::Source;
 use xml::{attr, attr_local, bool_attr, resolve_target, xml_reader};
 
 /// Visibility of a sheet tab (`<sheet state>`).
@@ -145,11 +151,12 @@ impl CellValue<'_> {
 }
 
 /// An xlsx package opened for viewing. Cheap to share (`Arc`); sheets load on first use and
-/// stay cached for the workbook's lifetime.
+/// the [`MAX_PARSED_SHEETS`] most recently used stay parsed. Opened from a path, the view
+/// reads parts from the file as needed instead of holding the package.
 pub struct ViewWorkbook {
-    archive: ZipArchive<Cursor<Package>>,
+    archive: Archive,
     sheets: Vec<SheetEntry>,
-    loaded: Vec<Mutex<Option<Arc<ViewSheet>>>>,
+    loaded: ParsedSheets,
     sst: Arc<SharedStrings>,
     date1904: bool,
     active_tab: usize,
@@ -167,11 +174,12 @@ pub struct ViewWorkbook {
 }
 
 impl ViewWorkbook {
-    /// Reads the file at `path`; see [`ViewWorkbook::from_bytes`].
+    /// Opens the file at `path`; see [`ViewWorkbook::from_bytes`]. The package is not held:
+    /// parts are read from the file when needed, and reading fails once the file changes.
     pub fn open(path: impl AsRef<Path>) -> EResult<Self> {
-        let bytes =
-            std::fs::read(path.as_ref()).map_err(|e| format!("cannot read workbook: {e}"))?;
-        Self::from_bytes(bytes)
+        let source =
+            Source::file(path.as_ref()).map_err(|e| format!("cannot read workbook: {e}"))?;
+        Self::from_source(source, &Limits::VIEW)
     }
 
     /// Parses the workbook part, its relationships, the shared strings and the style list.
@@ -187,9 +195,12 @@ impl ViewWorkbook {
     /// the sizes the package declares (the zip reader stops any entry that inflates past its
     /// declared size, and whole parts are also counted as they are read).
     pub fn from_bytes_with_limits(bytes: Vec<u8>, limits: &Limits) -> EResult<Self> {
-        let data = Package(Arc::new(bytes));
+        Self::from_source(Source::bytes(bytes), limits)
+    }
+
+    fn from_source(source: Source, limits: &Limits) -> EResult<Self> {
         let mut archive =
-            ZipArchive::new(Cursor::new(data)).map_err(|e| format!("not an xlsx package: {e}"))?;
+            ZipArchive::new(source).map_err(|e| format!("not an xlsx package: {e}"))?;
         zip_limits::check_archive(&mut archive, limits)?;
 
         let wb_part =
@@ -220,9 +231,10 @@ impl ViewWorkbook {
             None => Default::default(),
         };
 
-        let loaded = book.sheets.iter().map(|_| Mutex::new(None)).collect();
+        let loaded = ParsedSheets::new(book.sheets.len());
         Ok(Self {
-            archive,
+            // A clone has no open file handle.
+            archive: archive.clone(),
             sheets: book.sheets,
             loaded,
             sst: Arc::new(sst),
@@ -278,6 +290,11 @@ impl ViewWorkbook {
             Some(t) => Ok(t),
             None => self.style_table(Locale::default()),
         }
+    }
+
+    /// How many sheets are parsed and kept right now (at most [`MAX_PARSED_SHEETS`]).
+    pub fn parsed_sheet_count(&self) -> usize {
+        self.loaded.count()
     }
 
     /// All sheets in tab order, hidden ones included.
@@ -361,7 +378,10 @@ impl ViewWorkbook {
             .sheets
             .get(index)
             .ok_or_else(|| format!("no sheet at index {index}"))?;
-        let mut slot = self.loaded[index].lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(s) = self.loaded.get(index) {
+            return Ok(s);
+        }
+        let mut slot = self.loaded.slot(index).ok_or("no sheet slot")?;
         if let Some(s) = slot.as_ref() {
             return Ok(s.clone());
         }
@@ -401,6 +421,8 @@ impl ViewWorkbook {
         };
         let sheet = Arc::new(sheet);
         *slot = Some(sheet.clone());
+        drop(slot);
+        self.loaded.filled(index);
         Ok(sheet)
     }
 
@@ -413,12 +435,8 @@ impl ViewWorkbook {
             .sheets
             .get(index)
             .ok_or_else(|| format!("no sheet at index {index}"))?;
-        if let Some(s) = self.loaded[index]
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .as_ref()
-        {
-            return Ok(s.clone());
+        if let Some(s) = self.loaded.get(index) {
+            return Ok(s);
         }
         let sheet = match (&entry.part, entry.kind) {
             (Some(part), SheetKind::Worksheet) => {
@@ -447,21 +465,39 @@ impl ViewWorkbook {
         cols_xml: Option<&[u8]>,
         rows: &[(u32, Vec<u8>)],
     ) -> EResult<Self> {
-        let data = Package(Arc::new(bytes));
+        self.with_sheet_sizes_from(Source::bytes(bytes), index, cols_xml, rows)
+    }
+
+    /// [`ViewWorkbook::with_sheet_sizes`] for a resize already written to the file at
+    /// `path`: the new view reads that file as needed, like [`ViewWorkbook::open`].
+    pub fn with_sheet_sizes_at(
+        &self,
+        path: impl AsRef<Path>,
+        index: usize,
+        cols_xml: Option<&[u8]>,
+        rows: &[(u32, Vec<u8>)],
+    ) -> EResult<Self> {
+        let source =
+            Source::file(path.as_ref()).map_err(|e| format!("cannot read workbook: {e}"))?;
+        self.with_sheet_sizes_from(source, index, cols_xml, rows)
+    }
+
+    fn with_sheet_sizes_from(
+        &self,
+        source: Source,
+        index: usize,
+        cols_xml: Option<&[u8]>,
+        rows: &[(u32, Vec<u8>)],
+    ) -> EResult<Self> {
         let mut archive =
-            ZipArchive::new(Cursor::new(data)).map_err(|e| format!("not an xlsx package: {e}"))?;
+            ZipArchive::new(source).map_err(|e| format!("not an xlsx package: {e}"))?;
         // The same limits as opening the view: the patched sheet is streamed, not held.
         zip_limits::check_archive(&mut archive, &Limits::VIEW)?;
-        let loaded: Vec<Mutex<Option<Arc<ViewSheet>>>> = self
-            .loaded
-            .iter()
-            .map(|m| Mutex::new(m.lock().unwrap_or_else(|p| p.into_inner()).clone()))
-            .collect();
-        let old = loaded
-            .get(index)
+        let loaded = self.loaded.snapshot();
+        let mut slot = loaded
+            .slot(index)
             .ok_or_else(|| format!("no sheet at index {index}"))?;
         let patched = {
-            let slot = old.lock().unwrap_or_else(|p| p.into_inner());
             match slot.as_ref() {
                 Some(s) => Some(Arc::new(s.with_sizes(
                     cols_xml,
@@ -472,9 +508,10 @@ impl ViewWorkbook {
             }
         };
         // A sheet never loaded is parsed from the new bytes on first use.
-        *old.lock().unwrap_or_else(|p| p.into_inner()) = patched;
+        *slot = patched;
+        drop(slot);
         Ok(Self {
-            archive,
+            archive: archive.clone(),
             sheets: self.sheets.clone(),
             loaded,
             sst: self.sst.clone(),
@@ -512,18 +549,10 @@ fn rels_part_of(part: &str) -> String {
     }
 }
 
-/// The package bytes, shared by every clone of the archive. Wrapping the caller's `Vec`
-/// keeps it as is: converting it to `Arc<[u8]>` copied the whole file on open.
-#[derive(Clone)]
-struct Package(Arc<Vec<u8>>);
+/// The package, read from the caller's bytes or from the file (`source.rs`).
+type Archive = ZipArchive<Source>;
 
-impl AsRef<[u8]> for Package {
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
-fn find_entry(archive: &ZipArchive<Cursor<Package>>, part: &str) -> Option<usize> {
+fn find_entry(archive: &Archive, part: &str) -> Option<usize> {
     let want = part.trim_start_matches('/');
     archive.index_for_name(want).or_else(|| {
         // Some writers differ in case or use backslashes.
@@ -537,13 +566,10 @@ fn find_entry(archive: &ZipArchive<Cursor<Package>>, part: &str) -> Option<usize
 }
 
 /// A streaming reader over a part (decompressed on the fly), or `None` when it is missing.
-/// A decompressing reader over one part of a shared-buffer package.
-type EntryReader<'a> = std::io::BufReader<zip::read::ZipFile<'a, Cursor<Package>>>;
+/// A decompressing reader over one part of the package.
+type EntryReader<'a> = std::io::BufReader<zip::read::ZipFile<'a, Source>>;
 
-fn open_entry<'a>(
-    archive: &'a mut ZipArchive<Cursor<Package>>,
-    part: &str,
-) -> EResult<Option<EntryReader<'a>>> {
+fn open_entry<'a>(archive: &'a mut Archive, part: &str) -> EResult<Option<EntryReader<'a>>> {
     let Some(i) = find_entry(archive, part) else {
         return Ok(None);
     };
@@ -553,7 +579,7 @@ fn open_entry<'a>(
     Ok(Some(std::io::BufReader::with_capacity(64 * 1024, f)))
 }
 
-fn read_part(archive: &mut ZipArchive<Cursor<Package>>, part: &str) -> EResult<Option<Vec<u8>>> {
+fn read_part(archive: &mut Archive, part: &str) -> EResult<Option<Vec<u8>>> {
     let Some(i) = find_entry(archive, part) else {
         return Ok(None);
     };
@@ -567,7 +593,7 @@ fn read_part(archive: &mut ZipArchive<Cursor<Package>>, part: &str) -> EResult<O
     )?))
 }
 
-fn office_document_part(archive: &mut ZipArchive<Cursor<Package>>) -> Option<String> {
+fn office_document_part(archive: &mut Archive) -> Option<String> {
     read_rels(archive, "_rels/.rels")
         .ok()?
         .into_iter()
@@ -576,7 +602,7 @@ fn office_document_part(archive: &mut ZipArchive<Cursor<Package>>) -> Option<Str
 }
 
 /// Relationships of a part, with targets resolved to package paths (no leading `/`).
-fn read_rels(archive: &mut ZipArchive<Cursor<Package>>, rels_part: &str) -> EResult<Vec<Rel>> {
+fn read_rels(archive: &mut Archive, rels_part: &str) -> EResult<Vec<Rel>> {
     let Some(bytes) = read_part(archive, rels_part)? else {
         return Ok(Vec::new());
     };
@@ -615,10 +641,7 @@ fn read_rels(archive: &mut ZipArchive<Cursor<Package>>, rels_part: &str) -> ERes
 }
 
 /// The external relationships (`TargetMode="External"`) of a part: id and target as written.
-fn read_external_rels(
-    archive: &mut ZipArchive<Cursor<Package>>,
-    rels_part: &str,
-) -> Vec<(String, String)> {
+fn read_external_rels(archive: &mut Archive, rels_part: &str) -> Vec<(String, String)> {
     let Ok(Some(bytes)) = read_part(archive, rels_part) else {
         return Vec::new();
     };
