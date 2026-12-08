@@ -450,7 +450,8 @@ impl ViewWorkbook {
         let data = Package(Arc::new(bytes));
         let mut archive =
             ZipArchive::new(Cursor::new(data)).map_err(|e| format!("not an xlsx package: {e}"))?;
-        zip_limits::check_archive(&mut archive, &Limits::default())?;
+        // The same limits as opening the view: the patched sheet is streamed, not held.
+        zip_limits::check_archive(&mut archive, &Limits::VIEW)?;
         let loaded: Vec<Mutex<Option<Arc<ViewSheet>>>> = self
             .loaded
             .iter()

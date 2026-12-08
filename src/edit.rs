@@ -32,7 +32,26 @@ pub fn edit_with(
     autofit: bool,
     hook: impl FnOnce(&mut Workbook) -> EResult<()>,
 ) -> EResult<Edited> {
-    let mut wb = Workbook::open(input.to_vec())?;
+    edit_in(Workbook::open(input.to_vec())?, ops, autofit, hook)
+}
+
+/// [`edit_xlsx_bytes`] within `limits` (tests lower the per-part cap).
+#[cfg(test)]
+pub(crate) fn edit_xlsx_bytes_with(
+    input: &[u8],
+    ops: &[Op],
+    limits: &crate::zip_limits::Limits,
+) -> EResult<Edited> {
+    let wb = Workbook::open_with_limits(input.to_vec(), limits)?;
+    edit_in(wb, ops, false, |_| Ok(()))
+}
+
+fn edit_in(
+    mut wb: Workbook,
+    ops: &[Op],
+    autofit: bool,
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+) -> EResult<Edited> {
     let (mut scope, applied) = apply_ops(&mut wb, ops)?;
     hook(&mut wb)?;
     let recalc = recalc(&mut wb)?;

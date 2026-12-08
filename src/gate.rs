@@ -6,10 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 
+use crate::gate_held;
 use crate::verifier::checks;
 use crate::verifier::model_xlsx::{self, Cell, Workbook as Model};
-use crate::verifier::package::read_all;
 use crate::verifier::refs;
+use crate::zip_limits::{read_all_limited, LimitError, Limits};
 use calamine::{open_workbook_from_rs, Reader, Xlsx};
 use serde::Serialize;
 
@@ -245,9 +246,57 @@ fn expected_model(o: Model, a: &Model, scope: &EditScope, changed: &mut Vec<Chan
 /// `scope`: well-formed changed parts, package structure, opens in calamine, no semantic
 /// difference outside the scope, and valid formulas in written cells. Failures are
 /// reported in [`GateReport::problems`], not as an error.
+///
+/// A worksheet part too large to read whole that the edit copied raw (untouched) is not
+/// inflated: it is left out when nothing compared could read it differently (no structural
+/// step, same styles, shared strings the same or only appended, nothing declared on its
+/// sheet, related parts unchanged); otherwise the edit is refused (`package_too_large`).
 pub fn verify_xlsx_edit(orig_bytes: &[u8], out_bytes: &[u8], scope: &EditScope) -> GateReport {
+    verify_xlsx_edit_with(orig_bytes, out_bytes, scope, &Limits::default())
+}
+
+/// [`verify_xlsx_edit`] within `limits` (tests lower the per-part cap).
+pub(crate) fn verify_xlsx_edit_with(
+    orig_bytes: &[u8],
+    out_bytes: &[u8],
+    scope: &EditScope,
+    limits: &Limits,
+) -> GateReport {
+    let held = gate_held::held_out(orig_bytes, out_bytes, limits).unwrap_or_default();
+    if held.is_empty() {
+        return verify_inner(orig_bytes, out_bytes, orig_bytes, scope, limits, &held);
+    }
+    match (
+        gate_held::slim(orig_bytes, &held),
+        gate_held::slim(out_bytes, &held),
+    ) {
+        (Ok(o), Ok(a)) => verify_inner(&o, &a, orig_bytes, scope, limits, &held),
+        (Err(e), _) | (_, Err(e)) => GateReport {
+            problems: vec![format!("package: {e}")],
+            ..Default::default()
+        },
+    }
+}
+
+fn read_parts(bytes: &[u8], limits: &Limits) -> Result<Parts, LimitError> {
+    Ok(read_all_limited(bytes, limits)?.into_iter().collect())
+}
+
+/// The gate on `orig_bytes` and `out_bytes` (the slim copies when `held` is not empty);
+/// `full_orig` is the original package.
+fn verify_inner(
+    orig_bytes: &[u8],
+    out_bytes: &[u8],
+    full_orig: &[u8],
+    scope: &EditScope,
+    limits: &Limits,
+    held: &BTreeSet<String>,
+) -> GateReport {
     let mut r = GateReport::default();
-    let (orig, out) = match (read_all(orig_bytes), read_all(out_bytes)) {
+    let (orig, out) = match (
+        read_parts(orig_bytes, limits),
+        read_parts(out_bytes, limits),
+    ) {
         (Ok(o), Ok(a)) => (o, a),
         (Err(e), _) => {
             r.problems
@@ -277,6 +326,14 @@ pub fn verify_xlsx_edit(orig_bytes: &[u8], out_bytes: &[u8], scope: &EditScope) 
         .filter(|k| !out.contains_key(*k))
         .cloned()
         .collect();
+
+    // Parts left out whole must be ones the gate can vouch for; nothing else is checked when
+    // one is not.
+    r.problems
+        .extend(gate_held::problems(&orig, &out, full_orig, scope, held));
+    if !r.problems.is_empty() {
+        return r;
+    }
 
     // Well-formedness of every part the edit wrote (unchanged parts are the original bytes);
     // content types and relationships of the whole package.

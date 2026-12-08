@@ -254,6 +254,16 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             ..Default::default()
         });
     }
+    // A sheet part past the per-part cap cannot be read whole, and holds far more cells than
+    // the evaluation takes (tens of bytes per cell): skipped as over `MAX_CELLS`, without
+    // inflating it.
+    if sheets.iter().any(|s| wb.over_part_cap(&s.part)) {
+        return Ok(RecalcStats {
+            skipped: true,
+            spilled: cleared,
+            ..Default::default()
+        });
+    }
     let sst = sst_texts(wb)?;
     let mut cells = Vec::with_capacity(sheets.len());
     for s in &sheets {

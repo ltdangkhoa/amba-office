@@ -126,6 +126,12 @@ impl Parts {
         self.docs.contains_key(part) || self.pkg.has(part)
     }
 
+    /// Whether `part` is still unread and over the per-part cap of the package's limits, so
+    /// reading it would be refused (`package_too_large`).
+    pub(crate) fn over_part_cap(&self, part: &str) -> bool {
+        !self.docs.contains_key(part) && self.pkg.over_part_cap(part)
+    }
+
     pub(crate) fn part_names(&self) -> Vec<String> {
         let mut v = self.pkg.names();
         for k in self.docs.keys() {

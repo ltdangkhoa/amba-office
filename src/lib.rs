@@ -110,6 +110,7 @@ mod gate_bin_drawing;
 mod gate_bin_pivots;
 mod gate_bin_refs;
 pub mod gate_docx;
+mod gate_held;
 pub mod gate_pptx;
 pub mod gate_sizes;
 pub mod hot_parts;

@@ -151,3 +151,31 @@ fn the_error_code_is_read_from_the_reason() {
     assert_eq!(error_of("unsupported function LOOKUP"), None);
     assert_eq!(error_of("circular reference"), None);
 }
+
+#[test]
+fn a_cache_that_skipped_numeric_text_codes_is_listed() {
+    // Account 111 once as text and once as a number: Excel's SUMIF counts both (5 + 7).
+    let r = check(&book(concat!(
+        r#"<row r="8"><c r="A8" t="inlineStr"><is><t>111</t></is></c><c r="B8"><v>5</v></c></row>"#,
+        r#"<row r="9"><c r="A9"><v>111</v></c><c r="B9"><v>7</v></c></row>"#,
+        r#"<row r="10"><c r="C10"><f>SUMIF(A8:A9,111,B8:B9)</f><v>7</v></c>"#,
+        r#"<c r="D10"><f>SUMIF(A8:A9,"111",B8:B9)</f><v>12</v></c></row>"#,
+    )))
+    .unwrap();
+    assert_eq!(r.diffs, vec![diff("Sổ", 9, 2, "7", "12")]);
+    assert_eq!(r.checked, 2);
+}
+
+#[test]
+fn text_with_a_date_code_is_checked() {
+    // C10 holds the date serial 46081 (28 Feb 2026); D10's cache still shows an older date.
+    let r = check(&book(concat!(
+        r#"<row r="10"><c r="C10"><v>46081</v></c>"#,
+        r#"<c r="D10" t="str"><f>TEXT(C10,"dd/mm/yyyy")</f><v>31/12/2025</v></c>"#,
+        r#"<c r="E10" t="str"><f>TEXT(C10,"mmmm yyyy")</f><v>February 2026</v></c></row>"#,
+    )))
+    .unwrap();
+    assert_eq!(r.diffs, vec![diff("Sổ", 9, 3, "31/12/2025", "28/02/2026")]);
+    assert_eq!(r.unchecked, 0, "{r:?}");
+    assert_eq!(r.checked, 2);
+}

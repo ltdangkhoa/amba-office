@@ -97,7 +97,7 @@ impl Criterion {
         .iter()
         .find_map(|(p, op)| raw.strip_prefix(p).map(|r| (*op, r)))
         .unwrap_or((Op::Eq, raw));
-        let num = rest.trim().replace(',', "").parse::<f64>().ok();
+        let num = number_of(&rest.trim().replace(',', ""));
         let logical = match rest.trim().to_ascii_uppercase().as_str() {
             "TRUE" => Some(true),
             "FALSE" => Some(false),
@@ -140,13 +140,23 @@ impl Criterion {
             (Val::Bool(_), _) => self.op == Op::Ne,
             (Val::Num(n), Some(want)) => ord(*n, want),
             (Val::Num(_), None) => self.op == Op::Ne,
-            (Val::Text(t), _) => {
+            // Equality with a number criterion also holds for numeric text (`"111"` = 111),
+            // as in Excel; the order operators compare numbers only and skip such text.
+            (Val::Text(t), Some(want)) => match self.op {
+                Op::Eq | Op::Ne => {
+                    let same = super::numeric_text(t)
+                        .filter(|n| n.is_finite() && t.bytes().any(|b| b.is_ascii_digit()))
+                        .is_some_and(|n| (n - want).abs() < 1e-9);
+                    same == (self.op == Op::Eq)
+                }
+                _ => false,
+            },
+            (Val::Text(t), None) => {
                 let t = t.to_lowercase();
                 match self.op {
-                    Op::Eq => self.num.is_none() && wildcard(&self.text, &t),
-                    Op::Ne => self.num.is_some() || !wildcard(&self.text, &t),
-                    // A text compares with a text criterion in collation order, never with a number.
-                    _ if self.num.is_some() => false,
+                    Op::Eq => wildcard(&self.text, &t),
+                    Op::Ne => !wildcard(&self.text, &t),
+                    // A text compares with a text criterion in collation order.
                     Op::Lt => t < self.text,
                     Op::Le => t <= self.text,
                     Op::Gt => t > self.text,
@@ -161,6 +171,13 @@ impl Criterion {
             },
         }
     }
+}
+
+/// A criterion's number: digits are required, so `"nan"` or `"inf"` stay text.
+fn number_of(s: &str) -> Option<f64> {
+    s.parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite() && s.bytes().any(|b| b.is_ascii_digit()))
 }
 
 /// Excel wildcards: `*` any run, `?` one character, `~` escapes.
@@ -676,3 +693,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "evaluator_criteria_tests.rs"]
+mod criteria_tests;

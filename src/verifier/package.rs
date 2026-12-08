@@ -22,6 +22,8 @@ pub struct Package {
     limits: Limits,
     /// Bytes inflated from the original so far, against `limits`.
     inflated: u64,
+    /// Declared uncompressed size of each compressed original entry.
+    sizes: BTreeMap<String, u64>,
 }
 
 impl Package {
@@ -30,20 +32,22 @@ impl Package {
         Self::open_with_limits(bytes, &Limits::default())
     }
 
-    /// Opens a package; its entry count and declared sizes are checked now, the bytes each
-    /// part really inflates to when it is read.
+    /// Opens a package; its entry count, declared total and declared ratios are checked now,
+    /// each part's own size cap and the bytes it really inflates to when it is read. A part
+    /// that is never read is copied raw on save (never inflated), so a part over the
+    /// per-part cap does not stop edits of other parts or of the core properties.
     pub fn open_with_limits(bytes: Vec<u8>, limits: &Limits) -> Result<Self, String> {
         let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(|e| e.to_string())?;
-        zip_limits::check_archive(&mut zip, limits)?;
+        zip_limits::check_declared(&mut zip, limits)?;
         let mut order = Vec::new();
+        let mut sizes = BTreeMap::new();
         for i in 0..zip.len() {
-            order.push(
-                zip.by_index_raw(i)
-                    .map_err(|e| e.to_string())?
-                    .name()
-                    .map_err(|e| e.to_string())?
-                    .to_string(),
-            );
+            let f = zip.by_index_raw(i).map_err(|e| e.to_string())?;
+            let name = f.name().map_err(|e| e.to_string())?.to_string();
+            if f.compression() != CompressionMethod::Stored {
+                sizes.insert(name.clone(), f.size());
+            }
+            order.push(name);
         }
         Ok(Self {
             original: bytes,
@@ -54,7 +58,19 @@ impl Package {
             added_order: vec![],
             limits: *limits,
             inflated: 0,
+            sizes,
         })
+    }
+
+    /// Whether reading `name` would be refused because its declared size is over the
+    /// per-part cap of this package's limits (a part written in this session never is).
+    pub(crate) fn over_part_cap(&self, name: &str) -> bool {
+        !self.modified.contains_key(name)
+            && !self.cache.contains_key(name)
+            && self
+                .sizes
+                .get(name)
+                .is_some_and(|&n| self.limits.over_part_cap(name, n))
     }
 
     pub fn names(&self) -> Vec<String> {

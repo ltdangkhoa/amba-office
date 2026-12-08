@@ -71,7 +71,23 @@ fn bomb_over_the_part_limit_is_refused_from_its_header() {
     let limits = Limits::default()
         .with_max_part_bytes(MB as u64)
         .with_max_ratio(u64::MAX);
-    assert_too_large(Package::open_with_limits(bomb, &limits));
+    let mut zip = ZipArchive::new(Cursor::new(&bomb[..])).unwrap();
+    assert!(check_archive(&mut zip, &limits).is_err_and(|e| e.code() == LimitError::TOO_LARGE));
+    // A package reads its parts one by one: it opens (the part may be copied raw, never
+    // inflated), and reading the part is refused from its header before anything inflates.
+    let mut pkg = Package::open_with_limits(bomb, &limits).expect("opens");
+    assert_too_large(pkg.read("xl/worksheets/sheet1.xml"));
+}
+
+#[test]
+fn a_package_still_checks_the_ratio_and_the_total_when_it_opens() {
+    let bomb = zip_of(&[deflated("xl/worksheets/sheet1.xml", vec![b'0'; 4 * MB])]);
+    let limits = Limits::default().with_max_part_bytes(MB as u64);
+    assert_too_large(Package::open_with_limits(bomb.clone(), &limits));
+    let total = Limits::default()
+        .with_max_ratio(u64::MAX)
+        .with_max_total_bytes(MB as u64);
+    assert_too_large(Package::open_with_limits(bomb, &total));
 }
 
 #[test]
@@ -258,8 +274,9 @@ fn a_big_honest_worksheet_passes_the_view_limits_but_not_the_edit_limits() {
     assert!(check_archive(&mut zip, &Limits::VIEW).is_ok());
     let e = check_archive(&mut zip, &Limits::DEFAULT).unwrap_err();
     assert!(e.to_string().contains("per-part limit"), "{e}");
-    // The edit paths (whole parts in memory) keep the defaults.
-    assert_too_large(crate::xlsx::Workbook::open(sheet.clone()));
+    // The edit paths (whole parts in memory) keep the defaults when they read the part.
+    let mut pkg = Package::open(sheet.clone()).expect("opens: nothing is read yet");
+    assert_too_large(pkg.read("xl/worksheets/sheet1.xml"));
     assert!(read_all_limited(&sheet, &Limits::DEFAULT)
         .is_err_and(|e| e.code() == LimitError::TOO_LARGE));
 

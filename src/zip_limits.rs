@@ -4,7 +4,10 @@
 //!
 //! Every path that opens a package checks the central directory first ([`check_archive`]),
 //! then counts the bytes it really inflates while it reads ([`read_entry_limited`]), so an
-//! entry whose header understates its size is still stopped. Entries stored without
+//! entry whose header understates its size is still stopped. A package read part by part
+//! (edit, save, core properties) checks the entry count, the package total and the ratio
+//! when it opens, and each part's own cap only when it reads that part: a part it never
+//! reads is copied raw (compressed bytes as they are), never inflated. Entries stored without
 //! compression are exempt from the size and ratio caps: they cannot inflate beyond the input
 //! the caller already holds, and large media (video in a deck) is usually stored.
 //!
@@ -129,16 +132,26 @@ impl Limits {
     /// The most bytes the entry `name` of `compressed` bytes may inflate to under the
     /// per-entry and ratio limits.
     fn entry_cap(&self, name: &str, compressed: u64) -> u64 {
-        let by_ratio = compressed
+        self.part_cap(name).min(self.ratio_cap(compressed))
+    }
+
+    /// The most bytes an entry of `compressed` bytes may inflate to under the ratio limit.
+    fn ratio_cap(&self, compressed: u64) -> u64 {
+        compressed
             .saturating_mul(self.max_ratio)
-            .max(self.ratio_floor);
-        self.part_cap(name).min(by_ratio)
+            .max(self.ratio_floor)
+    }
+
+    /// Whether an entry `name` declared as `size` uncompressed bytes is over its per-entry
+    /// cap, so it could not be read whole within these limits.
+    pub(crate) fn over_part_cap(&self, name: &str, size: u64) -> bool {
+        size > self.part_cap(name)
     }
 }
 
 /// A worksheet part of a spreadsheet package: `xl/worksheets/<name>.xml` (any case, either
 /// slash), not its relationships.
-fn is_worksheet(name: &str) -> bool {
+pub(crate) fn is_worksheet(name: &str) -> bool {
     let n = name
         .trim_start_matches(['/', '\\'])
         .replace('\\', "/")
@@ -203,6 +216,26 @@ pub fn check_archive<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     limits: &Limits,
 ) -> Result<(), LimitError> {
+    check_declared_with(zip, limits, true)
+}
+
+/// [`check_archive`] without the per-entry size cap: the entry count, the package total and
+/// the ratio cap still apply to every entry. For a package whose parts are inflated one by
+/// one through [`read_entry_limited`] (which applies the per-entry cap to the part it reads)
+/// and copied raw otherwise: a part that is never read is never inflated, so its size alone
+/// is no risk, and a part that would inflate past the ratio cap is still refused here.
+pub(crate) fn check_declared<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    limits: &Limits,
+) -> Result<(), LimitError> {
+    check_declared_with(zip, limits, false)
+}
+
+fn check_declared_with<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    limits: &Limits,
+    per_part: bool,
+) -> Result<(), LimitError> {
     if zip.len() > limits.max_parts {
         return Err(too_large(format!(
             "{} entries, the limit is {}",
@@ -220,7 +253,12 @@ pub fn check_archive<R: Read + Seek>(
         }
         let size = f.size();
         let name = f.name().map(|n| n.to_string()).unwrap_or_default();
-        if size > limits.entry_cap(&name, f.compressed_size()) {
+        let cap = if per_part {
+            limits.entry_cap(&name, f.compressed_size())
+        } else {
+            limits.ratio_cap(f.compressed_size())
+        };
+        if size > cap {
             return Err(entry_error(&name, size, f.compressed_size(), limits));
         }
         total = total.saturating_add(size);

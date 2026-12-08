@@ -4,6 +4,7 @@
 //! in [`SheetGrid::unsupported`](super::SheetGrid) for the workbook warning.
 
 use super::{general, numeric_text, text_of, FnArg, Parser, Token, Val};
+use crate::numfmt::{FormatOptions, NumFormat, Value, HASHES};
 
 /// Rounds away from zero (`ROUNDUP`) or toward it (`ROUNDDOWN`) at `digits` decimals,
 /// ignoring binary noise (`4/3*3` is 4, not 4.000000000000001).
@@ -28,69 +29,36 @@ fn denoise(x: f64) -> f64 {
     }
 }
 
-/// `TEXT(value, format)` for number formats (`0`, `00`, `0.00`, `#,##0`, `0%`, `0.0%`,
-/// `General`, `@`); `None` for dates and other formats.
-fn text_format(v: &Val, fmt: &str) -> Option<String> {
-    let f = fmt.trim();
-    if f.eq_ignore_ascii_case("general") {
-        return Some(text_of(v));
+/// `TEXT(value, format)` rendered by the crate's number-format engine ([`NumFormat`]), so
+/// number, date, time, elapsed, literal and multi-section codes give the text a cell with
+/// that format shows. Codes are read as en-US (`,` thousands, `.` decimal, English month
+/// and day names unless the code carries a locale tag such as `[$-42A]`), as Excel stores
+/// them in the file; serials use the 1900 date system. `Err` is Excel's `#VALUE!`: a date
+/// or time code given a serial it cannot show (negative or past 9999-12-31).
+fn text_format(v: &Val, fmt: &str) -> Result<String, ()> {
+    let trimmed = fmt.trim();
+    if trimmed.eq_ignore_ascii_case("general") || trimmed == "@" {
+        return Ok(text_of(v));
     }
-    if f == "@" {
-        return Some(text_of(v));
-    }
-    let n = match v {
-        Val::Num(n) => *n,
-        Val::Empty => 0.0,
-        Val::Text(t) => numeric_text(t)?,
+    let value = match v {
+        Val::Num(n) => Value::Number(*n),
+        Val::Empty => Value::Number(0.0),
+        // Numeric text is converted (`TEXT("45000","yyyy")`); other text goes through the
+        // code's text section, or comes back unchanged when it has none.
+        Val::Text(t) => match numeric_text(t) {
+            Some(n) => Value::Number(n),
+            None => Value::Text(t),
+        },
         // `TEXT(TRUE,"0")` is "TRUE".
-        Val::Bool(_) => return Some(text_of(v)),
+        Val::Bool(_) => return Ok(text_of(v)),
     };
-    let (body, percent) = match f.strip_suffix('%') {
-        Some(b) => (b, true),
-        None => (f, false),
-    };
-    if body.is_empty()
-        || !body.chars().all(|c| matches!(c, '0' | '#' | ',' | '.'))
-        || body.matches('.').count() > 1
-    {
-        return None;
+    let out = NumFormat::parse(fmt)
+        .format(value, &FormatOptions::default())
+        .text;
+    if matches!(value, Value::Number(_)) && out == HASHES {
+        return Err(());
     }
-    let (int_part, frac_part) = body.split_once('.').unwrap_or((body, ""));
-    let decimals = frac_part.chars().filter(|c| matches!(c, '0' | '#')).count();
-    let min_int = int_part.chars().filter(|c| *c == '0').count();
-    let grouped = int_part.contains(',');
-    let value = if percent { n * 100.0 } else { n };
-    let s = format!("{:.*}", decimals, value.abs());
-    let (ip, fp) = s.split_once('.').unwrap_or((s.as_str(), ""));
-    let mut ip = ip.trim_start_matches('0').to_string();
-    while ip.len() < min_int {
-        ip.insert(0, '0');
-    }
-    if grouped {
-        let digits: Vec<char> = ip.chars().collect();
-        let mut g = String::new();
-        for (i, c) in digits.iter().enumerate() {
-            if i > 0 && (digits.len() - i).is_multiple_of(3) {
-                g.push(',');
-            }
-            g.push(*c);
-        }
-        ip = g;
-    }
-    let negative = value < 0.0 && s.chars().any(|c| c.is_ascii_digit() && c != '0');
-    let mut out = String::new();
-    if negative {
-        out.push('-');
-    }
-    out.push_str(&ip);
-    if decimals > 0 {
-        out.push('.');
-        out.push_str(fp);
-    }
-    if percent {
-        out.push('%');
-    }
-    Some(out)
+    Ok(out)
 }
 
 impl Parser<'_> {
@@ -332,11 +300,8 @@ impl Parser<'_> {
                 };
                 let fmt = self.scalar_text(args.get(1))?;
                 match text_format(&v, &fmt) {
-                    Some(s) => Some(Val::Text(s)),
-                    None => {
-                        self.note(format!("TEXT format \"{fmt}\" is not supported here"));
-                        None
-                    }
+                    Ok(s) => Some(Val::Text(s)),
+                    Err(()) => self.excel_error("TEXT date or time out of range"),
                 }
             }
             _ => {
@@ -458,13 +423,82 @@ mod tests {
     fn text_formats() {
         assert_eq!(
             text_format(&Val::Num(0.1257), "0.0%").as_deref(),
-            Some("12.6%")
+            Ok("12.6%")
         );
         assert_eq!(
             text_format(&Val::Num(-1234567.0), "#,##0").as_deref(),
-            Some("-1,234,567")
+            Ok("-1,234,567")
         );
-        assert_eq!(text_format(&Val::Num(0.4), "0.00").as_deref(), Some("0.40"));
-        assert_eq!(text_format(&Val::Num(45000.0), "dd/mm/yyyy"), None);
+        assert_eq!(text_format(&Val::Num(0.4), "0.00").as_deref(), Ok("0.40"));
+        assert_eq!(text_format(&Val::Num(7.0), "00").as_deref(), Ok("07"));
+    }
+
+    fn tf(v: f64, fmt: &str) -> String {
+        text_format(&Val::Num(v), fmt).unwrap_or_else(|()| panic!("{v} {fmt}: #VALUE!"))
+    }
+
+    #[test]
+    fn text_date_codes() {
+        // 45000 is Wednesday 15 March 2023.
+        assert_eq!(tf(45000.0, "dd/mm/yyyy"), "15/03/2023");
+        assert_eq!(tf(45000.0, "d/m/yy"), "15/3/23");
+        assert_eq!(tf(45000.0, "ddd dd mmm yyyy"), "Wed 15 Mar 2023");
+        assert_eq!(tf(45000.0, "dddd, mmmm d"), "Wednesday, March 15");
+        assert_eq!(tf(46081.0, "dd/mm/yyyy"), "28/02/2026");
+        // The 1900 leap-year bug: serial 60 is the day that never was.
+        assert_eq!(tf(60.0, "dd/mm/yyyy"), "29/02/1900");
+        assert_eq!(tf(61.0, "dd/mm/yyyy"), "01/03/1900");
+    }
+
+    #[test]
+    fn text_time_codes() {
+        assert_eq!(tf(45000.75, "dd/mm/yyyy hh:mm"), "15/03/2023 18:00");
+        assert_eq!(tf(0.75, "h:mm AM/PM"), "6:00 PM");
+        assert_eq!(tf(0.25, "hh:mm:ss AM/PM"), "06:00:00 AM");
+        // `m` after `h` or before `s` is minutes.
+        assert_eq!(tf(0.5 + 5.0 / 1440.0, "h:m"), "12:5");
+        assert_eq!(tf(7.0 / 1440.0 + 9.0 / 86400.0, "mm:ss"), "07:09");
+        assert_eq!(tf(1.5, "[h]:mm:ss"), "36:00:00");
+        assert_eq!(tf(1.5, "[m]"), "2160");
+        assert_eq!(tf(0.5, "[s]"), "43200");
+        assert_eq!(tf(1.5 / 86400.0, "ss.000"), "01.500");
+    }
+
+    #[test]
+    fn text_literals_and_sections() {
+        assert_eq!(tf(45000.0, "\"Ngày\" dd \\T mm"), "Ngày 15 T 03");
+        assert_eq!(tf(45000.0, "yyyy\"-Q\""), "2023-Q");
+        assert_eq!(tf(-5.0, "0;(0);\"zero\""), "(5)");
+        assert_eq!(tf(0.0, "0;(0);\"zero\""), "zero");
+        assert_eq!(tf(45000.0, "[$-42A]mmmm"), "Tháng Ba");
+    }
+
+    #[test]
+    fn text_inputs_excel_rejects_or_passes_through() {
+        assert_eq!(text_format(&Val::Num(-1.0), "dd/mm/yyyy"), Err(()));
+        assert_eq!(text_format(&Val::Num(3e6), "yyyy"), Err(()));
+        assert_eq!(
+            text_format(&Val::Text("Q1".into()), "dd/mm/yyyy").as_deref(),
+            Ok("Q1")
+        );
+        assert_eq!(
+            text_format(&Val::Text("45000".into()), "yyyy").as_deref(),
+            Ok("2023")
+        );
+        assert_eq!(
+            text_format(&Val::Bool(true), "dd/mm/yyyy").as_deref(),
+            Ok("TRUE")
+        );
+        let mut g = SheetGrid::new();
+        g.set_number(1, 2, 46081.0);
+        assert_eq!(
+            text("=TEXT(B1,\"dd/mm/yyyy\")", &mut g).as_deref(),
+            Some("28/02/2026")
+        );
+        assert_eq!(evaluate_formula_value("=TEXT(-1,\"yyyy\")", &mut g), None);
+        assert_eq!(
+            evaluate_formula_value("=IFERROR(TEXT(-1,\"yyyy\"),\"bad\")", &mut g),
+            Some(Val::Text("bad".into()))
+        );
     }
 }

@@ -5,6 +5,7 @@
 use crate::verifier::xml::{El, Node};
 
 use crate::opc::{EResult, Parts};
+use crate::zip_limits::Limits;
 
 const CORE_REL: &str = "core-properties";
 const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
@@ -13,12 +14,25 @@ const NS_CP: &str = "http://schemas.openxmlformats.org/package/2006/metadata/cor
 /// `package` saved by `name`: `cp:lastModifiedBy` set to it, and `dc:creator` when missing or
 /// empty. `None` when nothing changes: an empty name, bytes that are not a zip package, a
 /// package without core properties, or properties that already say so.
+///
+/// Only the core properties part is inflated; every other entry is copied raw (its compressed
+/// bytes as they are), so a part past the per-part size limit does not stop the update. The
+/// entry count, the package total and the compression ratio of every entry are still checked.
 pub fn stamp_author(package: &[u8], name: &str) -> EResult<Option<Vec<u8>>> {
+    stamp_author_with(package, name, &Limits::default())
+}
+
+/// [`stamp_author`] within `limits`.
+pub(crate) fn stamp_author_with(
+    package: &[u8],
+    name: &str,
+    limits: &Limits,
+) -> EResult<Option<Vec<u8>>> {
     let name = name.trim();
     if name.is_empty() || !package.starts_with(b"PK") {
         return Ok(None);
     }
-    let mut parts = Parts::open(package.to_vec())?;
+    let mut parts = Parts::open_with_limits(package.to_vec(), limits)?;
     let Some(part) = core_part(&mut parts)? else {
         return Ok(None);
     };

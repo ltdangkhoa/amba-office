@@ -35,9 +35,39 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
     shared strings and styles byte-identical, the same sheet names on the same
     byte-identical part, and no cell of the sheet declared. Everything else about such a
     sheet is still compared.
+- A workbook with an untouched worksheet past the 256 MB per-part cap can be edited, and
+  its core properties updated, without inflating that part:
+  - `verifier::package::Package` (and so `opc::Parts`, `xlsx::Workbook`,
+    `core_props::stamp_author`) checks the entry count, the declared package total and the
+    200:1 ratio of every entry when it opens, and a part's own size cap when it reads that
+    part. Parts it never reads are copied raw on save, as before.
+  - Recalculation is skipped (`RecalcStats::skipped`, as over its cell budget) when a sheet
+    part is past the per-part cap, instead of failing.
+  - `gate::verify_xlsx_edit` leaves out a worksheet part past the per-part cap whose entry
+    is raw-identical in both packages, when nothing it compares could read that part
+    differently (no structural step, same styles, shared strings the same or only appended
+    with no cell of the part past the original list, same sheet names, nothing declared on
+    the sheet, related parts byte-identical). Otherwise the edit is refused with
+    `package_too_large`. An edit inside such a sheet is still refused with
+    `package_too_large`.
+  - `xlsx::view::ViewWorkbook::with_sheet_sizes` checks the package against
+    `Limits::VIEW`, the same as opening the view.
 
 ### Fixed
 
+- Formula evaluator: `TEXT` formats with the crate's number-format engine (`numfmt`), so
+  date and time codes (`dd/mm/yyyy`, `ddd`, `mmmm`, `hh:mm:ss`, `AM/PM`, elapsed `[h]`,
+  `[m]`, `[s]`, fractional seconds), literals, escapes and sections now give Excel's text
+  instead of leaving the formula without a value. Codes render as en-US, with English
+  month and day names unless the code carries a locale tag such as `[$-42A]`. A date code
+  given a negative or too-large serial is `#VALUE!`; text that is not a number passes
+  through. `xlsx::number_check` therefore compares such cells instead of listing them as
+  unchecked.
+- Formula evaluator: in `SUMIF(S)`, `COUNTIF(S)`, `AVERAGEIF(S)`, `MAXIFS` and `MINIFS`, a
+  number criterion (`111`, `"111"`, `"=111"`, `"<>111"`) now treats a cell that holds
+  numeric text (an account code stored as text) as its number, as Excel does: `=` matches it
+  and `<>` excludes it. `<`, `<=`, `>` and `>=` still compare numbers only, and wildcards
+  match text only. A criterion such as `"nan"` or `"inf"` stays text.
 - Word layout: a VML WordArt shape (`v:textpath`, such as a classic watermark) no longer
   fills and outlines its box with its fill colour, which drew a solid bar across every
   page. Its text is now drawn as one line in the fill colour at the `v:fill` opacity,
