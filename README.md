@@ -105,7 +105,7 @@ This is our reading of those projects' docs; corrections are welcome.
 
 ```toml
 [dependencies]
-amba-office = "0.1"   # default-features = false drops the ~7 MB bundled fonts
+amba-office = "0.2"   # default-features = false drops the ~7 MB bundled fonts
 serde_json = "1"      # op batches are JSON values
 ```
 

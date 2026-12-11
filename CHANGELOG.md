@@ -8,6 +8,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Changed (breaking)
 
 The next release of the crate must be 0.2.0.
@@ -525,6 +527,7 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.0.0...v0.1.0
 [0.0.0]: https://github.com/ltdangkhoa/amba-office/releases/tag/v0.0.0

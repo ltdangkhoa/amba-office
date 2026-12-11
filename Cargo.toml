@@ -1,6 +1,6 @@
 [package]
 name = "amba-office"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 # MSRV (docs/POLICY.md). Floor set by the locked dependency tree: `zip` 9.9 and `calamine`
 # 0.39 declare rust-version 1.89. CI checks it in the `msrv` job.
