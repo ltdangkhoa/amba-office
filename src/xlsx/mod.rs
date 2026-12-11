@@ -68,6 +68,7 @@ pub mod styles;
 mod table_cols;
 pub mod table_style;
 pub mod tables;
+pub mod threads;
 pub mod tidy;
 pub mod tile_codec;
 pub mod tile_extras;

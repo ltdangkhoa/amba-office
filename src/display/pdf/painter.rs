@@ -117,7 +117,57 @@ impl<'r, 'a> PagePainter<'r, 'a> {
                 self.stack.push(Frame::Group(outer, *a, self.transform));
             }
             Item::Pop => self.pop(),
+            Item::Shadow {
+                path,
+                rule,
+                dx,
+                dy,
+                blur,
+                color,
+            } => self.shadow(path, *rule, (*dx, *dy), *blur, *color),
         }
+    }
+
+    /// A soft shadow as a few stacked translucent copies, each one a fill plus a round stroke
+    /// a little narrower than the last, so the edge fades over about `blur`.
+    fn shadow(&mut self, path: &Path, rule: FillRule, d: (f32, f32), blur: f32, color: Rgba) {
+        const STEPS: usize = 4;
+        let mut buf = Vec::new();
+        if !write_path(&mut buf, path) || color.a() == 0 {
+            return;
+        }
+        self.out.save();
+        nums(&mut self.out.buf, &[1.0, 0.0, 0.0, 1.0, d.0, d.1], "cm");
+        let even = rule == FillRule::EvenOdd;
+        if blur <= 0.0 {
+            self.out.fill(self.res, color);
+            self.out.buf.extend_from_slice(&buf);
+            self.out
+                .buf
+                .extend_from_slice(if even { b"f*\n" } else { b"f\n" });
+        } else {
+            let a = color.a() as f32 / 255.0;
+            let per = 1.0 - (1.0 - a).powf(1.0 / STEPS as f32);
+            let c = Rgba((color.0 & !0xFF) | ((per * 255.0).round().clamp(1.0, 255.0) as u32));
+            for i in 0..STEPS {
+                let width = blur * (STEPS - i) as f32 / STEPS as f32;
+                let line = LineState {
+                    width,
+                    cap: LineCap::Round,
+                    join: LineJoin::Round,
+                    miter: 1.0,
+                    dash: Vec::new(),
+                    offset: 0.0,
+                };
+                self.out.fill(self.res, c);
+                self.out.stroke(self.res, c, line);
+                self.out.buf.extend_from_slice(&buf);
+                self.out
+                    .buf
+                    .extend_from_slice(if even { b"B*\n" } else { b"B\n" });
+            }
+        }
+        self.out.restore();
     }
 
     fn pop(&mut self) {

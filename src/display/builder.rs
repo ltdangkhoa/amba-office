@@ -197,6 +197,25 @@ impl DisplayListBuilder {
         self.push_item(Item::FillPath { path, rule, color })
     }
 
+    /// Draws a soft shadow of a filled path (see [`Item::Shadow`]).
+    pub fn shadow(
+        &mut self,
+        path: Path,
+        rule: FillRule,
+        offset: (f32, f32),
+        blur: f32,
+        color: Rgba,
+    ) -> &mut Self {
+        self.push_item(Item::Shadow {
+            path,
+            rule,
+            dx: offset.0,
+            dy: offset.1,
+            blur: blur.max(0.0),
+            color,
+        })
+    }
+
     /// Strokes a path.
     pub fn stroke_path(&mut self, path: Path, stroke: Stroke, color: Rgba) -> &mut Self {
         self.push_item(Item::StrokePath {

@@ -598,6 +598,7 @@ impl Workbook {
                 scope.object(&name, Obj::Comments);
                 Ok(format!("{name}: note on {cell}"))
             }
+            Op::ReplyComment(_) | Op::ResolveComment(_) => self.apply_thread_op(op, scope),
             Op::DeleteComment { sheet, cell } => {
                 let name = self.sheet(sheet)?.name;
                 let part = self.sheet_part(&name)?;

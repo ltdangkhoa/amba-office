@@ -106,6 +106,7 @@ pub(crate) fn group(
         Kind::Bar { gap, overlap, .. } => bars(b, geo, va, g, base, gap, overlap, jobs),
         Kind::Line => lines(b, geo, va, g, blanks, jobs),
         Kind::Area => areas(b, geo, va, g, base, jobs),
+        Kind::Stock { .. } => super::stock::draw(b, geo, va, g, blanks, jobs),
         _ => {}
     }
 }
@@ -249,7 +250,7 @@ pub(crate) fn polyline(pts: &[(f32, f32)], smooth: bool) -> Path {
     p
 }
 
-fn lines(
+pub(crate) fn lines(
     b: &mut DisplayListBuilder,
     geo: &Geo,
     va: &ValAxis<'_>,

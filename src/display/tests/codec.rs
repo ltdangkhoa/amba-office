@@ -2,7 +2,7 @@
 //! malformed input without panics.
 
 use super::*;
-use crate::display::codec::{op, HEADER_LEN, MAGIC, MAX_COUNT, MAX_RUN, VERSION, VERSION_1};
+use crate::display::codec::{op, HEADER_LEN, MAGIC, MAX_COUNT, MAX_RUN, VERSION_1, VERSION_2};
 use crate::location::Location;
 
 fn random_path(r: &mut Rng) -> Path {
@@ -342,9 +342,9 @@ fn rejects_foreign_newer_or_truncated_bytes() {
     let bytes = encode(&golden_list());
     assert_eq!(decode(b"nope"), Err(DisplayError::BadMagic));
     assert_eq!(decode(b""), Err(DisplayError::BadMagic));
-    let mut v3 = bytes.clone();
-    v3[4] = 3;
-    assert_eq!(decode(&v3), Err(DisplayError::UnsupportedVersion(3)));
+    let mut v4 = bytes.clone();
+    v4[4] = 4;
+    assert_eq!(decode(&v4), Err(DisplayError::UnsupportedVersion(4)));
     // Version 2 expects the regions section after the items.
     let mut v2 = bytes.clone();
     v2[4] = 2;
@@ -561,7 +561,7 @@ fn regions_encode_as_version_2_and_round_trip() {
         bytes,
         "display list v2 bytes changed; see the test docs"
     );
-    assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), VERSION);
+    assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), VERSION_2);
     let v1 = encode(&golden_list());
     assert_eq!(u16::from_le_bytes([v1[4], v1[5]]), VERSION_1);
     assert_eq!(decode(&bytes).unwrap(), list);

@@ -90,6 +90,7 @@ pub enum Blanks {
 
 /// A plot type.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub enum Kind {
     /// Columns (`horizontal == false`) or horizontal bars.
     Bar {
@@ -129,6 +130,46 @@ pub enum Kind {
         /// Filled polygons (`c:radarStyle val="filled"`) instead of lines.
         filled: bool,
     },
+    /// A surface chart (`c:surfaceChart`, and `c:surface3DChart` seen from the top): each
+    /// series is a row of a grid of values over the categories, drawn as a contour map whose
+    /// bands follow the value axis' major unit, filled in [`PlotGroup::bands`] colours or, for
+    /// a wireframe, as contour lines in them.
+    Surface {
+        /// Contour lines only (`c:wireframe val="1"`).
+        wireframe: bool,
+    },
+    /// A stock chart (`c:stockChart`): high-low-close or open-high-low-close series on
+    /// categories (usually dates). The first series is the open (with four series) and the
+    /// last the close; a volume chart is a column group combined with it.
+    Stock {
+        /// A line from each category's lowest to its highest value (`c:hiLowLines`).
+        hi_low: Option<StockLine>,
+        /// Boxes from the open (first series) to the close (last series), in the up colour
+        /// when the close is higher (`c:upDownBars`).
+        up_down: Option<UpDownBars>,
+    },
+}
+
+/// A stock chart's high-low line.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct StockLine {
+    /// Width in points.
+    pub width: f32,
+    /// Colour.
+    pub color: Rgba,
+}
+
+/// A stock chart's up and down bars (`c:upDownBars`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct UpDownBars {
+    /// Gap between bars, percent of a bar's width (`c:gapWidth`).
+    pub gap: f32,
+    /// Fill of a bar whose close is above its open (`c:upBars`); `None` for `a:noFill`.
+    pub up: Option<Rgba>,
+    /// Fill of a bar whose close is below its open (`c:downBars`); `None` for `a:noFill`.
+    pub down: Option<Rgba>,
+    /// Outline of both kinds of bar.
+    pub outline: Option<StockLine>,
 }
 
 impl Kind {
@@ -162,6 +203,10 @@ pub struct PlotGroup {
     /// Ids of its category and value axes (`c:axId`); `None` for pies. Signed: writers
     /// such as python-pptx store negative ids (`-2068027336`).
     pub axes: Option<(i64, i64)>,
+    /// Surface charts: the colour of each band from the lowest up (`c:bandFmts`, else
+    /// Office's automatic colours), repeated when there are more bands; empty for other
+    /// types.
+    pub bands: Vec<Rgba>,
 }
 
 /// One data series.
@@ -375,6 +420,25 @@ pub struct Axis {
     pub between: Option<bool>,
     /// Axis title.
     pub title: Option<Title>,
+    /// Major tick marks (`c:majorTickMark`; `cross` when the element is missing).
+    pub major_ticks: TickMark,
+    /// Minor tick marks (`c:minorTickMark`; `cross` when the element is missing), five per
+    /// major interval on value axes.
+    pub minor_ticks: TickMark,
+}
+
+/// Where tick marks sit across an axis line (`c:majorTickMark`, `c:minorTickMark`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum TickMark {
+    /// Outside the plot area.
+    Out,
+    /// Inside the plot area.
+    In,
+    /// Across the axis line, both sides (the OOXML default).
+    #[default]
+    Cross,
+    /// No tick marks.
+    None,
 }
 
 /// Legend position.

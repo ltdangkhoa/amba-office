@@ -174,8 +174,24 @@ impl Workbook {
             .map(|r| r.target))
     }
 
-    /// Writes or replaces the note on cell (`row`, `col`).
+    /// Writes or replaces the note on cell (`row`, `col`); on a cell with a thread it replaces
+    /// the thread's first comment and keeps the replies.
     pub fn set_comment(
+        &mut self,
+        part: &str,
+        row: u32,
+        col: u32,
+        text: &str,
+        author: &str,
+    ) -> EResult<()> {
+        if self.has_thread(part, row, col)? && !text.trim().is_empty() {
+            return self.set_thread_top(part, row, col, text, author);
+        }
+        self.put_legacy_note(part, row, col, text, author)
+    }
+
+    /// Writes or replaces the legacy note on cell (`row`, `col`).
+    pub(crate) fn put_legacy_note(
         &mut self,
         part: &str,
         row: u32,
@@ -300,22 +316,23 @@ impl Workbook {
         Ok(())
     }
 
-    /// Removes the note on (`row`, `col`); false when the cell had none.
+    /// Removes the note on (`row`, `col`) with its thread; false when the cell had none.
     pub fn delete_comment(&mut self, part: &str, row: u32, col: u32) -> EResult<bool> {
+        let thread = self.delete_thread(part, row, col)?;
         let Some(cpart) = self.comments_part(part)? else {
-            return Ok(false);
+            return Ok(thread);
         };
         let (removed, left) = {
             let d = self.doc(&cpart)?;
             let Some(list) = d.root.child_mut("commentList") else {
-                return Ok(false);
+                return Ok(thread);
             };
             let before = list.children.len();
             list.children.retain(|n| !matches!(n, Node::El(e) if e.local() == "comment" && e.get("ref").and_then(cell_of) == Some((row, col))));
             (list.children.len() != before, list.els().count())
         };
         if !removed {
-            return Ok(false);
+            return Ok(thread);
         }
         self.touch(&cpart);
         let vml = self.legacy_vml(part)?;
@@ -486,8 +503,31 @@ impl Workbook {
         }
     }
 
-    /// The notes and hyperlinks of worksheet `part`.
+    /// The notes and hyperlinks of worksheet `part`. A note that stands for a thread reads as
+    /// the thread's first comment (its replies: [`Workbook::read_threads`]).
     pub fn read_notes(&mut self, part: &str) -> EResult<SheetNotes> {
+        let mut notes = self.read_legacy_notes(part)?;
+        if notes
+            .comments
+            .iter()
+            .any(|c| c.author.starts_with(super::threads::THREAD_AUTHOR_PREFIX))
+        {
+            let threads = self.read_threads(part)?;
+            for c in notes.comments.iter_mut() {
+                if let Some(first) = threads
+                    .iter()
+                    .find(|t| (t.row, t.col) == (c.row, c.col))
+                    .and_then(|t| t.entries.first())
+                {
+                    c.author = first.author.clone();
+                    c.text = first.text.clone();
+                }
+            }
+        }
+        Ok(notes)
+    }
+
+    fn read_legacy_notes(&mut self, part: &str) -> EResult<SheetNotes> {
         let mut notes = SheetNotes {
             links: self.read_links(part)?,
             ..Default::default()

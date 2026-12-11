@@ -84,6 +84,32 @@ fn set_cell(tc: &mut El, text: &str) {
     set_paragraphs(tx, &paras);
 }
 
+/// Empties a cell's text, keeping its first paragraph and the first run's properties (text
+/// written into the cell later takes them).
+pub(crate) fn blank_cell(tc: &mut El) {
+    let Some(tx) = tc.child_mut("txBody") else {
+        return;
+    };
+    let mut first_p = true;
+    tx.children.retain(|n| match n {
+        Node::El(e) if e.local() == "p" => std::mem::replace(&mut first_p, false),
+        _ => true,
+    });
+    let Some(p) = tx.child_mut("p") else {
+        tx.children.push(Node::El(El::new("a:p")));
+        return;
+    };
+    let mut first_r = true;
+    p.children.retain(|n| match n {
+        Node::El(e) if e.local() == "r" => std::mem::replace(&mut first_r, false),
+        Node::El(e) => matches!(e.local(), "pPr" | "endParaRPr"),
+        _ => false,
+    });
+    if let Some(t) = p.child_mut("r").and_then(|r| r.child_mut("t")) {
+        t.set_text("");
+    }
+}
+
 fn template_row(tbl: &El, copy_row: Option<usize>) -> EResult<El> {
     let rows = row_idx(tbl);
     let i = match copy_row {
@@ -159,55 +185,42 @@ pub fn fill(
     Ok(added)
 }
 
-/// Inserts copies of a row after (0-based) row `after` (`None` = at the end).
+/// Inserts copies of a row after (0-based) row `after` (`None` = at the end), keeping merged
+/// cells consistent ([`super::table_grid::insert_rows_at`]).
 pub fn insert_rows(
     tbl: &mut El,
     after: Option<usize>,
     rows: &[Vec<Value>],
     copy_row: Option<usize>,
 ) -> EResult<()> {
-    let idx = row_idx(tbl);
+    let n = row_idx(tbl).len();
     let at = match after {
-        Some(a) if a < idx.len() => idx[a] + 1,
+        Some(a) if a < n => a + 1,
         Some(a) => {
             return Err(format!(
-                "row {} does not exist (the table has {} rows)",
-                a + 1,
-                idx.len()
+                "row {} does not exist (the table has {n} rows)",
+                a + 1
             ))
         }
-        None => idx.last().map(|i| i + 1).unwrap_or(tbl.children.len()),
+        None => n,
     };
-    let copy_row = copy_row.or(after);
-    for (k, values) in rows.iter().enumerate() {
+    for values in rows {
         check_width(tbl, 0, values)?;
-        let mut tr = template_row(tbl, copy_row)?;
-        let mut all = values.clone();
-        all.resize(grid_cols(tbl), Value::Null);
-        fill_row(&mut tr, 0, &all);
-        tbl.children.insert(at + k, Node::El(tr));
+    }
+    super::table_grid::insert_rows_at(tbl, at, rows.len(), copy_row.or(after))?;
+    let idx = row_idx(tbl);
+    for (k, values) in rows.iter().enumerate() {
+        if let Node::El(tr) = &mut tbl.children[idx[at + k]] {
+            fill_row(tr, 0, values);
+        }
     }
     Ok(())
 }
 
-/// Deletes `count` rows from 0-based row `from`; refuses to delete every row.
+/// Deletes `count` rows from 0-based row `from`; refuses to delete every row. Merged cells
+/// stay consistent ([`super::table_grid::delete_rows`]).
 pub fn delete_rows(tbl: &mut El, from: usize, count: usize) -> EResult<()> {
-    let idx = row_idx(tbl);
-    if from >= idx.len() || from + count > idx.len() {
-        return Err(format!(
-            "rows {}–{} do not exist (the table has {} rows)",
-            from + 1,
-            from + count,
-            idx.len()
-        ));
-    }
-    if count >= idx.len() {
-        return Err("a table needs at least one row; delete the table shape instead".into());
-    }
-    for &i in idx[from..from + count].iter().rev() {
-        tbl.children.remove(i);
-    }
-    Ok(())
+    super::table_grid::delete_rows(tbl, from, count)
 }
 
 /// Sets the frame height to the sum of the row heights (PowerPoint lays rows out from it).

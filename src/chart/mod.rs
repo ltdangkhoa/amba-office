@@ -30,6 +30,14 @@
 //! * **Radar:** one spoke per category from 12 o'clock clockwise, the value axis as
 //!   concentric polygons labelled along the first spoke, series as lines (markers with
 //!   `c:radarStyle val="marker"`) or filled polygons (`filled`), category labels outside.
+//! * **Stock:** high-low lines from each category's lowest to its highest value, up and down
+//!   bars from the first series (open) to the last (close), then the series' lines and markers;
+//!   a volume column group can share the plot on its own axis.
+//! * **Surface:** a top-down contour map (3D surfaces too): series are grid rows over the
+//!   categories, bands follow the value axis' major unit in `c:bandFmts` or automatic colours,
+//!   contour lines only for `c:wireframe`; the legend lists the band ranges.
+//! * **Pies with axes:** a pie or doughnut combined with bars, lines or areas is drawn over
+//!   the plot area, ignoring the axes.
 //! * **Colours:** each series' `c:spPr` (solid fills, a gradient's first stop, outlines with
 //!   dashes) and `c:dPt` points; otherwise Office's automatic colours from the caller's
 //!   theme: the six accents, then darker and lighter variations of them (`lumMod`/`lumOff`)
@@ -39,8 +47,8 @@
 //!   Excel's rules ([`nice_scale`]) unless `c:min`, `c:max` and `c:majorUnit` are set;
 //!   reversed orientation; deleted axes; where axes cross (`c:crosses`, `c:crossesAt`);
 //!   tick label position; number formats (the axis' own or the source's, through
-//!   [`crate::numfmt`]); major gridlines; axis titles. Category labels that do not fit turn
-//!   45° and skip by an interval.
+//!   [`crate::numfmt`]); major gridlines; major and minor tick marks; axis titles. Category
+//!   labels that do not fit turn 45° and skip by an interval.
 //! * **Title, legend, labels:** the chart title (rich text, a cached cell, or the series name
 //!   when the chart shows an automatic title), overlay; the legend at the right, left, top,
 //!   bottom or top right, overlay, deleted entries; data labels with value, percentage,
@@ -50,10 +58,10 @@
 //!
 //! # Not drawn
 //!
-//! Stock, surface and pie-of-pie charts, the newer chartex types (waterfall, treemap, …),
-//! scatter, bubble or radar groups combined with other types or on a secondary axis return
+//! Pie-of-pie charts, the newer chartex types (waterfall, treemap, …), and scatter, bubble,
+//! radar or surface groups combined with other types or on a secondary axis return
 //! [`ChartError::Unsupported`], so a caller keeps its placeholder or the file's stored
-//! picture. Trendlines, error bars, log scales, minor gridlines and tick marks, date axis
+//! picture. Trendlines, error bars, log scales, minor gridlines, date axis
 //! base units, 3D bubbles, axis padding for bubbles that overhang the plot, picture and
 //! pattern fills, shadows and 3D effects are not drawn.
 
@@ -69,7 +77,10 @@ mod pie;
 mod plot;
 mod radar;
 mod scale;
+mod stock;
 mod style;
+mod surface;
+mod ticks;
 mod xy;
 
 #[cfg(test)]

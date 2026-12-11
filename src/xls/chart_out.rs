@@ -2,7 +2,7 @@
 //! (X2P-F4c). Series keep their sheet references (`c:f`), so the grid reads the workbook's
 //! cells; the `.xls` cache is written next to them. Automatic colours follow Excel 97–2003:
 //! the chart fill and line colours of the workbook palette (indexes 24–31 and 32–39), a
-//! silver plot area. A chart with no type drawn here keeps an empty `c:surfaceChart`, which
+//! silver plot area. A chart with no type drawn here keeps an empty `c:ofPieChart`, which
 //! the renderer shows as a framed stand-in with the chart title.
 
 use std::fmt::Write as _;
@@ -293,7 +293,7 @@ fn group(g: &Group, ser: &[&Series], n0: usize, palette: &[u32]) -> String {
             "<c:radarChart><c:radarStyle val=\"{}\"/>{vary}{body}{axes}</c:radarChart>",
             if *filled { "filled" } else { "marker" }
         ),
-        Kind::Other => "<c:surfaceChart/>".into(),
+        Kind::Other => "<c:ofPieChart/>".into(),
     }
 }
 
@@ -443,7 +443,7 @@ pub fn chart_xml(c: &BiffChart, palette: &[u32]) -> String {
     let mut plot = String::new();
     let mut n = 0;
     if drawn.iter().any(|(g, _)| g.kind == Kind::Other) || drawn.is_empty() {
-        plot.push_str("<c:surfaceChart/>");
+        plot.push_str("<c:ofPieChart/>");
     } else {
         for (g, ser) in &drawn {
             plot.push_str(&group(g, ser, n, palette));

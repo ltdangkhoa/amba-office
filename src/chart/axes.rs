@@ -7,6 +7,7 @@ use super::label::{label, Label};
 use super::model::*;
 use super::plot;
 use super::scale::{nice_scale, Scale};
+use super::ticks;
 use super::DrawOptions;
 use crate::display::{DisplayListBuilder, Path, Rect};
 use crate::text::FontLibrary;
@@ -509,6 +510,21 @@ pub(crate) fn draw(
             };
             b.stroke_path(path, stroke(l), l.color);
         }
+        // Major tick marks between categories (or on them, `midCat`).
+        let pts: Vec<(f32, f32)> = (0..=n)
+            .filter_map(|i| match geo.between {
+                true => Some(geo.cat_pos(i as f32 - 0.5)),
+                false => (i < n).then(|| geo.cat_pos(i as f32)),
+            })
+            .map(|c| geo.point(c, cat_cross))
+            .collect();
+        let out = match (horizontal, cat.side) {
+            (false, Side::Top) => (0.0, -1.0),
+            (false, _) => (0.0, 1.0),
+            (true, Side::Right) => (1.0, 0.0),
+            (true, _) => (-1.0, 0.0),
+        };
+        ticks::draw(b, cat, cat.major_ticks, ticks::TICK, &pts, out);
     }
     for va in &vals {
         if va.axis.deleted {
@@ -533,6 +549,14 @@ pub(crate) fn draw(
             Path::new().move_to(p, inner.y).line_to(p, inner.bottom())
         };
         b.stroke_path(path, stroke(l), l.color);
+        let away = if at_far { -1.0 } else { 1.0 };
+        let at = |v: f64| geo.point(p, geo.val_pos(va, v));
+        let out = if horizontal {
+            (0.0, away)
+        } else {
+            (-away, 0.0)
+        };
+        ticks::value_axis(b, va.axis, &va.scale, at, out);
     }
 
     // Value tick labels and titles.

@@ -19,7 +19,7 @@ fn presets_draw_their_outline_and_unknown_ones_fall_back_to_the_box() {
         ("triangle", 4),
         ("rightArrow", 5),
         ("chevron", 6),
-        ("star5", 7),
+        ("actionButtonHome", 7),
     ]
     .iter()
     .map(|(p, id)| {
@@ -66,7 +66,7 @@ fn presets_draw_their_outline_and_unknown_ones_fall_back_to_the_box() {
             .count()
             == 4
     );
-    assert_eq!(deck.fallbacks.get("star5"), Some(&1));
+    assert_eq!(deck.fallbacks.get("actionButtonHome"), Some(&1));
     // Every shape is a hit region with its id.
     assert_eq!(
         l.hit(10.0 + 100.0 * 3.0 + 40.0, 30.0),

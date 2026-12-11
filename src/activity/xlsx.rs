@@ -453,6 +453,8 @@ fn intent_one(run: &mut Run, op: &Op) {
         Op::SetFreeze { .. } => {}
         Op::SetComment { .. }
         | Op::DeleteComment { .. }
+        | Op::ReplyComment(_)
+        | Op::ResolveComment(_)
         | Op::SetHyperlink { .. }
         | Op::DeleteHyperlink { .. }
         | Op::MoveReferences { .. } => {}

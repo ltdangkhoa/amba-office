@@ -63,6 +63,7 @@ const CATALOG: &[Field] = &[
     Field::opt("start", S, ""),
     Field::opt("rows", ROWS, ""),
     Field::opt("cells", Ty::Map(&Ty::Scalar), ""),
+    Field::opt("note", S, ""),
     Field::opt("style", Ty::Obj(STYLE_FIELDS), ""),
     Field::opt("cols", Ty::NumMap, ""),
     Field::opt("before", Ty::Int, ""),
@@ -128,8 +129,8 @@ pub static WORKBOOK_V2_OPS: OpTable = OpTable {
         OpSpec {
             name: "set_cells",
             aliases: &["set_cell", "write_cells"],
-            shape: "{sheet, cells:{ref: value | '=formula'}}",
-            fields: &[req("sheet"), req("cells")],
+            shape: "{sheet, cells:{ref: value | '=formula' | null}, note?} (note: text on every cell given, a reply where one is; '' deletes)",
+            fields: &[req("sheet"), req("cells"), opt("note")],
             examples: &[r#"{"op":"set_cells","sheet":"Data","cells":{"B5":1200,"B6":"=SUM(B2:B5)"}}"#],
             fixup: Some(fix_set_cells),
             check: Some(check_set_cells),
@@ -422,6 +423,9 @@ fn fix_set_cells(m: &mut Map<String, Value>) {
 }
 
 fn check_set_cells(m: &Map<String, Value>) -> Option<&'static str> {
+    if m.get("note").is_some_and(|n| !n.is_string()) {
+        return Some("set_cells note is the text of the note on every cell given ('' deletes it)");
+    }
     match m.get("cells") {
         Some(Value::Object(c)) if c.is_empty() => Some("set_cells needs at least one cell"),
         Some(Value::Object(c)) if c.values().any(|v| v.is_object() || v.is_array()) => {
@@ -503,6 +507,7 @@ fn to_engine(o: &Map<String, Value>) -> Value {
             }
         }
         "set_cells" => {
+            m.remove("note");
             if let Some(Value::Object(cells)) = m.remove("cells") {
                 let list: Vec<Value> = cells
                     .into_iter()
@@ -544,6 +549,24 @@ fn to_engine(o: &Map<String, Value>) -> Value {
         _ => {}
     }
     Value::Object(m)
+}
+
+/// The engine ops of `set_cells.note` on every cell of `cells` (with a note a null value
+/// writes nothing, so `{cells: {B2: null}, note}` only notes B2): the text as a reply (a new thread on a cell
+/// without a note), or a delete when the text is empty.
+fn note_ops(o: &Map<String, Value>) -> Vec<Value> {
+    let sheet = o.get("sheet").cloned().unwrap_or(Value::Null);
+    let text = o.get("note").and_then(Value::as_str).unwrap_or_default();
+    let Some(Value::Object(cells)) = o.get("cells") else {
+        return vec![];
+    };
+    cells
+        .keys()
+        .map(|cell| match text.trim() {
+            "" => json!({"op": "delete_comment", "sheet": sheet, "cell": cell}),
+            _ => json!({"op": "reply_comment", "sheet": sheet, "cell": cell, "text": text}),
+        })
+        .collect()
 }
 
 /// Rows of a `write_query` op (header first).
@@ -622,6 +645,35 @@ pub fn parse(ops: &Value, expand: &mut Expand<'_>) -> Parsed {
                         continue;
                     }
                 }
+            } else if name == "set_cells" && map.contains_key("note") {
+                let mut engines = note_ops(map);
+                // With a note, a null value writes nothing (it does not clear the cell).
+                let mut values = map.clone();
+                if let Some(Value::Object(c)) = values.get_mut("cells") {
+                    c.retain(|_, v| !v.is_null());
+                }
+                if values
+                    .get("cells")
+                    .and_then(Value::as_object)
+                    .is_some_and(|c| !c.is_empty())
+                {
+                    engines.insert(0, to_engine(&values));
+                }
+                let mut failed = false;
+                for e in engines {
+                    match serde_json::from_value::<Op>(e) {
+                        Ok(op) => {
+                            out.push(op);
+                            normalized.push(n.clone());
+                        }
+                        Err(e) if !failed => {
+                            failed = true;
+                            issue(e.to_string(), false);
+                        }
+                        Err(_) => {}
+                    }
+                }
+                continue;
             } else {
                 to_engine(map)
             }

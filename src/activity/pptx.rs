@@ -202,6 +202,18 @@ fn intent_one(run: &mut Run, op: &Op) -> Target {
                 .arg("n", *count);
             on(tg, *slide, Some(shape))
         }
+        Op::AddTableColumns {
+            slide,
+            shape,
+            table,
+            ..
+        }
+        | Op::DeleteTableColumns {
+            slide,
+            shape,
+            table,
+            ..
+        } => on(opt(t(K::EditTable), "table", *table), *slide, Some(shape)),
         Op::AddTable { slide, rows, .. } => on(
             t(K::Table).arg("action", "add").arg("rows", rows.len()),
             *slide,

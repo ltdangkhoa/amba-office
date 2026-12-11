@@ -1,11 +1,14 @@
 //! Chart tests on synthetic chart parts built here.
 
+mod defaults;
 mod draw;
 mod parse;
 mod python_pptx;
 mod radar;
 mod samples;
 mod scale;
+mod stock;
+mod surface;
 mod xy;
 
 use super::{parse_xml, Chart, ChartError, OfficeTheme};

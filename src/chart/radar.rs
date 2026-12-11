@@ -7,6 +7,7 @@ use super::label::label;
 use super::model::*;
 use super::plot::{self, LabelJob};
 use super::scale::nice_scale;
+use super::ticks;
 use super::DrawOptions;
 use crate::display::{DisplayListBuilder, FillRule, LineCap, LineJoin, Path, Rect};
 use crate::text::FontLibrary;
@@ -207,6 +208,10 @@ pub(crate) fn draw(
             stroke(l),
             l.color,
         );
+        // Tick marks across the first spoke, "out" towards its labels (the left).
+        let t = wheel.angle(0).to_radians();
+        let out = (-t.cos(), -t.sin());
+        ticks::value_axis(b, va, &vax.scale, |v| wheel.point(0, frac(v)), out);
     }
 
     // Series.

@@ -24,6 +24,7 @@ pub const EDITABLE: &[&str] = &[
     "areaChart",
     "area3DChart",
     "radarChart",
+    "stockChart",
 ];
 
 /// One series as read from the chart part's caches.
@@ -443,7 +444,7 @@ pub fn set_data(
 ) -> EResult<CellPlan> {
     let data = read(root);
     if let Some(t) = data.types.iter().find(|t| !EDITABLE.contains(&t.as_str())) {
-        return Err(format!("{t} charts are not supported by set_chart_data (bar, column, line, pie, doughnut, area, radar are); use office_script"));
+        return Err(format!("{t} charts are not supported by set_chart_data (bar, column, line, pie, doughnut, area, radar, stock are); use office_script"));
     }
     if data.series.is_empty() {
         return Err("the chart has no series to copy the formatting from".into());
@@ -460,6 +461,13 @@ pub fn set_data(
     } else {
         series.len().max(data.series.len())
     };
+    // A stock chart's series are its open/high/low/close: their number is fixed.
+    if data.types.iter().any(|t| t == "stockChart") && n_final != data.series.len() {
+        return Err(format!(
+            "a stock chart keeps its {} series (open, high, low, close)",
+            data.series.len()
+        ));
+    }
     let mut resolved: Vec<(Option<String>, Vec<Option<f64>>)> = vec![];
     for i in 0..n_final {
         let spec = series.get(i);

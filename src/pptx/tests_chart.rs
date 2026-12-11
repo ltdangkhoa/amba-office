@@ -193,6 +193,45 @@ fn table_cells_and_rows_keep_cell_formatting() {
 }
 
 #[test]
+fn table_rows_above_and_columns_in_and_out_pass_the_gate() {
+    let input = fixture("deck_filled.pptx");
+    let before = inspect(&input)["slides"][2]["shapes"][1]["table"].clone();
+    let cols = before["cols"].as_u64().unwrap() as usize;
+    let e = run(
+        &input,
+        json!([
+            { "op": "add_table_rows", "slide": 3, "rows": [["Top"]], "after": 0 },
+            { "op": "add_table_columns", "slide": 3, "after": 1 },
+            { "op": "add_table_columns", "slide": 3, "after": 0, "count": 2 }
+        ]),
+    );
+    let t = &inspect(&e.bytes)["slides"][2]["shapes"][1]["table"];
+    assert_eq!(t["rows"], before["rows"].as_u64().unwrap() + 1);
+    assert_eq!(t["cols"], cols as u64 + 3);
+    assert_eq!(t["cells"][0][2], "Top");
+    assert_eq!(t["cells"][1][2], before["cells"][0][0]);
+    assert_eq!(t["cells"][1][3], "");
+    let e2 = run(
+        &e.bytes,
+        json!([
+            { "op": "delete_table_columns", "slide": 3, "from": 1, "count": 2 },
+            { "op": "delete_table_columns", "slide": 3, "from": 2 },
+            { "op": "delete_table_rows", "slide": 3, "from": 1 }
+        ]),
+    );
+    assert_eq!(
+        inspect(&e2.bytes)["slides"][2]["shapes"][1]["table"],
+        before
+    );
+    assert!(try_run_with(
+        &input,
+        json!([{ "op": "delete_table_columns", "slide": 3, "from": 1, "count": cols }]),
+        &[]
+    )
+    .is_err());
+}
+
+#[test]
 fn data_labels_on_bar_and_pie() {
     let input = host_corpus!("templates/pptx/python-pptx-cht-datalabels.pptx");
     let e = run(

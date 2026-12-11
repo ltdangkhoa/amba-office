@@ -13,6 +13,7 @@ mod pdf_cjk;
 mod pdf_nav;
 mod pdf_state;
 mod raster;
+mod shadow;
 
 pub(super) fn lib() -> FontLibrary {
     FontLibrary::bundled()

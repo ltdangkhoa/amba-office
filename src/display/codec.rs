@@ -1,7 +1,7 @@
-//! Binary display lists: format `AMBD`, versions 1 and 2, for sending a list to a canvas painter
+//! Binary display lists: format `AMBD`, versions 1 to 3, for sending a list to a canvas painter
 //! over IPC. [`encode`] writes one; [`decode`] reads it back.
 //!
-//! # Format, version 1 (and what version 2 adds)
+//! # Format, version 1 (and what versions 2 and 3 add)
 //!
 //! All integers and floats are **little-endian**; floats are IEEE 754 `f32`. There is no
 //! padding or alignment, so a reader walks the bytes with a cursor (a JavaScript `DataView`
@@ -15,7 +15,7 @@
 //! | Offset | Type | Field |
 //! |---|---|---|
 //! | 0 | `[u8; 4]` | magic `AMBD` |
-//! | 4 | `u16` | version (`1`, or `2` with hit regions) |
+//! | 4 | `u16` | version (`1`; `2` with hit regions; `3` with shadows) |
 //! | 6 | `u16` | flags (reserved, `0`) |
 //! | 8 | `f32` | page width, points |
 //! | 12 | `f32` | page height, points |
@@ -53,6 +53,7 @@
 //!    | 9 | push transform | 6 × `f32`: a, b, c, d, e, f as canvas `transform(a, b, c, d, e, f)` |
 //!    | 10 | push opacity group | `f32` opacity in 0..=1 |
 //!    | 11 | pop | nothing |
+//!    | 12 | shadow (version 3) | `color`, `u8` fill rule, `f32` dx, `f32` dy, `f32` blur, `path` |
 //!
 //!    - `rect` is 4 × `f32`: x, y, width, height.
 //!    - `stroke` is `f32` width, `u8` cap (0 butt, 1 round, 2 square), `u8` join (0 miter,
@@ -84,6 +85,13 @@
 //!
 //!    Region strings go in the same string table. A painter may skip the section.
 //!
+//! ## Version 3: shadows
+//!
+//! Version 3 is version 2 plus opcode 12 ([`Item::Shadow`]); the regions section is always
+//! present (count 0 when there are none). [`encode`] writes version 3 only for a list holding
+//! a shadow, so lists without one keep their version 1 or 2 bytes. A version 1 or 2 stream
+//! with opcode 12 is rejected.
+//!
 //! A reader must reject a different magic or a higher version. [`decode`] also rejects
 //! truncated data, trailing bytes, unknown opcodes or enum values, indexes out of range,
 //! non-finite numbers, unbalanced pushes and counts above the caps below, without
@@ -106,8 +114,11 @@ use crate::text::{FaceId, ResolvedFont};
 /// The magic bytes at offset 0.
 pub const MAGIC: [u8; 4] = *b"AMBD";
 /// The newest format version: [`decode`] reads versions 1 to `VERSION`, and [`encode`]
-/// writes the oldest one that holds the list (1 without hit regions, 2 with them).
-pub const VERSION: u16 = 2;
+/// writes the oldest one that holds the list (1 without hit regions, 2 with them, 3 with
+/// shadows).
+pub const VERSION: u16 = 3;
+/// The version written for lists with hit regions and no shadows.
+pub const VERSION_2: u16 = 2;
 /// The version written for lists without hit regions.
 pub const VERSION_1: u16 = 1;
 /// Length of the fixed header.
@@ -141,6 +152,8 @@ pub mod op {
     pub const PUSH_OPACITY: u8 = 10;
     /// Pop.
     pub const POP: u8 = 11;
+    /// Shadow (version 3).
+    pub const SHADOW: u8 = 12;
 }
 
 const FONT_ITALIC: u8 = 1;
@@ -309,11 +322,15 @@ pub fn encode(list: &DisplayList) -> Vec<u8> {
             + regions.0.len(),
     ));
     out.0.extend_from_slice(&MAGIC);
-    out.u16(if list.regions.is_empty() {
+    let shadows = list.items.iter().any(|i| matches!(i, Item::Shadow { .. }));
+    let version = if shadows {
+        VERSION
+    } else if list.regions.is_empty() {
         VERSION_1
     } else {
-        VERSION
-    });
+        VERSION_2
+    };
+    out.u16(version);
     out.u16(0);
     out.f32(list.width);
     out.f32(list.height);
@@ -325,7 +342,7 @@ pub fn encode(list: &DisplayList) -> Vec<u8> {
     out.0.extend_from_slice(&images.0);
     out.len(list.items.len());
     out.0.extend_from_slice(&items.0);
-    if !list.regions.is_empty() {
+    if version >= VERSION_2 {
         out.len(list.regions.len());
         out.0.extend_from_slice(&regions.0);
     }
@@ -413,6 +430,22 @@ fn encode_item(o: &mut Out, strings: &mut Strings, item: &Item) {
             o.f32(*a);
         }
         Item::Pop => o.u8(op::POP),
+        Item::Shadow {
+            path,
+            rule,
+            dx,
+            dy,
+            blur,
+            color,
+        } => {
+            o.u8(op::SHADOW);
+            o.u32(color.0);
+            o.u8(*rule as u8);
+            o.f32(*dx);
+            o.f32(*dy);
+            o.f32(*blur);
+            o.path(path);
+        }
     }
 }
 
@@ -675,6 +708,19 @@ pub fn decode(bytes: &[u8]) -> Result<DisplayList, DisplayError> {
             }),
             op::PUSH_OPACITY => Item::PushOpacity(r.f32()?),
             op::POP => Item::Pop,
+            op::SHADOW if version >= VERSION => {
+                let color = Rgba(r.u32()?);
+                let rule = r.rule()?;
+                let (dx, dy, blur) = (r.f32()?, r.f32()?, r.f32()?);
+                Item::Shadow {
+                    path: r.path()?,
+                    rule,
+                    dx,
+                    dy,
+                    blur,
+                    color,
+                }
+            }
             v => return Err(r.err(format_args!("unknown opcode {v}"))),
         };
         items.push(item);

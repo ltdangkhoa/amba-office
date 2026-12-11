@@ -12,16 +12,19 @@ use std::rc::Rc;
 use crate::verifier::xml::El;
 
 use super::charts::{chart_root, choice_has_native_chart, native_chart};
+use super::effects::outer_shadow;
 use super::fill::{
     fill_el, paint_arrow, paint_fill, read_fill, src_rect, style_fill, Fill, LineSpec,
 };
 use super::geom::geometry;
 use super::package::Package;
+use super::smartart::choice_has_drawing;
 use super::stand_in::{chart_title, paint_stand_in, StandIn};
-use super::style::{num_attr, BodyProps, Levels};
+use super::style::{num_attr, Levels};
 use super::table::{paint_table, TableStyles};
-use super::text::{body_text, hlink_rid, LaidText, TextCtx};
+use super::text::{hlink_rid, LaidText, TextCtx};
 use super::theme::Colors;
+use super::xform::{aabb, spin};
 use super::{SlideShape, SlideText};
 use crate::display::{Affine, DisplayListBuilder, FillRule, ImageId, LinkTarget, Path, Rect};
 use crate::location::Location;
@@ -62,6 +65,11 @@ impl Map {
         Map { sx, sy, dx, dy }
     }
 
+    /// Points per EMU (the group's scale included).
+    pub(super) fn scale(&self) -> f32 {
+        (self.sx * self.sy).abs().sqrt()
+    }
+
     pub(super) fn rect(&self, x: f64, y: f64, w: f64, h: f64) -> Rect {
         Rect::new(
             self.dx + x as f32 * self.sx,
@@ -77,12 +85,12 @@ impl Map {
 pub(super) struct Xfrm {
     pub(super) off: (f64, f64),
     pub(super) ext: (f64, f64),
-    rot: f32,
-    flip_h: bool,
-    flip_v: bool,
+    pub(super) rot: f32,
+    pub(super) flip_h: bool,
+    pub(super) flip_v: bool,
 }
 
-fn read_xfrm(x: &El) -> Option<Xfrm> {
+pub(super) fn read_xfrm(x: &El) -> Option<Xfrm> {
     let off = x.child("off")?;
     let ext = x.child("ext")?;
     let n = |e: &El, k: &str| num_attr(e, k).unwrap_or(0.0);
@@ -161,15 +169,15 @@ pub(crate) struct Walker<'p, 'c> {
     paragraphs: u32,
     /// The current part (for relationship ids) and top-level shape id.
     pub(super) part: String,
-    top_id: String,
+    pub(super) top_id: String,
     /// The shape being drawn belongs to the slide itself, not its layout or master (its text,
     /// a group child's and a table cell's too, can be edited).
-    slide_layer: bool,
+    pub(super) slide_layer: bool,
 }
 
 /// Where the owner's text edit addresses a laid-out text body: the id of the shape (or table
 /// frame) holding it and the table cell.
-type EditAt = Option<(u32, Option<(u32, u32)>)>;
+pub(super) type EditAt = Option<(u32, Option<(u32, u32)>)>;
 
 /// What a picture shape draws.
 enum Shown {
@@ -211,13 +219,13 @@ impl<'p, 'c> Walker<'p, 'c> {
         }
     }
 
-    fn push_tf(&mut self, t: Affine) {
+    pub(super) fn push_tf(&mut self, t: Affine) {
         self.saved.push(self.ctm);
         self.ctm = self.ctm.then_after(t);
         self.b.push_transform(t);
     }
 
-    fn pop_tf(&mut self) {
+    pub(super) fn pop_tf(&mut self) {
         if let Some(t) = self.saved.pop() {
             self.ctm = t;
             self.b.pop();
@@ -259,9 +267,11 @@ impl<'p, 'c> Walker<'p, 'c> {
                 // (a chart frame then draws its stand-in).
                 "AlternateContent" => {
                     let before = self.b.items().len();
-                    // A chart drawn natively wins over its stored picture.
+                    // A chart drawn natively, or SmartArt with its stored drawing, wins over
+                    // the stored picture.
                     if let Some(choice) = e.child("Choice").filter(|c| {
                         choice_has_native_chart(self.pkg, &self.part, c, &self.colors, &self.locale)
+                            || choice_has_drawing(self.pkg, &self.part, c)
                     }) {
                         self.children(choice, layer, map, group_fill, depth, top)?;
                         continue;
@@ -440,6 +450,15 @@ impl<'p, 'c> Walker<'p, 'c> {
             Fill::Picture { rid, .. } => Self::image(self.pkg, &mut self.b, &part, rid),
             _ => None,
         };
+        if let Some(sh) = outer_shadow(&sp_prs, style, &colors).filter(|_| fill != Fill::None) {
+            let paths: Vec<&Path> = geom
+                .paths
+                .iter()
+                .filter(|g| g.fill)
+                .map(|g| &g.path)
+                .collect();
+            sh.paint(&mut self.b, &paths, r, self.ctm, map.scale());
+        }
         for gp in geom.paths.iter().filter(|g| g.fill) {
             paint_fill(&mut self.b, &gp.path, r, &fill, img);
         }
@@ -460,50 +479,8 @@ impl<'p, 'c> Walker<'p, 'c> {
 
         // Text, turned with the shape but not mirrored.
         if let Some(tx) = e.child("txBody") {
-            let ty = placeholder(e).map(|p| p.0);
-            let mut levels = self.src.defaults.clone();
-            if let Some(t) = &ty {
-                let i = match ph_class(t) {
-                    "title" => 0,
-                    "body" => 1,
-                    _ => 2,
-                };
-                levels.merge(&self.src.tx_styles[i]);
-            }
-            for inherited in [inh.1.as_deref(), inh.0.as_deref()].into_iter().flatten() {
-                levels.merge_el(inherited.child("txBody").and_then(|t| t.child("lstStyle")));
-            }
-            if let Some(c) = style
-                .and_then(|s| s.child("fontRef"))
-                .and_then(|f| f.els().next())
-            {
-                for l in levels.0.iter_mut() {
-                    l.def_run.color = Some(c.clone());
-                }
-            }
-            levels.merge_el(tx.child("lstStyle"));
-            let mut body = BodyProps::default();
-            for src in [inh.1.as_deref(), inh.0.as_deref(), Some(e)]
-                .into_iter()
-                .flatten()
-            {
-                if let Some(bp) = src.child("txBody").and_then(|t| t.child("bodyPr")) {
-                    body.merge(&BodyProps::read(bp));
-                }
-            }
-            let turn = x.rot + if x.flip_v { 180.0 } else { 0.0 };
-            self.push_tf(spin(r, turn, false, false));
-            let ctx = TextCtx {
-                fonts: self.fonts,
-                colors: &colors,
-                slide_number: self.index + 1,
-            };
-            let laid = ctx.paint(&mut self.b, tx, &levels, &body, r)?;
-            let at = shape_id(e)
-                .filter(|_| self.slide_layer && e.local() == "sp" && !self.top_id.is_empty())
-                .map(|id| (id, None));
-            self.collect(&laid, at);
-            self.pop_tf();
+            let text_box = geom.text.unwrap_or(r);
+            self.shape_text(e, tx, &inh, style, &x, map, text_box, &colors)?;
         }
         Ok(())
     }
@@ -538,14 +515,18 @@ impl<'p, 'c> Walker<'p, 'c> {
             .and_then(|a| num_attr(a, "amt"))
             .map(|a| (a / 100_000.0) as f32);
         self.push_tf(spin(r, x.rot, x.flip_h, x.flip_v));
-        if let Some(a) = alpha {
-            self.b.push_opacity(a);
-        }
         let clip = geom
             .paths
             .first()
             .map(|g| g.path.clone())
             .unwrap_or_else(|| Path::rect(r));
+        let sp_pr: Vec<&El> = e.child("spPr").into_iter().collect();
+        if let Some(sh) = outer_shadow(&sp_pr, e.child("style"), &self.colors) {
+            sh.paint(&mut self.b, &[&clip], r, self.ctm, map.scale());
+        }
+        if let Some(a) = alpha {
+            self.b.push_opacity(a);
+        }
         self.b.push_clip_path(clip, FillRule::NonZero);
         let crop = crop.or_else(|| bf.child("srcRect").and_then(src_rect));
         match shown {
@@ -640,10 +621,9 @@ impl<'p, 'c> Walker<'p, 'c> {
         res
     }
 
-    /// A graphic frame: a table, a chart drawn natively, or a stand-in for a chart that is
-    /// not, SmartArt or an embedded object (an embedded object's stored picture when it has
-    /// one). Its position may come from the
-    /// layout placeholder it fills.
+    /// A graphic frame: a table, a chart drawn natively, SmartArt from its stored drawing, or
+    /// a stand-in (an embedded object's stored picture when it has one). Its position may
+    /// come from the layout placeholder it fills.
     fn frame(&mut self, e: &El, layer: Layer, map: Map) -> Result<(), TextError> {
         let inh = self.inherited(e, layer);
         let Some(x) = self.xfrm_of(e, &inh) else {
@@ -674,6 +654,9 @@ impl<'p, 'c> Walker<'p, 'c> {
             return Ok(());
         }
         let kind = StandIn::of_uri(uri);
+        if kind == StandIn::SmartArt && self.smartart(data, &x, r)? {
+            return Ok(());
+        }
         if kind == StandIn::Chart {
             let part = self.part.clone();
             if let Some(chart) = native_chart(self.pkg, &part, data, &self.colors, &self.locale) {
@@ -740,7 +723,7 @@ impl<'p, 'c> Walker<'p, 'c> {
             .map(|r| r.target.clone())
     }
 
-    fn collect(&mut self, laid: &LaidText, at: EditAt) {
+    pub(super) fn collect(&mut self, laid: &LaidText, at: EditAt) {
         let t = match laid.transform {
             Some(inner) => self.ctm.then_after(inner),
             None => self.ctm,
@@ -774,61 +757,4 @@ impl<'p, 'c> Walker<'p, 'c> {
         }
         self.paragraphs += laid.paragraphs.len() as u32;
     }
-}
-
-/// Rotation and flips of a box about its centre.
-fn spin(r: Rect, rot: f32, flip_h: bool, flip_v: bool) -> Affine {
-    if rot == 0.0 && !flip_h && !flip_v {
-        return Affine::IDENTITY;
-    }
-    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    Affine::translate(cx, cy)
-        .then_after(Affine::rotate(rot))
-        .then_after(Affine::scale(
-            if flip_h { -1.0 } else { 1.0 },
-            if flip_v { -1.0 } else { 1.0 },
-        ))
-        .then_after(Affine::translate(-cx, -cy))
-}
-
-/// The axis-aligned box around `r` mapped by `t`.
-fn aabb(t: &Affine, r: Rect) -> Rect {
-    let pts = [
-        (r.x, r.y),
-        (r.right(), r.y),
-        (r.x, r.bottom()),
-        (r.right(), r.bottom()),
-    ]
-    .map(|(x, y)| t.apply(x, y));
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for (x, y) in pts {
-        x0 = x0.min(x);
-        y0 = y0.min(y);
-        x1 = x1.max(x);
-        y1 = y1.max(y);
-    }
-    Rect::new(x0, y0, x1 - x0, y1 - y0)
-}
-
-/// Notes text of a notes slide part's root: its body placeholder's paragraphs.
-pub(crate) fn notes_text(root: &El) -> String {
-    let Some(tree) = root.child("cSld").and_then(|c| c.child("spTree")) else {
-        return String::new();
-    };
-    tree.els()
-        .filter(|e| placeholder(e).is_some_and(|(t, _)| t == "body"))
-        .filter_map(|e| e.child("txBody"))
-        .map(|tx| body_text(tx).join("\n"))
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim()
-        .to_string()
-}
-
-/// The fill of a background (`p:bg`): `p:bgPr` or a theme reference `p:bgRef`.
-pub(crate) fn background_fill(bg: &El, colors: &Colors<'_>) -> Option<Fill> {
-    if let Some(pr) = bg.child("bgPr") {
-        return fill_el(pr).and_then(|f| read_fill(f, colors));
-    }
-    bg.child("bgRef").and_then(|r| style_fill(r, colors))
 }

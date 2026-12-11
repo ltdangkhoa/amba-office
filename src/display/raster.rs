@@ -215,6 +215,35 @@ impl<'a> Painter<'a> {
                 }
             }
             Item::Pop => self.pop(target),
+            Item::Shadow {
+                path,
+                rule,
+                dx,
+                dy,
+                blur,
+                color,
+            } => {
+                let dev = t.pre_translate(*dx, *dy);
+                let Some(p) = sk_path(path).and_then(|p| p.transform(dev)) else {
+                    return;
+                };
+                let scale = (t.sx * t.sy - t.kx * t.ky).abs().sqrt();
+                let shadow = super::shadow::shadow_pixmap(
+                    &p,
+                    sk_rule(*rule),
+                    blur * scale / 2.0,
+                    *color,
+                    self.alpha,
+                    self.size,
+                );
+                if let Some((pix, x, y)) = shadow {
+                    let paint = sk::PixmapPaint::default();
+                    let id = sk::Transform::identity();
+                    self.draw(target, |pm, m| {
+                        pm.draw_pixmap(x, y, pix.as_ref(), &paint, id, m)
+                    });
+                }
+            }
         }
     }
 

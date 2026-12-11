@@ -2,7 +2,7 @@
 
 use super::label::{label, Label};
 use super::model::*;
-use super::{axes, pie, radar, xy, DrawOptions};
+use super::{axes, pie, radar, surface, xy, DrawOptions};
 use crate::color::Rgba;
 use crate::display::{DisplayListBuilder, FillRule, Path, Rect, Stroke};
 use crate::text::FontLibrary;
@@ -62,6 +62,20 @@ pub(crate) fn draw(
             _ if chart.axes.is_empty() => pie::draw(b, fonts, chart, plot_box, opts),
             Some(k) if k.is_xy() => xy::draw(b, fonts, chart, plot_box, inner_given, opts),
             Some(Kind::Radar { .. }) => radar::draw(b, fonts, chart, plot_box, inner_given, opts),
+            Some(Kind::Surface { .. }) => {
+                surface::draw(b, fonts, chart, plot_box, inner_given, opts)
+            }
+            _ if chart.groups.iter().any(is_pie) => {
+                // Pies combined with axes: the other groups on their axes, then the pies over
+                // the plot area, ignoring the axes (as PowerPoint does).
+                let mut pies = chart.clone();
+                pies.axes.clear();
+                pies.groups.retain(is_pie);
+                let mut rest = chart.clone();
+                rest.groups.retain(|g| !is_pie(g));
+                axes::draw(b, fonts, &rest, plot_box, inner_given, opts);
+                pie::draw(b, fonts, &pies, plot_box, opts);
+            }
             _ => axes::draw(b, fonts, chart, plot_box, inner_given, opts),
         }
     }
@@ -102,8 +116,30 @@ struct LegendBox {
     clip: Rect,
 }
 
+fn is_pie(g: &PlotGroup) -> bool {
+    matches!(g.kind, Kind::Pie { .. })
+}
+
 fn entries(chart: &Chart) -> Vec<(String, Key)> {
     let mut out = Vec::new();
+    if let Some(Kind::Surface { wireframe }) = chart.groups.first().map(|g| g.kind) {
+        // One entry per band, its value range as the text.
+        for (text, color) in surface::legend(chart) {
+            let key = match wireframe {
+                true => Key::Line(
+                    Some(Line {
+                        width: 2.0,
+                        color,
+                        dash: Vec::new(),
+                    }),
+                    None,
+                ),
+                false => Key::Box(color, None),
+            };
+            out.push((text, key));
+        }
+        return out;
+    }
     if chart.axes.is_empty() {
         if let Some(s) = chart.groups.first().and_then(|g| g.series.first()) {
             for (i, c) in s.categories.iter().enumerate() {
@@ -115,7 +151,7 @@ fn entries(chart: &Chart) -> Vec<(String, Key)> {
     for g in &chart.groups {
         for s in &g.series {
             let key = match g.kind {
-                Kind::Line | Kind::Scatter | Kind::Radar { filled: false } => {
+                Kind::Line | Kind::Stock { .. } | Kind::Scatter | Kind::Radar { filled: false } => {
                     Key::Line(s.line.clone(), s.marker)
                 }
                 _ => Key::Box(s.fill, s.line.clone()),

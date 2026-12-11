@@ -181,7 +181,7 @@ fn a_chart_without_series_draws_its_blank_area() {
     assert!(c.series.is_empty() && c.groups.len() == 1);
     let x = chart_out::chart_xml(&c, &[0; 56]);
     assert!(
-        x.contains("<c:barChart>") && !x.contains("surfaceChart"),
+        x.contains("<c:barChart>") && !x.contains("ofPieChart"),
         "{x}"
     );
 }

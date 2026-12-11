@@ -87,10 +87,12 @@ fn lines_read_markers_smoothing_and_line_colours() {
     assert_eq!((l.width, l.color), (3.0, Rgba::rgb(0x70, 0xAD, 0x47)));
     assert_eq!(l.dash, vec![3.0, 1.0]);
     assert!(s[1].smooth && !s[0].smooth);
-    // The group's markers apply to a series that does not say.
-    assert_eq!(s[2].marker.unwrap().symbol, Symbol::Circle);
-    // Default line: 2.25 pt in the automatic colour.
-    assert_eq!(s[2].line.as_ref().unwrap().width, 2.25);
+    // The group's markers apply to a series that does not say: automatic ones cycle
+    // through Office's shapes (the third is a triangle) at 7 pt.
+    let m = s[2].marker.unwrap();
+    assert_eq!((m.symbol, m.size), (Symbol::Triangle, 7.0));
+    // Default line: 3.75 pt (P-C6) in the automatic colour.
+    assert_eq!(s[2].line.as_ref().unwrap().width, 3.75);
     assert_eq!(s[2].fill, Rgba::rgb(0xA5, 0xA5, 0xA5));
 }
 
@@ -224,19 +226,24 @@ fn a_single_series_chart_without_a_title_element_shows_its_series_name() {
 
 #[test]
 fn unsupported_types_empty_charts_and_chartex_are_refused() {
-    let stock = r#"<c:stockChart><c:axId val="1"/><c:axId val="2"/></c:stockChart>"#;
+    let stock = r#"<c:ofPieChart><c:ofPieType val="pie"/></c:ofPieChart>"#;
     assert!(
-        matches!(parse(&part("", stock)), Err(ChartError::Unsupported(t)) if t == "stockChart")
+        matches!(parse(&part("", stock)), Err(ChartError::Unsupported(t)) if t == "ofPieChart")
     );
-    // Scatter, bubble and radar charts are drawn (TASK-825); without series they are empty.
-    for t in ["scatterChart", "bubbleChart", "radarChart"] {
+    // Scatter, bubble, radar (TASK-825) and surface charts (P-C6) are drawn; without series
+    // they are empty.
+    for t in [
+        "scatterChart",
+        "bubbleChart",
+        "radarChart",
+        "surfaceChart",
+        "surface3DChart",
+    ] {
         let x = part("", &format!("<c:{t}/>"));
         assert_eq!(parse(&x), Err(ChartError::Empty), "{t}");
     }
-    for t in ["surfaceChart", "surface3DChart", "ofPieChart"] {
-        let x = part("", &format!("<c:{t}/>"));
-        assert!(matches!(parse(&x), Err(ChartError::Unsupported(_))), "{t}");
-    }
+    let x = part("", "<c:ofPieChart/>");
+    assert!(matches!(parse(&x), Err(ChartError::Unsupported(_))));
     let empty = columns(&ser(0, "A", &[], &[], ""), "clustered");
     assert_eq!(parse(&part("", &empty)), Err(ChartError::Empty));
     let cx = r#"<cx:chartSpace xmlns:cx="http://schemas.microsoft.com/office/drawing/2014/chartex"><cx:chartData/><cx:chart/></cx:chartSpace>"#;

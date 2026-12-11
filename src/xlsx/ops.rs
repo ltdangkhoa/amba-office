@@ -482,7 +482,11 @@ pub enum Op {
         #[serde(default)]
         author: Option<String>,
     },
-    /// Removes the note on a cell (owner only).
+    /// Adds a reply to the comment thread on a cell (threaded comments).
+    ReplyComment(super::threads::ReplyComment),
+    /// Marks the comment thread on a cell resolved, or open again.
+    ResolveComment(super::threads::ResolveComment),
+    /// Removes the note on a cell, with its thread.
     DeleteComment {
         /// Target sheet.
         sheet: String,

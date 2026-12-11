@@ -44,6 +44,7 @@ pub mod para_delete;
 pub mod para_edit;
 mod para_notes;
 mod para_pictures;
+pub mod para_places;
 pub mod para_replace;
 pub mod para_split;
 mod para_text;

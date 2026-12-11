@@ -66,6 +66,7 @@ impl TextIn {
 /// name, e.g. `{"op": "set_text", ...}`). Row, column, slide and position numbers are 1-based.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Op {
     /// Replaces every paragraph of a shape's text, keeping the paragraph and run formatting of
     /// the text it replaces. Tables and charts have their own ops.
@@ -290,11 +291,11 @@ pub enum Op {
         /// Cell values row by row (JSON strings, numbers or booleans; `null` is an empty cell; `\n`
         /// in a string starts a new paragraph).
         rows: Vec<Vec<Value>>,
-        /// 1-based row after which the rows go; `None` appends them.
+        /// 1-based row after which the rows go; `0` puts them first; `None` appends them.
         #[serde(default)]
         after: Option<usize>,
-        /// 1-based row whose formatting the new rows copy; `None` copies the `after` row, else
-        /// the last row.
+        /// 1-based row whose formatting the new rows copy; `None` copies the `after` row (the
+        /// first row for `after: 0`), else the last row.
         #[serde(default)]
         copy_row: Option<usize>,
     },
@@ -316,6 +317,44 @@ pub enum Op {
         #[serde(default = "one")]
         count: usize,
     },
+    /// Inserts empty columns into an existing table as copies of an existing column (width
+    /// and cell properties); merges the insert falls inside grow. A table that would cross the
+    /// slide's right edge is narrowed to fit, keeping at least its old width.
+    AddTableColumns {
+        /// 1-based number of the slide to edit, counted in the deck as it is when this op runs.
+        slide: usize,
+        /// Shape selector, flattened into the op object (see [`ShapeSel`]).
+        #[serde(flatten)]
+        shape: ShapeSel,
+        /// 1-based number of the table among the slide's top-level tables, used when no shape
+        /// selector is given; `None` requires the slide to have exactly one table.
+        #[serde(default)]
+        table: Option<usize>,
+        /// 1-based column after which the columns go; `0` puts them first; `None` appends them.
+        #[serde(default)]
+        after: Option<usize>,
+        /// Number of columns to add (default 1).
+        #[serde(default = "one")]
+        count: usize,
+    },
+    /// Deletes consecutive columns of an existing table (at least one column must remain); the
+    /// table gets narrower by their width.
+    DeleteTableColumns {
+        /// 1-based number of the slide to edit, counted in the deck as it is when this op runs.
+        slide: usize,
+        /// Shape selector, flattened into the op object (see [`ShapeSel`]).
+        #[serde(flatten)]
+        shape: ShapeSel,
+        /// 1-based number of the table among the slide's top-level tables, used when no shape
+        /// selector is given; `None` requires the slide to have exactly one table.
+        #[serde(default)]
+        table: Option<usize>,
+        /// 1-based first column to delete.
+        from: usize,
+        /// Number of columns to delete (default 1).
+        #[serde(default = "one")]
+        count: usize,
+    },
     /// Adds a new table (at most 5 000 cells); the first row is the style's header row.
     AddTable {
         /// 1-based number of the slide to edit, counted in the deck as it is when this op runs.
@@ -334,7 +373,7 @@ pub enum Op {
         #[serde(default)]
         style_id: Option<String>,
     },
-    /// Rewrites a native chart's data (bar, column, line, pie, doughnut, area, radar) and its
+    /// Rewrites a native chart's data (bar, column, line, pie, doughnut, area, radar, stock) and its
     /// embedded workbook; series formatting is kept and added series copy the last one.
     SetChartData {
         /// 1-based number of the slide to edit, counted in the deck as it is when this op runs.
@@ -482,6 +521,8 @@ impl Op {
             Op::SetTable { .. } => "set_table",
             Op::AddTableRows { .. } => "add_table_rows",
             Op::DeleteTableRows { .. } => "delete_table_rows",
+            Op::AddTableColumns { .. } => "add_table_columns",
+            Op::DeleteTableColumns { .. } => "delete_table_columns",
             Op::AddTable { .. } => "add_table",
             Op::SetChartData { .. } => "set_chart_data",
             Op::SetDataLabels { .. } => "set_data_labels",
@@ -521,6 +562,8 @@ impl Op {
             | Op::SetTable { slide, .. }
             | Op::AddTableRows { slide, .. }
             | Op::DeleteTableRows { slide, .. }
+            | Op::AddTableColumns { slide, .. }
+            | Op::DeleteTableColumns { slide, .. }
             | Op::AddTable { slide, .. }
             | Op::SetChartData { slide, .. }
             | Op::SetDataLabels { slide, .. }

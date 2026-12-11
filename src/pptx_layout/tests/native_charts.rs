@@ -135,10 +135,16 @@ fn a_native_chart_wins_over_its_stored_picture() {
     assert_eq!(fills(l, GREEN).len(), 2);
     assert!(texts(l).contains(&"Phân tán".to_string()));
     // A type that is not drawn keeps the stored picture.
-    let deck = deck_for("stockChart");
+    let deck = deck_for("ofPieChart");
     let l = &deck.slides[0].list;
     assert!(l.items.iter().any(|i| matches!(i, Item::Image { .. })));
     assert!(fills(l, GREEN).is_empty());
+    // Stock charts are drawn natively too (P-C5).
+    let deck = deck_for("stockChart");
+    let l = &deck.slides[0].list;
+    assert!(!l.items.iter().any(|i| matches!(i, Item::Image { .. })));
+    assert!(texts(l).contains(&"Phân tán".to_string()));
+    assert!(deck.fallbacks.is_empty(), "{:?}", deck.fallbacks);
 }
 
 #[test]
@@ -148,7 +154,7 @@ fn an_unsupported_chart_without_a_picture_keeps_the_titled_stand_in() {
     let deck = with_chart(
         chart_frame(4, "", xfrm),
         "",
-        &chart_part("stockChart"),
+        &chart_part("ofPieChart"),
         "en",
     );
     let l = &deck.slides[0].list;

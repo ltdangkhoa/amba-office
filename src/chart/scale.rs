@@ -53,7 +53,10 @@ pub fn nice_unit(span: f64) -> f64 {
     }
     let p = 10f64.powf(span.log10().floor());
     let s = span / p;
-    clean(if s <= 2.0 {
+    // A span of exactly a power of ten (a 100 % axis) takes ten steps, as in Excel.
+    clean(if s <= 1.0 + 1e-9 {
+        0.1 * p
+    } else if s <= 2.0 {
         0.2 * p
     } else if s <= 5.0 {
         0.5 * p

@@ -119,6 +119,17 @@ fn item(item: &Item) -> Value {
         }),
         Item::PushOpacity(a) => json!({ "kind": "pushOpacity", "opacity": n(*a) }),
         Item::Pop => json!({ "kind": "pop" }),
+        Item::Shadow {
+            path: p,
+            rule: fr,
+            dx,
+            dy,
+            blur,
+            color,
+        } => json!({
+            "kind": "shadow", "color": color.0, "rule": rule(*fr),
+            "dx": n(*dx), "dy": n(*dy), "blur": n(*blur), "path": path(p)
+        }),
     }
 }
 
@@ -221,6 +232,7 @@ fn golden_dumps_for_the_typescript_decoder_are_current() {
     for (bin, json_name) in [
         ("display_v1.bin", "display_v1.json"),
         ("display_v2.bin", "display_v2.json"),
+        ("display_v3.bin", "display_v3.json"),
     ] {
         let bytes = std::fs::read(format!("{DIR}{bin}")).unwrap();
         let version = u16::from_le_bytes([bytes[4], bytes[5]]);

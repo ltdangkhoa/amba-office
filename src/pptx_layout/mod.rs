@@ -53,7 +53,8 @@
 //! * **Charts:** drawn natively by [`crate::chart`] from the part's cached values with the
 //!   slide's theme when the part parses and its type is supported (preferred over a stored
 //!   picture). Otherwise a chart's stored picture of itself (`mc:AlternateContent`) and an
-//!   embedded object's (`p:oleObj/p:pic`) are drawn. A chart without either, SmartArt and
+//!   embedded object's (`p:oleObj/p:pic`) are drawn. SmartArt draws from its stored drawing
+//!   (`dsp:drawing`; its text is not editable). A chart without either, SmartArt without a drawing and
 //!   other embedded objects draw as a stand-in at their frame
 //!   (also inside groups and placeholders): a light box with a chart glyph, "Chart: \<title\>"
 //!   (the chart's `c:title`, rich text or cached cell text, else the frame's name) and "Open in
@@ -68,9 +69,10 @@
 //!
 //! # Not yet (planned)
 //!
-//! Stock and surface charts, SmartArt drawings, shadows, glow and 3D effects, the rest of the
-//! preset shapes (stars, callouts, arcs, …), gradient text, columns in text boxes, tab stops in
-//! text bodies, and right-to-left text.
+//! Surface charts, SmartArt layout (only its stored drawing is drawn), glow, soft edges, inner shadows, reflections
+//! and 3D effects, text shadows, the remaining preset shapes (action buttons, math signs,
+//! gears, …), gradient text, columns in text boxes, tab stops in text bodies, and
+//! right-to-left text. Outer shadows of shapes and pictures are drawn (`effects`).
 //!
 //! # Example
 //!
@@ -91,18 +93,23 @@
 #![warn(missing_docs)]
 
 mod charts;
+mod effects;
 mod empty_ph;
 mod fill;
 mod geom;
 mod package;
 pub mod pdf;
+mod presets;
+mod shape_text;
 pub(crate) mod sheet_objects;
+mod smartart;
 pub(crate) mod stand_in;
 mod style;
 mod table;
 mod text;
 mod theme;
 mod walk;
+mod xform;
 
 #[cfg(test)]
 mod tests;
@@ -117,12 +124,14 @@ use crate::display::{DisplayList, DisplayListBuilder, Path, Rect};
 use crate::opc::Parts;
 use crate::pptx::shapes::placeholder;
 use crate::text::{FontLibrary, TextError};
-use fill::{paint_fill, Fill};
+use crate::verifier::xml::El;
+use fill::{fill_el, paint_fill, read_fill, style_fill, Fill};
 use package::Package;
 use style::Levels;
 use table::TableStyles;
+use text::body_text;
 use theme::{Colors, Theme};
-use walk::{background_fill, notes_text, Layer, SlideSources, Walker};
+use walk::{Layer, SlideSources, Walker};
 
 /// Options of [`layout_pptx`].
 #[derive(Clone, Debug, PartialEq)]
@@ -510,4 +519,27 @@ fn paint_background(
         paint_fill(b, &Path::rect(page), page, &fill, img);
         return;
     }
+}
+
+/// Notes text of a notes slide part's root: its body placeholder's paragraphs.
+fn notes_text(root: &El) -> String {
+    let Some(tree) = root.child("cSld").and_then(|c| c.child("spTree")) else {
+        return String::new();
+    };
+    tree.els()
+        .filter(|e| placeholder(e).is_some_and(|(t, _)| t == "body"))
+        .filter_map(|e| e.child("txBody"))
+        .map(|tx| body_text(tx).join("\n"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+/// The fill of a background (`p:bg`): `p:bgPr` or a theme reference `p:bgRef`.
+fn background_fill(bg: &El, colors: &Colors<'_>) -> Option<Fill> {
+    if let Some(pr) = bg.child("bgPr") {
+        return fill_el(pr).and_then(|f| read_fill(f, colors));
+    }
+    bg.child("bgRef").and_then(|r| style_fill(r, colors))
 }

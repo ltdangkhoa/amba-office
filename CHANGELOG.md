@@ -8,7 +8,96 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+The next release of the crate must be 0.2.0.
+
+- `pptx::ops::Op` is now `#[non_exhaustive]`; a `match` on it outside the crate needs a
+  wildcard arm. It gains two variants, `Op::AddTableColumns` and `Op::DeleteTableColumns`
+  (`add_table_columns`, `delete_table_columns`): insert empty columns (copies of a
+  neighbour column's width and cell properties) and delete columns of a slide table. A
+  table that an insert would push past the slide's right edge is narrowed to fit; a delete
+  makes the table narrower.
+- `add_table_rows` with `after: 0` now inserts above the first row (it used to insert after
+  row 1).
+- `display::Item` is now `#[non_exhaustive]` and gains `Item::Shadow` (a soft shadow of a
+  filled path: offset, blur and colour; `DisplayListBuilder::shadow`). The raster blurs it
+  (three box passes), the PDF writer stacks four translucent copies, and the binary format
+  `AMBD` gains version 3 with opcode 12 (`codec::VERSION` is now 3; `codec::VERSION_2` is
+  new). Lists without shadows still encode as version 1 or 2, byte for byte as before.
+- `chart::Kind` is now `#[non_exhaustive]` and gains `Kind::Stock { hi_low, up_down }`
+  (new types `chart::StockLine` and `chart::UpDownBars`).
+- `chart::Kind` gains `Kind::Surface { wireframe }`, and `chart::PlotGroup` gains a `bands`
+  field (the band colours of a surface chart, empty for other types).
+- `chart::Axis` gains `major_ticks` and `minor_ticks` (new enum `chart::TickMark`: `Out`,
+  `In`, `Cross`, `None`); a struct literal of `Axis` outside the crate must set them.
+- A line, scatter or radar series line that the part does not style is now 3.75 pt wide
+  (it was 2.25 pt), the OOXML default other readers draw.
+- `chart::parse` no longer refuses a pie or doughnut combined with bar, line or area groups,
+  and a pie group's `PlotGroup::axes` is now always `None`.
+
 ### Added
+
+- `docx::para_places::body_paragraphs`: the body paragraphs of a document in layout order,
+  each with its `w14:paraId` (when present), the body block it sits in and its text, to follow
+  one paragraph across versions of a file (`para_id` reads the id of one paragraph).
+- `pptx::shape_states::shape_states`: per slide (by stable id) every shape with its text, its
+  own frame and its own fill, to tell a shape's text, move, resize and fill changes apart
+  across versions of a deck.
+- `xlsx::threads`: threaded comments (a cell note with replies, as Excel 365 saves them):
+  `Workbook::reply_comment`, `Workbook::resolve_comment` and `Workbook::read_threads`, with
+  `xl/threadedComments/*.xml`, `xl/persons/person.xml` and the legacy note that stands for the
+  thread (`tc={id}` author, the thread as plain text). A reply to a cell with a legacy note turns
+  the note into the first comment of a thread. `set_comment` on a thread replaces its first
+  comment and keeps the replies; `delete_comment` removes the thread too; `read_notes` reads a
+  thread's note as its first comment. New engine ops `reply_comment` and `resolve_comment`
+  (`xlsx::ops::Op::ReplyComment`, `Op::ResolveComment`; adding them to the exhaustive `Op` is
+  part of the 0.2.0 break). The `workbook` vocabulary's `set_cells` takes an optional `note`:
+  the text goes on every cell given (a reply where a note is, `''` deletes), and with a note a
+  null value leaves the cell as it is.
+- Charts draw axis tick marks (`c:majorTickMark`, `c:minorTickMark`: out, in, cross, none;
+  cross when the element is missing) on category, value, scatter and radar axes, 3.75 pt
+  long (minor ones half that, five per major interval of a value axis).
+- Surface charts (`c:surfaceChart`, and `c:surface3DChart` seen from the top) are drawn
+  natively as a contour map: bands that follow the value axis' major unit, filled in their
+  `c:bandFmts` colours or Office's automatic ones, contour lines for `c:wireframe`, category
+  and series labels, and a legend of the band ranges.
+- A pie or doughnut combined with bar, line or area groups is drawn: the other groups on
+  their axes, the pie over the plot area, ignoring the axes as PowerPoint does.
+- SmartArt text sits in its own rectangle (`dsp:txXfrm`, with its rotation) instead of the
+  shape's, and a SmartArt frame inside `mc:AlternateContent` draws from its stored drawing
+  instead of the fallback picture when the drawing has shapes.
+
+- Stock charts (`c:stockChart`) are drawn natively on slides, worksheets and in PDFs:
+  high-low-close and open-high-low-close, high-low lines (`c:hiLowLines`), up and down bars
+  (`c:upDownBars` with the `c:upBars` / `c:downBars` fills and outline), the series' own
+  lines and markers (none with `a:ln/a:noFill`), and a volume column group combined with
+  them on a secondary axis. `pptx` `set_chart_data` edits a stock chart's values; its
+  series count stays fixed.
+- SmartArt on slides draws from its stored drawing (`dsp:drawing`, found through the data
+  part's `dsp:dataModelExt relId` or the slide's only `diagramDrawing` relationship) as
+  plain shapes with the slide's presets, fills and text, instead of a stand-in. Its text
+  is listed for find and copy but is never an edit target; the diagram is not laid out
+  again, and a SmartArt without a stored drawing keeps its stand-in.
+
+- Slides draw outer shadows (`a:outerShdw`: distance, direction, blur, colour with alpha,
+  `sx`/`sy` with `algn`, `rotWithShape`) of shapes with a fill and of pictures, from the
+  shape's own `a:effectLst` or the theme effect style named by `p:style/a:effectRef`; an
+  empty `a:effectLst` turns the theme's shadow off. Skew, glow, soft edges, inner shadows,
+  reflections, 3D and text shadows are not drawn.
+- 91 more preset shapes on slides (34 names before, 125 now), from the OOXML preset definitions
+  with their adjust values: stars (4 to 32 points) and pentagon to dodecagon; wedge
+  callouts (rectangle, rounded, ellipse, cloud), the cloud, and the line callouts
+  (`callout1..3`, `borderCallout1..3`, `accentCallout1..3`, `accentBorderCallout1..3`);
+  arc, pie, chord, block arc, donut, the "no" symbol, brackets and braces; two- and
+  four-way, notched, striped, U-turn, curved and circular arrows; heart, lightning bolt,
+  sun, moon, smiley face, teardrop, frame, plaque, can, cube, folded corner, ribbons, waves,
+  snipped and rounded rectangles; and 18 more flowchart shapes. Text sits in each preset's
+  text rectangle (inside a star or a callout, not over the whole box).
+- `pptx::table_grid`: row and column insert and delete that keep merged cells consistent
+  (an insert inside a merge widens it; deleting a merge's first row or column moves its
+  text to the next one). `pptx::table::insert_rows` and `delete_rows` use it, and copied
+  rows no longer repeat PowerPoint's row ids (`a:extLst`).
 
 - `zip_limits::Limits::VIEW` and `Limits::max_worksheet_bytes`: a reader that streams
   worksheets may let worksheet parts (`xl/worksheets/*.xml`) inflate past the 256 MB
@@ -18,8 +107,22 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - `xlsx::view::ViewWorkbook::parsed_sheet_count`, `xlsx::view::MAX_PARSED_SHEETS` and
   `ViewWorkbook::with_sheet_sizes_at` (a resize already written to a file, read from it).
 
+### Fixed
+
+- Slide arcs (`a:arcTo` in custom geometry and presets) on an ellipse end at the requested
+  angle; they used the parametric angle, which is right only on a circle.
+
 ### Changed
 
+- Charts: what a chart part does not style follows the OOXML defaults, as PowerPoint and
+  other readers draw parts written without Office 2013's explicit styling (python-pptx and
+  other generators): text in `tx1` (was 65 % grey), chart and axis titles bold, every axis
+  line and major gridline in Office's grey RGB(134, 134, 134) (value axes had no line and
+  gridlines were 15 % grey), automatic markers cycling diamond, square, triangle… at 7 pt
+  on line charts too (were 5 pt circles), and an axis spanning exactly a power of ten (a
+  100 % stacked chart) in ten steps (`chart::nice_unit(1.0)` is 0.1, was 0.2). Parts that
+  set these keep them. Against x2t on the synthetic chart decks the mean page score rises
+  from 0.823 to 0.846.
 - `.xlsb` structural edits on a workbook with pivot tables are saved (they were all refused):
   a row or column edit moves each pivot table's location (BrtBeginSXLocation: area, first
   header and data rows, first data column) and grows, shrinks or moves its cache source

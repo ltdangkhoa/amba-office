@@ -3,12 +3,15 @@
 mod agent_deck;
 mod chart_sources;
 mod colors;
+mod effects;
 mod fixture;
 mod inherit;
 mod native_charts;
 mod pdf_export;
 mod placeholders;
+mod presets;
 mod shapes;
+mod smartart;
 mod stand_ins;
 mod tables;
 mod text_body;

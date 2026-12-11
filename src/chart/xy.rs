@@ -6,6 +6,7 @@ use super::label::Label;
 use super::model::*;
 use super::plot::{self, polyline, LabelJob};
 use super::scale::{nice_scale, Scale};
+use super::ticks;
 use super::DrawOptions;
 use crate::display::{DisplayListBuilder, FillRule, LineCap, LineJoin, Path, Rect};
 use crate::text::FontLibrary;
@@ -222,6 +223,8 @@ pub(crate) fn draw(
                 stroke(l),
                 l.color,
             );
+            let out = if xa.side == Side::Top { -1.0 } else { 1.0 };
+            ticks::value_axis(b, xa, &xv.scale, |v| (px(v), y), (0.0, out));
         }
     }
     if !ya.deleted {
@@ -232,6 +235,8 @@ pub(crate) fn draw(
                 stroke(l),
                 l.color,
             );
+            let out = if ya.side == Side::Right { 1.0 } else { -1.0 };
+            ticks::value_axis(b, ya, &yv.scale, |v| (x, py(v)), (out, 0.0));
         }
     }
 

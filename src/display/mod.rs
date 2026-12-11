@@ -25,6 +25,8 @@
 //! * State is a stack: [`Item::PushClip`] (rectangle or path), [`Item::PushTransform`]
 //!   (an [`Affine`] applied after the ones in force) and [`Item::PushOpacity`] (an opacity
 //!   group) each last until the matching [`Item::Pop`].
+//! * [`Item::Shadow`] draws a soft (blurred) shadow of a filled path under the shape it
+//!   belongs to.
 //! * Colours are [`crate::color::Rgba`].
 //! * Resources are tables indexed by id: fonts ([`crate::text::ResolvedFont`], with what a
 //!   canvas needs for its CSS `font` and the face a rasteriser draws) and images (encoded
@@ -88,6 +90,7 @@ pub mod codec;
 mod model;
 pub mod pdf;
 pub(crate) mod raster;
+mod shadow;
 
 #[cfg(test)]
 mod tests;

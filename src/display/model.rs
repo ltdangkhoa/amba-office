@@ -381,7 +381,10 @@ pub enum Clip {
 /// `Push*` items open a state that lasts until the matching [`Item::Pop`]; states nest like a
 /// stack, so a canvas maps every push to `save()` and every pop to `restore()` (an opacity
 /// group also needs an offscreen layer, or `globalAlpha` when the group holds one item).
+///
+/// New kinds of items may be added in minor releases, so a `match` needs a wildcard arm.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum Item {
     /// A filled rectangle.
     FillRect {
@@ -438,6 +441,25 @@ pub enum Item {
     PushOpacity(f32),
     /// Ends the most recent push.
     Pop,
+    /// A soft shadow of a filled path: the path's shape, moved by (`dx`, `dy`), blurred and
+    /// painted in `color`. Offset and blur are in the current coordinates (the transforms in
+    /// force apply to them as to the path). `blur` is the distance over which the edge fades;
+    /// a painter blurs with a Gaussian of standard deviation `blur / 2` (canvas
+    /// `shadowBlur = blur` in device pixels). Draw it before the shape it belongs to.
+    Shadow {
+        /// The shape casting the shadow.
+        path: Path,
+        /// Inside rule.
+        rule: FillRule,
+        /// Horizontal offset.
+        dx: f32,
+        /// Vertical offset (positive is down).
+        dy: f32,
+        /// Blur distance, 0 or more (0 is a hard-edged copy).
+        blur: f32,
+        /// Shadow colour (its alpha is the shadow's opacity).
+        color: Rgba,
+    },
 }
 
 /// An image resource: encoded bytes and their media type.
@@ -590,6 +612,14 @@ impl DisplayList {
                     return bad(i, "bad stroke rect")
                 }
                 Item::FillPath { path, .. } if !path_ok(path) => return bad(i, "bad path"),
+                Item::Shadow {
+                    path, dx, dy, blur, ..
+                } if !path_ok(path)
+                    || !(dx.is_finite() && dy.is_finite() && blur.is_finite())
+                    || *blur < 0.0 =>
+                {
+                    return bad(i, "bad shadow")
+                }
                 Item::StrokePath { path, stroke, .. } if !path_ok(path) || !stroke_ok(stroke) => {
                     return bad(i, "bad stroked path")
                 }

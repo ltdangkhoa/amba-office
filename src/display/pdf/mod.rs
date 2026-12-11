@@ -12,6 +12,9 @@
 //!   An [`Item::PushOpacity`] group becomes a transparency-group form XObject painted through
 //!   an `ExtGState` alpha, so overlapping items in the group composite like the raster's
 //!   offscreen layer. Colour alpha uses `ExtGState` `ca`/`CA` too.
+//! * **Shadows.** An [`Item::Shadow`] is four stacked translucent copies of its path, each a
+//!   fill plus a round stroke narrower than the last, so its edge fades over the blur
+//!   distance (PDF has no blur; the raster and the canvas blur for real).
 //! * **Images.** PNG images become Flate-compressed RGB image XObjects with an alpha soft
 //!   mask; JPEG images with one or three components are embedded unchanged (`DCTDecode`, never
 //!   re-encoded), CMYK JPEGs as decoded RGB. Each is stored once per document and cropped by a

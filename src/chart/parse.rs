@@ -20,20 +20,29 @@ fn kind_name(local: &str) -> Option<&'static str> {
         "scatterChart" => "scatter",
         "bubbleChart" => "bubble",
         "radarChart" => "radar",
+        "stockChart" => "stock",
+        // A 3D surface is drawn as its top view, the contour map.
+        "surfaceChart" | "surface3DChart" => "surface",
         _ => return None,
     })
 }
 
-/// Plot types that can share one plot area: pies alone, scatter with bubble, radar alone,
-/// and bars, lines and areas together.
+/// Plot types that can share one plot area: scatter with bubble, radar alone, surface alone,
+/// and bars, lines and areas together (a pie drawn over them, see [`super::frame`]).
 fn family(k: &Kind) -> u8 {
     match k {
         Kind::Pie { .. } => 0,
         Kind::Scatter | Kind::Bubble { .. } => 1,
         Kind::Radar { .. } => 2,
-        Kind::Bar { .. } | Kind::Line | Kind::Area => 3,
+        Kind::Bar { .. } | Kind::Line | Kind::Area | Kind::Stock { .. } => 3,
+        Kind::Surface { .. } => 4,
     }
 }
+
+/// The OOXML default width of a line, scatter or radar series line that does not set one,
+/// points (what ONLYOFFICE and PowerPoint draw for parts without Office 2013's explicit
+/// styling).
+pub(crate) const SERIES_LINE: f32 = 3.75;
 
 /// What a series of a group shows when its own elements do not say.
 #[derive(Clone, Copy)]
@@ -68,6 +77,9 @@ pub(crate) fn parse(
         .child("plotArea")
         .ok_or_else(|| ChartError::Malformed("no c:plotArea".into()))?;
     let paint = Paint { theme };
+    // What the part does not say follows the OOXML defaults, which PowerPoint and other
+    // readers use for parts written without Office 2013's explicit styling (python-pptx,
+    // generators): text in `tx1`, bold titles, mid-grey axes and gridlines, cycling markers.
     let base = paint.text(
         root.child("txPr"),
         &TextStyle {
@@ -75,7 +87,7 @@ pub(crate) fn parse(
             size: 10.0,
             bold: false,
             italic: false,
-            color: paint.text_grey(65_000, 35_000),
+            color: theme.scheme_color("tx1").unwrap_or(Rgba::BLACK),
         },
     );
     let cx = Ctx {
@@ -102,22 +114,26 @@ pub(crate) fn parse(
     }) {
         return Err(ChartError::Empty);
     }
-    let pie = groups.iter().all(|g| matches!(g.kind, Kind::Pie { .. }));
-    if !pie && groups.iter().any(|g| matches!(g.kind, Kind::Pie { .. })) {
-        return Err(ChartError::Unsupported("pie combined with axes".into()));
-    }
-    if groups
-        .iter()
-        .any(|g| family(&g.kind) != family(&groups[0].kind))
-    {
-        return Err(ChartError::Unsupported(
-            "scatter, bubble or radar combined with another type".into(),
-        ));
-    }
-    if family(&groups[0].kind) != 3 && groups.iter().any(|g| g.axes != groups[0].axes) {
-        return Err(ChartError::Unsupported(
-            "scatter, bubble or radar on a secondary axis".into(),
-        ));
+    let is_pie = |g: &PlotGroup| matches!(g.kind, Kind::Pie { .. });
+    let pie = groups.iter().all(is_pie);
+    // Pies combined with bars, lines or areas ignore the axes, as in PowerPoint: the pie is
+    // drawn over the plot area.
+    let others: Vec<&PlotGroup> = groups.iter().filter(|g| !is_pie(g)).collect();
+    if let Some(first) = others.first() {
+        if others
+            .iter()
+            .any(|g| family(&g.kind) != family(&first.kind))
+            || (others.len() < groups.len() && family(&first.kind) != 3)
+        {
+            return Err(ChartError::Unsupported(
+                "scatter, bubble, radar or surface combined with another type".into(),
+            ));
+        }
+        if family(&first.kind) != 3 && others.iter().any(|g| g.axes != first.axes) {
+            return Err(ChartError::Unsupported(
+                "scatter, bubble, radar or surface on a secondary axis".into(),
+            ));
+        }
     }
     let axes: Vec<Axis> = if pie {
         Vec::new()
@@ -128,7 +144,7 @@ pub(crate) fn parse(
             .collect()
     };
     if !pie {
-        for g in &groups {
+        for g in groups.iter().filter(|g| !is_pie(g)) {
             // Scatter and bubble charts measure x on a value axis too.
             let is = |id: i64, value: bool| {
                 axes.iter()
@@ -161,6 +177,7 @@ pub(crate) fn parse(
                 overlay: false,
                 style: TextStyle {
                     size: cx.base.size * 1.4,
+                    bold: true,
                     ..cx.base.clone()
                 },
             })
@@ -258,6 +275,7 @@ impl Ctx<'_> {
                     .clamp(-100.0, 100.0) as f32,
             },
             "line" => Kind::Line,
+            "stock" => super::stock::kind(g, &self.paint),
             "area" => Kind::Area,
             "scatter" => Kind::Scatter,
             "bubble" => Kind::Bubble {
@@ -267,6 +285,9 @@ impl Ctx<'_> {
             },
             "radar" => Kind::Radar {
                 filled: val(g, "radarStyle") == Some("filled"),
+            },
+            "surface" => Kind::Surface {
+                wireframe: flag(g, "wireframe").unwrap_or(false),
             },
             _ => Kind::Pie {
                 first_angle: num(g, "firstSliceAng").unwrap_or(0.0) as f32,
@@ -325,8 +346,36 @@ impl Ctx<'_> {
                 grouping
             },
             series,
-            axes: (ids.len() >= 2).then(|| (ids[0], ids[1])),
+            axes: (ids.len() >= 2 && !matches!(k, Kind::Pie { .. })).then(|| (ids[0], ids[1])),
+            bands: match k {
+                Kind::Surface { wireframe } => self.bands(g, wireframe),
+                _ => Vec::new(),
+            },
         }
+    }
+
+    /// A surface chart's band colours: `c:bandFmts` (the fill, or the line of a wireframe)
+    /// over Office's automatic colours.
+    fn bands(&self, g: &El, wireframe: bool) -> Vec<Rgba> {
+        let mut out: Vec<Rgba> = (0..12).map(|i| self.paint.auto_color(i)).collect();
+        for b in g.child("bandFmts").into_iter().flat_map(|f| f.els()) {
+            let Some(i) = num(b, "idx").map(|v| v as usize).filter(|i| *i < 256) else {
+                continue;
+            };
+            let sp = b.child("spPr");
+            let color = if wireframe {
+                self.paint.line(sp, 0.75).flatten().map(|l| l.color)
+            } else {
+                self.paint.fill(sp).flatten()
+            };
+            if let Some(c) = color {
+                while out.len() <= i {
+                    out.push(self.paint.auto_color(out.len()));
+                }
+                out[i] = c;
+            }
+        }
+        out
     }
 
     fn series(
@@ -380,16 +429,16 @@ impl Ctx<'_> {
         let auto = self.paint.auto_color(idx);
         let stroked = matches!(
             kind,
-            Kind::Line | Kind::Scatter | Kind::Radar { filled: false }
+            Kind::Line | Kind::Stock { .. } | Kind::Scatter | Kind::Radar { filled: false }
         );
         let (fill, line) = match kind {
             _ if stroked => {
                 let default = defaults.line.then(|| super::model::Line {
-                    width: 2.25,
+                    width: SERIES_LINE,
                     color: auto,
                     dash: Vec::new(),
                 });
-                let line = self.paint.line(sp, 2.25).unwrap_or(default);
+                let line = self.paint.line(sp, SERIES_LINE).unwrap_or(default);
                 (line.as_ref().map_or(auto, |l| l.color), line)
             }
             Kind::Bubble { .. } => {
@@ -434,13 +483,8 @@ impl Ctx<'_> {
                 point_fills.push((i, c));
             }
         }
-        // Line charts draw automatic markers as circles; scatter and radar charts cycle
-        // through Office's shapes.
-        let auto_symbol = if kind == Kind::Line {
-            Symbol::Circle
-        } else {
-            Symbol::auto(idx)
-        };
+        // Automatic markers cycle through Office's shapes (diamond, square, triangle, …).
+        let auto_symbol = Symbol::auto(idx);
         let marker = stroked
             .then(|| self.marker(s, fill, defaults.markers, auto_symbol))
             .flatten();
@@ -492,9 +536,10 @@ impl Ctx<'_> {
                 Some("dot") => Symbol::Dot,
                 _ => auto_symbol,
             },
+            // An automatic marker (no symbol given) is 7 points, a chosen one 5.
             size: m
                 .and_then(|m| num(m, "size"))
-                .unwrap_or(5.0)
+                .unwrap_or(if symbol.is_none() { 7.0 } else { 5.0 })
                 .clamp(2.0, 72.0) as f32,
             fill: self.paint.fill(sp).flatten().unwrap_or(color),
             line: self
@@ -557,6 +602,7 @@ impl Ctx<'_> {
         }
         let base = TextStyle {
             size,
+            bold: true,
             ..self.base.clone()
         };
         Some(Title {
@@ -574,7 +620,8 @@ impl Ctx<'_> {
         };
         let scaling = a.child("scaling");
         let sn = |k: &str| scaling.and_then(|s| num(s, k));
-        let grey = self.paint.text_grey(15_000, 85_000);
+        // Office's default axis and gridline grey (RGB 134, 134, 134) on every axis.
+        let grey = Rgba::rgb(0x86, 0x86, 0x86);
         let grid = a.child("majorGridlines").map(|g| {
             self.paint.line(g.child("spPr"), 0.75).unwrap_or(Some(Line {
                 width: 0.75,
@@ -582,7 +629,7 @@ impl Ctx<'_> {
                 dash: Vec::new(),
             }))
         });
-        let default_line = (kind != AxisKind::Value).then_some(Line {
+        let default_line = Some(Line {
             width: 0.75,
             color: grey,
             dash: Vec::new(),
@@ -630,6 +677,19 @@ impl Ctx<'_> {
             title: a
                 .child("title")
                 .and_then(|t| self.title(t, self.base.size, || "Axis Title".to_string())),
+            major_ticks: tick_mark(a, "majorTickMark"),
+            minor_ticks: tick_mark(a, "minorTickMark"),
         }
+    }
+}
+
+/// An axis' `c:majorTickMark` or `c:minorTickMark`; `cross` when it is missing (the schema
+/// default).
+fn tick_mark(a: &El, name: &str) -> TickMark {
+    match a.child(name).map(|t| t.get("val").unwrap_or("cross")) {
+        Some("out") => TickMark::Out,
+        Some("in") => TickMark::In,
+        Some("none") => TickMark::None,
+        _ => TickMark::Cross,
     }
 }

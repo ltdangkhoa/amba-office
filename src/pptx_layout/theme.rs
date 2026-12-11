@@ -19,7 +19,7 @@ use crate::color::Rgba;
 pub(crate) use crate::dml_color::is_color;
 use crate::dml_color::{base_color, transform};
 
-/// The fill, line and background style lists of a theme's `a:fmtScheme`.
+/// The fill, line, effect and background style lists of a theme's `a:fmtScheme`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FormatScheme {
     /// `a:fillStyleLst` children (fills), for `fillRef idx` 1..=3.
@@ -28,6 +28,8 @@ pub(crate) struct FormatScheme {
     pub lines: Vec<El>,
     /// `a:bgFillStyleLst` children (fills), for `bgRef idx` 1001..=1003.
     pub bg_fills: Vec<El>,
+    /// `a:effectStyleLst` children (`a:effectStyle`), for `effectRef idx` 1..=3.
+    pub effects: Vec<El>,
 }
 
 /// A slide master's theme: the colour scheme, the fonts and the format scheme.
@@ -108,6 +110,7 @@ impl Theme {
                 fills: list("fillStyleLst"),
                 lines: list("lnStyleLst"),
                 bg_fills: list("bgFillStyleLst"),
+                effects: list("effectStyleLst"),
             };
         }
         t

@@ -5,7 +5,8 @@
 //! rectangles, ellipses, lines and straight connectors, elbow connectors, triangles (isosceles
 //! and right), the four block arrows, chevrons and pentagons, diamonds, parallelograms,
 //! trapezoids, hexagons, octagons, plus signs, and the flowchart shapes that are one of
-//! those. Any other preset draws as its box and is reported as a fallback.
+//! those; more presets (stars, callouts, arcs, brackets, curved arrows, …) are in
+//! [`super::presets`]. Any other preset draws as its box and is reported as a fallback.
 
 use crate::verifier::xml::El;
 
@@ -28,9 +29,11 @@ pub(crate) struct Geometry {
     /// For lines and connectors, the arrowhead anchors: the start point and the point its
     /// segment comes from, then the end point and the point its segment comes from.
     pub ends: Option<[(f32, f32); 4]>,
+    /// Where the shape's text goes (the preset's text rectangle), when not its whole box.
+    pub text: Option<Rect>,
 }
 
-fn adj(geom: &El, name: &str, default: f64) -> f64 {
+pub(super) fn adj(geom: &El, name: &str, default: f64) -> f64 {
     geom.child("avLst")
         .and_then(|l| l.els().find(|g| g.get("name") == Some(name)))
         .and_then(|g| g.get("fmla"))
@@ -39,7 +42,7 @@ fn adj(geom: &El, name: &str, default: f64) -> f64 {
         .unwrap_or(default)
 }
 
-fn poly(pts: &[(f32, f32)]) -> Path {
+pub(super) fn poly(pts: &[(f32, f32)]) -> Path {
     let mut p = Path::new();
     for (i, (x, y)) in pts.iter().enumerate() {
         p = if i == 0 {
@@ -51,7 +54,7 @@ fn poly(pts: &[(f32, f32)]) -> Path {
     p.close()
 }
 
-fn round_rect(r: Rect, radius: f32) -> Path {
+pub(super) fn round_rect(r: Rect, radius: f32) -> Path {
     let rad = radius.clamp(0.0, r.w.min(r.h) / 2.0);
     if rad <= 0.0 {
         return Path::rect(r);
@@ -88,7 +91,7 @@ fn right_arrow(w: f32, h: f32, a1: f32, a2: f32) -> Vec<(f32, f32)> {
     ]
 }
 
-fn fill_path(path: Path) -> GeomPath {
+pub(super) fn fill_path(path: Path) -> GeomPath {
     GeomPath {
         path,
         fill: true,
@@ -105,6 +108,7 @@ pub(crate) fn geometry(sp_pr: Option<&El>, r: Rect) -> Geometry {
                 paths,
                 fallback: None,
                 ends: None,
+                text: None,
             };
         }
     }
@@ -125,6 +129,7 @@ fn preset(name: &str, g: &El, r: Rect) -> Geometry {
         paths: vec![fill_path(path)],
         fallback: None,
         ends: None,
+        text: None,
     };
     let line = |path: Path, ends: [(f32, f32); 4]| Geometry {
         paths: vec![GeomPath {
@@ -134,6 +139,7 @@ fn preset(name: &str, g: &El, r: Rect) -> Geometry {
         }],
         fallback: None,
         ends: Some(ends),
+        text: None,
     };
     match name {
         "rect" | "flowChartProcess" | "flowChartPredefinedProcess" | "flowChartInternalStorage" => {
@@ -280,11 +286,12 @@ fn preset(name: &str, g: &El, r: Rect) -> Geometry {
                 (c, c),
             ])))
         }
-        other => Geometry {
+        other => super::presets::preset(other, g, r).unwrap_or_else(|| Geometry {
             paths: vec![fill_path(Path::rect(r))],
             fallback: Some(other.to_string()),
             ends: None,
-        },
+            text: None,
+        }),
     }
 }
 
@@ -366,7 +373,13 @@ fn custom(c: &El, r: Rect) -> Vec<GeomPath> {
 
 /// An elliptical arc from `cur` (which lies on the ellipse at `start` degrees), sweeping
 /// `sweep` degrees clockwise, as cubic curves; returns the commands and the end point.
-fn arc(cur: (f32, f32), rx: f32, ry: f32, start: f32, sweep: f32) -> (Vec<PathCmd>, (f32, f32)) {
+pub(super) fn arc(
+    cur: (f32, f32),
+    rx: f32,
+    ry: f32,
+    start: f32,
+    sweep: f32,
+) -> (Vec<PathCmd>, (f32, f32)) {
     // DrawingML angles are on the ellipse's "visual" angle; use the parametric form.
     let param = |deg: f32| {
         let t = deg.to_radians();
@@ -374,8 +387,20 @@ fn arc(cur: (f32, f32), rx: f32, ry: f32, start: f32, sweep: f32) -> (Vec<PathCm
     };
     let t0 = param(start);
     let (cx, cy) = (cur.0 - rx * t0.cos(), cur.1 - ry * t0.sin());
-    let t1 = t0 + sweep.to_radians();
-    let n = ((sweep.abs() / 90.0).ceil() as usize).max(1);
+    // The end is at visual angle start + sweep: the same parametric turn only on a circle.
+    let turns = (sweep / 360.0).trunc();
+    let rest = sweep - turns * 360.0;
+    let mut d = param(start + sweep) - t0;
+    let tau = std::f32::consts::TAU;
+    if rest > 0.0 && d <= 0.0 {
+        d += tau;
+    } else if rest < 0.0 && d >= 0.0 {
+        d -= tau;
+    } else if rest == 0.0 {
+        d = 0.0;
+    }
+    let t1 = t0 + d + turns * tau;
+    let n = (((t1 - t0).abs().to_degrees() / 90.0).ceil() as usize).max(1);
     let dt = (t1 - t0) / n as f32;
     let k = 4.0 / 3.0 * (dt / 4.0).tan();
     let mut out = Vec::with_capacity(n);

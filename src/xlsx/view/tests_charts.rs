@@ -127,8 +127,37 @@ fn sheets_without_charts_and_unsupported_charts() {
     assert_eq!(markers, 5);
     assert!(texts(&charts[0].list).contains(&"Phân tán".to_string()));
 
-    // A stock chart is a stand-in naming Excel.
-    let charts = charts_of(&book_with(rust_xlsxwriter::ChartType::Stock, 3));
+    // A stock chart is drawn natively (P-C5).
+    let stock = book_with(rust_xlsxwriter::ChartType::Stock, 3);
+    let charts = charts_of(&stock);
+    assert_eq!(charts.len(), 1);
+    assert!(charts[0].native);
+
+    // A type that is not drawn (here the same part turned into a surface chart) is a
+    // stand-in naming Excel.
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let ws = book.add_worksheet();
+    for r in 0..4u32 {
+        for c in 0..4u16 {
+            ws.write_number(r, c, f64::from(r) + f64::from(c)).unwrap();
+        }
+    }
+    let mut ch = rust_xlsxwriter::Chart::new(rust_xlsxwriter::ChartType::Stock);
+    for c in 1..=3u16 {
+        ch.add_series()
+            .set_categories(("Sheet1", 0, 0, 3, 0))
+            .set_values(("Sheet1", 0, c, 3, c));
+    }
+    ch.title().set_name("Phân tán");
+    ws.insert_chart(1, 3, &ch).unwrap();
+    let mut parts = crate::opc::Parts::open(book.save_to_buffer().unwrap()).unwrap();
+    let xml = String::from_utf8(parts.read_raw("xl/charts/chart1.xml").unwrap()).unwrap();
+    parts.put_raw(
+        "xl/charts/chart1.xml",
+        xml.replace("stockChart", "ofPieChart").into_bytes(),
+    );
+    let surface = ViewWorkbook::from_bytes(parts.finish().unwrap()).unwrap();
+    let charts = charts_of(&surface);
     assert_eq!(charts.len(), 1);
     assert!(!charts[0].native);
     let t = texts(&charts[0].list);
