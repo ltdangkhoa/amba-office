@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::records::{self, rt};
+use super::records;
 use super::save::entries;
 use super::test_writer::*;
 use super::tests_rich::{book_with, hlink_to, noted_book, ops, part, save, REL, S2};
@@ -222,14 +222,11 @@ fn the_gate_rejects_a_foreign_relationship() {
 }
 
 #[test]
-fn threaded_comments_still_refuse_note_edits() {
-    let _ = rt::HLINK;
+fn a_stray_persons_part_does_not_block_note_edits() {
     let mut parts = entries(&noted_book()).unwrap();
     parts.push(("xl/persons/person.xml".into(), b"<personList/>".to_vec()));
-    let e = crate::edit::edit_xlsb_bytes(&zip_parts(&parts), &ops(edit_a2()))
-        .err()
-        .unwrap();
-    assert_eq!(e.code, "xlsb_edit_unsupported", "{}", e.reason);
+    let out = crate::edit::edit_xlsb_bytes(&zip_parts(&parts), &ops(edit_a2())).unwrap();
+    assert_eq!(part(&out.bytes, "xl/persons/person.xml"), b"<personList/>");
 }
 
 fn vml_cells(bytes: &[u8]) -> Vec<(u32, u32)> {

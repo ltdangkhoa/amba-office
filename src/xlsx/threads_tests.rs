@@ -221,3 +221,81 @@ fn set_cells_note_lowers_to_comment_ops() {
     assert_eq!(t[0].entries[0].author, "AMBA");
     valid(&edited.bytes);
 }
+
+#[test]
+fn resolve_and_reopen_a_plain_note_round_trip_and_stay_valid() {
+    let noted = note(&small_book(), "C2", "Is this final?", "Owner");
+    // A plain note has no resolved state: reopening it changes nothing, resolving makes a thread.
+    let same = run(
+        &noted,
+        json!([{ "op": "resolve_comment", "sheet": "Data", "cell": "C2", "done": false }]),
+    )
+    .0
+    .bytes;
+    assert!(threads(&same).is_empty());
+    let done = run(
+        &noted,
+        json!([{ "op": "resolve_comment", "sheet": "Data", "cell": "C2" }]),
+    )
+    .0
+    .bytes;
+    let t = threads(&done);
+    assert_eq!((t.len(), t[0].done, t[0].entries.len()), (1, true, 1));
+    assert_eq!(
+        (
+            t[0].entries[0].author.as_str(),
+            t[0].entries[0].text.as_str()
+        ),
+        ("Owner", "Is this final?")
+    );
+    let tc = text(&done, "xl/threadedComments/threadedComment1.xml");
+    assert!(tc.contains("done=\"1\""), "{tc}");
+    valid(&done);
+    let open = run(
+        &done,
+        json!([{ "op": "resolve_comment", "sheet": "Data", "cell": "C2", "done": false }]),
+    )
+    .0
+    .bytes;
+    assert!(!threads(&open)[0].done);
+    assert!(!text(&open, "xl/threadedComments/threadedComment1.xml").contains("done="));
+    valid(&open);
+    // The note still reads as the owner's.
+    let mut wb = Workbook::open(open).unwrap();
+    let part = wb.sheet_part("Data").unwrap();
+    let n = wb.read_notes(&part).unwrap().comments;
+    assert_eq!((n.len(), n[0].text.as_str()), (1, "Is this final?"));
+}
+
+#[test]
+fn set_cells_done_lowers_to_resolve_comment() {
+    let ops = json!([
+        {"op": "set_cells", "sheet": "Data", "cells": {"B3": null}, "done": true},
+        {"op": "set_cells", "sheet": "Data", "cells": {"C2": null}, "note": "Checked", "done": false}
+    ]);
+    let (engine, _) = op_table_v2::parse(&ops, &mut no_query).unwrap();
+    let kinds: Vec<String> = engine
+        .iter()
+        .map(|o| {
+            format!("{o:?}")
+                .split(['(', ' '])
+                .next()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(kinds, ["ResolveComment", "ReplyComment", "ResolveComment"]);
+    for bad in [
+        json!([{"op": "set_cells", "sheet": "Data", "cells": {"B3": null}, "done": "yes"}]),
+        json!([{"op": "set_cells", "sheet": "Data", "cells": {"B3": null}, "note": "", "done": true}]),
+    ] {
+        assert!(op_table_v2::parse(&bad, &mut no_query).is_err(), "{bad}");
+    }
+    let noted = note(&small_book(), "B3", "Why?", "Owner");
+    let (ops, _) =
+        op_table_v2::parse(&ops.as_array().unwrap()[..1].to_vec().into(), &mut no_query).unwrap();
+    let edited = crate::edit::edit_xlsx_bytes(&noted, &ops).unwrap();
+    assert!(crate::gate::verify_xlsx_edit(&noted, &edited.bytes, &edited.scope).ok);
+    assert!(threads(&edited.bytes)[0].done);
+    valid(&edited.bytes);
+}

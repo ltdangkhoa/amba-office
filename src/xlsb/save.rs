@@ -93,20 +93,8 @@ pub(crate) fn is_structural(scope: &EditScope) -> bool {
     !scope.steps.is_empty() || !scope.new_sheets.is_empty() || scope.sheets_moved
 }
 
-/// Object edits `.xlsb` does not save yet. Notes of a workbook with threaded comments
-/// are named apart: a note there is the fallback of a thread.
-fn refuse_objects(original: &[u8], scope: &EditScope) -> Result<(), SaveError> {
-    let threaded = || Package::open(original).is_ok_and(|p| p.has_threaded_comments());
-    if let Some((sheet, _)) = scope.objects.iter().find(|(_, o)| *o == Obj::Comments) {
-        if threaded() {
-            return Err(fail(
-                "xlsb_edit_unsupported",
-                format!(
-                    "`{sheet}` is in a workbook with threaded comments; editing its notes is not saved to .xlsb yet"
-                ),
-            ));
-        }
-    }
+/// Object edits `.xlsb` does not save yet.
+fn refuse_objects(scope: &EditScope) -> Result<(), SaveError> {
     if let Some((sheet, obj)) = scope.objects.iter().find(|(_, o)| {
         !matches!(
             o,
@@ -191,7 +179,8 @@ fn changed_notes(
 ) -> Result<Option<notes_out::Change>, SaveError> {
     let read = |wb: &mut crate::xlsx::Workbook| {
         let part = wb.sheet_part(name)?;
-        wb.read_notes(&part).map(|n| notes_out::keys(&n.comments))
+        wb.read_legacy_notes(&part)
+            .map(|n| notes_out::keys(&n.comments))
     };
     let (a, b) = (
         read(base).map_err(|e| fail("xlsb_corrupt", e))?,
@@ -209,7 +198,7 @@ fn save_cells(
     scope: &EditScope,
     links: bool,
 ) -> Result<Saved, SaveError> {
-    refuse_objects(original, scope)?;
+    refuse_objects(scope)?;
     let parts = convert::parts(original)?;
     let (book, names) = convert::formula_book(&parts.book)?;
     let twin = Workbook::from_bytes(edited_xlsx.to_vec())
@@ -316,6 +305,7 @@ fn save_cells(
     let (mut base_wb, mut twin_wb) = (open(base)?, open(edited_xlsx)?);
     let mut names_in_zip: Option<Vec<String>> = None;
     let mut new_types = Vec::new();
+    let mut thread_parts = super::threads::Pending::default();
     if upto > xf_count {
         let Some(styles) = &styles_bytes else {
             return Err(fail(
@@ -366,17 +356,24 @@ fn save_cells(
             false => None,
         };
         let notes = changed_notes(&mut base_wb, &mut twin_wb, name)?;
-        if notes.is_some() && !scope.objects.contains(&(name.clone(), Obj::Comments)) {
-            return Err(fail(
-                "xlsb_edit_unsupported",
-                format!("notes on `{name}` changed outside the edit"),
-            ));
+        let threads = super::threads::changed(&mut base_wb, &mut twin_wb, name)?;
+        if notes.is_some() || threads.is_some() {
+            if !scope.objects.contains(&(name.clone(), Obj::Comments)) {
+                return Err(fail(
+                    "xlsb_edit_unsupported",
+                    format!("notes on `{name}` changed outside the edit"),
+                ));
+            }
+            if let Some(why) = super::threads::unread(&mut pkg, &part, &mut base_wb, name)? {
+                return Err(fail("xlsb_edit_unsupported", why));
+            }
         }
         if e.edits.is_empty()
             && e.fresh.is_none()
             && change_is_empty(&change)
             && want.is_none()
             && notes.is_none()
+            && threads.is_none()
         {
             continue;
         }
@@ -434,6 +431,23 @@ fn save_cells(
             }
             new_types.extend(changed.types);
         }
+        if let Some(want) = threads {
+            let rels_part = rels_path(&part);
+            let rels_xml = match dirty.get(&rels_part).or(added.get(&rels_part)) {
+                Some(r) => Some(r.clone()),
+                None => pkg.part(&rels_part, MAX_PART_BYTES)?,
+            };
+            let zipped = match &names_in_zip {
+                Some(z) => z.clone(),
+                None => zip_names(original)?,
+            };
+            names_in_zip = Some(zipped.clone());
+            let taken_now: Vec<String> = added.keys().cloned().collect();
+            let taken = |n: &str| zipped.iter().chain(&taken_now).any(|t| t == n);
+            let changed =
+                super::threads::save_sheet(&mut pkg, &part, rels_xml.as_deref(), &taken, want)?;
+            thread_parts.absorb(changed, &rels_part, &zipped, &mut dirty, &mut added);
+        }
         if rebuilt {
             report.sheets_rebuilt += 1;
             dirty.insert(part, data);
@@ -446,7 +460,37 @@ fn save_cells(
         report.strings_added = strings.added.len();
         dirty.insert(part.clone(), appended_strings(data, &strings.added)?);
     }
-    let removed = drop_indexes(&mut pkg, &parts.sheets, &mut dirty)?;
+    if let Some(want) = super::threads::changed_persons(&mut base_wb, &mut twin_wb)? {
+        if !scope.objects.iter().any(|(_, o)| *o == Obj::Comments) {
+            return Err(fail(
+                "xlsb_edit_unsupported",
+                "the persons changed outside the edit",
+            ));
+        }
+        let zipped = match names_in_zip {
+            Some(z) => z,
+            None => zip_names(original)?,
+        };
+        let taken_now: Vec<String> = added.keys().cloned().collect();
+        let taken = |n: &str| zipped.iter().chain(&taken_now).any(|t| t == n);
+        if base_wb
+            .persons_raw()
+            .map_err(|e| fail("xlsb_corrupt", e))?
+            .is_none()
+            && super::threads::book_persons(&mut pkg)?.1.is_some()
+        {
+            return Err(fail(
+                "xlsb_edit_unsupported",
+                "the persons list of the threaded comments cannot be read; editing notes is not saved to .xlsb",
+            ));
+        }
+        let changed = super::threads::save_persons(&mut pkg, &taken, want)?;
+        let (book, _) = super::threads::book_persons(&mut pkg)?;
+        thread_parts.absorb(changed, &rels_path(&book), &zipped, &mut dirty, &mut added);
+    }
+    new_types.append(&mut thread_parts.types);
+    let mut removed = drop_indexes(&mut pkg, &parts.sheets, &mut dirty)?;
+    removed.extend(thread_parts.removed.iter().cloned());
     if !new_types.is_empty() || !removed.is_empty() {
         let types = read(&mut pkg, "[Content_Types].xml")?;
         let types = String::from_utf8(types)
@@ -455,6 +499,7 @@ fn save_cells(
         for index in &removed {
             types = objects_out::without_index_type(&types, index);
         }
+        types = super::threads::without_types(&types, &thread_parts.untyped);
         dirty.insert("[Content_Types].xml".into(), types.into_bytes());
     }
     let bytes = repack_with(original, &dirty, &removed, &added)?;
@@ -501,7 +546,7 @@ fn save_structure(
     edited_xlsx: &[u8],
     scope: &EditScope,
 ) -> Result<Saved, SaveError> {
-    refuse_objects(original, scope)?;
+    refuse_objects(scope)?;
     let twin = Workbook::from_bytes(edited_xlsx.to_vec())
         .map_err(|e| fail("xlsb_corrupt", e.to_string()))?;
     let moved = super::structure::apply(original, scope, &twin.sheet_names())?;

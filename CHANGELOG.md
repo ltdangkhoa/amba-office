@@ -8,6 +8,46 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+### Changed (breaking)
+
+These types are now `#[non_exhaustive]`, so that later releases can add ops, variants and
+fields in a minor or patch release instead of a breaking one. Marking them is itself a
+breaking change, made once here: a `match` on one of the enums outside the crate needs a
+wildcard arm, and the structs can no longer be built with a struct literal (or `..Default`
+update syntax) or destructured exhaustively outside the crate.
+
+- Enums: `xlsx::ops::Op`, `docx::ops::Op` (new engine ops every release),
+  `docx::table_edit::TableEdit` (table edit kinds), `docx::build::BlockSpec` (block kinds of
+  a built document), `xlsx::cond_format::CfKind` (conditional format rule kinds read) and
+  `xlsx::scope::Obj` (sheet object kinds an edit scope names).
+- Structs read from a chart part: `chart::Chart`, `chart::PlotGroup`, `chart::Series` and
+  `chart::Axis` (`PlotGroup` gained `bands` and `Axis` gained `major_ticks` / `minor_ticks`
+  in 0.2.0). Their fields stay public to read.
+- `text::ParagraphProps` (gained `justify_shrink` in 0.1.0). Start from
+  `ParagraphProps::default()` and set fields with the new `with_*` builders
+  (`with_align`, `with_indent_left`, `with_indent_right`, `with_first_line`,
+  `with_line_spacing`, `with_space_before`, `with_space_after`, `with_tabs`,
+  `with_default_tab_interval`, `with_decimal_separator`, `with_rtl`, `with_justify_shrink`),
+  or assign the public fields.
+
+### Added
+
+- `pptx::shape_states::top_level_groups`: per slide the top-level groups themselves (id,
+  name, own frame and fill), each with the texts of its members in tree order, joined by a
+  blank line. `shape_states` is unchanged: it still lists the members, not the groups.
+- `Workbook::resolve_comment` (and the `resolve_comment` op) on a cell with a plain legacy note
+  turns the note into a one-comment thread before marking it resolved (the legacy format has
+  no resolved state); `done: false` reopens a thread (removes `done`) and leaves a plain note
+  as it is. The `workbook` vocabulary's `set_cells` takes an optional `done`: `true` resolves
+  the note on every cell given, `false` reopens it (after `note`, when both are given; `done`
+  with `note: ''` is refused).
+- `.xlsb`: threaded comments (replies, edits, resolve/reopen, delete) are read into the xlsx
+  twin and saved back as their XML parts with the persons list, relationships and content
+  types; the legacy note that stands for a thread stays in sync and carries the thread id.
+  Note edits on a workbook with threaded comments are no longer refused.
+
 ## [0.2.0] - 2026-12-11
 
 ### Changed (breaking)
@@ -527,7 +567,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.0.0...v0.1.0
 [0.0.0]: https://github.com/ltdangkhoa/amba-office/releases/tag/v0.0.0

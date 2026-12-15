@@ -127,6 +127,7 @@ impl CfOperator {
 /// (`"cellIs"`, `"expression"`, …).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "type")]
+#[non_exhaustive]
 pub enum CfKind {
     /// `cellIs`: compares the cell value with one or two operands.
     CellIs {

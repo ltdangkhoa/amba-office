@@ -14,7 +14,8 @@
 //! keeps its cached value as a constant and is listed in [`Report::unsupported`]; nothing
 //! is guessed. Theme colours are resolved to RGB through the package's theme.
 //!
-//! Notes and hyperlinks are carried into the twin (the `notes` module).
+//! Notes and hyperlinks are carried into the twin (the `notes` module), threaded comments
+//! and their persons as the XML parts they are (the `threads` module).
 //! Not kept in the twin (counted in the [`Report`]): chart sheets and macro sheets (written
 //! as empty worksheets), VBA macros, and every record the converter does not
 //! read ([`Report::opaque_records`]; the same records, hyperlinks and comment anchors among
@@ -50,6 +51,7 @@ mod sheet_out;
 mod structure;
 mod styles;
 mod styles_out;
+mod threads;
 
 pub use gate::verify_save;
 pub use save::save;
@@ -90,6 +92,8 @@ mod tests_rich;
 mod tests_save;
 #[cfg(test)]
 mod tests_structure;
+#[cfg(test)]
+mod tests_threads;
 
 /// Why a file cannot be converted. [`XlsbError::code`] is a stable key for localized
 /// messages.

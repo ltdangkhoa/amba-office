@@ -23,11 +23,12 @@ use crate::verifier::xml::{El, Node};
 /// Namespace of threaded comments and persons.
 pub const NS_THREADED: &str =
     "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments";
-const CT_THREADED: &str = "application/vnd.ms-excel.threadedcomments+xml";
-const CT_PERSON: &str = "application/vnd.ms-excel.person+xml";
-const RT_THREADED: &str =
+pub(crate) const CT_THREADED: &str = "application/vnd.ms-excel.threadedcomments+xml";
+pub(crate) const CT_PERSON: &str = "application/vnd.ms-excel.person+xml";
+pub(crate) const RT_THREADED: &str =
     "http://schemas.microsoft.com/office/2017/10/relationships/threadedComment";
-const RT_PERSON: &str = "http://schemas.microsoft.com/office/2017/10/relationships/person";
+pub(crate) const RT_PERSON: &str =
+    "http://schemas.microsoft.com/office/2017/10/relationships/person";
 /// Author prefix of the legacy note that stands for a thread.
 pub const THREAD_AUTHOR_PREFIX: &str = "tc=";
 
@@ -170,6 +171,49 @@ impl Workbook {
         self.add_content_type(&pp, CT_PERSON)?;
         self.add_rel_typed(WORKBOOK, RT_PERSON, &relative_target(WORKBOOK, &pp))?;
         Ok(Some(pp))
+    }
+
+    /// The persons part as written (`None` when the workbook has none).
+    pub(crate) fn persons_raw(&mut self) -> EResult<Option<Vec<u8>>> {
+        match self.persons_part(false)? {
+            Some(pp) => self.read_raw(&pp).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The threaded-comments part of worksheet `part` as written, if any.
+    pub(crate) fn thread_raw(&mut self, part: &str) -> EResult<Option<Vec<u8>>> {
+        match self.thread_part(part)? {
+            Some(tp) => self.read_raw(&tp).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Takes a threaded-comments part (`raw`, read from another package of the same
+    /// workbook) as the thread part of worksheet `part`, which has none yet.
+    pub(crate) fn carry_thread_part(&mut self, part: &str, raw: &[u8]) -> EResult<()> {
+        let doc = crate::verifier::xml::parse(raw).map_err(|e| format!("threads: {e}"))?;
+        if doc.root.local() != "ThreadedComments" || self.thread_part(part)?.is_some() {
+            return Err("threads: not a threaded comments part".into());
+        }
+        let (_, tp) = self.next_part("xl/threadedComments/threadedComment", ".xml");
+        self.put_doc(&tp, doc);
+        self.add_content_type(&tp, CT_THREADED)?;
+        self.add_rel_typed(part, RT_THREADED, &relative_target(part, &tp))?;
+        Ok(())
+    }
+
+    /// Takes a persons part (`raw`) as the workbook's, which has none yet.
+    pub(crate) fn carry_persons(&mut self, raw: &[u8]) -> EResult<()> {
+        let doc = crate::verifier::xml::parse(raw).map_err(|e| format!("persons: {e}"))?;
+        if doc.root.local() != "personList" || self.persons_part(false)?.is_some() {
+            return Err("persons: not a person list".into());
+        }
+        let pp = "xl/persons/person.xml".to_string();
+        self.put_doc(&pp, doc);
+        self.add_content_type(&pp, CT_PERSON)?;
+        self.add_rel_typed(WORKBOOK, RT_PERSON, &relative_target(WORKBOOK, &pp))?;
+        Ok(())
     }
 
     /// Display names of the persons by id.
@@ -406,10 +450,28 @@ impl Workbook {
         self.sync_fallback(part, row, col)
     }
 
-    /// Marks the thread on (`row`, `col`) resolved (`done`) or open; false when there is none.
+    /// Marks the thread on (`row`, `col`) resolved (`done`) or open; false when the cell has
+    /// neither a thread nor a note. Resolving a plain note turns it into a thread first (the
+    /// legacy format has no resolved state); reopening a plain note changes nothing.
     pub fn resolve_comment(&mut self, part: &str, row: u32, col: u32, done: bool) -> EResult<bool> {
-        let Some(top) = self.thread_top(part, row, col)? else {
-            return Ok(false);
+        let top = match self.thread_top(part, row, col)? {
+            Some(top) => top,
+            None => {
+                let legacy = self
+                    .read_notes(part)?
+                    .comments
+                    .into_iter()
+                    .find(|c| (c.row, c.col) == (row, col));
+                let Some(c) = legacy else {
+                    return Ok(false);
+                };
+                if !done {
+                    return Ok(true);
+                }
+                let top = self.push_comment(part, row, col, &c.text, &c.author, None, None)?;
+                self.sync_fallback(part, row, col)?;
+                top
+            }
         };
         let tp = self.thread_part(part)?.expect("thread part");
         let d = self.doc(&tp)?;

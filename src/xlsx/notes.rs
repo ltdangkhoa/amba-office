@@ -527,7 +527,7 @@ impl Workbook {
         Ok(notes)
     }
 
-    fn read_legacy_notes(&mut self, part: &str) -> EResult<SheetNotes> {
+    pub(crate) fn read_legacy_notes(&mut self, part: &str) -> EResult<SheetNotes> {
         let mut notes = SheetNotes {
             links: self.read_links(part)?,
             ..Default::default()

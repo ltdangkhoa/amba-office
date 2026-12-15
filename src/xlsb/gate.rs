@@ -21,7 +21,10 @@
 //!    sheet. A sheet's comments part, VML drawing (outside its note shapes), relationships
 //!    and the content types may change only by notes; the output converted again shows the
 //!    twin's notes (cell, author, text) on every sheet, and under row or column edits the
-//!    comment anchors and note boxes follow their cells.
+//!    comment anchors and note boxes follow their cells. Threaded comments and persons parts
+//!    of the noted sheets may be replaced, added or removed (well-formed, with the right
+//!    root), the workbook's relationships may gain the persons one, and the output converted
+//!    again shows the twin's threads (entries and resolved state) on every sheet.
 //! 4. **Round trip**: the output converted again shows the edited twin: every cell's value,
 //!    formula and style on every sheet (an edited formula compared as compiled tokens), the
 //!    new cell formats, column widths, row heights, frozen panes and merges.
@@ -78,6 +81,7 @@ pub fn verify_save(
         links_shown(out, edited_xlsx, &mut r);
     }
     notes_shown(out, edited_xlsx, &mut r);
+    super::threads::threads_shown(out, edited_xlsx, &mut r);
     notes_follow(original, out, scope, &mut r);
     for p in pivots_out::gate(original, out, scope) {
         r.fail(p);
@@ -177,6 +181,7 @@ fn package(
             .map(|e| e.0.clone())
             .filter(|n| !is_linked_rels(n, linked))
             .filter(|n| before_names.contains(&n) || !noted.contains(n))
+            .filter(|n| !(noted.contains(n) && super::threads::is_thread_entry(n)))
             .collect::<Vec<_>>()
     };
     if !structural && names(a) != names(b) {
@@ -211,7 +216,8 @@ fn package(
             && owned
                 .iter()
                 .any(|p| name.ends_with(&format!("{}.rels", p.rsplit('/').next().unwrap_or(p))));
-        let gone = owned.contains(name) && !owned_out.contains(name);
+        let gone = (owned.contains(name) && !owned_out.contains(name))
+            || (noted.contains(name) && super::threads::is_thread_entry(name));
         if !(gone || sheet_rels || name.ends_with("calcChain.bin")) {
             r.fail(format!("package: {name} went missing"));
         }

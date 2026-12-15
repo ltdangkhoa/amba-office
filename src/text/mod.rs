@@ -59,7 +59,7 @@
 //!     "Báo cáo tài chính hợp nhất cho năm tài chính kết thúc ngày 31 tháng 12 năm 2025.",
 //!     RunStyle::new("Calibri", 11.0), // resolves to its metric twin Carlito (bundled)
 //! )
-//! .with_props(ParagraphProps { align: Align::Justify, ..ParagraphProps::default() });
+//! .with_props(ParagraphProps::default().with_align(Align::Justify));
 //!
 //! // Without the default `bundled-fonts` feature Calibri falls back to Noto Sans.
 //! let family = if cfg!(feature = "bundled-fonts") { "\"Carlito\"" } else { "\"Noto Sans\"" };

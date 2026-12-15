@@ -286,6 +286,7 @@ impl TabLeader {
 
 /// Paragraph-level layout properties. All lengths are points.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ParagraphProps {
     /// Horizontal alignment.
     pub align: Align,
@@ -334,5 +335,70 @@ impl Default for ParagraphProps {
             rtl: false,
             justify_shrink: 0.0,
         }
+    }
+}
+
+/// Builders: `ParagraphProps` is `#[non_exhaustive]`, so code outside the crate starts from
+/// [`ParagraphProps::default`] and sets fields with these (or assigns the pub fields).
+impl ParagraphProps {
+    /// Sets [`ParagraphProps::align`].
+    pub fn with_align(mut self, align: Align) -> Self {
+        self.align = align;
+        self
+    }
+    /// Sets [`ParagraphProps::indent_left`].
+    pub fn with_indent_left(mut self, points: f32) -> Self {
+        self.indent_left = points;
+        self
+    }
+    /// Sets [`ParagraphProps::indent_right`].
+    pub fn with_indent_right(mut self, points: f32) -> Self {
+        self.indent_right = points;
+        self
+    }
+    /// Sets [`ParagraphProps::first_line`].
+    pub fn with_first_line(mut self, points: f32) -> Self {
+        self.first_line = points;
+        self
+    }
+    /// Sets [`ParagraphProps::line_spacing`].
+    pub fn with_line_spacing(mut self, spacing: LineSpacing) -> Self {
+        self.line_spacing = spacing;
+        self
+    }
+    /// Sets [`ParagraphProps::space_before`].
+    pub fn with_space_before(mut self, points: f32) -> Self {
+        self.space_before = points;
+        self
+    }
+    /// Sets [`ParagraphProps::space_after`].
+    pub fn with_space_after(mut self, points: f32) -> Self {
+        self.space_after = points;
+        self
+    }
+    /// Sets [`ParagraphProps::tabs`].
+    pub fn with_tabs(mut self, tabs: Vec<TabStop>) -> Self {
+        self.tabs = tabs;
+        self
+    }
+    /// Sets [`ParagraphProps::default_tab_interval`].
+    pub fn with_default_tab_interval(mut self, points: f32) -> Self {
+        self.default_tab_interval = points;
+        self
+    }
+    /// Sets [`ParagraphProps::decimal_separator`].
+    pub fn with_decimal_separator(mut self, separator: char) -> Self {
+        self.decimal_separator = separator;
+        self
+    }
+    /// Sets [`ParagraphProps::rtl`].
+    pub fn with_rtl(mut self, rtl: bool) -> Self {
+        self.rtl = rtl;
+        self
+    }
+    /// Sets [`ParagraphProps::justify_shrink`].
+    pub fn with_justify_shrink(mut self, shrink: f32) -> Self {
+        self.justify_shrink = shrink;
+        self
     }
 }

@@ -6,6 +6,7 @@ use crate::color::Rgba;
 
 /// A chart ready to draw: plot groups with their series, axes, title and legend.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct Chart {
     /// The chart title, if one is shown.
     pub title: Option<Title>,
@@ -193,6 +194,7 @@ pub enum Grouping {
 
 /// One plot type with its series (`c:barChart`, `c:lineChart`, …).
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct PlotGroup {
     /// What it draws.
     pub kind: Kind,
@@ -211,6 +213,7 @@ pub struct PlotGroup {
 
 /// One data series.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct Series {
     /// Name (`c:tx`); empty when it has none.
     pub name: String,
@@ -384,6 +387,7 @@ pub enum TickLabels {
 
 /// An axis.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct Axis {
     /// `c:axId` (signed, see [`PlotGroup::axes`]).
     pub id: i64,

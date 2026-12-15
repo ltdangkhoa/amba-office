@@ -185,6 +185,7 @@ pub struct PageSetupSpec {
 /// `{"op": "set_cells", ...}`). Fields marked optional may be absent from the JSON.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Op {
     /// Writes individual cells (values, formulas or dates), optionally reformatting them.
     SetCells {

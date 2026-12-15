@@ -64,6 +64,7 @@ const CATALOG: &[Field] = &[
     Field::opt("rows", ROWS, ""),
     Field::opt("cells", Ty::Map(&Ty::Scalar), ""),
     Field::opt("note", S, ""),
+    Field::opt("done", Ty::Bool, ""),
     Field::opt("style", Ty::Obj(STYLE_FIELDS), ""),
     Field::opt("cols", Ty::NumMap, ""),
     Field::opt("before", Ty::Int, ""),
@@ -129,8 +130,8 @@ pub static WORKBOOK_V2_OPS: OpTable = OpTable {
         OpSpec {
             name: "set_cells",
             aliases: &["set_cell", "write_cells"],
-            shape: "{sheet, cells:{ref: value | '=formula' | null}, note?} (note: text on every cell given, a reply where one is; '' deletes)",
-            fields: &[req("sheet"), req("cells"), opt("note")],
+            shape: "{sheet, cells:{ref: value | '=formula' | null}, note?, done?} (note: text on every cell given, a reply where one is; '' deletes; done: true resolves, false reopens)",
+            fields: &[req("sheet"), req("cells"), opt("note"), opt("done")],
             examples: &[r#"{"op":"set_cells","sheet":"Data","cells":{"B5":1200,"B6":"=SUM(B2:B5)"}}"#],
             fixup: Some(fix_set_cells),
             check: Some(check_set_cells),
@@ -426,6 +427,18 @@ fn check_set_cells(m: &Map<String, Value>) -> Option<&'static str> {
     if m.get("note").is_some_and(|n| !n.is_string()) {
         return Some("set_cells note is the text of the note on every cell given ('' deletes it)");
     }
+    if m.get("done").is_some_and(|d| !d.is_boolean()) {
+        return Some("set_cells done is true (resolve the note) or false (reopen it)");
+    }
+    if m.contains_key("done")
+        && m.get("note")
+            .and_then(Value::as_str)
+            .is_some_and(|n| n.trim().is_empty())
+    {
+        return Some(
+            "set_cells done resolves or reopens a note; note '' deletes it: send one of them",
+        );
+    }
     match m.get("cells") {
         Some(Value::Object(c)) if c.is_empty() => Some("set_cells needs at least one cell"),
         Some(Value::Object(c)) if c.values().any(|v| v.is_object() || v.is_array()) => {
@@ -551,22 +564,30 @@ fn to_engine(o: &Map<String, Value>) -> Value {
     Value::Object(m)
 }
 
-/// The engine ops of `set_cells.note` on every cell of `cells` (with a note a null value
+/// The engine ops of `set_cells.note` and `.done` on every cell of `cells` (with either, a null value
 /// writes nothing, so `{cells: {B2: null}, note}` only notes B2): the text as a reply (a new thread on a cell
-/// without a note), or a delete when the text is empty.
+/// without a note), or a delete when the text is empty; then `done` as a resolve or a reopen.
 fn note_ops(o: &Map<String, Value>) -> Vec<Value> {
     let sheet = o.get("sheet").cloned().unwrap_or(Value::Null);
     let text = o.get("note").and_then(Value::as_str).unwrap_or_default();
     let Some(Value::Object(cells)) = o.get("cells") else {
         return vec![];
     };
-    cells
-        .keys()
-        .map(|cell| match text.trim() {
-            "" => json!({"op": "delete_comment", "sheet": sheet, "cell": cell}),
-            _ => json!({"op": "reply_comment", "sheet": sheet, "cell": cell, "text": text}),
-        })
-        .collect()
+    let done = o.get("done").and_then(Value::as_bool);
+    let mut out = Vec::new();
+    for cell in cells.keys() {
+        match (o.contains_key("note"), text.trim()) {
+            (false, _) => {}
+            (true, "") => out.push(json!({"op": "delete_comment", "sheet": sheet, "cell": cell})),
+            (true, _) => {
+                out.push(json!({"op": "reply_comment", "sheet": sheet, "cell": cell, "text": text}))
+            }
+        }
+        if let Some(d) = done {
+            out.push(json!({"op": "resolve_comment", "sheet": sheet, "cell": cell, "done": d}));
+        }
+    }
+    out
 }
 
 /// Rows of a `write_query` op (header first).
@@ -645,9 +666,10 @@ pub fn parse(ops: &Value, expand: &mut Expand<'_>) -> Parsed {
                         continue;
                     }
                 }
-            } else if name == "set_cells" && map.contains_key("note") {
+            } else if name == "set_cells" && (map.contains_key("note") || map.contains_key("done"))
+            {
                 let mut engines = note_ops(map);
-                // With a note, a null value writes nothing (it does not clear the cell).
+                // With a note or done, a null value writes nothing (it does not clear the cell).
                 let mut values = map.clone();
                 if let Some(Value::Object(c)) = values.get_mut("cells") {
                     c.retain(|_, v| !v.is_null());

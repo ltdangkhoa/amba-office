@@ -26,11 +26,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         .bold(),
     )
-    .with_props(ParagraphProps {
-        align: Align::Center,
-        space_after: 8.0,
-        ..ParagraphProps::default()
-    });
+    .with_props(
+        ParagraphProps::default()
+            .with_align(Align::Center)
+            .with_space_after(8.0),
+    );
 
     let justified = Paragraph::plain(
         "Báo cáo tài chính hợp nhất cho năm tài chính kết thúc ngày 31 tháng 12 năm 2025 được lập theo \
@@ -38,32 +38,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
          quan đến việc lập và trình bày báo cáo tài chính hợp nhất.",
         body.clone(),
     )
-    .with_props(ParagraphProps {
-        align: Align::Justify,
-        first_line: 24.0,
-        line_spacing: LineSpacing::Multiple(1.15),
-        space_after: 6.0,
-        ..ParagraphProps::default()
-    });
+    .with_props(
+        ParagraphProps::default()
+            .with_align(Align::Justify)
+            .with_first_line(24.0)
+            .with_line_spacing(LineSpacing::Multiple(1.15))
+            .with_space_after(6.0),
+    );
 
     let toc_tabs = vec![TabStop::new(width, TabKind::Right).with_leader(TabLeader::Dot)];
     let toc = |text: &str| {
-        Paragraph::plain(text, body.clone()).with_props(ParagraphProps {
-            tabs: toc_tabs.clone(),
-            ..ParagraphProps::default()
-        })
+        Paragraph::plain(text, body.clone())
+            .with_props(ParagraphProps::default().with_tabs(toc_tabs.clone()))
     };
 
     let numbers = Paragraph::plain(
         "Doanh thu thuần\t1.234.567.890,12\nGiá vốn hàng bán\t(987.654,3)",
         body.clone(),
     )
-    .with_props(ParagraphProps {
-        tabs: vec![TabStop::new(320.0, TabKind::Decimal)],
-        decimal_separator: ',',
-        space_before: 6.0,
-        ..ParagraphProps::default()
-    });
+    .with_props(
+        ParagraphProps::default()
+            .with_tabs(vec![TabStop::new(320.0, TabKind::Decimal)])
+            .with_decimal_separator(',')
+            .with_space_before(6.0),
+    );
 
     let styled = Paragraph::default()
         .with_run("H", body.clone())
@@ -109,10 +107,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .with_run(" và ", body.clone())
         .with_run("Fira Mono", RunStyle::new("Fira Mono", 10.0))
-        .with_props(ParagraphProps {
-            space_before: 6.0,
-            ..ParagraphProps::default()
-        });
+        .with_props(ParagraphProps::default().with_space_before(6.0));
 
     let paragraphs = [
         title,

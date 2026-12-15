@@ -65,14 +65,6 @@ impl<'a> Package<'a> {
             .any(|n| n.ends_with("vbaProject.bin"))
     }
 
-    /// The package has threaded comments (their parts or the persons list).
-    pub(super) fn has_threaded_comments(&self) -> bool {
-        self.zip
-            .file_names()
-            .filter_map(Result::ok)
-            .any(|n| n.contains("threadedComments/") || n.contains("persons/"))
-    }
-
     /// (id, type, resolved target) of each relationship of `part`.
     pub(super) fn rels(&mut self, part: &str) -> Result<Vec<(String, String, String)>, XlsbError> {
         let Some(raw) = self.part(&rels_path(part), MAX_XML_BYTES)? else {
@@ -198,6 +190,7 @@ pub(super) fn run(bytes: &[u8]) -> Result<Converted, XlsbError> {
     let mut metas = Vec::with_capacity(globals.sheets.len());
     let mut sheets = Vec::with_capacity(globals.sheets.len());
     let mut notes = Vec::new();
+    let mut threads = super::threads::Found::default();
     for s in &globals.sheets {
         let rel = s
             .rel
@@ -216,6 +209,7 @@ pub(super) fn run(bytes: &[u8]) -> Result<Converted, XlsbError> {
                 let parsed = sheet::read(&data, &s.name, &refs, &mut budget, &mut report)?;
                 let found = sheet_notes(&mut pkg, &r.2, &data, &mut report)?;
                 notes.push((s.name.clone(), found));
+                super::threads::read_sheet(&mut pkg, &s.name, &r.2, &mut threads)?;
                 parsed
             }
             _ => {
@@ -257,6 +251,8 @@ pub(super) fn run(bytes: &[u8]) -> Result<Converted, XlsbError> {
     let xlsx = crate::xls::write::package(&book, &sheets, &defined, &[], None)
         .map_err(|e| XlsbError::Corrupt(e.to_string()))?;
     let xlsx = super::notes::into_twin(xlsx, &notes)?;
+    super::threads::read_persons(&mut pkg, &mut threads)?;
+    let xlsx = super::threads::into_twin(xlsx, &threads)?;
     Ok(Converted { xlsx, report })
 }
 

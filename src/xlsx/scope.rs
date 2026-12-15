@@ -8,6 +8,7 @@ use crate::verifier::refs::{self, RefEdit};
 
 /// Per-sheet object families an op may change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
 pub enum Obj {
     /// Conditional formats (including their x14 extension ranges).
     CondFormats,

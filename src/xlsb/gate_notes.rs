@@ -68,7 +68,10 @@ pub(super) fn only_rels_of(before: Option<&[u8]>, after: &[u8], notes: bool) -> 
         let mut out = Vec::new();
         for e in doc.root.els() {
             let kind = e.get("Type").unwrap_or_default();
-            if notes && (kind.ends_with("/comments") || kind.ends_with("/vmlDrawing")) {
+            let noted = kind.ends_with("/comments")
+                || kind.ends_with("/vmlDrawing")
+                || super::super::threads::is_thread_kind(kind);
+            if notes && noted {
                 if e.get("TargetMode").is_some() {
                     return None;
                 }
@@ -114,8 +117,9 @@ pub(super) fn noted_sheets(original: &[u8], scope: &EditScope) -> Vec<String> {
     out
 }
 
-/// The entries a note save may change or add: the comments part, VML drawing and
-/// relationships of each noted sheet, in `original` or `out`, and the content types.
+/// The entries a note save may change or add: the comments part, VML drawing, threaded
+/// comments and relationships of each noted sheet, in `original` or `out`, the persons part
+/// with the workbook's relationships, and the content types.
 pub(super) fn noted_entries(original: &[u8], out: &[u8], scope: &EditScope) -> Vec<String> {
     let sheets = noted_sheets(original, scope);
     if sheets.is_empty() {
@@ -128,8 +132,14 @@ pub(super) fn noted_entries(original: &[u8], out: &[u8], scope: &EditScope) -> V
         };
         for part in &sheets {
             list.push(crate::verifier::package::rels_path(part));
-            let (c, v) = notes_out::parts_of(&pkg.rels(part).unwrap_or_default());
+            let rels = pkg.rels(part).unwrap_or_default();
+            let (c, v) = notes_out::parts_of(&rels);
             list.extend(c.into_iter().chain(v));
+            list.extend(super::super::threads::thread_of(&rels));
+        }
+        if let Ok((book, persons)) = super::super::threads::book_persons(&mut pkg) {
+            list.push(crate::verifier::package::rels_path(&book));
+            list.extend(persons);
         }
     }
     list.sort();
@@ -162,10 +172,18 @@ pub(super) fn note_part(name: &str, before: Option<&[u8]>, after: &[u8]) -> Opti
         let old = before.map_or_else(|| crate::xlsx::notes::new_vml(""), text);
         return (rest(&old) != rest(&text(after))).then(|| "changed outside its notes".into());
     }
+    if super::super::threads::is_thread_entry(name) {
+        return super::super::threads::bad_part(after);
+    }
     if name == "[Content_Types].xml" {
         let rest = |t: String| {
             let mut t = t;
-            for kind in [notes_out::COMMENTS_TYPE, notes_out::VML_TYPE] {
+            for kind in [
+                notes_out::COMMENTS_TYPE,
+                notes_out::VML_TYPE,
+                crate::xlsx::threads::CT_THREADED,
+                crate::xlsx::threads::CT_PERSON,
+            ] {
                 let attr = format!(" ContentType=\"{kind}\"/>");
                 while let Some(at) = t.find(&attr) {
                     let start = t[..at].rfind('<').unwrap_or(at);
@@ -190,7 +208,10 @@ pub(super) fn notes_by_sheet(xlsx: &[u8]) -> Option<BTreeMap<String, Vec<notes_o
     let mut out = BTreeMap::new();
     for name in names {
         let part = wb.sheet_part(&name).ok()?;
-        out.insert(name, notes_out::keys(&wb.read_notes(&part).ok()?.comments));
+        out.insert(
+            name,
+            notes_out::keys(&wb.read_legacy_notes(&part).ok()?.comments),
+        );
     }
     Some(out)
 }

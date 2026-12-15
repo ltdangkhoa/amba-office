@@ -100,6 +100,29 @@ fn block(author: u32, row: u32, col: u32, guid: &[u8], text: &str) -> Vec<u8> {
     out
 }
 
+/// The id of the thread a note stands for (its author is `tc={GUID}`), as the 16 bytes of
+/// a GUID ([MS-DTYP] 2.3.4.2: Data1, Data2 and Data3 little-endian, then Data4): Excel ties
+/// the note to its thread by it.
+pub(super) fn thread_guid(author: &str) -> Option<[u8; 16]> {
+    let hex: String = author
+        .strip_prefix(crate::xlsx::threads::THREAD_AUTHOR_PREFIX)?
+        .trim_matches(|c| c == '{' || c == '}')
+        .split('-')
+        .collect();
+    if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let b: Vec<u8> = (0..16)
+        .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap_or(0))
+        .collect();
+    let mut out = [0u8; 16];
+    out[..4].copy_from_slice(&[b[3], b[2], b[1], b[0]]);
+    out[4..6].copy_from_slice(&[b[5], b[4]]);
+    out[6..8].copy_from_slice(&[b[7], b[6]]);
+    out[8..].copy_from_slice(&b[8..]);
+    Some(out)
+}
+
 /// A comments part without authors or notes.
 pub(super) fn empty_comments() -> Vec<u8> {
     let mut out = Vec::new();
@@ -200,11 +223,13 @@ pub(super) fn rewrite_comments(
         let bytes = match note_at(cell).filter(|_| !done.contains(&cell)) {
             Some(k) => {
                 done.push(cell);
+                let id = thread_guid(&k.2);
+                let kept = begin.get(20..36).unwrap_or(&[]);
                 block(
                     author(&k.2),
                     k.0,
                     k.1,
-                    begin.get(20..36).unwrap_or(&[]),
+                    id.as_ref().map_or(kept, |g| g.as_slice()),
                     &k.3,
                 )
             }
@@ -215,7 +240,8 @@ pub(super) fn rewrite_comments(
     let mut added = Vec::new();
     for &cell in cells.iter().filter(|c| !done.contains(c)) {
         if let Some(k) = note_at(cell) {
-            added.extend(block(author(&k.2), k.0, k.1, &[], &k.3));
+            let id = thread_guid(&k.2).unwrap_or_default();
+            added.extend(block(author(&k.2), k.0, k.1, &id, &k.3));
         }
     }
     cuts.push((list_end, list_end, added));
@@ -426,7 +452,7 @@ pub(super) struct Changed {
     pub types: Vec<(String, &'static str, bool)>,
 }
 
-fn free(taken: &dyn Fn(&str) -> bool, make: &dyn Fn(u32) -> String) -> String {
+pub(super) fn free(taken: &dyn Fn(&str) -> bool, make: &dyn Fn(u32) -> String) -> String {
     (1..)
         .map(make)
         .find(|n| !taken(n))

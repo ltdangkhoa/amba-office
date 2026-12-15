@@ -67,6 +67,7 @@ pub struct ImageSpec {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum BlockSpec {
     Text(String),
     /// `["Heading1", "text"]` — style and text.

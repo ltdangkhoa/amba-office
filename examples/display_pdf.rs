@@ -26,11 +26,9 @@ const BODY: &str =
 fn text_page(fonts: &FontLibrary) -> Result<DisplayList, Box<dyn std::error::Error>> {
     let (width, height) = (595.0, 842.0); // A4, points
     let body = RunStyle::new("Noto Sans", 11.0);
-    let justify = ParagraphProps {
-        align: Align::Justify,
-        space_after: 8.0,
-        ..ParagraphProps::default()
-    };
+    let justify = ParagraphProps::default()
+        .with_align(Align::Justify)
+        .with_space_after(8.0);
     let paragraphs = [
         Paragraph::plain(
             "Báo cáo kết quả kinh doanh",
@@ -40,11 +38,11 @@ fn text_page(fonts: &FontLibrary) -> Result<DisplayList, Box<dyn std::error::Err
             }
             .bold(),
         )
-        .with_props(ParagraphProps {
-            align: Align::Center,
-            space_after: 12.0,
-            ..ParagraphProps::default()
-        }),
+        .with_props(
+            ParagraphProps::default()
+                .with_align(Align::Center)
+                .with_space_after(12.0),
+        ),
         Paragraph::plain(BODY, body.clone()).with_props(justify.clone()),
         Paragraph::plain("Ghi chú: ", body.clone().italic())
             .with_run("số liệu đã được kiểm toán, ", body.clone())

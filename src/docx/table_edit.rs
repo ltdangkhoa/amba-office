@@ -99,6 +99,7 @@ pub enum BorderPreset {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+#[non_exhaustive]
 pub enum TableEdit {
     InsertRows {
         table: usize,

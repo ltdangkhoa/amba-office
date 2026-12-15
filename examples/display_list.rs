@@ -30,20 +30,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             .bold(),
         )
-        .with_props(ParagraphProps {
-            align: Align::Center,
-            space_after: 6.0,
-            ..ParagraphProps::default()
-        }),
+        .with_props(
+            ParagraphProps::default()
+                .with_align(Align::Center)
+                .with_space_after(6.0),
+        ),
         Paragraph::plain(
             "Doanh thu thuần năm 2025 tăng 18% so với năm trước, chủ yếu nhờ mở rộng thị trường \
              miền Trung và kiểm soát tốt chi phí bán hàng.",
             body.clone(),
         )
-        .with_props(ParagraphProps {
-            align: Align::Justify,
-            ..ParagraphProps::default()
-        }),
+        .with_props(ParagraphProps::default().with_align(Align::Justify)),
     ];
     let laid = layout_paragraphs(&fonts, &paragraphs, width - 40.0)?;
 

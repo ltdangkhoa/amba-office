@@ -38,6 +38,7 @@ fn everywhere() -> String {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Op {
     ReplaceText {
         find: String,

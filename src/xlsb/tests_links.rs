@@ -210,10 +210,9 @@ fn threaded_book() -> Vec<u8> {
 }
 
 #[test]
-fn threaded_comments_refuse_note_edits_and_moves() {
+fn threaded_comments_refuse_moves() {
     let book = threaded_book();
     for op in [
-        json!({ "op": "set_comment", "sheet": S2, "cell": "A2", "text": "Đã duyệt" }),
         json!({ "op": "insert_rows", "sheet": S2, "before": 1, "count": 1 }),
         json!({ "op": "insert_cols", "sheet": S2, "before": "A", "count": 1 }),
     ] {

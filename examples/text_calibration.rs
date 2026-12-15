@@ -99,11 +99,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut ours = Vec::new();
                 for (lang, tag, text) in [("en", "en-US", EN), ("vi", "vi-VN", VI)] {
                     for align in [Align::Left, Align::Justify] {
-                        let props = ParagraphProps {
-                            align,
-                            line_spacing: LineSpacing::Single,
-                            ..ParagraphProps::default()
-                        };
+                        let props = ParagraphProps::default()
+                            .with_align(align)
+                            .with_line_spacing(LineSpacing::Single);
                         let para =
                             Paragraph::plain(text, RunStyle::new(family, size)).with_props(props);
                         let laid = layout_paragraph(&fonts, &para, width)?;
