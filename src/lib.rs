@@ -53,6 +53,11 @@
 //!   the versioned binary format `AMBD` for a canvas painter; the format is specified in
 //!   [`display::codec`].
 //!
+//! # Previews for file browsers
+//!
+//! - [`preview`]: a thumbnail (embedded or drawn) and a PDF of an Office file from its bytes,
+//!   with typed errors, size caps and a deadline, and no panics.
+//!
 //! # Example
 //!
 //! ```
@@ -92,6 +97,7 @@ pub mod color;
 pub mod core_props;
 pub mod display;
 mod dml_color;
+#[cfg(feature = "legacy")]
 pub mod doc;
 // TODO(TASK-775/D2): document `docx` once the page layout work (TASK-775) lands.
 #[allow(missing_docs)]
@@ -105,9 +111,13 @@ pub mod evaluator;
 pub mod fonts;
 mod formula_tokens;
 pub mod gate;
+#[cfg(feature = "legacy")]
 pub mod gate_bin;
+#[cfg(feature = "legacy")]
 mod gate_bin_drawing;
+#[cfg(feature = "legacy")]
 mod gate_bin_pivots;
+#[cfg(feature = "legacy")]
 mod gate_bin_refs;
 pub mod gate_docx;
 mod gate_held;
@@ -122,20 +132,26 @@ pub mod location;
 pub mod markdown;
 pub mod metafile;
 pub mod numfmt;
+#[cfg(feature = "legacy")]
 pub mod odraw;
 pub mod ods;
+#[cfg(feature = "legacy")]
 pub mod offcrypto;
 pub mod op_spec;
 pub mod opc;
+#[cfg(feature = "legacy")]
 pub mod ppt;
 pub mod pptx;
 pub mod pptx_layout;
+pub mod preview;
 pub mod text;
 // The OOXML verifier the gates use (part diff, effective-style models, package checks). Its
 // item docs are not complete yet.
 #[allow(missing_docs)]
 pub mod verifier;
+#[cfg(feature = "legacy")]
 pub mod xls;
+#[cfg(feature = "legacy")]
 pub mod xlsb;
 pub mod xlsx;
 mod xlsx_pack;

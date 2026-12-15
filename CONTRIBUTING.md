@@ -95,8 +95,8 @@ request runs:
 | Job | What it checks |
 |---|---|
 | `fmt` | `cargo fmt --all --check` |
-| `clippy` | `cargo clippy --all-targets -- -D warnings` with default features, `--no-default-features` and `--all-features` |
-| `test` | `cargo test` on Linux, macOS and Windows, with default features and `--no-default-features` |
+| `clippy` | `cargo clippy --all-targets -- -D warnings` with default features, `--no-default-features`, `--no-default-features --features pdf`, `--no-default-features --features legacy` and `--all-features` |
+| `test` | `cargo test` on Linux, macOS and Windows with default features; on Linux also `--no-default-features --features fallback-fonts,pdf,legacy` |
 | `doc` | `cargo doc --no-deps --all-features` with `RUSTDOCFLAGS=-D warnings` (allowed to fail until the documentation bar is met) |
 | `msrv` | builds the crate and its tests with the toolchain named by `rust-version` |
 | `deny` | `cargo-deny`: licences, advisories, bans and sources, configured in [`deny.toml`](deny.toml) |

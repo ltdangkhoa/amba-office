@@ -60,6 +60,9 @@ jobs:
         features:
           - { name: default, flags: "" }
           - { name: no-default-features, flags: "--no-default-features" }
+          # The preview build of a small file browser: OOXML only, PDF, host fonts.
+          - { name: pdf, flags: "--no-default-features --features pdf" }
+          - { name: legacy, flags: "--no-default-features --features legacy" }
           - { name: all-features, flags: "--all-features" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,13 +82,15 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         features:
           - { name: default, flags: "" }
-          - { name: no-default-features, flags: "--no-default-features" }
+          # Everything but the metric-twin fonts (text falls back to Noto Sans). Smaller
+          # feature sets are compiled by the clippy job; their tests need a face to draw with.
+          - { name: no-bundled-fonts, flags: "--no-default-features --features fallback-fonts,pdf,legacy" }
         # Feature combinations are OS-independent: test them on Linux only.
         exclude:
           - os: macos-latest
-            features: { name: no-default-features, flags: "--no-default-features" }
+            features: { name: no-bundled-fonts, flags: "--no-default-features --features fallback-fonts,pdf,legacy" }
           - os: windows-latest
-            features: { name: no-default-features, flags: "--no-default-features" }
+            features: { name: no-bundled-fonts, flags: "--no-default-features --features fallback-fonts,pdf,legacy" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal && rustup default stable

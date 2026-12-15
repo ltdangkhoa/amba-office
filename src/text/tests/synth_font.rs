@@ -225,6 +225,7 @@ fn sfnt(tables: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
 
 /// A font collection (`ttcf` 1.0) of `fonts`: each font is copied after the header with its
 /// table offsets moved by its position in the file.
+#[cfg_attr(not(feature = "fallback-fonts"), allow(dead_code))]
 pub(crate) fn collection(fonts: &[Vec<u8>]) -> Vec<u8> {
     let header = 12 + 4 * fonts.len();
     let mut out = Vec::new();

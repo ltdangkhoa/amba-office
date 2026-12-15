@@ -87,7 +87,9 @@
 
 mod builder;
 pub mod codec;
+pub(crate) mod jpeg;
 mod model;
+#[cfg(feature = "pdf")]
 pub mod pdf;
 pub(crate) mod raster;
 mod shadow;

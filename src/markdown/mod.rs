@@ -62,6 +62,7 @@ mod tests;
 
 use std::sync::Arc;
 
+#[cfg(feature = "pdf")]
 use crate::display::pdf::PdfOptions;
 use crate::display::DisplayError;
 use crate::docx_layout::{layout_docx, LayoutError, LayoutOptions, PagedDocument};
@@ -199,7 +200,8 @@ pub fn markdown_pages(
 
 /// The source as a PDF: the pages of [`markdown_pages`], with the title and language of
 /// `options` as document metadata. `fonts` is the library to lay out and embed with
-/// ([`FontLibrary::bundled`] holds every face the style sheet names).
+/// ([`FontLibrary::bundled`] holds every face the style sheet names). Needs the `pdf` feature.
+#[cfg(feature = "pdf")]
 pub fn markdown_pdf(
     source: &str,
     fonts: &FontLibrary,

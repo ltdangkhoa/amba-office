@@ -1,6 +1,11 @@
+// Several helpers serve only the PDF tests.
+#![cfg_attr(not(feature = "pdf"), allow(unused_imports, dead_code))]
+
+#[cfg(feature = "pdf")]
 use std::sync::Arc;
 use std::time::Instant;
 
+#[cfg(feature = "pdf")]
 use lopdf::Document;
 
 use super::*;
@@ -74,10 +79,12 @@ Liên kết tới [trang chủ](https://example.com) và <https://example.org>.
 <div>Khối <b>HTML</b></div>
 "#;
 
+#[cfg(feature = "pdf")]
 fn load(bytes: &[u8]) -> Document {
     Document::load_mem(bytes).expect("the PDF parses")
 }
 
+#[cfg(feature = "pdf")]
 fn all_text(doc: &Document) -> String {
     let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
     doc.extract_text(&pages).unwrap()
@@ -162,6 +169,7 @@ fn every_element_reaches_the_pages() {
     }
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn the_pdf_parses_with_extractable_vietnamese_and_the_footer() {
     let fonts = FontLibrary::bundled();
@@ -260,6 +268,7 @@ fn tiny_png() -> Vec<u8> {
     pix.encode_png().unwrap()
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn local_pictures_come_from_the_loader_and_remote_ones_never_ask() {
     let png = tiny_png();
@@ -303,6 +312,7 @@ fn long_code_lines_wrap_without_losing_text() {
     assert!(text.contains("indented"));
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn a_two_hundred_page_document_renders_quickly() {
     let mut src = String::new();

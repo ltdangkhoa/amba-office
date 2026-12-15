@@ -1,6 +1,7 @@
 //! Soft shadows ([`Item::Shadow`]): the version 3 golden file, codec rules, the raster blur
 //! and the PDF stack of translucent copies.
 
+#[cfg(feature = "pdf")]
 use super::pdf::{content_of, load, page_ids, pdf};
 use super::*;
 use crate::display::codec::{decode, encode, VERSION, VERSION_2};
@@ -93,6 +94,7 @@ fn raster_shadow_is_offset_and_soft() {
     assert_eq!(alpha_at(&p, 36, 26), 0);
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn pdf_shadow_is_stacked_translucent_copies() {
     let list = shadow_list();

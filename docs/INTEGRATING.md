@@ -7,7 +7,7 @@ public API, the same API the AMBA desktop app uses.
 
 ```toml
 [dependencies]
-amba-office = "0.3"
+amba-office = "0.4"
 serde_json = "1" # op batches are JSON values
 ```
 
@@ -71,14 +71,155 @@ with `package_too_large`. For untrusted input, lower the limits and open with
 `ViewWorkbook::from_bytes_with_limits`. Compound files (`.xls`, `.doc`, `.ppt`) have their
 own `cfb::Limits`. Malformed files return errors; the readers are fuzzed (`fuzz/`).
 
+## Preview in a file browser
+
+`preview` turns the bytes of an Office file into a thumbnail (straight RGBA) or a PDF, without
+paths, threads, network, processes, file writes or environment variables, and without panics:
+every failure is a `preview::Error`. Open once, then ask:
+
+```rust,no_run
+use amba_office::preview::{Document, Limits};
+use std::time::Duration;
+
+fn thumbnail(bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>, bool), String> {
+    let limits = Limits::default().with_timeout(Duration::from_secs(2));
+    let mut doc = Document::open(bytes, Some(name), &limits).map_err(|e| e.to_string())?;
+    let t = doc.thumbnail(256).map_err(|e| e.to_string())?;
+    // `t.source` is `Embedded` (the file's own thumbnail) or `Rendered` (drawn here).
+    Ok((t.width, t.height, t.rgba, doc.simplified()))
+}
+```
+
+- `Document::open(bytes, name_hint, &limits)` reads the format from the content (`sniff`);
+  the name only decides an encrypted package. It checks the package against the limits and
+  lays nothing out. A binary file (`legacy`) is converted to its OOXML twin here.
+- `thumbnail(max_px)`: the embedded `docProps/thumbnail.jpeg`/`.png` when its long side is at
+  least `min(max_px, 256)` (scaled down, never up), else page 1, slide 1 or the first printed
+  page of the first visible worksheet. Only that page is laid out: a 300-page document costs
+  one page.
+- `page_count()`: pages (a full layout, capped by `Limits::max_pages`), slides (counted from
+  the presentation part, nothing drawn) or sheets.
+- `to_pdf(Some(0..10))` (feature `pdf`): those pages with a text layer (ToUnicode), so text
+  can be selected and searched in a PDF viewer.
+- `simplified()`: something was drawn as a stand-in or left out (charts or SmartArt as boxes,
+  video, embedded objects, tracked changes shown as final, what a binary conversion
+  dropped, no font).
+- Errors: `Encrypted` (no password is ever tried), `Unsupported(format)`, `Corrupt(why)`,
+  `TooLarge(which_limit)`, `Timeout`, `OutOfRange`.
+
+### Limits and deadline
+
+`Limits::default()` suits thumbnails: 128 MB input; zip packages of at most 10,000 entries,
+64 MB per part (256 MB per streamed worksheet), 512 MB in all and a 200:1 ratio; XML nested
+at most 256 deep; 1,000 pages; 16 megapixels per image. `Limits::page()` is larger, for a
+preview pane. The deadline (`with_timeout`, `with_deadline`) is checked between zip parts, XML
+elements, Word paragraphs, slides and worksheet rows; once it passes the call returns
+`Timeout`, never a partial image. Converting a binary file is checked only before and after,
+so give legacy formats a size cap of their own if they matter. Output pixels are checked
+before the buffer is allocated.
+
+### In a Tauri command
+
+The work is synchronous and CPU-bound. Run it on the blocking pool, never on the async
+runtime:
+
+```rust,ignore
+#[tauri::command(async)]
+async fn office_thumbnail(bytes: Vec<u8>, name: String) -> Result<Vec<u8>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let limits = Limits::default().with_timeout(std::time::Duration::from_secs(2));
+        let mut doc = Document::open_with_fonts(&bytes, Some(&name), &limits, fonts())
+            .map_err(|e| e.to_string())?;
+        let t = doc.thumbnail(256).map_err(|e| e.to_string())?;
+        // Encode t.rgba as you like (JPEG with `image`), or use t.to_png().
+        t.to_png().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+```
+
+### Fonts
+
+Text needs faces. Pick one:
+
+- **`fallback-fonts`** (default): Noto Sans and Fira Mono are compiled in (+1.0 MB compressed).
+  `Document::open` uses them, plus the metric twins with `bundled-fonts`.
+- **System fonts**: build one library at start-up and share it; every document then takes an
+  `Arc` clone (`FontLibrary` is `Send + Sync`):
+
+  ```rust,ignore
+  use amba_office::preview::{Document, FontLibrary};
+  use std::sync::{Arc, OnceLock};
+
+  fn fonts() -> Arc<FontLibrary> {
+      static FONTS: OnceLock<Arc<FontLibrary>> = OnceLock::new();
+      FONTS
+          .get_or_init(|| {
+              let mut lib = FontLibrary::bundled(); // empty without the font features
+              lib.load_system_fonts();
+              Arc::new(lib)
+          })
+          .clone()
+  }
+  ```
+
+  `load_system_fonts` lists the faces of the OS font directories once (about 0.16 s cold on a
+  Mac, see `BENCH.md`); a face's file is read the first time text is laid out in it. What it
+  reads (fontdb 0.16):
+  - Windows: `%SYSTEMROOT%\Fonts` (else `C:\Windows\Fonts`) and, from `%USERPROFILE%`,
+    `AppData\Local\Microsoft\Windows\Fonts` and `AppData\Roaming\Microsoft\Windows\Fonts`.
+    Environment variables: `SYSTEMROOT`, `USERPROFILE`.
+  - macOS: `/Library/Fonts`, `/System/Library/Fonts`, `/System/Library/AssetsV2/com_apple_MobileAsset_Font*`,
+    `/Network/Library/Fonts`, `$HOME/Library/Fonts`. Environment variable: `HOME`.
+  - Linux (fontconfig on, the default of cosmic-text): the `<dir>` entries of
+    `$FONTCONFIG_FILE`, else `$XDG_CONFIG_HOME/fontconfig/fonts.conf` (default
+    `$HOME/.config/...`), `/etc/fonts/local.conf` and `/etc/fonts/fonts.conf`. Environment
+    variables: `HOME`, `FONTCONFIG_FILE`, `XDG_CONFIG_HOME`.
+  The crate itself never calls it.
+- **Your own bytes**: `FontLibrary::add_font_data(bytes)` for each face you ship or read
+  yourself, then `Document::open_with_fonts`.
+
+With no face at all, pages still render (blank, `simplified()` is true); nothing panics.
+
+Memory mapping: `memmap2` is in the dependency tree through fontdb (cosmic-text). It is used
+only while `load_system_fonts` scans font files. The bytes path (`Document::open`,
+`thumbnail`, `to_pdf` on `&[u8]`) never maps or opens a file; a system face found by the scan
+is read with `std::fs::read` when first used.
+
+### Size
+
+Measured on aarch64-apple-darwin, release with `lto = true`, `codegen-units = 1`, `strip`,
+`panic = "abort"`, added to a small host (image, quick-xml, zip 4.6), compressed with `xz -9`
+as a proxy for an NSIS/LZMA installer:
+
+| Build | Added to the host (xz) |
+|---|---:|
+| `default-features = false, features = ["pdf"]`, OOXML only, system fonts (measured 2026-12-15: host 0.37 MB, host + preview 1.90 MB) | **+1.53 MB** |
+| Everything except `bundled-fonts` (`fallback-fonts`, `pdf`, `legacy`; spike) | +2.77 MB |
+| of which `fallback-fonts` (Noto Sans, Fira Mono) | ≈ 1.01 MB |
+| of which `pdf` (lopdf, allsorts, the PDF writer) | ≈ 0.36 MB |
+| of which `legacy` (`.doc`, `.ppt`, `.xls`, `.xlsb`) | ≈ 0.30 MB |
+| `bundled-fonts` on top | +2.33 MB |
+
+The crate uses zip 9; a host on zip 4.6 links both (about 0.05–0.08 MB). Gating the edit and
+gate side saves nothing: link-time optimisation already drops what a preview does not call.
+
 ## Features
 
-- `bundled-fonts` (default): metric twins of Calibri, Cambria, Arial, Times New Roman and
-  Courier New (about 7 MB). `text::FontLibrary::bundled()` lays out text in those families
-  with Office's widths.
-- `--no-default-features` (`default-features = false`): a smaller build. Those families fall
-  back to Noto Sans, so pages and PDFs still render, with different line breaks.
-- `test-support`: test helpers for the AMBA app. Do not use it.
+| Feature | Default | What it adds |
+|---|---|---|
+| `bundled-fonts` | yes | Metric twins of Calibri, Cambria, Arial, Times New Roman and Courier New (about 7 MB). `text::FontLibrary::bundled()` lays out text in those families with Office's widths. |
+| `fallback-fonts` | yes | Noto Sans and Fira Mono (about 2.2 MB): the faces every missing family falls back to. Without it the library starts empty and the host adds faces (see [Fonts](#fonts)). |
+| `pdf` | yes | PDF output (`display::pdf`, `PagedDocument::to_pdf`, `pptx_layout::pdf`, sheet PDFs, `preview::Document::to_pdf`) and its dependencies lopdf and allsorts. |
+| `legacy` | yes | The binary formats `.doc`, `.ppt`, `.xls` and `.xlsb`: `doc`, `ppt`, `xls`, `xlsb`, `offcrypto`, `odraw`, the binary gates and the edit entry points for them. |
+| `test-support` | no | Test helpers for the AMBA app. Do not use it. |
+
+`default-features = false` with `bundled-fonts` off but `fallback-fonts` on behaves as
+before: those families fall back to Noto Sans, so pages and PDFs still render, with different
+line breaks. Turning `pdf` or `legacy` off removes those modules and their dependencies;
+everything else (editing, gates, the xlsx view, page layout, PNG rendering) is unchanged. The
+build is pure Rust in every combination: the crate pulls in no C library (no C zlib).
 
 ## Stability
 

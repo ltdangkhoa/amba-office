@@ -12,10 +12,12 @@ mod edit_xlsx;
 #[path = "../examples/docx_tracked_edit.rs"]
 mod docx_tracked_edit;
 
+#[cfg(feature = "pdf")]
 #[allow(dead_code)]
 #[path = "../examples/to_pdf.rs"]
 mod to_pdf;
 
+#[cfg(feature = "legacy")]
 #[allow(dead_code)]
 #[path = "../examples/legacy_roundtrip.rs"]
 mod legacy_roundtrip;
@@ -67,6 +69,7 @@ fn docx_tracked_edit_writes_a_revision() {
     );
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn to_pdf_renders_a_document_and_a_deck() {
     let s = Scratch::new("pdf");
@@ -79,7 +82,7 @@ fn to_pdf_renders_a_document_and_a_deck() {
 
 // The synthetic .xls and .doc writers exist in debug builds only (no public API writes a new
 // binary file); the example itself takes any real file.
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, feature = "legacy"))]
 #[test]
 fn legacy_roundtrip_saves_xls_and_doc() {
     use amba_office::doc::test_writer::{sample, Pieces};

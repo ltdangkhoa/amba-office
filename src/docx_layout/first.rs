@@ -59,7 +59,7 @@ pub fn layout_docx_first(
         return Err(LayoutError::Text(TextError::NoFonts));
     }
     let pages = pages.max(1);
-    let (mut parts, main) = super::open_package(bytes)?;
+    let (mut parts, main) = super::open_package(bytes, &crate::zip_limits::Limits::default())?;
     // Conservative: any "TOC" in the main part (a field code or not) declines.
     let raw = parts.read_raw(&main).map_err(LayoutError::Package)?;
     if raw.windows(3).any(|w| w == b"TOC") {

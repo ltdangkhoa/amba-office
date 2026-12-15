@@ -161,8 +161,11 @@ mod tests;
 use serde::{Deserialize, Serialize};
 
 use crate::color::Rgba;
+#[cfg(feature = "pdf")]
 use crate::display::pdf::{render_pdf, PdfOptions};
-use crate::display::{DisplayError, DisplayList, Rect};
+#[cfg(feature = "pdf")]
+use crate::display::DisplayError;
+use crate::display::{DisplayList, Rect};
 use crate::location::Location;
 use crate::opc::Parts;
 use crate::text::{Align, FontLibrary, TextError};
@@ -498,7 +501,8 @@ impl PagedDocument {
     }
 
     /// Writes all pages as one PDF (see [`render_pdf`]); `fonts` must be the library the
-    /// document was laid out with.
+    /// document was laid out with. Needs the `pdf` feature.
+    #[cfg(feature = "pdf")]
     pub fn to_pdf(
         &self,
         fonts: &FontLibrary,
@@ -516,13 +520,26 @@ pub fn layout_docx(
     fonts: &FontLibrary,
     options: &LayoutOptions,
 ) -> Result<PagedDocument, LayoutError> {
-    let (mut parts, main) = open_package(bytes)?;
+    layout_docx_limited(bytes, fonts, options, &crate::zip_limits::Limits::default())
+}
+
+/// [`layout_docx`] within the zip `limits` (the preview's).
+pub(crate) fn layout_docx_limited(
+    bytes: &[u8],
+    fonts: &FontLibrary,
+    options: &LayoutOptions,
+    limits: &crate::zip_limits::Limits,
+) -> Result<PagedDocument, LayoutError> {
+    let (mut parts, main) = open_package(bytes, limits)?;
     layout_parts(&mut parts, &main, fonts, options)
 }
 
 /// The package of a Word file and its main document part.
-fn open_package(bytes: &[u8]) -> Result<(Parts, String), LayoutError> {
-    let mut parts = Parts::open(bytes.to_vec())
+fn open_package(
+    bytes: &[u8],
+    limits: &crate::zip_limits::Limits,
+) -> Result<(Parts, String), LayoutError> {
+    let mut parts = Parts::open_with_limits(bytes.to_vec(), limits)
         .map_err(LayoutError::Package)?
         .with_hot(crate::hot_parts::shared());
     let main = parts

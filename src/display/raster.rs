@@ -400,7 +400,7 @@ const MAX_JPEG_PIXELS: u64 = 40_000_000;
 
 /// A JPEG decoded to an opaque pixmap (no alpha, so already premultiplied).
 fn decode_jpeg(data: &[u8]) -> Option<sk::Pixmap> {
-    let (w, h, _) = super::pdf::jpeg_frame(data)?;
+    let (w, h, _) = super::jpeg::jpeg_frame(data)?;
     if u64::from(w) * u64::from(h) > MAX_JPEG_PIXELS {
         return None;
     }

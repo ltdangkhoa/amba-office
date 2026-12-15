@@ -394,6 +394,10 @@ impl<'a> Flow<'a> {
         let n = self.model.body.len();
         let mut i = 0;
         while i < n {
+            // A preview's deadline (`crate::preview`) stops the flow like the page limit.
+            if crate::preview::guard::expired() {
+                return Err(Stop::Truncated);
+            }
             if let Some(next) = self.try_balance(i)? {
                 i = next;
                 continue;

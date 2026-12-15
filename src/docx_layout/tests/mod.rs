@@ -6,6 +6,7 @@ mod fixture;
 mod flow;
 mod font_table;
 mod frames;
+#[cfg(feature = "legacy")]
 mod hf_slots;
 mod hot_parts;
 mod incremental;
@@ -261,6 +262,7 @@ fn toc_lines_have_dot_leaders_to_the_right_margin() {
     }
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn deterministic_and_renders() {
     let bytes = thuyet_minh::document();

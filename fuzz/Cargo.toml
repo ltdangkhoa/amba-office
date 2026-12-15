@@ -13,8 +13,9 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-# Bundled fonts are not needed to parse files; leaving them out keeps fuzz builds small.
-amba-office = { path = "..", default-features = false }
+# The metric-twin fonts are not needed to parse files; leaving them out keeps fuzz builds
+# small. The binary formats, PDF output and the fallback face are fuzzed.
+amba-office = { path = "..", default-features = false, features = ["legacy", "pdf", "fallback-fonts"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 [[bin]]
@@ -99,3 +100,17 @@ members = ["."]
 
 [profile.release]
 debug = 1
+
+[[bin]]
+name = "preview_thumbnail"
+path = "fuzz_targets/preview_thumbnail.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "preview_pdf"
+path = "fuzz_targets/preview_pdf.rs"
+test = false
+doc = false
+bench = false

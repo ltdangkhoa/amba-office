@@ -98,6 +98,7 @@ mod empty_ph;
 mod fill;
 mod geom;
 mod package;
+#[cfg(feature = "pdf")]
 pub mod pdf;
 mod presets;
 mod shape_text;
@@ -318,10 +319,20 @@ pub fn layout_pptx(
     fonts: &FontLibrary,
     options: &SlideOptions,
 ) -> Result<SlideDeck, SlideError> {
+    layout_pptx_limited(bytes, fonts, options, &crate::zip_limits::Limits::default())
+}
+
+/// [`layout_pptx`] within the zip `limits` (the preview's).
+pub(crate) fn layout_pptx_limited(
+    bytes: &[u8],
+    fonts: &FontLibrary,
+    options: &SlideOptions,
+    limits: &crate::zip_limits::Limits,
+) -> Result<SlideDeck, SlideError> {
     if fonts.is_empty() {
         return Err(SlideError::Text(TextError::NoFonts));
     }
-    let mut parts = Parts::open(bytes.to_vec()).map_err(SlideError::Package)?;
+    let mut parts = Parts::open_with_limits(bytes.to_vec(), limits).map_err(SlideError::Package)?;
     let main = parts
         .rels_of("")
         .map_err(SlideError::Package)?
@@ -370,6 +381,10 @@ pub fn layout_pptx(
     let mut fallbacks = BTreeMap::new();
     let mut slides = Vec::new();
     for (i, part) in slide_parts.iter().take(options.max_slides).enumerate() {
+        // A preview's deadline (`crate::preview`) stops here; the preview discards the deck.
+        if crate::preview::guard::expired() {
+            break;
+        }
         let Some(slide) = pkg.root(part) else {
             continue;
         };

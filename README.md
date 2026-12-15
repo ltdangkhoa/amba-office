@@ -105,7 +105,7 @@ This is our reading of those projects' docs; corrections are welcome.
 
 ```toml
 [dependencies]
-amba-office = "0.3"   # default-features = false drops the ~7 MB bundled fonts
+amba-office = "0.4"   # features: bundled-fonts, fallback-fonts, pdf, legacy (all default)
 serde_json = "1"      # op batches are JSON values
 ```
 
@@ -212,6 +212,21 @@ let doc = Document::open_with_limits(std::fs::read("in.docx").unwrap(), &limits)
 
 </details>
 
+### Preview a file (thumbnail, PDF)
+
+```rust,no_run
+use amba_office::preview::{Document, Limits};
+
+let bytes = std::fs::read("deck.pptx").unwrap();
+let limits = Limits::default().with_timeout(std::time::Duration::from_secs(2));
+let mut doc = Document::open(&bytes, Some("deck.pptx"), &limits).unwrap();
+let thumb = doc.thumbnail(256).unwrap(); // RGBA, long side <= 256, Embedded or Rendered
+let pdf = doc.to_pdf(Some(0..10)).unwrap(); // feature `pdf`
+```
+
+Bytes in, pixels out: no paths, threads or panics; see
+[docs/INTEGRATING.md](docs/INTEGRATING.md#preview-in-a-file-browser).
+
 The snippets above are compiled as doc tests; the number-format one also runs.
 
 ### Runnable examples
@@ -222,6 +237,7 @@ The snippets above are compiled as doc tests; the number-format one also runs.
 | [`docx_tracked_edit`](examples/docx_tracked_edit.rs) | a tracked paragraph insert, with an author |
 | [`to_pdf`](examples/to_pdf.rs) | docx or pptx → PDF |
 | [`legacy_roundtrip`](examples/legacy_roundtrip.rs) | edit an `.xls` or `.doc`, save it back as binary |
+| [`preview`](examples/preview/main.rs) | thumbnail, page count and PDF of a file with timings; `--bench` ([BENCH.md](BENCH.md)) |
 
 Run one with `cargo run --example edit_xlsx`. The full guide (errors, limits, features,
 stability) is [docs/INTEGRATING.md](docs/INTEGRATING.md).
@@ -308,7 +324,8 @@ customers or employers. See [CONTRIBUTING.md](CONTRIBUTING.md) (DCO sign-off), t
 MIT or Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
 Bundled fonts keep their SIL OFL 1.1 licence: Noto Sans and Fira Mono, and with the default
 `bundled-fonts` feature Carlito, Caladea and Liberation (see [fonts/README.md](fonts/README.md)
-for the Reserved Font Names and the Caladea notice). `default-features = false` leaves them out.
+for the Reserved Font Names and the Caladea notice). `default-features = false` leaves them out
+(the `fallback-fonts` feature brings Noto Sans and Fira Mono back).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion
 in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above,

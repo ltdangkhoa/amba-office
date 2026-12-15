@@ -112,6 +112,8 @@ fn seeds_pass_every_harness() {
         harness::offcrypto(bytes);
         harness::metafile(bytes);
         harness::xlsb_convert(bytes);
+        harness::preview_thumbnail(bytes);
+        harness::preview_pdf(bytes);
     }
     // Truncated and bit-flipped metafiles.
     for seed in harness::metafile_seeds() {
@@ -208,8 +210,28 @@ fn committed_seeds_are_current() {
     for (name, bytes) in &seeds {
         let on_disk = std::fs::read(dir.join(name)).unwrap_or_default();
         assert!(
-            &on_disk == bytes,
+            &on_disk == bytes || same_zip_entries(&on_disk, bytes),
             "fuzz/seeds/{name} is missing or stale: run AMBA_FUZZ_WRITE_SEEDS=1 cargo test -p amba-office --test fuzz_seeds"
         );
     }
+}
+
+/// Two zip packages with the same entries (names and uncompressed bytes, in order). A seed
+/// written by `rust_xlsxwriter` deflates differently with C zlib (the host workspace turns it
+/// on) and without (the crate alone), so zip seeds compare by content.
+fn same_zip_entries(a: &[u8], b: &[u8]) -> bool {
+    use std::io::Read;
+    fn entries(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+        (0..zip.len())
+            .map(|i| {
+                let mut f = zip.by_index(i).ok()?;
+                let name = f.name().ok()?.to_string();
+                let mut data = Vec::new();
+                f.read_to_end(&mut data).ok()?;
+                Some((name, data))
+            })
+            .collect()
+    }
+    matches!((entries(a), entries(b)), (Some(x), Some(y)) if x == y)
 }

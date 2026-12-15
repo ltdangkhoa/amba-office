@@ -571,6 +571,11 @@ impl Reader<'_> {
         }
         let from = out.len();
         for e in parent.els() {
+            // A preview's deadline (`crate::preview`) stops reading; the preview discards
+            // the result.
+            if crate::preview::guard::expired() {
+                break;
+            }
             match e.local() {
                 "p" => {
                     let p = self.para(e);

@@ -91,7 +91,7 @@ mod painter;
 
 pub use missing::collect_missing_scripts;
 
-pub(crate) use images::jpeg_frame;
+pub(crate) use super::jpeg::jpeg_frame;
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write as _;

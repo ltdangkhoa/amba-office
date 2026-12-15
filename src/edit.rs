@@ -70,6 +70,7 @@ fn edit_in(
 }
 
 /// The result of an edit saved back into a `.xls`.
+#[cfg(feature = "legacy")]
 pub struct EditedXls {
     /// The saved `.xls` bytes, verified by both gates.
     pub bytes: Vec<u8>,
@@ -88,6 +89,7 @@ pub struct EditedXls {
 ///
 /// A workbook protected with Excel's default password is opened and locked again without
 /// asking; any other password goes through [`edit_locked_xls_with`].
+#[cfg(feature = "legacy")]
 pub fn edit_xls_bytes(input: &[u8], ops: &[Op]) -> Result<EditedXls, crate::xls::SaveError> {
     match crate::offcrypto::unlock_default(input) {
         Some(u) => edit_locked_xls_with(input, &u.key, ops, |_| Ok(())),
@@ -99,6 +101,7 @@ pub fn edit_xls_bytes(input: &[u8], ops: &[Op]) -> Result<EditedXls, crate::xls:
 /// plain workbook through both gates, the saved workbook is locked again with the same
 /// password and method, and [`crate::gate_bin::verify_relock`] checks that the locked output
 /// opens with the key back to exactly the saved workbook.
+#[cfg(feature = "legacy")]
 pub fn edit_locked_xls_with(
     input: &[u8],
     key: &crate::offcrypto::Key,
@@ -128,12 +131,14 @@ pub fn edit_locked_xls_with(
 /// the twin with [`crate::gate::verify_xlsx_edit`], saves the declared cells back into the
 /// original package ([`crate::xlsb::save`]) and checks that with
 /// [`crate::gate_bin::verify_xlsb_save`]. Any refusal leaves nothing written.
+#[cfg(feature = "legacy")]
 pub fn edit_xlsb_bytes(input: &[u8], ops: &[Op]) -> Result<EditedXls, crate::xls::SaveError> {
     edit_xlsb_with(input, ops, |_| Ok(()), |_| {})
 }
 
 /// [`edit_xlsb_bytes`] with hooks for gate tests: `hook` changes the twin after the ops,
 /// `tamper` changes the saved package before the binary gate.
+#[cfg(feature = "legacy")]
 pub fn edit_xlsb_with(
     input: &[u8],
     ops: &[Op],
@@ -173,6 +178,7 @@ pub fn edit_xlsb_with(
 
 /// [`edit_xls_bytes`] with hooks for gate tests: `hook` changes the twin after the ops,
 /// `tamper` changes the saved binary before the binary gate.
+#[cfg(feature = "legacy")]
 pub fn edit_xls_with(
     input: &[u8],
     ops: &[Op],

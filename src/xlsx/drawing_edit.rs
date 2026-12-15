@@ -136,6 +136,7 @@ fn drawing_part(wb: &mut Workbook, sheet: &str) -> EResult<String> {
 /// Each anchor of `sheet`'s drawing as its position and object kind (XML text of its
 /// markers, ids left out), in order, none when it has no drawing; the `.xls` drawing edit
 /// compares them before and after.
+#[cfg_attr(not(feature = "legacy"), allow(dead_code))]
 pub(crate) fn anchors_of(input: &[u8], sheet: &str) -> EResult<Vec<String>> {
     let mut wb = Workbook::open(input.to_vec())?;
     let Ok(drawing) = drawing_part(&mut wb, sheet) else {

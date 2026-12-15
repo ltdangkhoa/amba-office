@@ -3,7 +3,10 @@
 //! headings as the outline.
 
 use super::fixture::{field, p, r, Fx};
-use super::{fonts, layout, runs};
+#[cfg(feature = "pdf")]
+use super::fonts;
+use super::{layout, runs};
+#[cfg(feature = "pdf")]
 use crate::display::pdf::PdfOptions;
 use crate::display::{LinkTarget, Rect};
 
@@ -90,6 +93,7 @@ fn hyperlinks_cover_their_text_and_bookmarks_name_their_page() {
     );
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn the_word_pdf_has_the_annotations_and_the_outline() {
     let doc = layout(&doc_bytes());

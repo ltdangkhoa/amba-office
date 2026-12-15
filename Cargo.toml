@@ -1,6 +1,6 @@
 [package]
 name = "amba-office"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 # MSRV (docs/POLICY.md). Floor set by the locked dependency tree: `zip` 9.9 and `calamine`
 # 0.39 declare rust-version 1.89. CI checks it in the `msrv` job.
@@ -19,7 +19,7 @@ exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.t
 name = "amba_office"
 
 [features]
-default = ["bundled-fonts"]
+default = ["bundled-fonts", "fallback-fonts", "pdf", "legacy"]
 # Metric twins of Office fonts, four faces each, unmodified (`fonts/`, about 7 MB): Carlito
 # (Calibri), Caladea (Cambria) and Liberation Sans, Serif and Mono (Arial, Times New Roman,
 # Courier New). With them `text::FontLibrary::bundled` lays out text in those families with
@@ -27,6 +27,17 @@ default = ["bundled-fonts"]
 # ship without them: those families then fall back to Noto Sans like any other missing
 # family.
 bundled-fonts = []
+# Noto Sans and Fira Mono compiled in (about 2.2 MB, 1 MB compressed): the faces
+# `text::FontLibrary::bundled` always has and every missing family falls back to. Without it
+# the host adds faces itself (`FontLibrary::load_system_fonts` or `FontLibrary::add_font_data`);
+# with no face at all, text is not drawn but pages still render.
+fallback-fonts = []
+# PDF output (`display::pdf`, `PagedDocument::to_pdf`, `pptx_layout::pdf`, sheet PDFs,
+# `preview::Document::to_pdf`) and its dependencies lopdf and allsorts.
+pdf = ["dep:lopdf", "dep:allsorts"]
+# The binary Office formats: .doc, .ppt, .xls and .xlsb (`doc`, `ppt`, `xls`, `xlsb`,
+# `offcrypto`, `odraw`, the binary gates and their edit entry points).
+legacy = ["dep:md-5", "dep:sha1"]
 # Test helpers (corpus fixtures, the op-table parity oracle) for the app's own tests. The app
 # enables it as a dev-dependency only, so app builds never compile them.
 test-support = []
@@ -38,7 +49,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 calamine = "0.39"
-rust_xlsxwriter = { version = "0.105", default-features = false, features = ["zlib"] }
+rust_xlsxwriter = { version = "0.105", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"
 ttf-parser = { version = "0.21", default-features = false, features = ["std"] }
@@ -55,8 +66,10 @@ unicode-segmentation = "1"
 tiny-skia = "0.11"
 # PDF output `display::pdf` (TASK-768): object structure and xref (lopdf), TrueType subsetting
 # and variable-font instancing (allsorts). Both already built for the app.
-lopdf = "0.47"
-allsorts = { package = "allsorts-azul", version = "0.17", default-features = false, features = ["flate2_rust"] }
+# Optional (feature `pdf`); written out here because the workspace entries cannot be optional.
+# Same versions as the host workspace. lopdf without default features: no rayon, no clock.
+lopdf = { version = "0.47", default-features = false, optional = true }
+allsorts = { package = "allsorts-azul", version = "0.17", default-features = false, features = ["flate2_rust"], optional = true }
 # JPEG pictures of Word pages are decoded and written as PNG (`docx_layout`, TASK-777).
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # Markdown and plain text as Word documents and PDFs (`markdown`, TASK-866).
@@ -66,8 +79,8 @@ pulldown-cmark = { version = "0.13", default-features = false }
 flate2 = "1.0"
 # MD5 and SHA-1 for the RC4 and RC4 CryptoAPI keys of password-protected .xls/.doc/.ppt
 # (`offcrypto`, BIN9). Same versions the app already builds.
-md-5 = "0.10"
-sha1 = "0.10"
+md-5 = { version = "0.10", optional = true }
+sha1 = { version = "0.10", optional = true }
 # Fidelity harness corpus (TASK-754): `pnpm run fidelity` runs it.
 [[example]]
 name = "fidelity_corpus"
@@ -75,7 +88,56 @@ required-features = ["test-support"]
 
 [[example]]
 name = "cfb_noop"
-required-features = ["test-support"]
+required-features = ["test-support", "legacy"]
+
+[[example]]
+name = "display_pdf"
+required-features = ["pdf"]
+
+[[example]]
+name = "preview"
+required-features = ["pdf"]
+
+[[example]]
+name = "docx_pages"
+required-features = ["pdf"]
+
+[[example]]
+name = "to_pdf"
+required-features = ["pdf"]
+
+[[example]]
+name = "doc_render"
+required-features = ["legacy", "pdf"]
+
+[[example]]
+name = "fidelity_bin"
+required-features = ["legacy"]
+
+[[example]]
+name = "fidelity_xls"
+required-features = ["legacy"]
+
+[[example]]
+name = "legacy_roundtrip"
+required-features = ["legacy"]
+
+[[example]]
+name = "pivot_eval"
+required-features = ["legacy"]
+
+[[example]]
+name = "xls_diff"
+required-features = ["legacy"]
+
+# The fuzz harnesses cover the binary formats and the preview's PDF too.
+[[test]]
+name = "fuzz_seeds"
+required-features = ["legacy", "pdf"]
+
+[[test]]
+name = "perf_alloc"
+required-features = ["pdf", "legacy"]
 
 [dev-dependencies]
 # Independent strict reader of the compound files `cfb::Writer` writes (tests only). Renamed so

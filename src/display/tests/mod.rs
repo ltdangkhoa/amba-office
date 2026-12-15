@@ -8,9 +8,13 @@ use crate::text::{FaceId, FontLibrary, ResolvedFont};
 mod bench;
 mod codec;
 mod parity;
+#[cfg(feature = "pdf")]
 mod pdf;
+#[cfg(feature = "pdf")]
 mod pdf_cjk;
+#[cfg(feature = "pdf")]
 mod pdf_nav;
+#[cfg(feature = "pdf")]
 mod pdf_state;
 mod raster;
 mod shadow;

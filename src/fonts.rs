@@ -1,6 +1,7 @@
 //! Bundled font faces.
 //!
-//! Always present (crate `fonts/`, SIL OFL 1.1): Noto Sans and Fira Mono.
+//! With the default feature `fallback-fonts` (crate `fonts/`, SIL OFL 1.1): Noto Sans and
+//! Fira Mono.
 //!
 //! With the default feature `bundled-fonts` (crate `fonts/`, see its `README.md`): the
 //! metric-compatible stand-ins for Office's common fonts, shipped unmodified —
@@ -12,10 +13,12 @@
 
 /// Noto Sans (variable; Regular is its default instance): the face [`crate::layout`] measures
 /// text with, and the one the app's PDF compiler embeds.
+#[cfg(feature = "fallback-fonts")]
 pub const NOTO_SANS_TTF: &[u8] = include_bytes!("../fonts/NotoSans-Regular.ttf");
 
 /// Fira Mono Medium (static, Latin/Greek/Cyrillic): the monospaced face of the app's PDF
 /// compiler and the second face of [`crate::text::FontLibrary::bundled`].
+#[cfg(feature = "fallback-fonts")]
 pub const FIRA_MONO_TTF: &[u8] = include_bytes!("../fonts/FiraMono-Medium.ttf");
 
 /// Carlito Regular, metric-compatible with Calibri (SIL OFL 1.1).

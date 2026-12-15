@@ -872,6 +872,10 @@ impl<R: BufRead> Parser<R> {
                     if e.local_name().as_ref().as_bytes() == b"row" {
                         in_row = false;
                         row += 1;
+                        // A preview's deadline (`crate::preview`).
+                        if row.is_multiple_of(256) && crate::preview::guard::expired() {
+                            return Err("deadline passed".into());
+                        }
                     }
                     continue;
                 }

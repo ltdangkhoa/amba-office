@@ -221,16 +221,7 @@ pub(crate) fn error_code(text: &str) -> u8 {
 
 /// Excel's text for a number literal: shortest round-trip digits, `E+nn` for big or small.
 pub fn number_text(v: f64) -> String {
-    let plain = format!("{v}");
-    if plain.len() <= 16 {
-        return plain;
-    }
-    let sci = format!("{v:E}");
-    match sci.split_once('E') {
-        Some((m, e)) if !e.starts_with('-') => format!("{m}E+{e}"),
-        Some((m, e)) => format!("{m}E{e}"),
-        None => sci,
-    }
+    crate::xlsx::cf_graphics::number_text(v)
 }
 
 /// Row and column of a reference; `rel` resolves `ptgRefN`-style offsets from the base cell.

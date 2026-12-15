@@ -306,6 +306,7 @@ pub fn is_doc(p: &Path) -> bool {
 }
 
 /// A `.doc` edit saved back as `.doc` (BIN11).
+#[cfg(feature = "legacy")]
 pub struct EditedDoc {
     /// The saved `.doc` bytes.
     pub bytes: Vec<u8>,
@@ -319,6 +320,7 @@ pub struct EditedDoc {
 /// twin with the docx gate, writes the change back into the original binary
 /// ([`crate::doc::save_with_base`]) and checks that with [`crate::gate_bin::verify_doc_save`]. `tamper`
 /// changes the saved binary first (gate tests). Any refusal leaves nothing written.
+#[cfg(feature = "legacy")]
 pub fn edit_doc_with(
     input: &[u8],
     apply: impl FnOnce(&[u8]) -> EResult<DocEdited>,
@@ -361,6 +363,7 @@ pub fn edit_doc_with(
 /// plain document through both gates, the saved document is locked again with the same
 /// password and method, and [`crate::gate_bin::verify_relock`] checks that the locked output
 /// opens with the key back to exactly the saved document. The plain document is never returned.
+#[cfg(feature = "legacy")]
 pub fn edit_locked_doc_with(
     input: &[u8],
     key: &crate::offcrypto::Key,

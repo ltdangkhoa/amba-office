@@ -210,6 +210,7 @@ pub fn read_source(src: &Path) -> EResult<Vec<u8>> {
 }
 
 /// A `.ppt` edit saved back as `.ppt` (BIN7).
+#[cfg(feature = "legacy")]
 pub struct EditedPpt {
     /// The saved `.ppt` bytes.
     pub bytes: Vec<u8>,
@@ -226,6 +227,7 @@ pub struct EditedPpt {
 /// into the original binary ([`crate::ppt::save`]) and checks that with
 /// [`crate::gate_bin::verify_ppt_save`]. `tamper` changes the saved binary first (gate tests).
 /// Any refusal leaves nothing written.
+#[cfg(feature = "legacy")]
 pub fn edit_ppt_with(
     input: &[u8],
     apply: impl FnOnce(&[u8]) -> EResult<(Vec<u8>, DeckScope)>,
@@ -256,6 +258,7 @@ pub fn edit_ppt_with(
 /// plain deck through both gates, the saved deck is locked again with the same password and
 /// method, and [`crate::gate_bin::verify_relock`] checks that the locked output opens with the
 /// key back to exactly the saved deck. The plain deck is never returned.
+#[cfg(feature = "legacy")]
 pub fn edit_locked_ppt_with(
     input: &[u8],
     key: &crate::offcrypto::Key,

@@ -7,8 +7,6 @@ use crate::verifier::layout::{self, Metrics, PptxReport};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use crate::fonts::NOTO_SANS_TTF;
-
 pub use crate::verifier::layout::{BlockFit, Finding, ShapeFit};
 
 pub type Parts = BTreeMap<String, Vec<u8>>;
@@ -16,10 +14,15 @@ pub type Parts = BTreeMap<String, Vec<u8>>;
 /// Advances of the bundled Noto Sans (default instance of the variable face).
 pub struct NotoMetrics;
 
+/// The bundled Noto Sans; `None` without the `fallback-fonts` feature (estimates then use a
+/// flat average advance).
 fn face() -> Option<&'static ttf_parser::Face<'static>> {
     static F: OnceLock<Option<ttf_parser::Face<'static>>> = OnceLock::new();
-    F.get_or_init(|| ttf_parser::Face::parse(NOTO_SANS_TTF, 0).ok())
-        .as_ref()
+    #[cfg(feature = "fallback-fonts")]
+    let parse = || ttf_parser::Face::parse(crate::fonts::NOTO_SANS_TTF, 0).ok();
+    #[cfg(not(feature = "fallback-fonts"))]
+    let parse = || None;
+    F.get_or_init(parse).as_ref()
 }
 
 impl Metrics for NotoMetrics {

@@ -541,11 +541,25 @@ pub(crate) fn serial_date(n: f64) -> Option<NaiveDate> {
         .checked_add_days(chrono::Days::new(n.floor().max(0.0) as u64))
 }
 
+/// Excel's text for a number literal: shortest round-trip digits, `E+nn` for big or small.
+pub(crate) fn number_text(v: f64) -> String {
+    let plain = format!("{v}");
+    if plain.len() <= 16 {
+        return plain;
+    }
+    let sci = format!("{v:E}");
+    match sci.split_once('E') {
+        Some((m, e)) if !e.starts_with('-') => format!("{m}E+{e}"),
+        Some((m, e)) => format!("{m}E{e}"),
+        None => sci,
+    }
+}
+
 /// A value as the text rules see it.
 pub(crate) fn text_of(v: &Val) -> String {
     match v {
         Val::Empty => String::new(),
-        Val::Num(n) => crate::xls::formula::number_text(*n),
+        Val::Num(n) => number_text(*n),
         Val::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
         Val::Text(t) => t.clone(),
     }

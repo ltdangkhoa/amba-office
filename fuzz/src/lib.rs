@@ -19,6 +19,9 @@
 //! - [`ppt_read`]: bytes as a PowerPoint 97-2003 file; a deck that converts must open.
 //! - [`xlsb_convert`]: bytes as an Excel binary workbook (and as one BIFF12 part); a
 //!   workbook that converts must open as xlsx.
+//! - [`preview_thumbnail`] and [`preview_pdf`]: bytes through `preview::Document::open`, then
+//!   a 256 px thumbnail or the PDF of the first two pages, with a short deadline. The crate's
+//!   `preview::tests_broken` runs the same calls over mutated seeds on stable.
 
 use std::io::{Cursor, Write};
 
@@ -528,4 +531,31 @@ pub fn xlsb_convert(data: &[u8]) {
 #[cfg(debug_assertions)]
 pub fn xlsb_seeds() -> Vec<Vec<u8>> {
     vec![amba_office::xlsb::test_writer::sample()]
+}
+
+/// The preview's deadline for one fuzz input.
+const PREVIEW_DEADLINE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// `preview::Document::open` and a 256 px thumbnail; a thumbnail must fit and match its size.
+pub fn preview_thumbnail(data: &[u8]) {
+    use amba_office::preview::{Document, Limits};
+    let limits = Limits::default().with_timeout(PREVIEW_DEADLINE);
+    if let Ok(mut doc) = Document::open(data, None, &limits) {
+        if let Ok(t) = doc.thumbnail(256) {
+            assert!(t.width.max(t.height) <= 256);
+            assert_eq!(t.rgba.len(), (t.width * t.height * 4) as usize);
+        }
+        let _ = doc.page_count();
+    }
+}
+
+/// `preview::Document::open` and the PDF of pages 0..2; a PDF must start with its header.
+pub fn preview_pdf(data: &[u8]) {
+    use amba_office::preview::{Document, Limits};
+    let limits = Limits::default().with_timeout(PREVIEW_DEADLINE);
+    if let Ok(mut doc) = Document::open(data, None, &limits) {
+        if let Ok(pdf) = doc.to_pdf(Some(0..2)) {
+            assert!(pdf.starts_with(b"%PDF-"));
+        }
+    }
 }

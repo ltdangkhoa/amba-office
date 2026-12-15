@@ -7,6 +7,7 @@ mod effects;
 mod fixture;
 mod inherit;
 mod native_charts;
+#[cfg(feature = "pdf")]
 mod pdf_export;
 mod placeholders;
 mod presets;

@@ -243,6 +243,7 @@ fn paints_titles_formatted_numbers_borders_chart_and_footer_on_each_page() {
     ));
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn writes_a_pdf_that_parses_with_every_page_landscape_a4() {
     let bytes = workbook_pdf(bctc(), &SheetSelection::All, &opts()).unwrap();
@@ -333,16 +334,20 @@ fn the_used_range_prints_without_a_print_area_and_hidden_rows_are_skipped() {
         "number too wide: {t:?}"
     );
     // Nothing to print.
-    let mut empty = Workbook::new();
-    empty.add_worksheet();
-    assert!(workbook_pdf(
-        empty.save_to_buffer().unwrap(),
-        &SheetSelection::All,
-        &PrintOptions::default()
-    )
-    .is_err());
+    #[cfg(feature = "pdf")]
+    {
+        let mut empty = Workbook::new();
+        empty.add_worksheet();
+        assert!(workbook_pdf(
+            empty.save_to_buffer().unwrap(),
+            &SheetSelection::All,
+            &PrintOptions::default()
+        )
+        .is_err());
+    }
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn a_5000_row_sheet_renders_quickly() {
     let mut wb = Workbook::new();
@@ -468,6 +473,7 @@ fn a_written_page_setup_passes_the_gate_and_prints_as_written() {
     assert!(bad.is_err());
 }
 
+#[cfg(feature = "pdf")]
 /// The PDF outline's top-level titles and their page numbers (1-based), in order (TASK-868).
 fn outline_titles(doc: &lopdf::Document) -> Vec<(String, usize)> {
     let pages: Vec<lopdf::ObjectId> = doc.get_pages().values().copied().collect();
@@ -497,6 +503,7 @@ fn outline_titles(doc: &lopdf::Document) -> Vec<(String, usize)> {
     out
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn the_outline_has_one_entry_per_printed_sheet() {
     let mut wb = Workbook::new();
@@ -578,6 +585,7 @@ fn cell_hyperlinks_become_display_list_links() {
     );
 }
 
+#[cfg(feature = "pdf")]
 #[test]
 fn the_pdf_has_uri_and_sheet_destination_annotations() {
     let bytes = workbook_pdf(linked(), &SheetSelection::All, &opts()).unwrap();

@@ -512,6 +512,7 @@ fn cjk_without_a_cjk_face_draws_notdef() {
     assert!(narrow.lines.len() >= 2);
 }
 
+#[cfg(feature = "fallback-fonts")]
 #[test]
 fn a_caller_supplied_face_joins_the_fallback_chain() {
     let mut lib = FontLibrary::new();

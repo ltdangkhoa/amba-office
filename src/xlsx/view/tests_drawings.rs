@@ -15,7 +15,12 @@ pub(crate) fn drawings_book() -> Vec<u8> {
     let mut wb = Writer::new();
     let ws = wb.add_worksheet();
     ws.write_string(0, 0, "Drawings").unwrap();
-    let png = crate::ppt::test_writer::png();
+    // The same red square as `ppt::test_writer::png` (that writer needs the `legacy` feature).
+    let png = {
+        let mut img = tiny_skia::Pixmap::new(4, 4).expect("pixmap");
+        img.fill(tiny_skia::Color::from_rgba8(0xE0, 0x20, 0x20, 0xFF));
+        img.encode_png().expect("png")
+    };
     let img = Image::new_from_buffer(&png)
         .unwrap()
         .set_scale_to_size(192, 100, false);

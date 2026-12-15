@@ -193,7 +193,9 @@ impl FontLibrary {
         self.revision
     }
 
-    /// The faces bundled with the crate, in this order: Noto Sans (variable, so bold is its
+    /// The faces bundled with the crate, in this order (without the `fallback-fonts` feature
+    /// Noto Sans and Fira Mono are left out and the numbering starts at Carlito; with neither
+    /// feature the library is empty): Noto Sans (variable, so bold is its
     /// `wght` 700 instance) as face 0, Fira Mono Medium as face 1, then, with the default
     /// feature `bundled-fonts`, Carlito Regular, Bold, Italic and Bold Italic (faces 2–5),
     /// Caladea (faces 6–9), Liberation Sans (faces 10–13), Liberation Serif (faces 14–17) and
@@ -206,9 +208,13 @@ impl FontLibrary {
     /// Latin-1 and Latin Extended-A, such as "ơ", "ư" or "ệ") come from the fallback chain,
     /// Noto Sans first.
     pub fn bundled() -> FontLibrary {
+        #[allow(unused_mut)]
         let mut lib = FontLibrary::new();
-        lib.add_static_font(crate::fonts::NOTO_SANS_TTF);
-        lib.add_static_font(crate::fonts::FIRA_MONO_TTF);
+        #[cfg(feature = "fallback-fonts")]
+        {
+            lib.add_static_font(crate::fonts::NOTO_SANS_TTF);
+            lib.add_static_font(crate::fonts::FIRA_MONO_TTF);
+        }
         for data in crate::fonts::METRIC_COMPATIBLE_TTFS {
             lib.add_static_font(data);
         }

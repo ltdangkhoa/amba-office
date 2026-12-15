@@ -174,6 +174,7 @@ impl Workbook {
     }
 
     /// The persons part as written (`None` when the workbook has none).
+    #[cfg_attr(not(feature = "legacy"), allow(dead_code))]
     pub(crate) fn persons_raw(&mut self) -> EResult<Option<Vec<u8>>> {
         match self.persons_part(false)? {
             Some(pp) => self.read_raw(&pp).map(Some),
@@ -182,6 +183,7 @@ impl Workbook {
     }
 
     /// The threaded-comments part of worksheet `part` as written, if any.
+    #[cfg_attr(not(feature = "legacy"), allow(dead_code))]
     pub(crate) fn thread_raw(&mut self, part: &str) -> EResult<Option<Vec<u8>>> {
         match self.thread_part(part)? {
             Some(tp) => self.read_raw(&tp).map(Some),
@@ -191,6 +193,7 @@ impl Workbook {
 
     /// Takes a threaded-comments part (`raw`, read from another package of the same
     /// workbook) as the thread part of worksheet `part`, which has none yet.
+    #[cfg_attr(not(feature = "legacy"), allow(dead_code))]
     pub(crate) fn carry_thread_part(&mut self, part: &str, raw: &[u8]) -> EResult<()> {
         let doc = crate::verifier::xml::parse(raw).map_err(|e| format!("threads: {e}"))?;
         if doc.root.local() != "ThreadedComments" || self.thread_part(part)?.is_some() {
@@ -204,6 +207,7 @@ impl Workbook {
     }
 
     /// Takes a persons part (`raw`) as the workbook's, which has none yet.
+    #[cfg_attr(not(feature = "legacy"), allow(dead_code))]
     pub(crate) fn carry_persons(&mut self, raw: &[u8]) -> EResult<()> {
         let doc = crate::verifier::xml::parse(raw).map_err(|e| format!("persons: {e}"))?;
         if doc.root.local() != "personList" || self.persons_part(false)?.is_some() {

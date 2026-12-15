@@ -38,7 +38,15 @@ mod tests;
 
 use std::io::{BufReader, Read};
 
-use crate::xls::{a1, col_name};
+/// Column letters of a 0-based column.
+fn col_name(col: u32) -> String {
+    crate::a1::col_idx_to_letters(col as usize + 1)
+}
+
+/// The A1 reference of a 0-based cell.
+fn a1(row: u32, col: u32) -> String {
+    format!("{}{}", col_name(col), row + 1)
+}
 
 /// The largest `content.xml` read, uncompressed.
 const MAX_CONTENT_BYTES: u64 = 512 * 1024 * 1024;

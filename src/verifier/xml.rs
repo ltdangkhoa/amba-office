@@ -159,10 +159,19 @@ pub(crate) fn parse_split(
     let mut decl = None;
     let mut buf = Vec::new();
     let mut in_text = false;
+    // Set only inside a preview call (`crate::preview`): a depth cap and a deadline.
+    let max_depth = crate::preview::guard::max_xml_depth();
+    let mut events = 0u32;
     loop {
         let ev = reader
             .read_event_into(&mut buf)
             .map_err(|e| format!("xml: {e}"))?;
+        if max_depth.is_some() {
+            events = events.wrapping_add(1);
+            if events.is_multiple_of(4096) && crate::preview::guard::expired() {
+                return Err("xml: deadline passed".into());
+            }
+        }
         let is_empty = matches!(ev, Event::Empty(_));
         // Text and the references inside it arrive as separate events; they make one node.
         let joins = std::mem::replace(
@@ -184,6 +193,12 @@ pub(crate) fn parse_split(
                     ));
                 }
                 el.attrs.shrink_to_fit();
+                if let Some(cap) = max_depth {
+                    if stack.len() > cap {
+                        crate::preview::guard::note_too_deep();
+                        return Err(format!("xml: elements nested deeper than {cap}"));
+                    }
+                }
                 if is_empty {
                     if let Some(el) = take(&stack, el) {
                         stack.last_mut().unwrap().children.push(Node::El(el));

@@ -48,6 +48,7 @@ mod tests;
 
 use std::sync::OnceLock;
 
+#[cfg(feature = "pdf")]
 use crate::display::pdf::{render_pdf, PdfOptions};
 use crate::display::DisplayList;
 use crate::numfmt::Locale;
@@ -403,6 +404,8 @@ pub fn workbook_page(
 
 /// A PDF of the selected sheets of an open workbook, laid out with `fonts`. Pages are
 /// numbered across the whole job, as Excel prints a workbook. Fails when nothing prints.
+/// Needs the `pdf` feature.
+#[cfg(feature = "pdf")]
 pub fn workbook_pdf_with(
     wb: &ViewWorkbook,
     sheets: &SheetSelection,
@@ -458,7 +461,8 @@ pub fn workbook_pdf_with(
 }
 
 /// A PDF of the selected sheets of the xlsx package `bytes`, with the bundled fonts (see
-/// [`workbook_pdf_with`]).
+/// [`workbook_pdf_with`]). Needs the `pdf` feature.
+#[cfg(feature = "pdf")]
 pub fn workbook_pdf(
     bytes: Vec<u8>,
     sheets: &SheetSelection,

@@ -30,7 +30,10 @@ pub mod format;
 pub mod freeze;
 pub mod future_fns;
 pub mod inspect;
+#[cfg(feature = "legacy")]
 mod legacy_pivots;
+#[cfg(not(feature = "legacy"))]
+mod legacy_pivots_off;
 mod move_objects;
 pub mod move_refs;
 pub mod notes;

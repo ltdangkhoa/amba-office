@@ -8,6 +8,38 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+### Added
+
+- `preview`: thumbnails and PDFs of Office files for file browsers, from bytes.
+  `Document::open(bytes, name_hint, &Limits)` sniffs the format from the content
+  (`preview::sniff`) and checks the package without laying it out; `thumbnail(max_px)` returns
+  straight RGBA with its source (`ThumbSource::Embedded` for the file's own
+  `docProps/thumbnail.*`, else `Rendered`: page 1, slide 1 or the first printed sheet page);
+  `page_count()`, `to_pdf(Option<Range>)` (feature `pdf`) and `simplified()`. Typed errors
+  (`Encrypted`, `Unsupported`, `Corrupt`, `TooLarge(Limit)`, `Timeout`, `OutOfRange`), caps on
+  input size, zip sizes, XML depth, pages and output pixels, and a cooperative deadline.
+  `Document::open_with_fonts` takes a shared `Arc<FontLibrary>` (for example with the system
+  fonts loaded once). No threads, network, processes, file writes or environment reads on
+  this path, and no panics: the entry points are fuzzed (`preview_thumbnail`, `preview_pdf`)
+  and a crate test runs them over 5,000 mutated files and a broken-file corpus.
+- `examples/preview`: preview a file with timings, or `--bench` a synthetic set (numbers in
+  `BENCH.md`).
+- Features `fallback-fonts`, `pdf` and `legacy` (all in the default set, so default builds
+  are unchanged). `default-features = false` now leaves out Noto Sans and Fira Mono, PDF
+  output and the binary formats; see `docs/INTEGRATING.md` for what each adds to a binary.
+
+### Changed
+
+- `default-features = false` no longer includes Noto Sans, Fira Mono, PDF output or the
+  `.doc`/`.ppt`/`.xls`/`.xlsb` modules. To keep the 0.3 behaviour without the metric twins,
+  use `default-features = false, features = ["fallback-fonts", "pdf", "legacy"]`.
+- lopdf is used without its default features (no rayon, no clock), and the crate no longer
+  turns on `rust_xlsxwriter`'s `zlib` feature, so the crate builds without C zlib.
+- The XML reader and the Word, slide and worksheet loops check the preview's deadline and
+  XML depth cap; outside a preview call nothing is set and behaviour is unchanged.
+
 ## [0.3.0] - 2026-12-15
 
 ### Changed (breaking)
@@ -567,7 +599,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.0.0...v0.1.0
