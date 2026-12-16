@@ -67,6 +67,8 @@ mod tests_grid;
 mod tests_grid_head;
 #[cfg(test)]
 mod tests_page;
+#[cfg(all(test, feature = "bundled-fonts"))]
+mod tests_page_text;
 
 use std::fmt;
 #[cfg(feature = "pdf")]

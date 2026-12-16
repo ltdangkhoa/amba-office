@@ -29,6 +29,36 @@ describe("buildPageText", () => {
     expect(cellText(t)).toBe("a bc d");
   });
 
+  it("keeps the cells of a printed row apart: a number before a date, and before a clipped ####", () => {
+    // 14 pt, digits 0.5 em: a right-aligned ID ends 1.5 pt before its cell's edge at 60, the
+    // next cell's text starts 1.5 pt after it (a 3 pt gap, 0.21 em).
+    const id = run("100000", 60 - 1.5 - 42, 100, 7, 14);
+    const date = run("15/03/2024", 61.5, 100, 7, 14);
+    expect(cellText(buildPageText(list([id, date])))).toBe("100000 15/03/2024");
+    const hashes = run("####", 61.5, 100, 7, 14);
+    const clipped = list([id, { kind: "pushClipRect", rect: { x: 60, y: 0, w: 30, h: 800 } }, hashes, { kind: "pop" }]);
+    expect(cellText(buildPageText(clipped))).toBe("100000 ####");
+    // A clip boundary separates runs that touch.
+    const touching = list([run("12", 0, 100, 7, 14), { kind: "pushClipRect", rect: { x: 14, y: 0, w: 30, h: 800 } }, run("##", 14, 100, 7, 14), { kind: "pop" }]);
+    expect(cellText(buildPageText(touching))).toBe("12 ##");
+  });
+
+  it("adds no space inside a word split into runs by a font change", () => {
+    // "Bol" + bold "dly": the last grapheme's advance is estimated from the mean, here short
+    // of the real one by 0.15 em. "H" + subscript "2" + "O": a one-glyph run's advance is
+    // estimated at 0.5 em, short of H's 0.72 em.
+    const t = buildPageText(
+      list([
+        run("Bol", 0, 100, 9, 20),
+        run("dly", 30, 100, 11, 20),
+        run("H", 0, 200, 14.4, 20),
+        run("2", 14.4, 204, 6, 13),
+        run("O", 21, 200, 15, 20),
+      ]),
+    );
+    expect(cellText(t)).toBe("Boldly\nH2O");
+  });
+
   it("maps boxes and baselines through transforms and drops graphemes outside the clip", () => {
     const t = buildPageText(
       list([

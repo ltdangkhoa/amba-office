@@ -216,8 +216,9 @@ impl Document {
 
     /// The plain text of page `index` (the pages of [`Document::page_display`], with its
     /// errors, limits, deadline and cancel behaviour): the text of the page's glyph runs in
-    /// paint order, a newline between lines, a space between runs of one line that a gap
-    /// separates (cells of a printed row). For a viewer's find, without the display list.
+    /// paint order, a newline between lines, a space between runs of one line that a gap or a
+    /// clip boundary separates (cells of a printed row), never inside a word split into runs
+    /// by a font change. For a viewer's find, without the display list.
     pub fn page_text(&mut self, index: usize) -> Result<String, Error> {
         self.text(0, index)
     }
@@ -255,7 +256,7 @@ impl Document {
                 Some(index),
                 sheet,
             )?;
-            Ok(text_of(&list))
+            Ok(text_of(&list, fonts))
         });
         forget_partial(laid, &out);
         out
@@ -300,28 +301,67 @@ impl Document {
     }
 }
 
+/// Gap between two runs of one line, in em of the larger size, above which a space separates
+/// them: below the 3 pt between neighbouring printed cells at common sizes (a number ends
+/// 1.5 pt before its cell's edge, the next cell starts 1.5 pt after it).
+const CELL_GAP: f32 = 0.1;
+/// [`CELL_GAP`] between a letter and a letter or digit, which may be a word split into runs
+/// by a font change (the TS page text model estimates advances, so both keep this margin).
+const WORD_GAP: f32 = 0.25;
+
+/// The gap in em above which runs ending in `last` and starting with `next` are separated.
+fn gap_limit(last: &str, next: &str) -> f32 {
+    let (Some(a), Some(b)) = (last.chars().next_back(), next.chars().next()) else {
+        return CELL_GAP;
+    };
+    let letter = |c: char| c.is_alphabetic();
+    let word = |c: char| c.is_alphanumeric();
+    if word(a) && word(b) && (letter(a) || letter(b)) {
+        WORD_GAP
+    } else {
+        CELL_GAP
+    }
+}
+
 /// The text of `list`'s glyph runs in paint order (see [`Document::page_text`]). A run
 /// starts a new line when its baseline moves by half a line or it starts left of where the
-/// previous run ended; positions are compared on the page, transforms applied.
-pub(super) fn text_of(list: &DisplayList) -> String {
+/// previous run ended; positions are compared on the page, transforms applied. On one line a
+/// space separates runs that a clip boundary separates (a printed cell that clips its text,
+/// which may start left of the previous cell's end) or that a gap above [`gap_limit`]
+/// separates. A run ends after its last glyph's advance in
+/// the face of `fonts` it was laid out with (half an em when the face cannot be read).
+pub(super) fn text_of(list: &DisplayList, fonts: &FontLibrary) -> String {
     let mut out = String::new();
-    let mut stack: Vec<Affine> = Vec::new();
+    // Transform and whether the push was a clip.
+    let mut stack: Vec<(Affine, bool)> = Vec::new();
     let mut ctm = Affine::IDENTITY;
-    // Baseline y, end x and size of the previous run, on the page.
-    let mut prev: Option<(f32, f32, f32)> = None;
+    // Changes whenever a clip starts or ends.
+    let mut clips = 0u32;
+    let mut faces = Faces::new(list, fonts);
+    // Baseline y, end x, size and clip count of the previous run, on the page.
+    let mut prev: Option<(f32, f32, f32, u32)> = None;
     for item in &list.items {
         let run = match item {
             Item::PushTransform(t) => {
-                stack.push(ctm);
+                stack.push((ctm, false));
                 ctm = ctm.then_after(*t);
                 continue;
             }
-            Item::PushClip(_) | Item::PushOpacity(_) => {
-                stack.push(ctm);
+            Item::PushClip(_) => {
+                stack.push((ctm, true));
+                clips = clips.wrapping_add(1);
+                continue;
+            }
+            Item::PushOpacity(_) => {
+                stack.push((ctm, false));
                 continue;
             }
             Item::Pop => {
-                ctm = stack.pop().unwrap_or(Affine::IDENTITY);
+                let (m, clip) = stack.pop().unwrap_or((Affine::IDENTITY, false));
+                ctm = m;
+                if clip {
+                    clips = clips.wrapping_add(1);
+                }
                 continue;
             }
             Item::Glyphs(run) if !run.text.is_empty() => run,
@@ -330,13 +370,16 @@ pub(super) fn text_of(list: &DisplayList) -> String {
         let scale = (ctm.a * ctm.d - ctm.b * ctm.c).abs().sqrt();
         let size = (run.size * scale).max(0.01);
         let (x, y) = ctm.apply(run.x, run.y);
-        let advance = run.glyphs.last().map_or(0.0, |g| g.x) + run.size * 0.5;
+        let advance = match run.glyphs.last() {
+            Some(g) => g.x + faces.advance(run, g.id).unwrap_or(run.size * 0.5),
+            None => run.size * 0.5,
+        };
         let end = ctm.apply(run.x + advance, run.y).0;
-        if let Some((py, pend, psize)) = prev {
+        if let Some((py, pend, psize, pclips)) = prev {
             let line = size.max(psize);
             if (y - py).abs() > line * 0.5 || x < pend - line {
                 out.push('\n');
-            } else if x - pend > line * 0.3
+            } else if (pclips != clips || x - pend > line * gap_limit(&out, &run.text))
                 && !out.ends_with(char::is_whitespace)
                 && !run.text.starts_with(char::is_whitespace)
             {
@@ -344,9 +387,43 @@ pub(super) fn text_of(list: &DisplayList) -> String {
             }
         }
         out.push_str(&run.text);
-        prev = Some((y, end.max(x), size));
+        prev = Some((y, end.max(x), size, clips));
     }
     out
+}
+
+/// The faces of a list's fonts, parsed on first use, for glyph advances.
+struct Faces<'a> {
+    list: &'a DisplayList,
+    fonts: &'a FontLibrary,
+    parsed: std::collections::HashMap<u32, Option<ttf_parser::Face<'a>>>,
+}
+
+impl<'a> Faces<'a> {
+    fn new(list: &'a DisplayList, fonts: &'a FontLibrary) -> Self {
+        Faces {
+            list,
+            fonts,
+            parsed: std::collections::HashMap::new(),
+        }
+    }
+
+    /// The advance of glyph `id` of `run`'s face at the run's size, letter spacing included.
+    fn advance(&mut self, run: &crate::display::GlyphRun, id: u16) -> Option<f32> {
+        let font = self.list.fonts.get(run.font.0 as usize)?;
+        let fonts = self.fonts;
+        let face = self
+            .parsed
+            .entry(font.face.0)
+            .or_insert_with(|| {
+                let (data, index) = fonts.face_data(font.face)?;
+                ttf_parser::Face::parse(data, index).ok()
+            })
+            .as_ref()?;
+        let units = face.glyph_hor_advance(ttf_parser::GlyphId(id))?;
+        let em = f32::from(face.units_per_em().max(1));
+        Some(f32::from(units) * run.size / em + run.letter_spacing)
+    }
 }
 
 /// The plan of a workbook's first visible worksheet, if already made.

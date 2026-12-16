@@ -105,7 +105,7 @@ This is our reading of those projects' docs; corrections are welcome.
 
 ```toml
 [dependencies]
-amba-office = "0.5"   # features: bundled-fonts, fallback-fonts, pdf, legacy (all default)
+amba-office = "0.7"   # features: bundled-fonts, fallback-fonts, pdf, legacy (all default)
 serde_json = "1"      # op batches are JSON values
 ```
 

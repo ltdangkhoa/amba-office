@@ -5,7 +5,9 @@
 use crate::color::Rgba;
 use crate::display::{Affine, DisplayListBuilder, Rect};
 use crate::numfmt::{AlignHint, Value};
-use crate::text::{layout_paragraph, Align, LaidParagraph, Paragraph, ParagraphProps, RunStyle};
+use crate::text::{
+    layout_paragraph, Align, FontLibrary, LaidParagraph, Paragraph, ParagraphProps, RunStyle,
+};
 use crate::xlsx::style_table::{CellStyle, HAlign, Underline, VAlign};
 use crate::xlsx::view::CellValue;
 
@@ -45,6 +47,46 @@ impl TextJob {
             b.pop();
         }
     }
+}
+
+/// The bundled faces, when `run`'s family is an Office family with a bundled metric twin
+/// ([`crate::text::DEFAULT_ALIASES`], or the twin itself) that `lib` draws with some other
+/// face: neither the family nor the twin is loaded. `None` when the library has either, when
+/// the caller replaced the family's metric alias, or without the `bundled-fonts` feature.
+#[cfg(feature = "bundled-fonts")]
+fn twin_library(lib: &FontLibrary, run: &RunStyle) -> Option<&'static FontLibrary> {
+    use crate::text::DEFAULT_ALIASES;
+    let family = run.family.trim();
+    let twin = match DEFAULT_ALIASES
+        .iter()
+        .find(|(f, _)| f.eq_ignore_ascii_case(family))
+    {
+        Some((_, twin)) => {
+            if !lib
+                .alias(family)
+                .is_some_and(|a| a.eq_ignore_ascii_case(twin))
+            {
+                return None;
+            }
+            *twin
+        }
+        None => DEFAULT_ALIASES
+            .iter()
+            .map(|(_, twin)| *twin)
+            .find(|twin| twin.eq_ignore_ascii_case(family))?,
+    };
+    let drawn = lib.resolve(family, run.bold, run.italic)?;
+    let drawn = &lib.face_info(drawn.face)?.family;
+    if drawn.eq_ignore_ascii_case(family) || drawn.eq_ignore_ascii_case(twin) {
+        return None;
+    }
+    let twins = super::bundled_fonts();
+    twins.has_family(twin).then_some(twins)
+}
+
+#[cfg(not(feature = "bundled-fonts"))]
+fn twin_library(_: &FontLibrary, _: &RunStyle) -> Option<&'static FontLibrary> {
+    None
 }
 
 /// The value as the number format engine sees it.
@@ -105,6 +147,19 @@ impl SheetCtx<'_> {
     fn one_line(&self, text: &str, run: &RunStyle) -> Option<LaidParagraph> {
         let p = Paragraph::plain(text.to_string(), run.clone());
         layout_paragraph(self.fonts, &p, 1.0e6).ok()
+    }
+
+    /// The width that decides whether a number fits (else `#`s): `drawn`, the width of
+    /// `text` in the face that draws it, unless the library draws an Office family with
+    /// another face because neither the family nor its metric twin is loaded; then the
+    /// width in the bundled twin, whose advances are the Office font's (as Excel decides).
+    /// Which face draws the text does not change.
+    fn fit_width(&self, text: &str, run: &RunStyle, drawn: f32) -> f32 {
+        let Some(twins) = twin_library(self.fonts, run) else {
+            return drawn;
+        };
+        let p = Paragraph::plain(text.to_string(), run.clone());
+        layout_paragraph(twins, &p, 1.0e6).map_or(drawn, |l| natural_width(&l))
     }
 
     /// Lays out the text of `cell`; `overflow` receives `(row, boundary column)` of every
@@ -230,7 +285,8 @@ impl SheetCtx<'_> {
             let l = self.one_line(&left, &run)?;
             let rr = self.one_line(&right, &run)?;
             let (lw, rw) = (natural_width(&l), natural_width(&rr));
-            if lw + rw > inner && is_number {
+            let fit = |t: &str, w: f32| self.fit_width(t, &run, w);
+            if is_number && fit(&left, lw) + fit(&right, rw) > inner {
                 return self.hashes(&run, x0, inner, &v_top, cell_clip);
             }
             if fill.ch == ' ' {
@@ -263,7 +319,7 @@ impl SheetCtx<'_> {
         let tw = natural_width(&laid);
         let (mut clip_l, mut clip_r) = (x0, x1);
         let (span_l, mut span_r) = (x0, x1);
-        if tw > inner && is_number {
+        if is_number && self.fit_width(&text, &run, tw) > inner {
             return self.hashes(&run, x0, inner, &v_top, cell_clip);
         }
         let text_cell = matches!(cell.value, CellValue::Text(_));

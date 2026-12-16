@@ -7,7 +7,7 @@ public API, the same API the AMBA desktop app uses.
 
 ```toml
 [dependencies]
-amba-office = "0.5"
+amba-office = "0.7"
 serde_json = "1" # op batches are JSON values
 ```
 
@@ -316,7 +316,10 @@ tiles already loaded and says so (`loadedOnly: true`). `sheet_find` returns
 
 **Find in pages.** `page_text(i)` (and `sheet_page_text(sheet, i)` for a workbook) returns
 the plain text of the page `page_display(i)` draws: its glyph runs' text in paint order, a
-newline between lines and a space between runs of one line that a gap separates. It costs
+newline between lines and a space between runs of one line that a clip boundary or a gap
+separates (over 0.1 em, so neighbouring cells of a printed row stay apart; over 0.25 em
+between a letter and a letter or digit, so a word split by a font change stays whole). The
+render-ts text model uses the same rule. It costs
 less than `page_display` (no encoding, no font list) and serves a viewer's find without
 shipping display lists; same errors, limits, deadline and cancel behaviour.
 

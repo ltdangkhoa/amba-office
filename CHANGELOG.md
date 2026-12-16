@@ -8,7 +8,24 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
 ### Fixed
+
+- `preview::Document::page_text` / `sheet_page_text` ran neighbouring cells of a printed
+  row together ("100000########" for an ID before a date that prints `#`s). A run now ends
+  after its last glyph's real advance, a clip boundary between runs (a cell that clips its
+  text) separates them, and the gap that adds a space is 0.1 em (0.25 em between a letter
+  and a letter or digit, so a word split into runs by a font change stays whole).
+  `amba-office-render` (render-ts) `buildPageText`, used by find and copy, applies the same
+  rule.
+- Printed sheet pages on a font library without an Office font or its metric twin (system
+  fonts only, Calibri falling back to a wider face) decided "does the number or date fit,
+  else `####`" with the fallback face's widths. With the `bundled-fonts` feature the
+  decision now uses the bundled twin's widths (Carlito for Calibri, Caladea for Cambria,
+  Liberation Sans/Serif/Mono for Arial, Times New Roman and Courier New), as Excel does
+  with the real font; the text is still drawn in the fallback face. The grid tiles already
+  measured with the twins.
 
 - `amba-office-render` (render-ts): `GridViewer` drew gaps inside words ("Total deb it"),
   most visibly in bold cells on a host without the cell's font. The text measurer remembered
@@ -760,7 +777,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.5.0...v0.7.0
 [0.5.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.2.0...v0.3.0

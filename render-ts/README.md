@@ -172,7 +172,8 @@ animation-frame loop, no polling.
 
 Text: each decoded page gets a text model (an LRU of 200 pages). Pen positions are the
 painter's (run origin, glyph `x`, letter spacing, transforms); a new baseline starts a line,
-a gap over 0.25 em on one line adds a space. Selection runs in paint order across pages and
+a gap on one line adds a space: over 0.1 em, or over 0.25 em between a letter and a letter or
+digit (a word split by a font change stays whole). Selection runs in paint order across pages and
 is painted on an overlay above the canvas (divs placed with style properties only; the page
 canvas is never touched); copy uses `navigator.clipboard.writeText`, else the `copy` event.
 Pages between the ends whose text is not loaded are left out of the copied text. Find folds
