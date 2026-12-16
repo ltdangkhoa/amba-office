@@ -79,21 +79,36 @@ export function textLeft(align: "left" | "right" | "center", x0: number, right: 
 /**
  * Runs of clusters that can be drawn with one `fillText` and still land within `tol` px of
  * their snapped positions: `[text, x offset from the line's start]`.
+ *
+ * `whole`, when given, measures a run as `fillText` draws it. A browser kerns pairs (`To`,
+ * `Te`) and may form ligatures inside one `fillText`, so a cluster's pen in a run is
+ * `whole(run + cluster) − raw(cluster)`, not the sum of single advances; without `whole` the
+ * sum is trusted, and a run that kerns ends short of where the next run starts (a gap inside
+ * a word).
  */
-export function snappedRuns(raw: (cluster: string) => number, text: string, tol = 0.5, dpr = 1): Array<[string, number]> {
+export function snappedRuns(
+  raw: (cluster: string) => number,
+  text: string,
+  tol = 0.5,
+  dpr = 1,
+  whole?: (run: string) => number,
+): Array<[string, number]> {
   const out: Array<[string, number]> = [];
   let run = "";
   let runX = 0;
   let natural = 0;
   let snapped = 0;
   for (const c of clusters(text)) {
-    if (run && Math.abs(natural - snapped) > tol) {
-      out.push([run, runX]);
-      run = "";
-      runX = snapped;
-      natural = snapped;
-    }
     const a = raw(c);
+    if (run) {
+      const pen = whole ? runX + whole(run + c) - a : natural;
+      if (Math.abs(pen - snapped) > tol) {
+        out.push([run, runX]);
+        run = "";
+        runX = snapped;
+        natural = snapped;
+      }
+    }
     run += c;
     natural += a;
     snapped += snap(a, dpr);

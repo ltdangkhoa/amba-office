@@ -3,17 +3,20 @@
 //! ([`Document::sheet_tile`], format in [`crate::xlsx::tile_codec`]), the fonts its cell styles
 //! name ([`Document::sheet_fonts`]) and find ([`Document::sheet_find`]).
 //!
-//! Every call reads the workbook in full once per document (never the capped thumbnail read)
-//! and keeps it, with its parsed sheets and its resolved cell styles, for the next call.
-//! `sheet` is an index into [`Document::sheets`] (visible worksheets only), and AMBT tiles and
-//! the layout JSON carry that same index.
+//! The first call on a sheet reads its first rows only (`grid_read.rs`): the first tile and a
+//! partial layout ([`GridLayout::complete`] false) come from that head. A host then calls
+//! [`Document::sheet_complete`] (or runs a [`super::SheetLoader`] on a worker thread) to read
+//! the whole sheet; later tiles come from it and the layout is exact. The workbook, its
+//! parsed sheets and its resolved cell styles are kept for the next call. `sheet` is an
+//! index into [`Document::sheets`] (visible worksheets only), and AMBT tiles and the layout
+//! JSON carry that same index.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
-use std::sync::Arc;
 
-use super::render::{self, package_error, Book};
-use super::{forget_partial, guard, guarded, kind, Document, Error, FontUse, Kind, Limits};
+use super::grid_read::{Need, Read};
+use super::render;
+use super::{guard, Document, Error, FontUse, Limits};
 use crate::numfmt::Locale;
 use crate::text::FontLibrary;
 use crate::xlsx::paint::paint_cell;
@@ -56,6 +59,21 @@ pub struct SheetMatches {
     pub truncated: bool,
 }
 
+/// The geometry of a sheet for a grid ([`Document::sheet_layout`]): exact once the whole sheet
+/// is read, else that of the rows read so far.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct GridLayout {
+    /// The geometry ([`crate::xlsx::view::sheet_layout`]) of what is read.
+    pub layout: SheetLayout,
+    /// The whole sheet is read: the layout is exact. When false, `layout` covers the rows
+    /// read only: its `last_row` is a lower bound, row runs past [`GridLayout::rows_read`]
+    /// and the merges the file writes after its cells are missing.
+    pub complete: bool,
+    /// Rows read (exclusive end) of a partial layout; `None` when complete.
+    pub rows_read: Option<u32>,
+}
+
 /// What [`Document::sheet_layout_json`] writes: the shape the host app's canvas grid reads.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,8 +81,22 @@ struct LayoutJson<'a> {
     sheet_names: Vec<String>,
     sheet_index: u32,
     date1904: bool,
+    complete: bool,
+    rows_read: Option<u32>,
     #[serde(flatten)]
     layout: &'a SheetLayout,
+}
+
+fn grid_layout(view: &ViewSheet, read: Read) -> GridLayout {
+    let rows_read = match read {
+        Read::Whole => None,
+        Read::Head(rows) => Some(rows),
+    };
+    GridLayout {
+        layout: sheet_layout(view),
+        complete: rows_read.is_none(),
+        rows_read,
+    }
 }
 
 impl Document {
@@ -83,21 +115,29 @@ impl Document {
 
     /// The geometry of visible worksheet `sheet` for a virtualised grid: sizes as runs,
     /// extent, frozen pane, merges, gridlines, zoom ([`SheetLayout`], the same value as
-    /// [`crate::xlsx::view::sheet_layout`]). Reads the workbook once per document; honours
-    /// the limits, the deadline and the [`super::Cancel`] token. [`Error::OutOfRange`] past
-    /// the last visible sheet, [`Error::Unsupported`] for a file that is not a workbook.
-    pub fn sheet_layout(&mut self, sheet: usize) -> Result<SheetLayout, Error> {
-        self.with_sheet(sheet, |_, view, _| Ok(sheet_layout(view)))
+    /// [`crate::xlsx::view::sheet_layout`]), of what is read so far. Before the whole sheet is
+    /// read ([`Document::sheet_complete`]) that is its first rows, read here if nothing was
+    /// ([`GridLayout::complete`] false); the head of a long sheet takes milliseconds where
+    /// the whole sheet takes seconds. Honours the limits, the deadline and the
+    /// [`super::Cancel`] token. [`Error::OutOfRange`] past the last visible sheet,
+    /// [`Error::Unsupported`] for a file that is not a workbook.
+    pub fn sheet_layout(&mut self, sheet: usize) -> Result<GridLayout, Error> {
+        self.with_sheet(sheet, Need::Any, |_, view, read, _| {
+            Ok(grid_layout(view, read))
+        })
     }
 
     /// [`Document::sheet_layout`] as JSON (camelCase), with `sheetNames` (the visible sheets,
-    /// as [`Document::sheets`] lists them), `sheetIndex` (`sheet`) and `date1904` beside the
-    /// layout's own fields: the object a canvas grid takes as its sheet layout, ready to hand
-    /// to a webview as is.
+    /// as [`Document::sheets`] lists them), `sheetIndex` (`sheet`), `date1904`, `complete` and
+    /// `rowsRead` (null when complete) beside the layout's own fields: the object a canvas
+    /// grid takes as its sheet layout, ready to hand to a webview as is.
     pub fn sheet_layout_json(&mut self, sheet: usize) -> Result<String, Error> {
-        self.with_sheet(sheet, |book, view, _| {
-            let layout = sheet_layout(view);
+        self.with_sheet(sheet, Need::Any, |book, view, read, _| {
+            let grid = grid_layout(view, read);
+            let layout = grid.layout;
             let json = LayoutJson {
+                complete: grid.complete,
+                rows_read: grid.rows_read,
                 sheet_names: render::visible_sheets(book)
                     .into_iter()
                     .map(|(_, n)| n)
@@ -116,6 +156,13 @@ impl Document {
     /// [`Document::locale`], resolved styles, merges, sizes, hidden rows and columns. The
     /// tile's sheet index is `sheet`. A window over 65,535 rows or columns is cut there.
     ///
+    /// Before the whole sheet is read ([`Document::sheet_complete`]) a tile comes from the
+    /// sheet's first rows, read here if they do not reach `rows.end` yet (a few thousand
+    /// rows past it, or the whole sheet once that is cheaper). Such a tile has the cells,
+    /// styles and sizes of its rows, but not what the file writes after its cells: merges,
+    /// conditional formats and hyperlinks; formulas without a cached value show nothing.
+    /// Ask for the tiles again after [`Document::sheet_complete`].
+    ///
     /// The workbook, its parsed sheets and its resolved styles (one table per locale) are
     /// kept, so the next tile only encodes. Honours the limits, the deadline and the
     /// [`super::Cancel`] token (checked before and after encoding; a call they stop returns
@@ -128,7 +175,7 @@ impl Document {
         cols: Range<u32>,
     ) -> Result<Vec<u8>, Error> {
         let index = u32::try_from(sheet).unwrap_or(u32::MAX);
-        self.with_sheet(sheet, |_, view, table| {
+        self.with_sheet(sheet, Need::Rows(rows.end), |_, view, _, table| {
             let table = table()?;
             if guard::expired() {
                 return Err(Error::Timeout);
@@ -151,13 +198,17 @@ impl Document {
     ///
     /// Covers every cell of the sheet (styled empty cells too). When the sheet has
     /// conditional formats or table styles, which can turn bold or italic on per cell, every
-    /// bold and italic variant of each name is listed. Empty without fonts (an empty
-    /// library). Honours the limits, the deadline and the [`super::Cancel`] token.
+    /// bold and italic variant of each name is listed. Before the whole sheet is read
+    /// ([`Document::sheet_complete`]) it lists the fonts of every cell style of the workbook
+    /// instead (a superset, read without the sheet's cells), with the variants only for the
+    /// table styles in the rows read; ask again after it to drop unused ones and add the
+    /// variants of conditional formats. Empty without fonts (an empty library). Honours the
+    /// limits, the deadline and the [`super::Cancel`] token.
     pub fn sheet_fonts(&mut self, sheet: usize) -> Result<Vec<FontUse>, Error> {
         let lib = self.fonts.clone();
-        self.with_sheet(sheet, |_, view, table| {
+        self.with_sheet(sheet, Need::Any, |_, view, read, table| {
             let table = table()?;
-            fonts_of_sheet(view, &table, &lib)
+            fonts_of_sheet(view, &table, &lib, read == Read::Whole)
         })
     }
 
@@ -167,8 +218,9 @@ impl Document {
     /// width, values a conditional format hides left empty. An empty query matches nothing.
     /// At most [`Limits::max_find_results`] cells, then [`SheetMatches::truncated`].
     ///
-    /// Searches the kept sheet (no re-read); honours the deadline and the [`super::Cancel`]
-    /// token between cells. [`Error::OutOfRange`] past the last visible sheet,
+    /// Reads the whole sheet first if only its head is read (as [`Document::sheet_complete`]),
+    /// then searches the kept sheet (no re-read); honours the deadline and the
+    /// [`super::Cancel`] token between cells. [`Error::OutOfRange`] past the last visible sheet,
     /// [`Error::Unsupported`] for a file that is not a workbook.
     pub fn sheet_find(
         &mut self,
@@ -177,62 +229,34 @@ impl Document {
         opts: FindOptions,
     ) -> Result<SheetMatches, Error> {
         let max = self.limits.max_find_results;
-        self.with_sheet(sheet, |_, view, table| {
+        self.with_sheet(sheet, Need::Whole, |_, view, _, table| {
             let table = table()?;
             find_in(view, &table, query, opts, max)
         })
-    }
-
-    /// Runs `f` on visible worksheet `sheet` of the fully read workbook, inside the call's
-    /// guard; `f` gets the book, the sheet and a getter of the style table in
-    /// [`Document::locale`]. A stopped call drops the workbook.
-    fn with_sheet<T>(
-        &mut self,
-        sheet: usize,
-        f: impl FnOnce(
-            &Book,
-            &ViewSheet,
-            &dyn Fn() -> Result<Arc<StyleTable>, Error>,
-        ) -> Result<T, Error>,
-    ) -> Result<T, Error> {
-        if kind(self.format) != Kind::Sheet {
-            return Err(Error::Unsupported(self.format));
-        }
-        let (limits, locale) = (self.limits.clone(), self.locale);
-        let Document { package, laid, .. } = self;
-        let out = guarded(&limits, || {
-            let book = render::book(laid, package, &limits, false)?;
-            let (index, _) = render::visible_sheets(book)
-                .into_iter()
-                .nth(sheet)
-                .ok_or(Error::OutOfRange)?;
-            let view = book.sheet_at(index).map_err(package_error)?;
-            if guard::expired() {
-                return Err(Error::Timeout);
-            }
-            let table = || book.style_table(locale).map_err(package_error);
-            f(book, &view, &table)
-        });
-        forget_partial(laid, &out);
-        out
     }
 }
 
 /// Characters a grid strips from a font name before it writes the CSS font.
 const CSS_UNSAFE: &[char] = &['"', '\\', ';', '{', '}', '<', '>'];
 
-/// The fonts `view`'s cells name (see [`Document::sheet_fonts`]).
+/// The fonts `view`'s cells name (see [`Document::sheet_fonts`]); those of every cell style
+/// of `table` when `view` is not the whole sheet.
 fn fonts_of_sheet(
     view: &ViewSheet,
     table: &StyleTable,
     lib: &FontLibrary,
+    whole: bool,
 ) -> Result<Vec<FontUse>, Error> {
     let mut styles = BTreeSet::new();
-    for (i, cell) in view.cells_in(0..u32::MAX, 0..u32::MAX).enumerate() {
-        if guard::expired_every(i, 4096) {
-            return Err(Error::Timeout);
+    if whole {
+        for (i, cell) in view.cells_in(0..u32::MAX, 0..u32::MAX).enumerate() {
+            if guard::expired_every(i, 4096) {
+                return Err(Error::Timeout);
+            }
+            styles.insert(cell.style);
         }
-        styles.insert(cell.style);
+    } else {
+        styles.extend((0..table.styles.len()).filter_map(|i| u32::try_from(i).ok()));
     }
     let variants = !view.conditional_formats().is_empty() || !view.style_areas().is_empty();
     let mut wanted: Vec<(String, bool, bool)> = Vec::new();

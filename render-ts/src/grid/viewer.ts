@@ -173,6 +173,23 @@ export class GridViewer extends EventTarget {
     this.schedule();
   }
 
+  /**
+   * Takes a new layout of the same sheet: a partial one that grew (`complete: false`, more
+   * rows read) or the exact one after `sheet_complete`. Keeps the scroll position, zoom,
+   * selection and find; the geometry and the scroll extent follow the new layout. Tiles the
+   * old extent cut short are fetched again. With `refetch` (default: when the new layout is
+   * complete, since tiles of a partial read miss merges and conditional formats) every tile is
+   * fetched again, the old ones painted until the new ones arrive.
+   */
+  updateLayout(layout: SheetLayoutJson, opts: { refetch?: boolean } = {}): void {
+    if (this.destroyed) return;
+    this.base = SheetGeometry.fromLayout(layout, this.headers);
+    this.geo = this.base;
+    this.tiles.resize(this.base.rows.count, this.base.cols.count, opts.refetch ?? layout.complete !== false);
+    this.sizeSpacer();
+    this.schedule();
+  }
+
   /** The selection's shown text as TSV ("" when nothing is selected). */
   getSelectionText(): string {
     return this.selection.text();

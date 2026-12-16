@@ -8,7 +8,43 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- `amba-office-render` (render-ts): `GridViewer` drew gaps inside words ("Total deb it"),
+  most visibly in bold cells on a host without the cell's font. The text measurer remembered
+  the last font it set on the canvas context, but the painter (headers, `save`/`restore`)
+  changes `ctx.font` too, so glyphs could be measured in another font than they are drawn
+  in; it now sets the font on every uncached measure and puts the painter's back. And a
+  cell's text, drawn in pieces on pixel-snapped positions, was split using single-glyph
+  advances while the browser kerns inside a piece (`To`, `Ta`): pieces are now placed from
+  the browser's own width of the piece so far.
+
 ### Added
+
+- Progressive grid read: the first `sheet_layout` / `sheet_tile` of a sheet reads its head
+  only (2,048 rows past the rows asked, at least `Limits::max_thumb_cells` cells), so the
+  first screen of a 100 MB workbook comes in milliseconds instead of seconds. A tile past
+  the head grows it (twice the rows or more), or reads the whole sheet once that is past
+  half of the rows `<dimension>` declares. `preview::Document::sheet_complete(sheet)` reads
+  the whole sheet and returns its exact layout; `Document::sheet_loader(sheet)` →
+  `SheetLoader::load()` (any thread, `Send`) → `Document::finish_sheet(loaded)` does the
+  same read off the document while tiles keep coming from the head. A stopped full read
+  leaves the head in place. A head's tiles lack what the file writes after the cells
+  (merges, conditional formats, hyperlinks) and the values of uncached formulas until the
+  sheet is complete. `sheet_find` reads the whole sheet first; `sheet_fonts` on a head lists
+  the fonts of every cell style (a superset).
+- `amba-office-render` (render-ts): `PageViewer` fires `countchange` (`{ count, exact }`)
+  after the page count grows, is truncated by a `null` page or becomes exact, and on
+  `reset`; `pageCount()` already returns the new count when it fires.
+- `amba-office-render` (render-ts): `splitFramedPage(buf)` → `{ meta, ambd }` reads a page
+  framed as `u32` length + JSON + AMBD, for one IPC round trip per page.
+- docs/INTEGRATING.md: "Host patterns" (one round trip per page, a font index table, Edit >
+  Copy on macOS, one `Document` per open file, `countchange`).
+- `amba-office-render` (render-ts): `GridViewer.updateLayout(layout, { refetch })` takes a
+  grown or completed layout of the same sheet, keeping scroll, zoom, selection and find;
+  tiles cut by the old extent are fetched again, and a complete layout refetches every tile
+  while the old ones stay painted. `SheetLayoutJson` gains optional `complete` and
+  `rowsRead`.
 
 - `amba-office-render` (render-ts): `GridViewer`, a read-only spreadsheet grid for a host
   webview, from `sheet_layout_json` and AMBT v1 tiles (`fetchTile(rows, cols, signal)`,
@@ -75,6 +111,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   of a page in paint order, cheaper than `page_display`, for a viewer's find.
 - `examples/preview`: `--grid S`, `--text N`, and `page_text(mid)`, `sheet_tile first /
   next` and `sheet_find` columns in `--bench`.
+### Changed
+
+- `preview::Document::sheet_layout` returns `preview::GridLayout` (`#[non_exhaustive]`:
+  `layout`, `complete`, `rows_read`) instead of `SheetLayout`; `sheet_layout_json` gains
+  `complete` and `rowsRead` (null when complete).
 
 ## [0.5.0] - 2026-12-16
 

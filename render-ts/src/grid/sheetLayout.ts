@@ -43,6 +43,13 @@ export interface SheetLayoutJson {
   /** The zoom the sheet was saved with, percent; null or absent: 100 %. */
   zoom?: number | null;
   merges: SheetMerge[];
+  /**
+   * The whole sheet was read. False: the layout covers the first `rowsRead` rows only
+   * (`lastRow` is a lower bound); `GridViewer.updateLayout` takes the next one. Absent: true.
+   */
+  complete?: boolean;
+  /** Rows read of a partial layout; null or absent when complete. */
+  rowsRead?: number | null;
 }
 
 /** Excel's maximum digit width of Calibri 11, CSS pixels. */

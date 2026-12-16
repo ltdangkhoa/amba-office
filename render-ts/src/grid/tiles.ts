@@ -22,6 +22,8 @@ export class TileStore {
   private readonly tiles = new Map<string, Tile>();
   private readonly inflight = new Map<string, AbortController>();
   private readonly failed = new Set<string>();
+  /** Tiles still painted but fetched again (`resize` with `refetch`); replaced on arrival. */
+  private readonly stale = new Set<string>();
   private wanted: Array<[number, number]> = [];
   private gen = 0;
   private lastKey = "";
@@ -95,9 +97,34 @@ export class TileStore {
     for (const ctrl of this.inflight.values()) ctrl.abort();
     this.inflight.clear();
     this.tiles.clear();
+    this.stale.clear();
     this.lastKey = "";
     this.failed.clear();
     this.wanted = [];
+    this.rowCount = rowCount;
+    this.colCount = colCount;
+  }
+
+  /**
+   * The same sheet with a new extent (a layout that grew, or the exact one). Fetches in flight
+   * are aborted and failed blocks asked again. Tiles the old extent cut short are dropped;
+   * with `refetch` every other tile is kept for painting but fetched again, and replaced when
+   * its new bytes arrive (no blank frame in between).
+   */
+  resize(rowCount: number, colCount: number, refetch: boolean): void {
+    this.gen++;
+    for (const ctrl of this.inflight.values()) ctrl.abort();
+    this.inflight.clear();
+    this.failed.clear();
+    const cut = (start: number, size: number, old: number, now: number) => start + size > old && now > old;
+    for (const k of [...this.tiles.keys()]) {
+      const [br, bc] = k.split(":").map(Number);
+      if (cut(br * TILE_ROWS, TILE_ROWS, this.rowCount, rowCount) || cut(bc * TILE_COLS, TILE_COLS, this.colCount, colCount)) {
+        this.tiles.delete(k);
+        this.stale.delete(k);
+      } else if (refetch) this.stale.add(k);
+    }
+    this.lastKey = "";
     this.rowCount = rowCount;
     this.colCount = colCount;
   }
@@ -106,7 +133,7 @@ export class TileStore {
     for (const [br, bc] of this.wanted) {
       if (this.inflight.size >= GRID_IN_FLIGHT) return;
       const k = keyOf(br, bc);
-      if (this.tiles.has(k) || this.inflight.has(k) || this.failed.has(k)) continue;
+      if ((this.tiles.has(k) && !this.stale.has(k)) || this.inflight.has(k) || this.failed.has(k)) continue;
       void this.fetch(k, br, bc);
     }
   }
@@ -123,6 +150,8 @@ export class TileStore {
       if (stale()) return;
       const tile = decodeTile(bytes);
       this.decoded++;
+      this.tiles.delete(k);
+      this.stale.delete(k);
       this.tiles.set(k, tile);
       // The newest tile is now last: the next lookup of another must move it.
       this.lastKey = k;
@@ -130,6 +159,8 @@ export class TileStore {
     } catch (e) {
       if (stale()) return;
       this.failed.add(k);
+      // A tile that cannot be fetched again stays as it was.
+      this.stale.delete(k);
       this.host.error(rows, cols, e);
     } finally {
       if (this.inflight.get(k) === ctrl) this.inflight.delete(k);
@@ -146,6 +177,7 @@ export class TileStore {
     for (const k of this.tiles.keys()) {
       if (this.tiles.size <= cap) break;
       this.tiles.delete(k);
+      this.stale.delete(k);
     }
   }
 }

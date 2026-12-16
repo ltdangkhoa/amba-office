@@ -320,6 +320,40 @@ describe("GridViewer (VIEWER-070-TS)", () => {
     expect(viewer.canvas.getAttribute("aria-rowcount")).toBe("6");
   });
 
+  it("updateLayout grows a partial layout in place, then refetches tiles of the complete one without a blank frame", async () => {
+    const sheet: FakeSheet = { ...SHEET, cells: [...SHEET.cells, { row: 120, col: 0, value: "gần" }, { row: 130, col: 0, value: "sau" }] };
+    const partial = { ...fakeWorkbook([sheet]).layout("S"), lastRow: 100, complete: false, rowsRead: 101 };
+    const { viewer, fetches, scroll, wb } = mount({ layout: partial }, sheet, true);
+    await settle();
+    expect(viewer.canvas.getAttribute("aria-rowcount")).toBe("101");
+    scroll(2300);
+    await settle();
+    for (const f of fetches.splice(0)) f.resolve();
+    await settle();
+    viewer.select(120, 0);
+    const blocks = () => fetches.map((f) => `${f.rows[0]}-${f.rows[1]}`);
+
+    // More rows read: block 128.. was cut at row 131 and is asked again, the others are kept.
+    viewer.updateLayout({ ...wb.layout("S"), lastRow: 300, complete: false, rowsRead: 301 });
+    await settle();
+    expect(viewer.element.scrollTop).toBe(2300);
+    expect(viewer.getSelection().range).toBe("A121");
+    expect(viewer.canvas.getAttribute("aria-rowcount")).toBe("301");
+    expect(blocks()).toEqual(["128-192"]);
+    for (const f of fetches.splice(0)) f.resolve();
+    await settle();
+
+    // The complete layout: every tile on screen is fetched again, the old ones painted meanwhile.
+    viewer.updateLayout({ ...wb.layout("S"), complete: true, rowsRead: null });
+    calls.length = 0;
+    await settle();
+    expect(blocks().sort()).toEqual(["128-192", "64-128"]);
+    expect(texts(calls)).toContain("gần");
+    for (const f of fetches.splice(0)) f.resolve();
+    await settle();
+    expect(viewer.element.scrollTop).toBe(2300);
+  });
+
   it("does no work while idle and nothing after destroy", async () => {
     const { viewer, container, fetches, scroll } = mount({}, SHEET, true);
     await settle();

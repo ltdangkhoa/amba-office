@@ -204,6 +204,50 @@ describe("PageViewer", () => {
     expect(known.indexes()).toEqual([0, 1, 2]);
   });
 
+  it("fires countchange after the count grows, truncates or resets, with pageCount() already updated", async () => {
+    H = 100_000;
+    const m = manual();
+    const { viewer } = mount({ fetchPage: m.fetchPage, pageCount: null });
+    const seen: Array<{ count: number; exact: boolean; now: number }> = [];
+    viewer.addEventListener("countchange", (e) => {
+      const d = (e as CustomEvent<{ count: number; exact: boolean }>).detail;
+      seen.push({ ...d, now: viewer.pageCount() });
+    });
+    await settle();
+    m.calls[0].resolve(ambd(600, 800));
+    await settle();
+    expect(seen).toEqual([{ count: 2, exact: false, now: 2 }]);
+    m.calls[1].resolve(null);
+    // A host reading the count when the event fires sees the truncated count.
+    await settle();
+    expect(seen.at(-1)).toEqual({ count: 1, exact: true, now: 1 });
+    viewer.reset({ pageCount: 4, defaultSize: { width: 600, height: 800 } });
+    expect(seen.at(-1)).toEqual({ count: 4, exact: true, now: 4 });
+    viewer.reset({ pageCount: null, defaultSize: { width: 600, height: 800 } });
+    expect(seen.at(-1)).toEqual({ count: 1, exact: false, now: 1 });
+    // A null for the first page leaves no pages.
+    await settle();
+    const last = m.calls.at(-1)!;
+    expect(last.index).toBe(0);
+    last.resolve(null);
+    await settle();
+    expect(seen.at(-1)).toEqual({ count: 0, exact: true, now: 0 });
+    const n = seen.length;
+    await settle();
+    expect(seen.length).toBe(n);
+  });
+
+  it("countchange fires once per change while an unknown count grows, the last one exact", async () => {
+    const a = auto((i) => (i < 2 ? [600, 800] : null));
+    const { viewer } = mount({ fetchPage: a.fetchPage, pageCount: null });
+    const seen: Array<{ count: number; exact: boolean }> = [];
+    viewer.addEventListener("countchange", (e) => seen.push((e as CustomEvent<{ count: number; exact: boolean }>).detail));
+    await settle();
+    expect(viewer.pageCount()).toBe(2);
+    expect(seen.at(-1)).toEqual({ count: 2, exact: true });
+    expect(seen.every((d, i) => i === 0 || d.count !== seen[i - 1].count || d.exact !== seen[i - 1].exact)).toBe(true);
+  });
+
   it("shows a text placeholder for a failing page, reports it once and does not refetch it", async () => {
     const onPageError = vi.fn();
     const fetchPage = vi.fn(async (i: number) => {

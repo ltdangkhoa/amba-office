@@ -305,7 +305,9 @@ there), `sheet_tile(sheet, rows, cols)` for its `fetchTile(rows, cols, signal)` 
 the viewer asks for half-open `[start, end)` blocks of 64 rows × 32 columns, at most 3 at a
 time, aborting those that scroll away), and the faces of `sheet_fonts(sheet)` with
 `font_data`, registered through `registerFonts` as for pages. `sheets()` gives the names for
-a tab strip (`SheetTabs`, or the host's own); switching sheets is `grid.reset(layout)`. Click,
+a tab strip (`SheetTabs`, or the host's own); switching sheets is `grid.reset(layout)`, and a
+grown or completed layout of the same sheet (progressive read, below) is
+`grid.updateLayout(layout)`. Click,
 drag and shift-click select, Cmd/Ctrl+C copies the shown text as TSV, and
 `find(query, { caseSensitive, wholeCell })` uses the host's optional `findCells(query, opts,
 signal)` (backed by `sheet_find`) to search the whole sheet; without it, it searches only the
@@ -331,9 +333,12 @@ use amba_office::preview::{Document, FindOptions, Limits};
 let mut doc = Document::open(&bytes, Some("book.xlsx"), &Limits::page())?;
 let sheets = doc.sheets()?;                 // visible sheets; `sheet` below indexes this
 doc.set_locale(Locale::ViVn);               // number formats of tiles and find (default en-US)
-let layout_json = doc.sheet_layout_json(0)?; // hand to the webview as is
+let layout_json = doc.sheet_layout_json(0)?; // hand to the webview as is (may be partial)
 let fonts = doc.sheet_fonts(0)?;            // register before painting tiles
 let tile: Vec<u8> = doc.sheet_tile(0, 0..100, 0..20)?; // AMBT bytes
+// After the first paint: the whole sheet, then its JSON to `grid.updateLayout` in the webview.
+let exact = doc.sheet_complete(0)?;
+let exact_json = doc.sheet_layout_json(0)?; // "complete": true
 let found = doc.sheet_find(0, "total", FindOptions::default())?;
 // found.cells: (row, col) row-major; found.truncated past Limits::max_find_results
 ```
@@ -346,9 +351,30 @@ let found = doc.sheet_find(0, "total", FindOptions::default())?;
   `sheet_layout_json(sheet)` serialises it camelCase with `sheetNames` (the visible sheets),
   `sheetIndex` and `date1904` beside its fields.
 - `sheet_tile(sheet, rows, cols)` is `tile_codec::encode_tile` of the window (end
-  exclusive, cut at 65,535 rows or columns). The workbook is read in full once per
-  `Document` (never the capped thumbnail read), and its parsed sheets and resolved styles
-  (one table per locale) are kept, so later tiles only encode.
+  exclusive, cut at 65,535 rows or columns). The workbook's parsed sheets and resolved
+  styles (one table per locale) are kept, so later tiles only encode.
+- **Progressive read.** The first `sheet_layout` or `sheet_tile` of a sheet reads its head
+  only: 2,048 rows past the rows asked, at least `Limits::max_thumb_cells` cells, then the
+  read stops without inflating the rest of the part (the 100 MB workbook of
+  `examples/preview --bench`: first tile about 7 ms, the whole sheet about 4 s). `sheet_layout` then
+  returns `GridLayout { complete: false, rows_read: Some(n), .. }` (JSON `complete`,
+  `rowsRead`): `last_row` is a lower bound and the merges the file writes after its cells
+  are missing. A tile past the head grows it (twice the rows or more), or reads the whole
+  sheet once that is past half of the rows `<dimension>` declares. Tiles of a head carry
+  cells, styles and sizes, but not merges, conditional formats or hyperlinks, and formulas
+  without a cached value show nothing; fetch them again when the sheet is complete.
+- After the first paint the host reads the whole sheet: `sheet_complete(sheet)` (blocking,
+  returns the exact `SheetLayout`), or off the document so tiles keep coming from the head
+  meanwhile: `doc.sheet_loader(sheet)?` gives a `Send` `SheetLoader`; run `loader.load()`
+  on a worker thread, then `doc.finish_sheet(loaded)?` returns the exact layout. Then hand
+  `sheet_layout_json(sheet)` (now `complete: true`) to the webview's
+  `grid.updateLayout(layout)`: scroll, zoom, selection and find stay, and the
+  tiles on screen are fetched again (the old ones stay painted until then). A partial layout
+  that grew (`sheet_layout_json` after tiles further down) goes to `updateLayout` too; with
+  `complete: false` it keeps the tiles it has. A deadline or cancel that stops the
+  full read leaves the head in place. `sheet_find` reads the whole sheet first;
+  `sheet_fonts` on a head lists the fonts of every cell style of the workbook (a superset),
+  and the conditional-format variants only once the sheet is complete.
 - `sheet_find(sheet, query, opts)` matches the text a tile shows (number formats in the
   document's locale, `General` numbers shortened to the column, values a conditional format
   hides left empty), case-insensitive unless `opts.case_sensitive`, containing the query
@@ -366,6 +392,31 @@ bundled fonts), the face page layout uses for it. Register `font_data(font)` und
 `font.family` with that weight and style, exactly as for pages; the grid's first family then
 finds the layout's face. When the sheet has conditional formats or table styles (which can
 turn bold or italic on per cell) every bold and italic variant of each name is listed.
+
+### Host patterns
+
+What a host file browser running the viewer settled on:
+
+- **One round trip per page.** Send a page's fonts and its AMBD bytes in one
+  `tauri::ipc::Response`, framed as a little-endian `u32` length, that many bytes of the
+  page's `FontUse` list as JSON, then the AMBD bytes. In the webview `splitFramedPage(buf)`
+  (render-ts) returns `{ meta, ambd }`: register the fonts in `meta` that are new, then hand
+  `ambd` to `fetchPage`.
+- **Font index table.** `FontUse` keeps its face private, so the host keeps its own table
+  index → `FontUse` per document, sends the index with each font's JSON, and a font command
+  takes the index back and answers `font_data(&table[index])`.
+- **Copy on macOS.** In a webview, ⌘C may be taken by the app's native Edit menu before the
+  page sees it. Wire Edit > Copy to `getSelectionText()` of the focused viewer: plain text
+  for `PageViewer`, TSV for `GridViewer`.
+- **One `Document` per open file.** Keep it behind a `Mutex` in the host's state (calls
+  need `&mut`, and the workbook and plan it keeps make later calls cheap) and run calls on a
+  blocking thread. Give it a `Cancel` (`doc.set_cancel(Some(&cancel))`) and keep a clone
+  outside the lock: on close, `cancel.cancel()` first, so a call still holding the lock
+  stops at its next check, then drop the document.
+- **Count changes.** With `pageCount: null` the viewer grows the count as pages arrive and
+  truncates it at the first `null` page. Listen to `countchange` (`{ count, exact }`), which
+  fires after `pageCount()` already returns the new count, rather than reading it right
+  after `fetchPage` resolves.
 
 ### Fonts
 

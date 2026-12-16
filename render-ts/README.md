@@ -52,6 +52,8 @@ const viewer = new PageViewer(document.getElementById("pages")!, {
   // fetchText: (index, signal) => invoke<string | null>("office_page_text", { doc, index }),
 });
 viewer.addEventListener("pagechange", (e) => console.log((e as CustomEvent).detail.index));
+// With `pageCount: null` the count grows as pages arrive and a null page truncates it.
+viewer.addEventListener("countchange", (e) => console.log((e as CustomEvent).detail)); // { count, exact }
 
 // 3. Find: matches highlight as pages are searched; the first one scrolls into view.
 const findStatus = document.getElementById("find-status")!;
@@ -103,8 +105,9 @@ const layoutOf = (sheet: number) => invoke<string>("office_sheet_layout", { doc,
 // 3. The grid: tiles are `sheet_tile(sheet, rows, cols)` with half-open ranges, as raw bytes.
 let sheet = 0;
 await fontsOf(sheet);
+const first = await layoutOf(sheet);
 const grid = new GridViewer(document.getElementById("grid")!, {
-  layout: await layoutOf(sheet),
+  layout: first,
   fetchTile: (rows, cols, signal) => {
     signal.throwIfAborted();
     return invoke<ArrayBuffer>("office_sheet_tile", { doc, sheet, rows, cols });
@@ -114,6 +117,16 @@ const grid = new GridViewer(document.getElementById("grid")!, {
   label: sheets[0]?.name,
 });
 grid.addEventListener("selectionchange", (e) => console.log((e as CustomEvent).detail.range)); // "B2:D7"
+
+// A large sheet's first layout may be partial (`complete: false`, `rowsRead`: rows read so
+// far; `lastRow` is then a lower bound). After the first paint, read the whole sheet on the
+// Rust side (`sheet_complete`, or `sheet_loader` off the document) and pass the exact layout:
+// scroll, zoom, selection and find stay, and the tiles on screen are fetched again.
+if (first.complete === false) {
+  await invoke("office_sheet_complete", { doc, sheet });
+  await fontsOf(sheet); // adds the bold and italic variants conditional formats may need
+  grid.updateLayout(await layoutOf(sheet)); // complete: refetches every tile
+}
 
 // 4. Tabs (optional; any tab strip works): switching sheets resets the grid.
 new SheetTabs(document.getElementById("tabs")!, {
@@ -130,9 +143,10 @@ new SheetTabs(document.getElementById("tabs")!, {
 
 | Export | What |
 |---|---|
-| `PageViewer` | `new PageViewer(container, options)`; methods `setZoom(z \| "fit-width")`, `scrollToPage(i)`, `currentPage()`, `reset({ pageCount, defaultSize, sizes })` (another sheet), `destroy()`, plus `zoom()`, `pageCount()`. Text: `getSelectionText()`, `selectAll()`, `clearSelection()`, `find(query, { caseSensitive?, wholeWord? })` → `Promise<{ total, current }>`, `findNext()`, `findPrev()` (→ `{ total, current }`), `clearFind()`. An `EventTarget` firing `pagechange` (`{ index }`), `zoomchange` (`{ zoom, mode }`), `error` (`{ index, error }`), `selectionchange` (`{ empty }`) and `findprogress` (`{ searched, total, matches }`). |
-| `GridViewer` | `new GridViewer(container, { layout, fetchTile(rows, cols, signal), zoom?, headers?, label?, findCells?, palette? })`; methods `setZoom(z)` (1 = 100 %, 0.1–4), `zoom()`, `scrollToCell(row, col)`, `reset(layout)` (another sheet), `destroy()`, `refresh()` (re-measure after late fonts). Selection: `select(r0, c0, r1?, c1?)`, `selectAll()`, `clearSelection()`, `getSelection()` → `{ range: "A1:C5", bounds }`, `getSelectionText()` (TSV). Find: `find(query, { caseSensitive?, wholeCell? })` → `Promise<{ total, current, loadedOnly }>`, `findNext()`, `findPrev()`, `clearFind()`. Events: `selectionchange` (`{ range, bounds }`), `zoomchange` (`{ zoom }`), `tileerror` (`{ rows, cols, error }`). |
+| `PageViewer` | `new PageViewer(container, options)`; methods `setZoom(z \| "fit-width")`, `scrollToPage(i)`, `currentPage()`, `reset({ pageCount, defaultSize, sizes })` (another sheet), `destroy()`, plus `zoom()`, `pageCount()`. Text: `getSelectionText()`, `selectAll()`, `clearSelection()`, `find(query, { caseSensitive?, wholeWord? })` → `Promise<{ total, current }>`, `findNext()`, `findPrev()` (→ `{ total, current }`), `clearFind()`. An `EventTarget` firing `pagechange` (`{ index }`), `countchange` (`{ count, exact }`, after the count grows, is truncated or becomes exact, and on `reset`; `pageCount()` already returns the new count), `zoomchange` (`{ zoom, mode }`), `error` (`{ index, error }`), `selectionchange` (`{ empty }`) and `findprogress` (`{ searched, total, matches }`). |
+| `GridViewer` | `new GridViewer(container, { layout, fetchTile(rows, cols, signal), zoom?, headers?, label?, findCells?, palette? })`; methods `setZoom(z)` (1 = 100 %, 0.1–4), `zoom()`, `scrollToCell(row, col)`, `reset(layout)` (another sheet), `updateLayout(layout, { refetch? })` (a grown or completed layout of the same sheet: keeps scroll, zoom, selection and find; refetches every tile by default when `layout.complete` is not false), `destroy()`, `refresh()` (re-measure after late fonts). Selection: `select(r0, c0, r1?, c1?)`, `selectAll()`, `clearSelection()`, `getSelection()` → `{ range: "A1:C5", bounds }`, `getSelectionText()` (TSV). Find: `find(query, { caseSensitive?, wholeCell? })` → `Promise<{ total, current, loadedOnly }>`, `findNext()`, `findPrev()`, `clearFind()`. Events: `selectionchange` (`{ range, bounds }`), `zoomchange` (`{ zoom }`), `tileerror` (`{ rows, cols, error }`). |
 | `SheetTabs` | `new SheetTabs(container, { names, index?, label?, onChange(index, name) })`: buttons in a `role="tablist"`, arrow keys, Home and End; `select(i)`, `setNames(names)`, `index()`, `destroy()`. |
+| `splitFramedPage(buf)` | Reads a page framed as a little-endian `u32` length, that many bytes of JSON (the page's `FontUse` list) and the AMBD bytes, for one IPC round trip per page: `{ meta, ambd: ArrayBuffer }`; throws `FramedPageError` on a short frame or bad JSON. |
 | `SheetLayoutJson`, `decodeTile`, `SheetGeometry`, `paintFrame`, `tileCellSource`, `MeasureCache`, `LIGHT_PALETTE` | The grid's parts: the layout type, the `AMBT` v1 tile decoder, sheet geometry (axes, frozen panes, merges, hit testing), the frame painter and its cell source and text measurer, for hosts that drive a canvas themselves. |
 | `buildPageText(list)`, `findInCells(cells, query, opts)` | The page text model behind selection and find: one cell per grapheme of the glyph runs (paint order) with its box in page points, plus added `" "` and `"\n"` separators; and the matcher (NFC, case folding, whole words). `caretAt`, `cellAt`, `wordRange`, `lineRange`, `cellText` work on it. |
 | `registerFonts(faces, target = document.fonts)` | Adds a `FontFace` per `{ family, weight, italic, data: ArrayBuffer }`, loads it, skips faces already registered; resolves to `{ added, skipped, failed }`. A face flagged `synthetic_bold` / `synthetic_italic` (as in the crate's `FontUse`) is registered at weight 400 / upright, so the browser synthesises the style. |
@@ -196,6 +210,23 @@ re-measures when the document's fonts finish loading. The canvas has `role="grid
 `label` as aria-label and the used size as `aria-rowcount` / `aria-colcount`. No
 animation-frame loop, no polling. Classes: `amba-grid-viewer`, `amba-grid-viewer-spacer`,
 `amba-grid-viewer-canvas`, `amba-sheet-tabs`, `amba-sheet-tab`.
+
+`SheetLayoutJson` of a large sheet may be partial: `complete: false` and `rowsRead` (rows read
+so far) mean `lastRow` is a lower bound and merges written after the cells are missing; tiles
+of such a read lack merges, conditional formats and hyperlinks. Give the grid the next layout
+with `updateLayout`: a partial one that grew keeps the tiles it has (only those the old
+extent cut short are fetched again), the complete one refetches every tile while the old
+ones stay painted. Absent `complete` means complete.
+
+### Host patterns
+
+- One IPC round trip per page: frame the page's fonts and AMBD as above and split them with
+  `splitFramedPage`; keep an index → `FontUse` table on the Rust side for the font command.
+- On macOS a webview's ⌘C may go to the native Edit menu: wire Edit > Copy to the focused
+  viewer's `getSelectionText()` (text for `PageViewer`, TSV for `GridViewer`).
+- One crate `Document` per open file behind a `Mutex`, with a `Cancel` fired on close.
+
+See the crate's `docs/INTEGRATING.md`, "Host patterns".
 
 Elements carry class names for styling: `amba-page-viewer` (scroll element),
 `amba-page-viewer-spacer`, `amba-page` (with `data-page`), `amba-page-error`,

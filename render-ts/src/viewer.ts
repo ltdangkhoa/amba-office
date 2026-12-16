@@ -8,7 +8,9 @@
  * - A page drawn at its estimate (`sizes[i]` or `defaultSize`) is re-laid out when its list
  *   arrives with another size; the point at the top of the viewport stays put.
  * - With `pageCount: null` the count grows one page past the last page that arrived, until
- *   `fetchPage` returns null; a null always truncates the document there.
+ *   `fetchPage` returns null; a null always truncates the document there. `countchange`
+ *   (`{ count, exact }`) fires after the count grows, shrinks or becomes exact, and on `reset`;
+ *   `pageCount()` already returns the new count when it fires.
  * - At most 3 fetches run at once, nearest to the viewport first; each has its own
  *   `AbortController`, aborted when its page leaves the window, on `reset` and on `destroy`.
  * - Decoded lists stay in an LRU of 12 (more while more pages are in the window); an evicted
@@ -26,7 +28,7 @@ import { loadDisplayListImages, paintDisplayList, releaseDisplayListImages } fro
 import { releaseCanvas } from "./releaseCanvas.js";
 import { createOverlay } from "./selection.js";
 import { TextLayer } from "./textLayer.js";
-import { CACHE_SIZE, MAX_CANVAS_PIXELS, MAX_IN_FLIGHT, MAX_ZOOM, MIN_ZOOM, type PageChangeDetail, type PageErrorDetail, type PageViewerOptions, type Zoom, type ZoomChangeDetail } from "./viewerTypes.js";
+import { CACHE_SIZE, MAX_CANVAS_PIXELS, MAX_IN_FLIGHT, MAX_ZOOM, MIN_ZOOM, type CountChangeDetail, type PageChangeDetail, type PageErrorDetail, type PageViewerOptions, type Zoom, type ZoomChangeDetail } from "./viewerTypes.js";
 
 export * from "./viewerTypes.js";
 export { ERROR_TEXT };
@@ -190,6 +192,7 @@ export class PageViewer extends EventTarget {
     this.current = -1;
     this.relayout();
     this.element.scrollTop = 0;
+    this.emitCount();
     this.schedule();
   }
 
@@ -336,6 +339,7 @@ export class PageViewer extends EventTarget {
       if (grow) this.layout.setCount(i + 2);
       if (resized && this.mode === "fit-width") this.layout.setZoom(this.resolveZoom("fit-width"));
     });
+    if (grow) this.emitCount();
     const slot = this.slots.get(i);
     if (slot) {
       this.paint(slot, list);
@@ -344,8 +348,12 @@ export class PageViewer extends EventTarget {
   }
 
   private truncate(i: number): void {
+    const wasExact = this.countKnown;
     this.countKnown = true;
-    if (i >= this.layout.count) return;
+    if (i >= this.layout.count) {
+      if (!wasExact) this.emitCount();
+      return;
+    }
     this.keepAnchor(() => this.layout.setCount(i));
     for (const s of [...this.slots.values()]) if (s.index >= i) this.dropSlot(s);
     for (const [k, ctrl] of [...this.inflight]) {
@@ -354,6 +362,12 @@ export class PageViewer extends EventTarget {
         this.inflight.delete(k);
       }
     }
+    this.emitCount();
+  }
+
+  /** `countchange` with the count `pageCount()` returns now. */
+  private emitCount(): void {
+    this.emit<CountChangeDetail>("countchange", { count: this.layout.count, exact: this.countKnown });
   }
 
   private fail(i: number, error: unknown): void {

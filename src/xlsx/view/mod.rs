@@ -23,6 +23,7 @@
 mod auto_filter;
 mod charts;
 mod compute;
+mod head;
 mod hit;
 mod layout;
 mod parsed;
@@ -407,29 +408,7 @@ impl ViewWorkbook {
                     Some(r) => ViewSheet::parse_capped(r, self.sst.clone(), self.max_cells)?,
                     None => ViewSheet::empty(self.sst.clone()),
                 };
-                if parsed.hyperlinks().iter().any(|h| h.rid.is_some()) {
-                    let targets = read_external_rels(&mut archive, &rels_part_of(part));
-                    parsed.resolve_hyperlinks(&targets);
-                }
-                // Excel's automatic row heights need the fonts; a broken styles part only
-                // costs them, not the sheet.
-                let fonts = self
-                    .font_table()
-                    .unwrap_or_else(|_| Arc::new(StyleTable::default_for(Locale::default())));
-                for rel in read_rels(&mut archive, &rels_part_of(part)).unwrap_or_default() {
-                    let Ok(Some(xml)) = read_part(&mut archive, &rel.target) else {
-                        continue;
-                    };
-                    let area = match rel.ty.rsplit('/').next() {
-                        Some("table") => crate::xlsx::table_style::StyleArea::parse_table(&xml),
-                        Some("pivotTable") => crate::xlsx::table_style::parse_pivot_area(&xml),
-                        _ => None,
-                    };
-                    parsed.areas.extend(area);
-                }
-                drop(archive);
-                parsed.fit_rows(&fonts);
-                parsed.measure_shown(|xf| fonts.style(xf).draws());
+                self.lay_out(&mut archive, part, &mut parsed);
                 parsed
             }
             _ => ViewSheet::empty(self.sst.clone()),

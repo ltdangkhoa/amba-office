@@ -278,6 +278,32 @@ impl ViewSheet {
         sst: Arc<SharedStrings>,
         max_cells: Option<usize>,
     ) -> EResult<Self> {
+        Ok(Self::parse_with(r, sst, max_cells, None)?.0)
+    }
+
+    /// The head of a worksheet: its rows up to row `rows` (0-based, exclusive), and further
+    /// until at least `min_cells` cells are kept, then the read stops. Nothing after the
+    /// stop is read: not the rest of `sheetData`, nor the merges, conditional formats,
+    /// hyperlinks and print settings the part writes after it. With the sheet, the rows read
+    /// (exclusive end) when the read stopped, `None` when it reached the end of the part
+    /// anyway (the head is the whole sheet).
+    pub(super) fn parse_head<R: BufRead>(
+        r: R,
+        sst: Arc<SharedStrings>,
+        rows: u32,
+        min_cells: usize,
+    ) -> EResult<(Self, Option<u32>)> {
+        Self::parse_with(r, sst, None, Some((rows, min_cells)))
+    }
+
+    /// The parser run shared by [`ViewSheet::parse_capped`] and [`ViewSheet::parse_head`];
+    /// the rows read when it stopped at the head.
+    fn parse_with<R: BufRead>(
+        r: R,
+        sst: Arc<SharedStrings>,
+        max_cells: Option<usize>,
+        head: Option<(u32, usize)>,
+    ) -> EResult<(Self, Option<u32>)> {
         let mut p = Parser {
             sheet: Self::empty(sst),
             reader: xml_reader(r),
@@ -286,8 +312,11 @@ impl ViewSheet {
             text: String::new(),
             max_cells,
             sheet_data: None,
+            head,
+            stopped: None,
         };
         p.run().map_err(|e| format!("worksheet: {e}"))?;
+        let stopped = p.stopped;
         let mut s = p.sheet;
         if !s
             .cells
@@ -306,7 +335,7 @@ impl ViewSheet {
         s.cells.shrink_to_fit();
         s.cf_xml.shrink_to_fit();
         s.print_xml.shrink_to_fit();
-        Ok(s)
+        Ok((s, stopped))
     }
 
     /// The sheet's conditional formats (top-level `<conditionalFormatting>` blocks; the
@@ -789,6 +818,10 @@ struct Parser<R: BufRead> {
     max_cells: Option<usize>,
     /// The qualified name of the open `sheetData` element.
     sheet_data: Option<Vec<u8>>,
+    /// Rows (exclusive) and least cells after which the read stops ([`ViewSheet::parse_head`]).
+    head: Option<(u32, usize)>,
+    /// The rows read (exclusive end) when the read stopped at the head.
+    stopped: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -941,6 +974,12 @@ impl<R: BufRead> Parser<R> {
                         // A preview's deadline or cancel (`crate::preview`).
                         if row.is_multiple_of(256) && crate::preview::guard::expired() {
                             return Err("deadline passed".into());
+                        }
+                        if self.head.is_some_and(|(rows, cells)| {
+                            row >= rows && self.sheet.cells.len() >= cells
+                        }) {
+                            self.stopped = Some(row);
+                            return Ok(());
                         }
                         let full = self.max_cells.is_some_and(|n| self.sheet.cells.len() >= n);
                         if let Some(name) = full.then(|| self.sheet_data.take()).flatten() {

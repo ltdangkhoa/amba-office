@@ -14,8 +14,21 @@ const TILE_COLS: u32 = 20;
 /// written to `<file>.s<S>.ambt`.
 pub fn show(doc: &mut Document, sheet: usize, path: &str) -> Res<()> {
     let t = Instant::now();
-    let layout = doc.sheet_layout(sheet)?;
-    println!("grid {sheet}:     layout in {}", ms(t.elapsed()));
+    let partial = doc.sheet_layout(sheet)?;
+    println!(
+        "grid {sheet}:     layout in {} ({})",
+        ms(t.elapsed()),
+        partial
+            .rows_read
+            .map_or("complete".to_string(), |r| format!(
+                "partial, {r} rows read"
+            ))
+    );
+    let t = Instant::now();
+    let layout = doc.sheet_complete(sheet)?;
+    if !partial.complete {
+        println!("  complete     in {}", ms(t.elapsed()));
+    }
     let extent = |v: Option<u32>| v.map_or("empty".to_string(), |v| (v + 1).to_string());
     println!(
         "  extent       {} rows x {} cols",
@@ -64,7 +77,8 @@ fn median(mut v: Vec<Duration>) -> String {
 }
 
 /// The bench's grid columns for one file: `sheet_tile` first (open included) / next tile,
-/// and `sheet_find` on the same Document (the sheet kept). "-" for other formats.
+/// and `sheet_find` on the same Document after `sheet_complete` (the sheet kept). "-" for
+/// other formats.
 pub fn bench_tiles(
     runs: usize,
     open_doc: &impl Fn() -> Result<Document, Error>,
@@ -88,6 +102,10 @@ pub fn bench_tiles(
             return (format!("error: {e}"), "-".into());
         }
         next.push(t.elapsed());
+        // The tiles came from the sheet's head: read it whole first, so find is timed alone.
+        if let Err(e) = d.sheet_complete(0) {
+            return ("-".into(), format!("error: {e}"));
+        }
         let t = Instant::now();
         match d.sheet_find(0, "item 99", FindOptions::default()) {
             Ok(m) => {
@@ -136,4 +154,74 @@ pub fn bench_text_warm(
             .map_or("-".into(), |d| format!("{:.0} us", d.as_secs_f64() * 1e6))
     };
     format!("{} / {}", us(text), us(display))
+}
+
+/// One measured grid step: median time and the largest heap peak above the bytes live before.
+fn step<T>(
+    times: &mut Vec<Duration>,
+    peaks: &mut usize,
+    f: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    let base = super::alloc::reset_peak();
+    let t = Instant::now();
+    let out = f()?;
+    times.push(t.elapsed());
+    *peaks = (*peaks).max(super::alloc::peak().saturating_sub(base));
+    Ok(out)
+}
+
+/// The progressive grid read of one workbook: a row of the second bench table, or `None`
+/// for other formats. Columns: open + first tile (head read), a cold `sheet_layout`
+/// (partial), a tile far down served by growing the head, `sheet_complete` after the first
+/// tile, the next tile after it; the heap peaks of the head path (open + first tile) and of
+/// the full read (`sheet_complete`).
+pub fn bench_progressive(
+    runs: usize,
+    open_doc: &impl Fn() -> Result<Document, Error>,
+) -> Option<String> {
+    let probe = open_doc().ok()?;
+    if !matches!(probe.format(), Format::Xlsx | Format::Xls | Format::Xlsb) {
+        return None;
+    }
+    drop(probe);
+    let mut t: [Vec<Duration>; 5] = Default::default();
+    let (mut head_peak, mut full_peak, mut unused) = (0, 0, 0);
+    let mut rows = String::from("-");
+    let mut run = || -> Result<(), Error> {
+        let mut d = step(&mut t[0], &mut head_peak, || {
+            let mut d = open_doc()?;
+            d.sheet_tile(0, 0..TILE_ROWS, 0..TILE_COLS)?;
+            Ok(d)
+        })?;
+        let mut cold = open_doc()?;
+        let partial = step(&mut t[1], &mut unused, || cold.sheet_layout(0))?;
+        rows = partial
+            .rows_read
+            .map_or("complete".into(), |r| format!("{r} rows"));
+        let far = 20_000..20_000 + TILE_ROWS;
+        step(&mut t[2], &mut unused, || {
+            cold.sheet_tile(0, far, 0..TILE_COLS)
+        })?;
+        step(&mut t[3], &mut full_peak, || d.sheet_complete(0))?;
+        step(&mut t[4], &mut unused, || {
+            d.sheet_tile(0, TILE_ROWS..2 * TILE_ROWS, 0..TILE_COLS)
+        })?;
+        Ok(())
+    };
+    for _ in 0..runs.max(1) {
+        if let Err(e) = run() {
+            return Some(format!("error: {e} |"));
+        }
+    }
+    let [first, layout, far, complete, after] = t;
+    Some(format!(
+        "{} / {} | {} ({rows}) | {} | {} / {} | {} |",
+        median(first),
+        super::mb(head_peak),
+        median(layout),
+        median(far),
+        median(complete),
+        super::mb(full_peak),
+        median(after)
+    ))
 }

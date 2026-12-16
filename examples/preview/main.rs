@@ -321,6 +321,7 @@ fn bench(fonts: &Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
         "| file | bytes | pages | open | info | thumbnail 256 | source | page_count | render_page(mid) 1024 | page_display(mid) | page_text(mid) | warm page_text / page_display | sheet_page_display first / next | sheet_tile first / next | sheet_find | to_pdf(0..10) |"
     );
     println!("|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+    let mut progressive = Vec::new();
     for c in &set {
         let hint = format!("{}.{}", c.name, c.ext);
         let open_doc =
@@ -372,6 +373,9 @@ fn bench(fonts: &Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
         let warm = grid::bench_text_warm(c.runs, &open_doc, mid);
         let sheet = sheet_paging(c.runs, &open_doc, mid);
         let (tiles, find) = grid::bench_tiles(c.runs, &open_doc);
+        if let Some(row) = grid::bench_progressive(c.runs, &open_doc) {
+            progressive.push(format!("| {} | {row}", c.name));
+        }
         let pdf = measure(c.runs, || {
             let mut d = open_doc()?;
             d.to_pdf(Some(0..10))?;
@@ -402,9 +406,24 @@ fn bench(fonts: &Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
          sheet_page_display(0, mid), next = page mid + 1 on the same Document. page_text is \
          the same page as plain text (open included); warm = page_text(mid) and \
          page_display(mid) again on a Document that already drew that page (median of 3). sheet_tile (workbooks only): first = open + \
-         a 100 x 20 tile of the first sheet, next = the next 100 rows on the same Document; \
-         sheet_find = then a case-insensitive find of \"item 99\" in that sheet (kept, no \
+         a 100 x 20 tile of the first sheet (from its head), next = the next 100 rows on the same \
+         Document; sheet_find = then, after sheet_complete, a case-insensitive find of \"item 99\" in that sheet (kept, no \
          re-read), with the cells found (+ when truncated at 10,000)."
+    );
+    println!(
+        "\n| file | first tile (cold) / peak | sheet_layout (partial) | tile at row 20,000 | sheet_complete / peak | tile after complete |"
+    );
+    println!("|---|---:|---:|---:|---:|---:|");
+    for row in &progressive {
+        println!("{row}");
+    }
+    println!(
+        "\nProgressive grid read (workbooks): first tile = open + a 100 x 20 tile of the first \
+         sheet, served from its head; peak = heap of that call. sheet_layout (partial) = a cold \
+         sheet_layout on a new Document (rows read in brackets). tile at row 20,000 = then a \
+         tile there on that Document (the head grows, or the whole sheet is read past half of \
+         it). sheet_complete = the whole read after the first tile, with its peak; tile after \
+         complete = the next 100 rows."
     );
     Ok(())
 }

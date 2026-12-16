@@ -88,7 +88,6 @@ export class MeasureCache implements Measurer {
   private readonly snapped = new Map<string, Map<string, number>>();
   private readonly runCache = new Map<string, Map<string, Array<[string, number]>>>();
   private count = 0;
-  private current = "";
   hits = 0;
   misses = 0;
   private step = 1;
@@ -119,13 +118,22 @@ export class MeasureCache implements Measurer {
 
   /** The browser's advance width of `text`. */
   private raw(font: string, text: string): number {
-    return this.lookup(this.raws, font, text, () => {
-      if (this.current !== font) {
-        this.ctx.font = font;
-        this.current = font;
-      }
-      return this.ctx.measureText(text).width;
-    });
+    return this.lookup(this.raws, font, text, () => this.measureNow(font, text));
+  }
+
+  /**
+   * Measures `text` in `font` on the context, uncached. The font is set on every call and the
+   * context's own font put back: the painter sets `ctx.font` too and `save`/`restore` reset
+   * it, so a font remembered from an earlier call may no longer be the context's, and a width
+   * measured in another font (the headers', a previous cell's) would place the glyphs of a
+   * run apart from where the browser draws them.
+   */
+  private measureNow(font: string, text: string): number {
+    const prev = this.ctx.font;
+    this.ctx.font = font;
+    const w = this.ctx.measureText(text).width;
+    this.ctx.font = prev;
+    return w;
   }
 
   /** Device pixels per CSS pixel widths snap to (1 without `snap`). */
@@ -154,10 +162,13 @@ export class MeasureCache implements Measurer {
   }
 
   /** Pieces of `text` to draw with one `fillText` each and their x offsets, so that every
-   * glyph lands within half a pixel of its snapped position. */
+   * glyph lands within half a device pixel of its snapped position. A piece's pens are measured
+   * as the browser draws it (kerning and ligatures included), not summed from single glyphs. */
   runs(font: string, text: string): Array<[string, number]> {
     if (!this.snap) return [[text, 0]];
-    return this.lookup(this.runCache, font, text, () => snappedRuns((c) => this.raw(font, c), text, 0.5 / this.step, this.step));
+    return this.lookup(this.runCache, font, text, () =>
+      snappedRuns((c) => this.raw(font, c), text, 0.5 / this.step, this.step, (run) => this.measureNow(font, run)),
+    );
   }
 
   get size(): number {
@@ -174,7 +185,6 @@ export class MeasureCache implements Measurer {
   /** Drops every cached width (a web font arrived, so widths changed). */
   clear(): void {
     this.drop();
-    this.current = "";
   }
 }
 

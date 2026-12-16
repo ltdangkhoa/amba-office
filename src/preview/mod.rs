@@ -11,7 +11,8 @@
 //! text layer. A viewer that draws pages itself takes [`Document::page_display`] (an AMBD
 //! display list and the fonts it uses), [`Document::page_sizes`], [`Document::sheets`] and
 //! [`Document::font_data`]; a workbook grid takes [`Document::sheet_layout`],
-//! [`Document::sheet_tile`] (AMBT tiles), [`Document::sheet_fonts`] and [`Document::sheet_find`].
+//! [`Document::sheet_tile`] (AMBT tiles), [`Document::sheet_fonts`], [`Document::sheet_find`]
+//! and [`Document::sheet_complete`] (or a [`SheetLoader`] on a worker thread).
 //!
 //! Rules of every call here, for hosts with strict invariants:
 //! - Bytes in, pixels out: no path, no file read or write, no network, no process, no thread,
@@ -39,6 +40,7 @@
 
 mod display;
 mod grid;
+mod grid_read;
 pub(crate) mod guard;
 mod info;
 mod load;
@@ -62,6 +64,8 @@ mod tests_display;
 #[cfg(test)]
 mod tests_grid;
 #[cfg(test)]
+mod tests_grid_head;
+#[cfg(test)]
 mod tests_page;
 
 use std::fmt;
@@ -74,7 +78,8 @@ use std::time::{Duration, Instant};
 pub use crate::text::FontLibrary;
 pub use crate::xlsx::view::{AxisRun, CellRange, Frozen, SheetLayout};
 pub use display::{FontUse, PageDisplay, PageSizes, SheetInfo};
-pub use grid::{FindOptions, SheetMatches};
+pub use grid::{FindOptions, GridLayout, SheetMatches};
+pub use grid_read::{LoadedSheet, SheetLoader};
 pub use info::Info;
 pub use sniff::sniff;
 
@@ -366,6 +371,8 @@ pub struct Document {
     fonts: Arc<FontLibrary>,
     simplified: bool,
     laid: Laid,
+    /// The first rows of the sheet a grid looks at, before its whole read (`grid_read.rs`).
+    head: Option<grid_read::Head>,
     /// Locale of the grid's number formats ([`Document::set_locale`]).
     locale: crate::numfmt::Locale,
 }
@@ -437,6 +444,7 @@ impl Document {
             fonts,
             simplified,
             laid: Laid::None,
+            head: None,
             locale: crate::numfmt::Locale::default(),
         })
     }

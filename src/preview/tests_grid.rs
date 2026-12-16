@@ -79,16 +79,16 @@ fn sheet_layout_is_the_view_layout_of_the_visible_sheet() {
         ViewWorkbook::from_shared_with_limits(Arc::from(bytes.as_slice()), &Default::default())
             .unwrap();
     let mut doc = open(&bytes, "b.xlsx");
-    assert_eq!(
-        doc.sheet_layout(0).unwrap(),
-        sheet_layout(&wb.sheet_at(0).unwrap())
-    );
+    // A short sheet's head is the whole sheet: the layout is complete at once.
+    let first = doc.sheet_layout(0).unwrap();
+    assert!(first.complete && first.rows_read.is_none());
+    assert_eq!(first.layout, sheet_layout(&wb.sheet_at(0).unwrap()));
     // The hidden tab is skipped: visible sheet 1 is tab 2.
     assert_eq!(
-        doc.sheet_layout(1).unwrap(),
+        doc.sheet_layout(1).unwrap().layout,
         sheet_layout(&wb.sheet_at(2).unwrap())
     );
-    let layout = doc.sheet_layout(0).unwrap();
+    let layout = doc.sheet_layout(0).unwrap().layout;
     assert_eq!(layout.frozen.map(|f| (f.rows, f.cols)), Some((1, 1)));
     assert!(layout
         .merges
@@ -99,6 +99,8 @@ fn sheet_layout_is_the_view_layout_of_the_visible_sheet() {
     assert_eq!(json["sheetNames"], serde_json::json!(["Data", "Third"]));
     assert_eq!(json["sheetIndex"], 1);
     assert_eq!(json["date1904"], false);
+    assert_eq!(json["complete"], true);
+    assert!(json["rowsRead"].is_null());
     assert!(json["defaultRowHeight"].as_f64().unwrap() > 0.0);
     assert!(json["showGridLines"].as_bool().unwrap());
     let data: serde_json::Value = serde_json::from_str(&doc.sheet_layout_json(0).unwrap()).unwrap();
@@ -207,6 +209,65 @@ fn sheet_fonts_cover_every_font_a_tile_names_and_have_data() {
             .iter()
             .any(|b| (&a.family, a.weight, a.italic) == (&b.family, b.weight, b.italic)));
     }
+}
+
+/// A host without Calibri (viewer 0.7c, "Total deb it"): bold Calibri cells resolve to a
+/// static face of another family with no bold, emboldened (Fira Mono Medium stands in for a
+/// system face). The grid's `FontUse` must name it as the grid's
+/// CSS font asks (`bold … "Calibri"`) and serve the same bytes as the regular variant, since
+/// both register at weight 400 under "Calibri": one face for measuring and drawing.
+#[cfg(feature = "fallback-fonts")]
+#[test]
+fn bold_cells_without_their_font_name_one_face_as_the_grid_asks() {
+    use rust_xlsxwriter::{Format, Workbook};
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    let bold = Format::new().set_bold().set_font_name("Calibri");
+    ws.write_string(0, 0, "Note").unwrap();
+    ws.write_string_with_format(1, 0, "Total debit", &bold)
+        .unwrap();
+    ws.write_string_with_format(2, 0, "Total credit", &bold)
+        .unwrap();
+    let bytes = wb.save_to_buffer().unwrap();
+    let mut lib = FontLibrary::new();
+    lib.add_static_font(crate::fonts::FIRA_MONO_TTF);
+    let mut doc =
+        Document::open_with_fonts(&bytes, Some("t.xlsx"), &Limits::default(), Arc::new(lib))
+            .unwrap();
+
+    let fonts = doc.sheet_fonts(0).unwrap();
+    let t = decode_tile(&doc.sheet_tile(0, 0..3, 0..1).unwrap()).unwrap();
+    let mut used = Vec::new();
+    for s in &t.styles {
+        let (b, i) = (s.font_flags & 1 != 0, s.font_flags & 2 != 0);
+        let w = if b { 700 } else { 400 };
+        let f = fonts
+            .iter()
+            .find(|f| f.family == s.font_name && f.weight == w && f.italic == i)
+            .unwrap_or_else(|| panic!("{} {w} {i} in {fonts:?}", s.font_name));
+        used.push(f.clone());
+    }
+    let bold_use = used.iter().find(|f| f.weight == 700).expect("a bold style");
+    let plain_use = used
+        .iter()
+        .find(|f| f.weight == 400)
+        .expect("a regular style");
+    assert_eq!(bold_use.family, "Calibri");
+    assert!(bold_use.synthetic_bold, "no bold face: {bold_use:?}");
+    assert!(!plain_use.synthetic_bold);
+    let face = Some(crate::fonts::FIRA_MONO_TTF.to_vec());
+    assert_eq!(doc.font_data(bold_use), face);
+    assert_eq!(doc.font_data(plain_use), face);
+
+    // The printed page draws the bold cells with the same face, emboldened the same way.
+    let page = doc.sheet_page_display(0, 0).unwrap();
+    let printed = page
+        .fonts
+        .iter()
+        .find(|f| f.weight == 700)
+        .expect("bold runs");
+    assert!(printed.synthetic_bold);
+    assert_eq!(doc.font_data(printed), face);
 }
 
 #[test]

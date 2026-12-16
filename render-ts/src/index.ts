@@ -38,6 +38,7 @@ export {
   type PaintStats,
 } from "./paint.js";
 export { releaseCanvas } from "./releaseCanvas.js";
+export { FramedPageError, splitFramedPage, type FramedPage } from "./framedPage.js";
 export { faceDescriptor, quoteFamily, registerFonts, type FontFaceData, type FontTarget, type RegisterFontsResult } from "./fonts.js";
 export { PageLayout, type Anchor, type PageSize } from "./layout.js";
 export { buildPageText, caretAt, cellAt, cellText, SPACE_GAP, wordRange, lineRange, type Box, type PageText, type TextCell, type TextLine } from "./text.js";
@@ -52,6 +53,7 @@ export {
   MIN_ZOOM,
   PageViewer,
   TEXT_CACHE_SIZE,
+  type CountChangeDetail,
   type PageChangeDetail,
   type PageErrorDetail,
   type PageViewerOptions,

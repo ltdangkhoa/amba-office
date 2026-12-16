@@ -57,6 +57,15 @@ impl Deref for Book {
 }
 
 impl Book {
+    /// A fully read workbook (no cell cap) with no plan yet.
+    pub(super) fn new(wb: ViewWorkbook) -> Book {
+        Book {
+            wb,
+            capped: false,
+            plans: Mutex::new(HashMap::new()),
+        }
+    }
+
     /// The cached plan of tab `index`, if planned already.
     pub(super) fn cached(&self, index: usize) -> Option<Planned> {
         let plans = self.plans.lock().unwrap_or_else(|p| p.into_inner());

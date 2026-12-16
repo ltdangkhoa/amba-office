@@ -33,6 +33,12 @@ export interface PageViewerOptions {
 export interface PageChangeDetail {
   index: number;
 }
+/** `countchange`: the page count now (as `pageCount()` returns it) and whether it is final. */
+export interface CountChangeDetail {
+  count: number;
+  /** False while the viewer still grows the count page by page (`pageCount: null`). */
+  exact: boolean;
+}
 export interface ZoomChangeDetail {
   /** CSS px per point now in use. */
   zoom: number;
