@@ -2,16 +2,26 @@
 //! optionally a PDF, with timings.
 //!
 //! ```text
-//! cargo run --release --example preview -- <file> [max_px] [--pdf out.pdf] [--png out.png] [--system-fonts]
-//! cargo run --release --example preview -- --bench [--system-fonts]
+//! cargo run --release --example preview -- <file> [max_px] [--info] [--page N] [--pdf out.pdf] [--png out.png] [--system-fonts]
+//! cargo run --release --example preview -- --bench [--system-fonts] [--save <dir>]
 //! ```
 //!
-//! `--bench` needs no files: it builds a fixed synthetic set (10-page docx, docx with an
-//! embedded thumbnail, 30-slide pptx, 5 MB xlsx, 300-page docx, 300-slide pptx) and prints a
-//! table of cold timings (a new `Document` per measurement, median of 3 runs).
+//! `--bench` needs no files: it builds a fixed synthetic set in memory (10-page docx, docx
+//! with an embedded thumbnail, 30-slide pptx, 5 MB xlsx, 300-page docx, 300-slide pptx, and
+//! 100 MB docx and xlsx files) and prints a table of cold timings (a new `Document` per
+//! measurement, median of 3 runs) with each call's peak heap, counted by a wrapper around the
+//! system allocator.
+//! `--info` prints the file's properties ([`Document::info`]); `--page N` draws page `N`
+//! (0-based) with [`Document::render_page`], and `--png` then writes that page.
 //! `--system-fonts` adds the machine's fonts to the bundled ones (its load time is printed).
+//! `--save <dir>` also writes the bench files there (about 220 MB), to open them elsewhere.
 
+mod alloc;
 mod synth;
+
+/// Counts heap bytes for the bench's peak-memory column (this example only).
+#[global_allocator]
+static HEAP: alloc::Counting = alloc::Counting;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -44,19 +54,24 @@ fn main() -> Res<()> {
         bundled_fonts()
     };
     if flag("--bench") {
-        return bench(&fonts);
+        return bench(&fonts, value("--save").as_deref());
     }
     let Some(path) = args.iter().find(|a| {
         !a.starts_with("--")
             && Some(*a) != value("--pdf").as_ref()
             && Some(*a) != value("--png").as_ref()
+            && Some(*a) != value("--page").as_ref()
     }) else {
-        eprintln!("usage: preview <file> [max_px] [--pdf out.pdf] [--png out.png] [--system-fonts] | --bench");
+        eprintln!("usage: preview <file> [max_px] [--info] [--page N] [--pdf out.pdf] [--png out.png] [--system-fonts] | --bench");
         std::process::exit(2);
+    };
+    let page: Option<usize> = match value("--page") {
+        Some(n) => Some(n.parse()?),
+        None => None,
     };
     let max_px: u32 = args
         .iter()
-        .filter(|a| *a != path)
+        .filter(|a| *a != path && Some(*a) != value("--page").as_ref())
         .find_map(|a| a.parse().ok())
         .unwrap_or(256);
     let bytes = std::fs::read(path)?;
@@ -73,10 +88,45 @@ fn main() -> Res<()> {
         bytes.len(),
         ms(t.elapsed())
     );
+    if flag("--info") {
+        let t = Instant::now();
+        let info = doc.info()?;
+        println!("info:       in {}", ms(t.elapsed()));
+        let show = |label: &str, v: &Option<String>| {
+            if let Some(v) = v {
+                println!("  {label:<17} {v}");
+            }
+        };
+        show("title", &info.title);
+        show("subject", &info.subject);
+        show("author", &info.author);
+        show("last modified by", &info.last_modified_by);
+        show("created", &info.created);
+        show("modified", &info.modified);
+        show("application", &info.application);
+        if let Some((w, h)) = info.page_size_pt {
+            println!("  {:<17} {w:.1} x {h:.1} pt", "page size");
+        }
+        if let Some(n) = info.pages {
+            let how = if info.pages_stored {
+                "stored"
+            } else {
+                "counted"
+            };
+            println!("  {:<17} {n} ({how})", "pages");
+        }
+    }
     let t = Instant::now();
-    let thumb = doc.thumbnail(max_px)?;
+    let thumb = match page {
+        Some(n) => doc.render_page(n, max_px)?,
+        None => doc.thumbnail(max_px)?,
+    };
+    let what = match page {
+        Some(n) => format!("page {n}:"),
+        None => "thumbnail:".to_string(),
+    };
     println!(
-        "thumbnail:  {}x{} {:?} in {}",
+        "{what:<11} {}x{} {:?} in {}",
         thumb.width,
         thumb.height,
         thumb.source,
@@ -109,69 +159,202 @@ fn ms(d: Duration) -> String {
     format!("{:.1} ms", d.as_secs_f64() * 1000.0)
 }
 
-/// Median of three cold runs of `f`.
-fn median3(mut f: impl FnMut() -> Res<()>) -> Res<Duration> {
-    let mut runs = Vec::new();
-    for _ in 0..3 {
-        let t = Instant::now();
-        f()?;
-        runs.push(t.elapsed());
-    }
-    runs.sort();
-    Ok(runs[1])
+/// One measured operation: its median time and the most heap it held at once, above what was
+/// live before it started (the caller's input bytes are not counted).
+struct Measured {
+    time: Duration,
+    peak: usize,
 }
 
-fn bench(fonts: &Arc<FontLibrary>) -> Res<()> {
+/// Median of `runs` cold runs of `f` (1 or 3), with the largest peak of them.
+fn measure(runs: usize, mut f: impl FnMut() -> Res<()>) -> Res<Measured> {
+    let mut times = Vec::new();
+    let mut peak = 0;
+    for _ in 0..runs.max(1) {
+        let base = alloc::reset_peak();
+        let t = Instant::now();
+        f()?;
+        times.push(t.elapsed());
+        peak = peak.max(alloc::peak().saturating_sub(base));
+    }
+    times.sort();
+    Ok(Measured {
+        time: times[times.len() / 2],
+        peak,
+    })
+}
+
+fn mb(bytes: usize) -> String {
+    format!("{:.1} MB", bytes as f64 / (1u64 << 20) as f64)
+}
+
+/// A table cell: time and peak, or the error the call returned.
+fn cell(m: &Result<Measured, Box<dyn std::error::Error>>) -> String {
+    match m {
+        Ok(m) => format!("{} / {}", ms(m.time), mb(m.peak)),
+        Err(e) => format!("error: {e}"),
+    }
+}
+
+/// One file of the bench set.
+struct Case {
+    name: &'static str,
+    ext: &'static str,
+    bytes: Vec<u8>,
+    limits: Limits,
+    /// Runs per measurement: 3 (median), 1 for the 100 MB files.
+    runs: usize,
+}
+
+fn bench(fonts: &Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
     let thumb_png = synth::png(512, 384);
-    let set: Vec<(&str, &str, Vec<u8>)> = vec![
-        ("docx-10", "docx", synth::docx(10, None)),
-        (
+    let case = |name, ext, bytes| Case {
+        name,
+        ext,
+        bytes,
+        limits: Limits::default(),
+        runs: 3,
+    };
+    let big = |name, ext, bytes, limits| Case {
+        name,
+        ext,
+        bytes,
+        limits,
+        runs: 1,
+    };
+    let xlsx_100 = synth::xlsx_streamed(100 << 20);
+    let set = vec![
+        case("docx-10", "docx", synth::docx(10, None)),
+        case(
             "docx-10-embedded",
             "docx",
             synth::docx(10, Some(&thumb_png)),
         ),
-        ("pptx-30", "pptx", synth::pptx(30)),
-        ("xlsx-5mb", "xlsx", synth::xlsx(5 << 20)),
-        ("docx-300", "docx", synth::docx(300, None)),
-        ("pptx-300", "pptx", synth::pptx(300)),
+        case("pptx-30", "pptx", synth::pptx(30)),
+        case("xlsx-5mb", "xlsx", synth::xlsx(5 << 20)),
+        case("docx-300", "docx", synth::docx(300, None)),
+        case("pptx-300", "pptx", synth::pptx(300)),
+        big(
+            "docx-100mb-media",
+            "docx",
+            synth::docx_with_media(10, 100 << 20),
+            Limits::default(),
+        ),
+        big(
+            "docx-60mb-xml",
+            "docx",
+            synth::docx_of_xml(60 << 20),
+            Limits::default(),
+        ),
+        big("xlsx-100mb", "xlsx", xlsx_100.clone(), Limits::default()),
+        big("xlsx-100mb (page limits)", "xlsx", xlsx_100, Limits::page()),
     ];
-    let limits = Limits::default();
+    if let Some(dir) = save {
+        std::fs::create_dir_all(dir)?;
+        for c in &set {
+            let name = c.name.split(' ').next().unwrap_or(c.name);
+            std::fs::write(
+                std::path::Path::new(dir).join(format!("{name}.{}", c.ext)),
+                &c.bytes,
+            )?;
+        }
+        println!("bench files written to {dir}\n");
+    }
     println!(
-        "| file | bytes | pages | open | thumbnail 256 | source | page_count | to_pdf(0..10) |"
+        "| file | bytes | pages | open | info | thumbnail 256 | source | page_count | render_page(mid) 1024 | to_pdf(0..10) |"
     );
-    println!("|---|---:|---:|---:|---:|---|---:|---:|");
-    for (name, ext, bytes) in &set {
-        let hint = format!("{name}.{ext}");
-        let open = median3(|| {
-            Document::open_with_fonts(bytes, Some(&hint), &limits, fonts.clone())?;
+    println!("|---|---:|---:|---:|---:|---:|---|---:|---:|---:|");
+    for c in &set {
+        let hint = format!("{}.{}", c.name, c.ext);
+        let open_doc =
+            || Document::open_with_fonts(&c.bytes, Some(&hint), &c.limits, fonts.clone());
+        let open = measure(c.runs, || {
+            open_doc()?;
             Ok(())
-        })?;
-        let mut source = String::new();
-        let thumb = median3(|| {
-            let mut d = Document::open_with_fonts(bytes, Some(&hint), &limits, fonts.clone())?;
+        });
+        let info = measure(c.runs, || {
+            open_doc()?.info()?;
+            Ok(())
+        });
+        let mut source = String::from("-");
+        let thumb = measure(c.runs, || {
+            let mut d = open_doc()?;
             source = format!("{:?}", d.thumbnail(256)?.source);
             Ok(())
-        })?;
-        let mut pages = 0;
-        let count = median3(|| {
-            let mut d = Document::open_with_fonts(bytes, Some(&hint), &limits, fonts.clone())?;
-            pages = d.page_count()?;
+        });
+        let mut pages = String::from("-");
+        let count = measure(c.runs, || {
+            let mut d = open_doc()?;
+            pages = d.page_count()?.to_string();
             Ok(())
-        })?;
-        let pdf = median3(|| {
-            let mut d = Document::open_with_fonts(bytes, Some(&hint), &limits, fonts.clone())?;
+        });
+        // The middle page: of the page count for documents and decks, of the printed pages
+        // (as many as to_pdf writes) for workbooks.
+        let mid = match open_doc().and_then(|mut d| {
+            if d.format() == amba_office::preview::Format::Xlsx {
+                printed_pages(&mut d)
+            } else {
+                d.page_count()
+            }
+        }) {
+            Ok(n) => n / 2,
+            Err(_) => 0,
+        };
+        let page = measure(c.runs, || {
+            open_doc()?.render_page(mid, 1024)?;
+            Ok(())
+        });
+        let pdf = measure(c.runs, || {
+            let mut d = open_doc()?;
             d.to_pdf(Some(0..10))?;
             Ok(())
-        })?;
+        });
         println!(
-            "| {name} | {} | {pages} | {} | {} | {source} | {} | {} |",
-            bytes.len(),
-            ms(open),
-            ms(thumb),
-            ms(count),
-            ms(pdf)
+            "| {} | {} | {pages} | {} | {} | {} | {source} | {} | {} (p{mid}) | {} |",
+            c.name,
+            c.bytes.len(),
+            cell(&open),
+            cell(&info),
+            cell(&thumb),
+            cell(&count),
+            cell(&page),
+            cell(&pdf)
         );
     }
-    println!("\nopen = Document::open; each column is a new Document (cold layout), median of 3.");
+    println!(
+        "\nEach cell: time / peak heap. Each column opens a new Document (cold layout); time is the \
+         median of 3 runs (1 run for the 100 MB files). Peak heap is the most memory the call held \
+         at once above what was live before it (the input bytes, held by the caller, are not \
+         counted). thumbnail = open + thumbnail(256); info, page_count, render_page and to_pdf \
+         also include open. render_page draws the middle page (pN, 0-based) at 1024 px: of a \
+         workbook, the middle printed page of its first sheet."
+    );
     Ok(())
+}
+
+/// The printed pages of a workbook's first visible sheet: the first index render_page refuses,
+/// found by halving (each probe draws one page).
+fn printed_pages(doc: &mut Document) -> Result<usize, amba_office::preview::Error> {
+    use amba_office::preview::Error;
+    let (mut lo, mut hi) = (0usize, 1usize);
+    // Grow until a page is missing, then bisect: lo exists, hi does not.
+    loop {
+        match doc.render_page(hi, 8) {
+            Ok(_) => {
+                lo = hi;
+                hi *= 2;
+            }
+            Err(Error::OutOfRange) => break,
+            Err(e) => return Err(e),
+        }
+    }
+    while hi - lo > 1 {
+        let m = lo + (hi - lo) / 2;
+        match doc.render_page(m, 8) {
+            Ok(_) => lo = m,
+            Err(Error::OutOfRange) => hi = m,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(lo + 1)
 }

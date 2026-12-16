@@ -688,7 +688,14 @@ impl CfRule {
                 let Val::Num(n) = cells.value(row, col) else {
                     return Some(false);
                 };
-                let (a, b) = period_days(period, chrono::Local::now().date_naive())?;
+                // A preview pins today (no clock or time zone read); everyone else asks the
+                // local clock.
+                let today = if crate::preview::guard::in_scope() {
+                    crate::preview::guard::today()
+                } else {
+                    chrono::Local::now().date_naive()
+                };
+                let (a, b) = period_days(period, today)?;
                 Some(serial_date(n).is_some_and(|d| a <= d && d <= b))
             }
             _ => None,

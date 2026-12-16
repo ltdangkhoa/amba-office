@@ -17,6 +17,8 @@ enum Backing {
     /// The package bytes. Wrapping the caller's `Vec` keeps it as is: converting it to
     /// `Arc<[u8]>` copied the whole file on open.
     Bytes(Vec<u8>),
+    /// Package bytes shared with the caller (a preview's document), read in place.
+    Shared(Arc<[u8]>),
     /// The file at `path`, as it was when opened.
     File {
         path: PathBuf,
@@ -52,6 +54,14 @@ impl Source {
         }
     }
 
+    pub(super) fn shared(bytes: Arc<[u8]>) -> Self {
+        Self {
+            backing: Arc::new(Backing::Shared(bytes)),
+            pos: 0,
+            file: None,
+        }
+    }
+
     pub(super) fn file(path: &Path) -> io::Result<Self> {
         let meta = std::fs::metadata(path)?;
         if !meta.is_file() {
@@ -72,6 +82,7 @@ impl Source {
     pub(super) fn to_vec(&self) -> io::Result<Vec<u8>> {
         match &*self.backing {
             Backing::Bytes(b) => Ok(b.clone()),
+            Backing::Shared(b) => Ok(b.to_vec()),
             Backing::File { len, .. } => {
                 let mut f = self.open_checked()?;
                 let mut out = Vec::with_capacity(*len as usize);
@@ -87,6 +98,7 @@ impl Source {
     fn len(&self) -> u64 {
         match &*self.backing {
             Backing::Bytes(b) => b.len() as u64,
+            Backing::Shared(b) => b.len() as u64,
             Backing::File { len, .. } => *len,
         }
     }
@@ -110,6 +122,14 @@ impl Source {
     }
 }
 
+/// Copies the bytes of `b` from `pos` into `buf`; how many.
+fn read_at(b: &[u8], pos: u64, buf: &mut [u8]) -> usize {
+    let start = usize::try_from(pos).unwrap_or(usize::MAX).min(b.len());
+    let n = buf.len().min(b.len() - start);
+    buf[..n].copy_from_slice(&b[start..start + n]);
+    n
+}
+
 fn changed() -> io::Error {
     io::Error::other("workbook changed on disk since it was opened")
 }
@@ -117,12 +137,8 @@ fn changed() -> io::Error {
 impl Read for Source {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = match &*self.backing {
-            Backing::Bytes(b) => {
-                let start = (self.pos as usize).min(b.len());
-                let n = buf.len().min(b.len() - start);
-                buf[..n].copy_from_slice(&b[start..start + n]);
-                n
-            }
+            Backing::Bytes(b) => read_at(b, self.pos, buf),
+            Backing::Shared(b) => read_at(b, self.pos, buf),
             Backing::File { .. } => {
                 if self.file.is_none() {
                     self.file = Some(self.open_checked()?);

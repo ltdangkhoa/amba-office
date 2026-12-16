@@ -14,9 +14,14 @@ const MAX_EMBEDDED_PIXELS: u64 = 16_000_000;
 /// The package's own thumbnail (`docProps/thumbnail.jpeg` or `.png`, found through the package
 /// relationship) when its long side is at least `min(max_px, 256)`, scaled down to fit
 /// `max_px`. `None` when there is none, it is too small, or it is not a JPEG or PNG (EMF and
-/// WMF thumbnails are not drawn).
-pub(super) fn embedded(package: &[u8], limits: &Limits, max_px: u32) -> Option<Thumbnail> {
-    let mut parts = Parts::open_with_limits(package.to_vec(), &limits.zip).ok()?;
+/// WMF thumbnails are not drawn), or it is blank ([`uniform`]: a template's white
+/// placeholder), so the page is drawn instead.
+pub(super) fn embedded(
+    package: &std::sync::Arc<[u8]>,
+    limits: &Limits,
+    max_px: u32,
+) -> Option<Thumbnail> {
+    let mut parts = Parts::open_shared(package.clone(), &limits.zip).ok()?;
     let target = parts
         .rels_of("")
         .ok()?
@@ -26,7 +31,7 @@ pub(super) fn embedded(package: &[u8], limits: &Limits, max_px: u32) -> Option<T
     let data = parts.read_raw(&target).ok()?;
     let pixmap = decode(&data)?;
     let long = pixmap.width().max(pixmap.height());
-    if long < max_px.min(256) {
+    if long < max_px.min(256) || uniform(&pixmap) {
         return None;
     }
     let (w, h) = fit(
@@ -59,6 +64,38 @@ pub(super) fn embedded(package: &[u8], limits: &Limits, max_px: u32) -> Option<T
         rgba: straight(out),
         source: ThumbSource::Embedded,
     })
+}
+
+/// Largest difference of a channel from the first sample that still counts as one colour
+/// (JPEG noise on a flat area stays within a few levels).
+const UNIFORM_TOLERANCE: u8 = 6;
+
+/// Whether `pixmap` is one flat colour (all white, say): a 32 × 32 grid of samples all within
+/// [`UNIFORM_TOLERANCE`] of the first.
+pub(super) fn uniform(pixmap: &sk::Pixmap) -> bool {
+    let (w, h) = (pixmap.width(), pixmap.height());
+    let Some(first) = pixmap.pixel(0, 0) else {
+        return true;
+    };
+    let near = |a: u8, b: u8| a.abs_diff(b) <= UNIFORM_TOLERANCE;
+    const GRID: u32 = 32;
+    for gy in 0..GRID {
+        for gx in 0..GRID {
+            let x = (gx * 2 + 1) * w / (GRID * 2);
+            let y = (gy * 2 + 1) * h / (GRID * 2);
+            let Some(p) = pixmap.pixel(x.min(w - 1), y.min(h - 1)) else {
+                continue;
+            };
+            if !(near(p.red(), first.red())
+                && near(p.green(), first.green())
+                && near(p.blue(), first.blue())
+                && near(p.alpha(), first.alpha()))
+            {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// A JPEG or PNG decoded to a pixmap, its size checked from the header first.

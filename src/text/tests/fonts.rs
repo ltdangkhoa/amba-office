@@ -646,3 +646,46 @@ fn liberation_covers_all_of_vietnamese() {
         }
     }
 }
+
+/// A host with system fonts only (no bundled faces): a missing alias target or fallback
+/// family resolves to a common system family of the right class, never to a symbol face
+/// that happens to load first.
+#[test]
+fn system_only_libraries_fall_back_to_common_text_families() {
+    use super::synth_font::font;
+    let latin = "AaBbCcHhIiOo0123456789 ";
+    let mut lib = FontLibrary::new();
+    lib.add_font_data(font("Apple Symbols", "AaBb", 0));
+    lib.add_font_data(font("Arial", latin, 0));
+    lib.add_font_data(font("Times New Roman", latin, 0));
+    lib.add_font_data(font("Menlo", latin, 0));
+    let family = |name: &str| lib.resolve(name, false, false).unwrap().family;
+    assert_eq!(family("Calibri"), "Arial");
+    assert_eq!(family("Some Unknown Face"), "Arial");
+    assert_eq!(family("Cambria"), "Times New Roman");
+    assert_eq!(family("Consolas"), "Menlo");
+    assert_eq!(family("Apple Symbols"), "Apple Symbols", "asked by name");
+
+    // No common family: the first face that is not a symbol face.
+    let mut lib = FontLibrary::new();
+    lib.add_font_data(font("LastResort", latin, 0));
+    lib.add_font_data(font("Zapf Text", latin, 0));
+    assert_eq!(
+        lib.resolve("Calibri", false, false).unwrap().family,
+        "Zapf Text"
+    );
+
+    // A metric twin asked by name stands in for the Office family it copies.
+    let mut lib = FontLibrary::new();
+    lib.add_font_data(font("Webdings", latin, 0));
+    lib.add_font_data(font("Calibri", latin, 0));
+    lib.add_font_data(font("Cambria", latin, 0));
+    assert_eq!(
+        lib.resolve("Carlito", false, false).unwrap().family,
+        "Calibri"
+    );
+    assert_eq!(
+        lib.resolve("Caladea", false, false).unwrap().family,
+        "Cambria"
+    );
+}

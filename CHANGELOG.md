@@ -8,6 +8,58 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+### Added
+
+- `preview::Document::render_page(index, max_px)`: page, slide or printed sheet page `index`
+  (0-based) drawn (`ThumbSource::Rendered`, never the embedded thumbnail), on the same code
+  path as `thumbnail`. A Word document is laid out only up to that page; `Error::OutOfRange`
+  past the last page, `Error::TooLarge(Limit::Pages)` past `Limits::max_pages` of a longer
+  one. A workbook's pages are the printed pages of its first visible sheet, as in `to_pdf`,
+  read in full (`Limits::max_thumb_cells` is for `thumbnail` only).
+- `preview::Document::info()` and `preview::Info` (`#[non_exhaustive]`): title, subject,
+  author, last modified by, created and modified dates as stored, application, the first
+  page's size in points, and a page count when known without layout (slides counted, else
+  app.xml's stored `Pages`, flagged by `Info::pages_stored`). Reads the property parts and
+  the main part only; no layout. Binary files report what their conversion carries over.
+- `examples/preview`: `--info`, `--page N`, and `info` and `render_page(mid) 1024` columns in
+  `--bench`.
+- The `preview_thumbnail` fuzz target and the crate's mutated-file test also run `info` and
+  `render_page`.
+- `preview::Cancel`: a cancel token (`Clone + Send + Sync`, `new`, `cancel`, `is_cancelled`)
+  checked at the same points as the deadline; `Limits::with_cancel`, `Limits::cancel` and
+  `Error::Cancelled`. `Document::set_cancel` and `Document::set_deadline` give an open document's
+  next calls a fresh token or deadline.
+- `Limits::max_thumb_cells` (default 10,000) and `Limits::with_max_thumb_cells`: a workbook's
+  thumbnail reads at most that many cells of its first sheet, skips the rest of its rows and
+  draws page 1 from them.
+- `examples/preview --bench` reports each call's peak heap (a counting allocator in the
+  example only) and adds 100 MB synthetic files (a docx of pictures, a docx with 60 MB of body
+  XML, a 100 MB xlsx); `--save <dir>` writes the bench files.
+- CI (`preview-bench`, report only): the bench with `--system-fonts` on a GitHub
+  windows-latest runner, its table uploaded as an artifact.
+
+### Changed
+
+- Binary conversions (`.doc`, `.ppt`, `.xls`, `.xlsb`) check the preview's deadline and cancel
+  token inside their record, character and row loops, not only before and after.
+- A workbook thumbnail no longer reads and plans the whole first sheet (5 MB xlsx: see
+  `BENCH.md`); `to_pdf` still reads every cell and is unchanged.
+- A Word thumbnail of a long document lays out its first page from the first 2 MB of body
+  XML (plus the final section properties), so a huge body no longer builds its whole tree.
+- Previews share the package bytes with the readers instead of copying them per call, and a
+  Word layout no longer keeps a second copy of the main part's XML and tree.
+- Conditional formats' `timePeriod` rules take a fixed today (2000-01-01, as print headers
+  do) inside a preview, so the preview never reads the clock or the time zone.
+- An embedded thumbnail of one flat colour (a template's white placeholder) is ignored and
+  page 1 is drawn instead (`ThumbSource::Rendered`).
+- `FontLibrary::resolve` with no bundled faces: a missing metric twin falls back to the family
+  it stands for (Carlito → Calibri, Caladea → Cambria, Liberation → Arial, Times New Roman,
+  Courier New), then to common system families of the requested class, then to the first
+  face that is not a symbol, emoji or last-resort face. Libraries with the bundled faces
+  resolve as before.
+
 ## [0.4.0] - 2026-12-15
 
 ### Added
@@ -599,7 +651,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.1.0...v0.2.0

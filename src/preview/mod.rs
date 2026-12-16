@@ -5,8 +5,10 @@
 //! ([`sniff`]) and checks the package against [`Limits`] without laying anything out.
 //! [`Document::thumbnail`] returns the file's own embedded thumbnail when it is big enough
 //! ([`ThumbSource::Embedded`]), otherwise the first page, slide or printed sheet page drawn
-//! ([`ThumbSource::Rendered`]). [`Document::to_pdf`] (feature `pdf`) writes pages as a PDF with
-//! a text layer.
+//! ([`ThumbSource::Rendered`]). [`Document::render_page`] draws any page, slide or printed
+//! sheet page; [`Document::info`] reads the file's properties, page size and stored page
+//! count without layout. [`Document::to_pdf`] (feature `pdf`) writes pages as a PDF with a
+//! text layer.
 //!
 //! Rules of every call here, for hosts with strict invariants:
 //! - Bytes in, pixels out: no path, no file read or write, no network, no process, no thread,
@@ -15,9 +17,10 @@
 //! - No panic on any input. Every failure is an [`Error`].
 //! - No allocation sized by an untrusted field without a cap: zip sizes, XML depth, page
 //!   counts and output pixels are capped by [`Limits`].
-//! - A [`Limits::deadline`] is checked between parts, slides, worksheet rows, XML elements
-//!   and Word paragraphs; once it passes the call returns [`Error::Timeout`], never a
-//!   partial result. Converting a binary file (`legacy`) is checked only before and after.
+//! - A [`Limits::deadline`] and a [`Cancel`] token ([`Limits::with_cancel`]) are checked
+//!   between parts, slides, worksheet rows, XML elements, Word paragraphs and the records of
+//!   a binary file (`legacy`); once the deadline passes the call returns [`Error::Timeout`],
+//!   once the token is cancelled [`Error::Cancelled`], never a partial result.
 //!
 //! ```
 //! use amba_office::preview::{Document, Format, Limits, ThumbSource};
@@ -32,6 +35,8 @@
 //! ```
 
 pub(crate) mod guard;
+mod info;
+mod load;
 mod picture;
 mod render;
 mod sniff;
@@ -44,18 +49,24 @@ mod synth;
 mod tests;
 #[cfg(test)]
 mod tests_broken;
+#[cfg(test)]
+mod tests_cancel;
+#[cfg(test)]
+mod tests_page;
 
 use std::fmt;
 #[cfg(feature = "pdf")]
 use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use crate::text::FontLibrary;
+pub use info::Info;
 pub use sniff::sniff;
 
+use load::load;
 use render::Laid;
-use sniff::Found;
 
 /// The formats a preview recognises.
 #[non_exhaustive]
@@ -112,6 +123,8 @@ pub enum Error {
     Timeout,
     /// The requested page range holds no page.
     OutOfRange,
+    /// The call's [`Cancel`] token was cancelled.
+    Cancelled,
 }
 
 impl fmt::Display for Error {
@@ -123,11 +136,53 @@ impl fmt::Display for Error {
             Error::TooLarge(l) => write!(f, "the file is over the {l:?} limit"),
             Error::Timeout => f.write_str("the preview ran past its deadline"),
             Error::OutOfRange => f.write_str("no page in the requested range"),
+            Error::Cancelled => f.write_str("the preview was cancelled"),
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+/// A cancel token for previews: [`Cancel::cancel`] from any thread makes a preview call that
+/// carries it ([`Limits::with_cancel`], [`Document::set_cancel`]) stop at its next check and
+/// return [`Error::Cancelled`]. Clones share one flag. A token stays cancelled; give the next
+/// call a new one.
+///
+/// ```
+/// use amba_office::preview::Cancel;
+///
+/// let token = Cancel::new();
+/// let other = token.clone();
+/// assert!(!token.is_cancelled());
+/// std::thread::spawn(move || other.cancel()).join().unwrap();
+/// assert!(token.is_cancelled());
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    /// A token not cancelled yet.
+    pub fn new() -> Cancel {
+        Cancel::default()
+    }
+
+    /// Cancels every call that carries this token (or a clone of it).
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether [`Cancel::cancel`] was called on this token or a clone.
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// Two tokens are equal when they are clones of each other (one flag).
+impl PartialEq for Cancel {
+    fn eq(&self, other: &Cancel) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 /// Caps on the work and memory one preview may take. [`Limits::default`] suits thumbnails
 /// (see each field); [`Limits::page`] suits a preview pane. Set a deadline per call with
@@ -148,6 +203,15 @@ pub struct Limits {
     pub max_pixels: u64,
     /// The time after which a call gives up with [`Error::Timeout`]. Default none.
     pub deadline: Option<Instant>,
+    /// A token whose [`Cancel::cancel`] makes a call give up with [`Error::Cancelled`].
+    /// Default none.
+    pub cancel: Option<Cancel>,
+    /// Most worksheet cells read for a workbook's thumbnail: once the first visible sheet
+    /// has this many, the rest of its rows are skipped and page 1 is planned and drawn from
+    /// the cells read. Page 1 of a sheet scaled to fit a number of pages tall, or footers
+    /// that print the page total, can then differ from [`Document::to_pdf`]'s, which reads
+    /// every cell. Default 10,000 (page 1 at 100 % shows a few hundred).
+    pub max_thumb_cells: usize,
 }
 
 impl Default for Limits {
@@ -162,6 +226,8 @@ impl Default for Limits {
             max_pages: 1_000,
             max_pixels: 1 << 24,
             deadline: None,
+            cancel: None,
+            max_thumb_cells: 10_000,
         }
     }
 }
@@ -219,6 +285,18 @@ impl Limits {
     pub fn with_timeout(self, timeout: Duration) -> Limits {
         self.with_deadline(Instant::now().checked_add(timeout))
     }
+
+    /// Sets [`Limits::cancel`] to (a clone of) `cancel`.
+    pub fn with_cancel(mut self, cancel: &Cancel) -> Limits {
+        self.cancel = Some(cancel.clone());
+        self
+    }
+
+    /// Sets [`Limits::max_thumb_cells`] (at least 1).
+    pub fn with_max_thumb_cells(mut self, n: usize) -> Limits {
+        self.max_thumb_cells = n.max(1);
+        self
+    }
 }
 
 /// Where a thumbnail's pixels come from.
@@ -260,12 +338,12 @@ pub fn bundled_fonts() -> Arc<FontLibrary> {
     render::default_fonts()
 }
 
-/// An Office file opened for previews. Open once, then ask for a thumbnail, the page count or a
-/// PDF; layouts are kept between calls. Each call applies the [`Limits`] given to `open`.
+/// An Office file opened for previews. Open once, then ask for its info, a thumbnail, a page,
+/// the page count or a PDF; layouts are kept between calls. Each call applies the [`Limits`] given to `open`.
 pub struct Document {
     format: Format,
-    /// The OOXML package (a binary file's converted twin).
-    package: Vec<u8>,
+    /// The OOXML package (a binary file's converted twin), shared with the readers.
+    package: Arc<[u8]>,
     converted: bool,
     limits: Limits,
     fonts: Arc<FontLibrary>,
@@ -284,15 +362,20 @@ impl fmt::Debug for Document {
     }
 }
 
-/// Runs `f` in a guard scope for `limits` and turns a tripped deadline or depth cap into its
-/// error, whatever `f` returned.
+/// Runs `f` in a guard scope for `limits` and turns a cancel, a tripped deadline or depth cap
+/// into its error, whatever `f` returned.
 fn guarded<T>(limits: &Limits, f: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
-    let scope = guard::Scope::enter(limits.deadline, limits.max_xml_depth);
-    if guard::expired() {
-        return Err(Error::Timeout);
-    }
-    let out = f();
+    let cancel = limits.cancel.as_ref().map(|c| c.0.clone());
+    let scope = guard::Scope::enter(limits.deadline, cancel, limits.max_xml_depth);
+    let out = if guard::expired() {
+        Err(Error::Timeout)
+    } else {
+        f()
+    };
     let tripped = scope.tripped();
+    if tripped.cancelled {
+        return Err(Error::Cancelled);
+    }
     if tripped.timed_out {
         return Err(Error::Timeout);
     }
@@ -343,6 +426,20 @@ impl Document {
         self.format
     }
 
+    /// Replaces the cancel token of the calls that follow ([`Limits::cancel`]; `None` for
+    /// none). A call that returned [`Error::Cancelled`] leaves the document usable: give the
+    /// next call a fresh token.
+    pub fn set_cancel(&mut self, cancel: Option<&Cancel>) {
+        self.limits.cancel = cancel.cloned();
+    }
+
+    /// Replaces the deadline of the calls that follow ([`Limits::deadline`]), for example a
+    /// new [`Instant`] per call. A call that returned [`Error::Timeout`] leaves the document
+    /// usable.
+    pub fn set_deadline(&mut self, deadline: Option<Instant>) {
+        self.limits.deadline = deadline;
+    }
+
     /// Pages of a Word document, slides of a deck, or sheets (tabs) of a workbook. A Word
     /// document is laid out in full for this (up to [`Limits::max_pages`], else
     /// [`Error::TooLarge`]); slides and sheets are counted without drawing.
@@ -364,8 +461,9 @@ impl Document {
                     Err(Error::TooLarge(Limit::Pages))
                 }
             }
-            Kind::Slides => render::slide_count(package, &limits),
-            Kind::Sheet => Ok(render::book(laid, package, &limits)?.sheets().len()),
+            Kind::Slides => Ok(render::presentation(package, &limits)?.0),
+            // Counting tabs reads no sheet: a capped open serves.
+            Kind::Sheet => Ok(render::book(laid, package, &limits, true)?.sheets().len()),
         });
         forget_partial(laid, &out);
         out
@@ -373,12 +471,47 @@ impl Document {
 
     /// A thumbnail whose long side is at most `max_px`: the embedded one when the package has
     /// one at least `min(max_px, 256)` pixels on its long side, else page 1, slide 1 or the
-    /// first printed page of the first visible worksheet, drawn on white.
+    /// first printed page of the first visible worksheet, drawn on white. A workbook's
+    /// thumbnail reads at most [`Limits::max_thumb_cells`] cells.
     pub fn thumbnail(&mut self, max_px: u32) -> Result<Thumbnail, Error> {
+        self.draw(None, max_px)
+    }
+
+    /// Page `index` (0-based) drawn on white, its long side at most `max_px`, always
+    /// [`ThumbSource::Rendered`] (never the embedded thumbnail): a Word page, a slide (hidden
+    /// ones included, as [`Document::page_count`] counts them) or a printed page of the first
+    /// visible worksheet, the same pages as [`Document::to_pdf`]. A workbook is read in full
+    /// for this: [`Limits::max_thumb_cells`] applies to [`Document::thumbnail`] only.
+    ///
+    /// A Word document is laid out up to page `index` only (layouts are kept for the next
+    /// call). [`Error::OutOfRange`] when the file has no page `index`;
+    /// [`Error::TooLarge`]`(`[`Limit::Pages`]`)` when `index` is past [`Limits::max_pages`]
+    /// of a document that has more pages. For a workbook `index` counts the printed pages of
+    /// its first visible worksheet, not the sheets [`Document::page_count`] counts. Without
+    /// a font (an empty [`FontLibrary`]) only page 0 is drawn, blank. The output is capped by
+    /// [`Limits::max_pixels`], and the call honours the deadline and the [`Cancel`] token.
+    pub fn render_page(&mut self, index: usize, max_px: u32) -> Result<Thumbnail, Error> {
+        self.draw(Some(index), max_px)
+    }
+
+    /// Cheap facts about the file, read from its properties and main part without laying
+    /// anything out (see [`Info`] for where each field comes from). A part that is missing or
+    /// does not read leaves its fields `None`; a part over the zip limits is
+    /// [`Error::TooLarge`]. Honours the deadline, the [`Cancel`] token and the XML depth cap.
+    pub fn info(&mut self) -> Result<Info, Error> {
+        let limits = self.limits.clone();
+        let (format, package) = (self.format, self.package.clone());
+        guarded(&limits, || info::read(&package, kind(format), &limits))
+    }
+
+    /// The thumbnail (`page` `None`) or page `page` as pixels: the one code path of
+    /// [`Document::thumbnail`] and [`Document::render_page`].
+    fn draw(&mut self, page: Option<usize>, max_px: u32) -> Result<Thumbnail, Error> {
         let max_px = max_px.max(1);
         let limits = self.limits.clone();
-        let embedded =
-            !self.converted && matches!(self.format, Format::Docx | Format::Pptx | Format::Xlsx);
+        let embedded = page.is_none()
+            && !self.converted
+            && matches!(self.format, Format::Docx | Format::Pptx | Format::Xlsx);
         let Document {
             format,
             package,
@@ -397,7 +530,7 @@ impl Document {
             if guard::expired() {
                 return Err(Error::Timeout);
             }
-            let list = first_page(format, package, fonts, &limits, laid, simplified)?;
+            let list = page_list(format, package, fonts, &limits, laid, simplified, page)?;
             if guard::expired() {
                 return Err(Error::Timeout);
             }
@@ -458,9 +591,12 @@ impl Document {
     }
 }
 
-/// Drops a layout a deadline or depth cap cut short, so a later call never reuses it.
+/// Drops a layout a deadline, cancel or depth cap cut short, so a later call never reuses it.
 fn forget_partial<T>(laid: &mut Laid, out: &Result<T, Error>) {
-    if matches!(out, Err(Error::Timeout | Error::TooLarge(Limit::XmlDepth))) {
+    if matches!(
+        out,
+        Err(Error::Timeout | Error::Cancelled | Error::TooLarge(Limit::XmlDepth))
+    ) {
         *laid = Laid::None;
     }
 }
@@ -494,135 +630,66 @@ fn limit_side(limits: &Limits, list: &crate::display::DisplayList) -> u32 {
     }
 }
 
-/// Format, OOXML package, whether it was converted, and whether the conversion left
-/// something out.
-type Loaded = (Format, Vec<u8>, bool, bool);
-
-/// Sniffs, checks and (for binary files) converts.
-fn load(bytes: &[u8], hint: Format, limits: &Limits) -> Result<Loaded, Error> {
-    match sniff::look(bytes) {
-        Found::EncryptedPackage => Err(Error::Encrypted),
-        Found::BrokenZip => Err(Error::Corrupt("the zip package does not read".into())),
-        Found::Zip(Format::Unknown) => Err(Error::Unsupported(hint)),
-        Found::Zip(Format::Xlsb) => convert(Format::Xlsb, bytes),
-        Found::Zip(format) => {
-            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
-                .map_err(|e| Error::Corrupt(e.to_string()))?;
-            crate::zip_limits::check_archive(&mut zip, &limits.zip).map_err(|e| match e {
-                crate::zip_limits::LimitError::TooLarge(_) => Error::TooLarge(Limit::Package),
-                e => Error::Corrupt(e.to_string()),
-            })?;
-            Ok((format, bytes.to_vec(), false, false))
-        }
-        Found::Cfb(Format::Unknown) => match hint {
-            Format::Doc | Format::Ppt | Format::Xls => {
-                Err(Error::Corrupt("not a readable compound file".into()))
-            }
-            _ => Err(Error::Unsupported(hint)),
-        },
-        Found::Cfb(format) => convert(format, bytes),
-        Found::Other if hint == Format::Unknown => Err(Error::Unsupported(Format::Unknown)),
-        Found::Other => Err(Error::Corrupt(format!("not a {hint:?} file"))),
-    }
-}
-
-/// A binary file as its OOXML twin (feature `legacy`).
-#[cfg(feature = "legacy")]
-fn convert(format: Format, bytes: &[u8]) -> Result<Loaded, Error> {
-    fn limit_or_corrupt(m: String) -> Error {
-        if m.contains("limit") || m.contains("too large") {
-            Error::TooLarge(Limit::InputBytes)
-        } else {
-            Error::Corrupt(m)
-        }
-    }
-    let (out, left, twin) = match format {
-        Format::Doc => {
-            use crate::doc::DocError;
-            let c = crate::doc::convert(bytes).map_err(|e| match e {
-                DocError::Encrypted => Error::Encrypted,
-                DocError::Limit(m) => limit_or_corrupt(m),
-                e => Error::Corrupt(e.to_string()),
-            })?;
-            let left = !c.report.left.is_empty() || c.report.metafile_placeholders > 0;
-            (Format::Doc, left, c.docx)
-        }
-        Format::Ppt => {
-            use crate::ppt::PptError;
-            let c = crate::ppt::convert(bytes).map_err(|e| match e {
-                PptError::Encrypted => Error::Encrypted,
-                PptError::Limit(m) => limit_or_corrupt(m),
-                e => Error::Corrupt(e.to_string()),
-            })?;
-            let r = &c.report;
-            let left =
-                !r.skipped.is_empty() || r.metafile_placeholders > 0 || r.missing_pictures > 0;
-            (Format::Ppt, left, c.pptx)
-        }
-        Format::Xls => {
-            use crate::xls::XlsError;
-            let c = crate::xls::convert(bytes).map_err(|e| match e {
-                XlsError::Encrypted => Error::Encrypted,
-                e => Error::Corrupt(e.to_string()),
-            })?;
-            (Format::Xls, !c.report.unsupported.is_empty(), c.xlsx)
-        }
-        Format::Xlsb => {
-            use crate::xlsb::XlsbError;
-            let c = crate::xlsb::convert(bytes).map_err(|e| match e {
-                XlsbError::Encrypted => Error::Encrypted,
-                e => Error::Corrupt(e.to_string()),
-            })?;
-            (Format::Xlsb, !c.report.unsupported.is_empty(), c.xlsx)
-        }
-        other => return Err(Error::Unsupported(other)),
-    };
-    if guard::expired() {
-        return Err(Error::Timeout);
-    }
-    Ok((out, twin, true, left))
-}
-
-/// Without the `legacy` feature binary files are not previewed.
-#[cfg(not(feature = "legacy"))]
-fn convert(format: Format, _bytes: &[u8]) -> Result<Loaded, Error> {
-    Err(Error::Unsupported(format))
-}
-
-/// The display list of the first page, slide or printed sheet page; blank without fonts.
-fn first_page(
+/// The display list of page `page` (0-based), or of the thumbnail's first page for `None`
+/// (a workbook read up to [`Limits::max_thumb_cells`] cells); blank page 0 without fonts.
+fn page_list(
     format: Format,
-    package: &[u8],
+    package: &Arc<[u8]>,
     fonts: &FontLibrary,
     limits: &Limits,
     laid: &mut Laid,
     simplified: &mut bool,
+    page: Option<usize>,
 ) -> Result<crate::display::DisplayList, Error> {
+    let index = page.unwrap_or(0);
     if fonts.is_empty() {
         *simplified = true;
-        return Ok(render::blank(render::blank_size(format)));
+        return if index == 0 {
+            Ok(render::blank(render::blank_size(format)))
+        } else {
+            Err(Error::OutOfRange)
+        };
     }
+    // No such page: past the end of a complete layout, or past `max_pages` of a longer one.
+    let missing = |complete: bool| {
+        if page.is_none() {
+            Error::Corrupt("no page".into())
+        } else if complete {
+            Error::OutOfRange
+        } else {
+            Error::TooLarge(Limit::Pages)
+        }
+    };
     match kind(format) {
         Kind::Word => {
-            let (doc, _) = render::word(laid, package, fonts, limits, 1)?;
+            let want = index.saturating_add(1);
+            let (doc, complete) = render::word(laid, package, fonts, limits, want)?;
             *simplified |= !doc.revisions.is_empty();
-            doc.pages
-                .first()
-                .map(|p| p.list.clone())
-                .ok_or_else(|| Error::Corrupt("no page".into()))
+            match doc.pages.get(index) {
+                Some(p) => Ok(p.list.clone()),
+                None => Err(missing(complete)),
+            }
         }
         Kind::Slides => {
-            let (deck, _) = render::deck(laid, package, fonts, limits, 1)?;
+            let want = index.saturating_add(1);
+            let (deck, complete) = render::deck(laid, package, fonts, limits, want)?;
             *simplified |= !deck.fallbacks.is_empty();
-            Ok(match deck.slides.first() {
-                Some(s) => s.list.clone(),
-                None => render::blank((deck.width, deck.height)),
-            })
+            match deck.slides.get(index) {
+                Some(s) => Ok(s.list.clone()),
+                // A deck without slides has a blank thumbnail.
+                None if page.is_none() => Ok(render::blank((deck.width, deck.height))),
+                None => Err(missing(complete)),
+            }
         }
         Kind::Sheet => {
-            let wb = render::book(laid, package, limits)?;
-            let (mut pages, _) = render::sheet_pages(wb, fonts, limits, 0..1)?;
-            pages.pop().ok_or_else(|| Error::Corrupt("no page".into()))
+            let wb = render::book(laid, package, limits, page.is_none())?;
+            let (mut pages, total) =
+                render::sheet_pages(wb, fonts, limits, index..index.saturating_add(1))?;
+            // A sheet that prints nothing has one blank page, as in `to_pdf`.
+            if index > 0 && index >= total {
+                return Err(Error::OutOfRange);
+            }
+            pages.pop().ok_or_else(|| missing(true))
         }
     }
 }
@@ -631,7 +698,7 @@ fn first_page(
 #[cfg(feature = "pdf")]
 fn pdf_pages(
     format: Format,
-    package: &[u8],
+    package: &Arc<[u8]>,
     fonts: &FontLibrary,
     limits: &Limits,
     laid: &mut Laid,
@@ -674,7 +741,7 @@ fn pdf_pages(
             take(deck.lists(), complete)
         }
         Kind::Sheet => {
-            let wb = render::book(laid, package, limits)?;
+            let wb = render::book(laid, package, limits, false)?;
             let (pages, total) = render::sheet_pages(wb, fonts, limits, range.clone())?;
             if total == 0 && range.start == 0 {
                 return Ok(pages);

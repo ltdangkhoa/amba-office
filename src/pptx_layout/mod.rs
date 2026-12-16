@@ -332,7 +332,30 @@ pub(crate) fn layout_pptx_limited(
     if fonts.is_empty() {
         return Err(SlideError::Text(TextError::NoFonts));
     }
-    let mut parts = Parts::open_with_limits(bytes.to_vec(), limits).map_err(SlideError::Package)?;
+    let parts = Parts::open_with_limits(bytes.to_vec(), limits).map_err(SlideError::Package)?;
+    layout_pptx_parts(parts, fonts, options)
+}
+
+/// [`layout_pptx_limited`] over bytes shared with the caller (no copy of the package).
+pub(crate) fn layout_pptx_shared(
+    bytes: std::sync::Arc<[u8]>,
+    fonts: &FontLibrary,
+    options: &SlideOptions,
+    limits: &crate::zip_limits::Limits,
+) -> Result<SlideDeck, SlideError> {
+    if fonts.is_empty() {
+        return Err(SlideError::Text(TextError::NoFonts));
+    }
+    let parts = Parts::open_shared(bytes, limits).map_err(SlideError::Package)?;
+    layout_pptx_parts(parts, fonts, options)
+}
+
+/// Lays out the deck in `parts`.
+fn layout_pptx_parts(
+    mut parts: Parts,
+    fonts: &FontLibrary,
+    options: &SlideOptions,
+) -> Result<SlideDeck, SlideError> {
     let main = parts
         .rels_of("")
         .map_err(SlideError::Package)?

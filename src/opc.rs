@@ -116,6 +116,24 @@ impl Parts {
         })
     }
 
+    /// [`Parts::open_with_limits`] over bytes shared with the caller (no copy).
+    pub(crate) fn open_shared(bytes: std::sync::Arc<[u8]>, limits: &Limits) -> EResult<Self> {
+        Ok(Self {
+            pkg: Package::open_shared(bytes, limits)?,
+            docs: BTreeMap::new(),
+            dirty: BTreeSet::new(),
+            removed: BTreeSet::new(),
+            no_name_reuse: false,
+            hot: None,
+        })
+    }
+
+    /// Keeps `doc` as the parsed tree of `part`, unchanged from the package's view (not
+    /// marked for saving): a reader's stand-in for the part, such as a preview's cut.
+    pub(crate) fn put_parsed(&mut self, part: &str, doc: Doc) {
+        self.docs.insert(part.to_string(), doc);
+    }
+
     /// Parts parsed from now on are looked up in `hot` by their bytes first, and kept there.
     pub(crate) fn with_hot(mut self, hot: &'static HotParts) -> Self {
         self.hot = Some(hot);
@@ -153,7 +171,8 @@ impl Parts {
     /// not well-formed. Call [`Parts::touch`] after changing it.
     pub fn doc(&mut self, part: &str) -> EResult<&mut Doc> {
         if !self.docs.contains_key(part) {
-            let raw = self.pkg.read(part)?;
+            // Not kept raw: the tree is kept below.
+            let raw = self.pkg.read_uncached(part)?;
             let d = match self.hot.and_then(|h| h.get(&raw)) {
                 Some(d) => d,
                 None => {

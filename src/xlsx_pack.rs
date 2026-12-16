@@ -45,7 +45,17 @@ pub(crate) fn package_with(
     let opts = crate::zip_write::options(zip::CompressionMethod::Deflated);
     let put = |zip: &mut zip::ZipWriter<_>, name: &str, body: &str| -> zip::result::ZipResult<()> {
         zip.start_file(name, opts)?;
-        zip.write_all(body.as_bytes())?;
+        // In chunks, so a preview's deadline or cancel (`crate::preview`) stops a long part;
+        // the deflate stream is the same as one write.
+        for chunk in body.as_bytes().chunks(256 << 10) {
+            if crate::preview::guard::expired() {
+                return Err(std::io::Error::other(
+                    "stopped: the preview deadline passed or it was cancelled",
+                )
+                .into());
+            }
+            zip.write_all(chunk)?;
+        }
         Ok(())
     };
     put(

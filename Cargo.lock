@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "amba-office"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "allsorts-azul",
  "calamine",

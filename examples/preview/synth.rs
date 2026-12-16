@@ -77,6 +77,11 @@ fn words(seed: usize, n: usize) -> String {
 /// paragraphs of 11 pt Calibri, a small table every ten paragraphs. `thumbnail`, when given,
 /// is stored as `docProps/thumbnail.png` with its package relationship.
 pub fn docx(pages: usize, thumbnail: Option<&[u8]>) -> Vec<u8> {
+    package(&docx_entries(pages, thumbnail))
+}
+
+/// The parts of [`docx`].
+fn docx_entries(pages: usize, thumbnail: Option<&[u8]>) -> Vec<(String, Vec<u8>)> {
     let mut body = String::new();
     for i in 0..pages.max(1) * 7 {
         if i % 7 == 0 {
@@ -141,6 +146,46 @@ pub fn docx(pages: usize, thumbnail: Option<&[u8]>) -> Vec<u8> {
     ];
     if let Some(png) = thumbnail {
         entries.push(("docProps/thumbnail.png".to_string(), png.to_vec()));
+    }
+    entries
+}
+
+/// A [`docx`] whose `word/document.xml` inflates to about `min_xml_bytes` (a long text that
+/// compresses well: the package stays small).
+pub fn docx_of_xml(min_xml_bytes: usize) -> Vec<u8> {
+    let xml_len = |pages| {
+        docx_entries(pages, None)
+            .into_iter()
+            .find(|(n, _)| n == "word/document.xml")
+            .map_or(1, |(_, d)| d.len())
+    };
+    let per_page = xml_len(20) as f64 / 20.0;
+    docx(
+        (min_xml_bytes as f64 / per_page).ceil().max(1.0) as usize,
+        None,
+    )
+}
+
+/// A [`docx`] of `pages` pages whose package is at least `min_bytes` long: the rest is
+/// pictures' worth of incompressible media (`word/media/blobN.bin`, 8 MB each, not drawn), as
+/// in a large real document whose size is its pictures.
+pub fn docx_with_media(pages: usize, min_bytes: usize) -> Vec<u8> {
+    let mut entries = docx_entries(pages, None);
+    let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+    let mut n = 0;
+    while n < min_bytes {
+        let len = (8 << 20).min(min_bytes - n).max(1);
+        let mut blob = Vec::with_capacity(len);
+        while blob.len() < len {
+            // xorshift64: deterministic noise that does not compress.
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            blob.extend_from_slice(&seed.to_le_bytes());
+        }
+        blob.truncate(len);
+        entries.push((format!("word/media/blob{}.bin", entries.len()), blob));
+        n += len;
     }
     package(&entries)
 }
@@ -304,4 +349,109 @@ pub fn png(w: u32, h: u32) -> Vec<u8> {
             .premultiply();
     }
     pm.encode_png().expect("png")
+}
+
+const S: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+/// A workbook package of about `min_bytes` (at least 95% of it): the columns of
+/// [`xlsx_rows`] written as SpreadsheetML straight into the zip, row by row, so a file of
+/// hundreds of megabytes is built without holding its cells.
+pub fn xlsx_streamed(min_bytes: usize) -> Vec<u8> {
+    let probe = 20_000u32;
+    let small = xlsx_streamed_rows(probe).len().max(1);
+    let rows = (min_bytes as f64 / small as f64 * f64::from(probe) * 1.02).ceil();
+    xlsx_streamed_rows(rows.clamp(1.0, 50_000_000.0) as u32)
+}
+
+/// [`xlsx_streamed`] with `rows` data rows under a header.
+pub fn xlsx_streamed_rows(rows: u32) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let mut part = |name: &str, xml: String| {
+        zip.start_file(name, opts).expect("zip entry");
+        zip.write_all(xml.as_bytes()).expect("zip write");
+    };
+    part(
+        "[Content_Types].xml",
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="{CT}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>"#
+        ),
+    );
+    part(
+        "_rels/.rels",
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{PR}"><Relationship Id="rId1" Type="{OD}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#
+        ),
+    );
+    part(
+        "xl/workbook.xml",
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="{S}" xmlns:r="{OD}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>"#
+        ),
+    );
+    part(
+        "xl/_rels/workbook.xml.rels",
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{PR}"><Relationship Id="rId1" Type="{OD}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{OD}/styles" Target="styles.xml"/><Relationship Id="rId3" Type="{OD}/sharedStrings" Target="sharedStrings.xml"/></Relationships>"#
+        ),
+    );
+    part(
+        "xl/styles.xml",
+        format!(
+            r##"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="{S}"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="164" applyNumberFormat="1"/></cellXfs></styleSheet>"##
+        ),
+    );
+    // Shared strings: the headers, the words, then "Item 0" to "Item 996".
+    let heads = ["Region", "Item", "Q1", "Q2", "Q3", "Q4", "Total"];
+    let mut sst =
+        format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="{S}">"#);
+    for t in heads.iter().chain(WORDS.iter()) {
+        sst.push_str(&format!("<si><t>{t}</t></si>"));
+    }
+    for i in 0..997 {
+        sst.push_str(&format!("<si><t>Item {i}</t></si>"));
+    }
+    sst.push_str("</sst>");
+    part("xl/sharedStrings.xml", sst);
+
+    zip.start_file("xl/worksheets/sheet1.xml", opts)
+        .expect("zip entry");
+    let mut xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="{S}"><dimension ref="A1:G{}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="12" customWidth="1"/></cols><sheetData><row r="1">"#,
+        rows + 1
+    );
+    for (c, _) in heads.iter().enumerate() {
+        let col = (b'A' + c as u8) as char;
+        xml.push_str(&format!(r#"<c r="{col}1" s="1" t="s"><v>{c}</v></c>"#));
+    }
+    xml.push_str("</row>");
+    let words = heads.len();
+    let items = words + WORDS.len();
+    for r in 1..=rows {
+        let i = r as usize;
+        let n = r + 1;
+        xml.push_str(&format!(
+            r#"<row r="{n}"><c r="A{n}" t="s"><v>{}</v></c><c r="B{n}" t="s"><v>{}</v></c>"#,
+            words + i % WORDS.len(),
+            items + i % 997
+        ));
+        let mut total = 0.0;
+        for c in 2..6usize {
+            let v = ((i * 31 + c * 17) % 10_000) as f64 / 7.0;
+            total += v;
+            let col = (b'A' + c as u8) as char;
+            xml.push_str(&format!(r#"<c r="{col}{n}" s="2"><v>{v}</v></c>"#));
+        }
+        xml.push_str(&format!(
+            r#"<c r="G{n}" s="2"><f>SUM(C{n}:F{n})</f><v>{total}</v></c></row>"#
+        ));
+        if xml.len() > 1 << 20 {
+            zip.write_all(xml.as_bytes()).expect("zip write");
+            xml.clear();
+        }
+    }
+    xml.push_str(r#"</sheetData><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>"#);
+    zip.write_all(xml.as_bytes()).expect("zip write");
+    zip.finish().expect("zip finish").into_inner()
 }

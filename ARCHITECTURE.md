@@ -5,6 +5,58 @@ where the tests live. Users start at the [README](README.md); API details are in
 module's rustdoc. Each section starts with a picture and a short summary; the details are in
 the folded blocks below it.
 
+## Layers above the crate
+
+```mermaid
+flowchart TB
+    subgraph P[Products: one per app, never in this repo]
+        direction LR
+        P1[An office app<br/>own UI, own features]
+        P2[A file browser<br/>read-only preview]
+        P3[Any other app]
+    end
+
+    subgraph R[Renderers: thin, one per UI technology]
+        direction LR
+        R1[TS canvas<br/>reference renderer]
+        R2[Rust native GUI<br/>egui · iced · wgpu]
+        R3[Other stacks<br/>WASM · Swift · Kotlin]
+    end
+
+    K{{Contract: DisplayList or AMBD bytes<br/>plus input events}}
+
+    V[View layer: viewport · hit-test<br/>selection · find · input to ops<br/>pure Rust, builds for wasm32]
+
+    C[Core: this crate<br/>read · edit · save · layout · PDF · preview]
+
+    P1 --> R1
+    P2 --> R1
+    P3 --> R2 & R3
+    R1 & R2 & R3 --> K --> V --> C
+    P2 -. thumbnail · PDF .-> C
+```
+
+The crate is the bottom layer of a stack in which every UI technology is just a renderer:
+
+- **Core (this crate).** Reads, edits, saves and lays out the files and produces a
+  `DisplayList` (`display`), which is written as AMBD bytes, PNG or PDF. It has no UI code and
+  no app state.
+- **View layer.** Viewport, hit-testing, selection, caret, find, and pointer, key and IME events
+  turned into ops. Pure Rust with no UI toolkit, so it also builds for wasm32. It is
+  being carved out of the hosts' viewer code one slice at a time and is not published yet.
+- **Renderers.** They paint the `DisplayList` and forward input events to the view layer.
+  They hold no layout of their own: anything that needs geometry asks the view layer. The
+  reference renderer is TypeScript on a 2D canvas, for WebView hosts. A Rust GUI, wgpu, Swift
+  or Kotlin renderer works the same way. Native Rust renderers read the `DisplayList` struct;
+  renderers in other languages decode AMBD, whose format is specified in `display::codec`.
+- **Products.** Menus, UX and app features, such as an agent, live in the host app and never
+  move down into the stack.
+
+A host can start at any level. To get thumbnails or PDF it calls the core directly (`preview`).
+To show documents it uses a renderer over the view layer. To build its own UI it writes a
+renderer. The contract in the middle (the `DisplayList` or AMBD format plus the view layer's
+events) is what keeps every renderer thin and their output the same.
+
 ## Map
 
 ```mermaid
@@ -449,3 +501,4 @@ without them.
 | ADR-066 | In-place xlsx patch engine |
 | ADR-067 | Verification gate for office edits |
 | ADR-092 | This crate and canvas viewers |
+| ADR-094 | Layered stack: core, view layer, renderers, products |

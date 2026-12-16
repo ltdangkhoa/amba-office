@@ -171,6 +171,8 @@ pub struct ViewWorkbook {
     compute_lock: Mutex<()>,
     /// List validation rules by sheet index, parsed on first use (`validation.rs`).
     validations: Mutex<Vec<(usize, Arc<Vec<ListRule>>)>>,
+    /// Cells kept per worksheet ([`ViewSheet::parse_capped`]); `None` reads every cell.
+    max_cells: Option<usize>,
 }
 
 impl ViewWorkbook {
@@ -196,6 +198,18 @@ impl ViewWorkbook {
     /// declared size, and whole parts are also counted as they are read).
     pub fn from_bytes_with_limits(bytes: Vec<u8>, limits: &Limits) -> EResult<Self> {
         Self::from_source(Source::bytes(bytes), limits)
+    }
+
+    /// [`ViewWorkbook::from_bytes_with_limits`] over bytes shared with the caller (no copy).
+    pub(crate) fn from_shared_with_limits(bytes: Arc<[u8]>, limits: &Limits) -> EResult<Self> {
+        Self::from_source(Source::shared(bytes), limits)
+    }
+
+    /// Keeps at most about `max_cells` cells of each worksheet parsed from now on (a
+    /// preview's thumbnail): the rest of a sheet's rows are skipped.
+    pub(crate) fn with_cell_cap(mut self, max_cells: usize) -> Self {
+        self.max_cells = Some(max_cells);
+        self
     }
 
     fn from_source(source: Source, limits: &Limits) -> EResult<Self> {
@@ -248,6 +262,7 @@ impl ViewWorkbook {
             style_tables: Mutex::new(Vec::new()),
             compute_lock: Mutex::new(()),
             validations: Mutex::new(Vec::new()),
+            max_cells: None,
         })
     }
 
@@ -389,7 +404,7 @@ impl ViewWorkbook {
             (Some(part), SheetKind::Worksheet) => {
                 let mut archive = self.archive.clone();
                 let mut parsed = match open_entry(&mut archive, part)? {
-                    Some(r) => ViewSheet::parse(r, self.sst.clone())?,
+                    Some(r) => ViewSheet::parse_capped(r, self.sst.clone(), self.max_cells)?,
                     None => ViewSheet::empty(self.sst.clone()),
                 };
                 if parsed.hyperlinks().iter().any(|h| h.rid.is_some()) {
@@ -530,6 +545,7 @@ impl ViewWorkbook {
             ),
             compute_lock: Mutex::new(()),
             validations: Mutex::new(Vec::new()),
+            max_cells: self.max_cells,
         })
     }
 }

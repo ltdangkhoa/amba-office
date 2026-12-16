@@ -348,6 +348,23 @@ pub(crate) fn read(
     markup: bool,
     fonts: &crate::text::FontLibrary,
 ) -> EResult<DocModel> {
+    // The main part's tree is lent to the reader and put back, not copied (a long document's
+    // tree is several times its XML).
+    let root = std::mem::take(&mut parts.doc(main)?.root);
+    let out = read_main(parts, main, &root, markup, fonts);
+    if let Ok(doc) = parts.doc(main) {
+        doc.root = root;
+    }
+    out
+}
+
+fn read_main(
+    parts: &mut Parts,
+    main: &str,
+    doc: &El,
+    markup: bool,
+    fonts: &crate::text::FontLibrary,
+) -> EResult<DocModel> {
     let rels = parts.rels_of(main)?;
     let target = |kind: &str| {
         rels.iter()
@@ -422,7 +439,6 @@ pub(crate) fn read(
         }
     }
 
-    let doc = parts.doc(main)?.root.clone();
     let body_el = doc
         .child("body")
         .ok_or_else(|| format!("{main} has no w:body"))?;

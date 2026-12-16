@@ -267,12 +267,25 @@ impl ViewSheet {
     }
 
     pub(super) fn parse<R: BufRead>(r: R, sst: Arc<SharedStrings>) -> EResult<Self> {
+        Self::parse_capped(r, sst, None)
+    }
+
+    /// [`ViewSheet::parse`] that keeps at most about `max_cells` cells: once a row ends with
+    /// that many read, the rest of `sheetData` is skipped (scanned, not stored) and the
+    /// elements after it (merges, conditional formats, print settings) are read as usual.
+    pub(super) fn parse_capped<R: BufRead>(
+        r: R,
+        sst: Arc<SharedStrings>,
+        max_cells: Option<usize>,
+    ) -> EResult<Self> {
         let mut p = Parser {
             sheet: Self::empty(sst),
             reader: xml_reader(r),
             buf: Vec::new(),
             inner: Vec::new(),
             text: String::new(),
+            max_cells,
+            sheet_data: None,
         };
         p.run().map_err(|e| format!("worksheet: {e}"))?;
         let mut s = p.sheet;
@@ -772,6 +785,10 @@ struct Parser<R: BufRead> {
     buf: Vec<u8>,
     inner: Vec<u8>,
     text: String,
+    /// Cells kept before the rest of `sheetData` is skipped ([`ViewSheet::parse_capped`]).
+    max_cells: Option<usize>,
+    /// The qualified name of the open `sheetData` element.
+    sheet_data: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -853,6 +870,55 @@ enum Tag {
     Other,
 }
 
+/// Consumes `r` up to and including the first `needle`, which starts with `<` and holds no
+/// other `<` (an end tag). Fails at the end of the stream, or when a preview's deadline or
+/// cancel trips (`crate::preview`).
+fn skip_past<R: BufRead>(r: &mut R, needle: &[u8]) -> std::io::Result<()> {
+    let mut matched = 0usize;
+    for step in 0usize.. {
+        if crate::preview::guard::expired_every(step, 64) {
+            return Err(std::io::Error::other("deadline passed"));
+        }
+        let buf = r.fill_buf()?;
+        if buf.is_empty() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "sheetData is not closed",
+            ));
+        }
+        let mut i = 0;
+        let mut found = None;
+        while i < buf.len() {
+            if matched == 0 {
+                match buf[i..].iter().position(|&b| b == b'<') {
+                    Some(p) => i += p,
+                    None => {
+                        i = buf.len();
+                        break;
+                    }
+                }
+            }
+            let b = buf[i];
+            if b == needle[matched] {
+                matched += 1;
+                if matched == needle.len() {
+                    found = Some(i + 1);
+                    break;
+                }
+            } else {
+                matched = usize::from(b == b'<');
+            }
+            i += 1;
+        }
+        let n = found.unwrap_or(i);
+        r.consume(n);
+        if found.is_some() {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
 impl<R: BufRead> Parser<R> {
     fn run(&mut self) -> EResult<()> {
         let mut row: u32 = 0;
@@ -872,9 +938,20 @@ impl<R: BufRead> Parser<R> {
                     if e.local_name().as_ref().as_bytes() == b"row" {
                         in_row = false;
                         row += 1;
-                        // A preview's deadline (`crate::preview`).
+                        // A preview's deadline or cancel (`crate::preview`).
                         if row.is_multiple_of(256) && crate::preview::guard::expired() {
                             return Err("deadline passed".into());
+                        }
+                        let full = self.max_cells.is_some_and(|n| self.sheet.cells.len() >= n);
+                        if let Some(name) = full.then(|| self.sheet_data.take()).flatten() {
+                            // Skips to `</sheetData>` without keeping a cell: a byte
+                            // scan of the stream, not XML events (the reader sits between
+                            // tags here, so it resumes cleanly after the end tag).
+                            let mut end = b"</".to_vec();
+                            end.extend_from_slice(&name);
+                            end.push(b'>');
+                            skip_past(self.reader.get_mut(), &end)
+                                .map_err(|e| format!("worksheet: {e}"))?;
                         }
                     }
                     continue;
@@ -885,6 +962,10 @@ impl<R: BufRead> Parser<R> {
             let sheet = &mut self.sheet;
             let tag = match e.local_name().as_ref().as_bytes() {
                 b"c" => Tag::C(CellHead::of(&e)),
+                b"sheetData" if !empty => {
+                    self.sheet_data = Some(e.name().as_ref().as_bytes().to_vec());
+                    Tag::Other
+                }
                 b"row" => Tag::Row {
                     r: attr_raw(&e, b"r").and_then(|r| parse_row_number(&r)),
                     meta: row_meta(&e),

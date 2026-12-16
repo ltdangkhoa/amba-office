@@ -1,5 +1,6 @@
 //! No panic, no hang: the preview entry points over about 5,000 mutated seeds and a corpus of
-//! broken files, all generated here (nothing large is committed). The same entry points are the
+//! broken files, all generated here (nothing large is committed): open, thumbnail, info,
+//! render_page and to_pdf. The same entry points are the
 //! `preview_thumbnail` and `preview_pdf` cargo-fuzz targets.
 
 use std::io::{Cursor, Read, Write};
@@ -19,8 +20,8 @@ enum Outcome {
     Err(Error),
 }
 
-/// `Document::open` → `thumbnail(256)` and, on a fresh document, `to_pdf(Some(0..2))`, with a
-/// short deadline; checks the time.
+/// `Document::open` → `thumbnail(256)`, then on fresh documents `info` + `render_page(1, 128)`
+/// and `to_pdf(Some(0..2))`, with a short deadline; checks the time.
 fn run(bytes: &[u8], name: Option<&str>) -> Outcome {
     let limits = || Limits::default().with_timeout(DEADLINE);
     let start = Instant::now();
@@ -28,6 +29,15 @@ fn run(bytes: &[u8], name: Option<&str>) -> Outcome {
     if let Ok(t) = &thumb {
         assert!(t.width.max(t.height) <= 256 && t.width > 0 && t.height > 0);
         assert_eq!(t.rgba.len(), (t.width * t.height * 4) as usize);
+    }
+    // `info`, then page 1 drawn on a fresh document (a cold layout up to that page).
+    if let Ok(mut d) = Document::open(bytes, name, &limits()) {
+        let _ = d.info();
+        if let Ok(t) = d.render_page(1, 128) {
+            assert!(t.width.max(t.height) <= 128 && t.width > 0 && t.height > 0);
+            assert_eq!(t.rgba.len(), (t.width * t.height * 4) as usize);
+            assert_eq!(t.source, ThumbSource::Rendered);
+        }
     }
     #[cfg(feature = "pdf")]
     {
@@ -37,7 +47,7 @@ fn run(bytes: &[u8], name: Option<&str>) -> Outcome {
         }
     }
     let took = start.elapsed();
-    assert!(took < DEADLINE * 2 + SLACK, "took {took:?}");
+    assert!(took < DEADLINE * 3 + SLACK, "took {took:?}");
     match thumb {
         Ok(_) => Outcome::Ok,
         Err(e) => Outcome::Err(e),

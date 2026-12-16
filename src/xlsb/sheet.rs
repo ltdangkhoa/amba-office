@@ -83,7 +83,13 @@ pub(super) fn read(
     let mut row = 0u32;
     let mut last_col = u32::MAX;
     let mut views = 0usize;
-    for rec in Records::new(data) {
+    for (n, rec) in Records::new(data).enumerate() {
+        // A preview's deadline or cancel (`crate::preview`).
+        if crate::preview::guard::expired_every(n, 4096) {
+            return Err(XlsbError::Corrupt(
+                "stopped: the preview deadline passed or it was cancelled".into(),
+            ));
+        }
         let rec = rec?;
         let t = rec.rt;
         let mut c = Rd::new(data.get(rec.body.clone()).unwrap_or_default());

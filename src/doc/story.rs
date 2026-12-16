@@ -117,6 +117,13 @@ impl Ctx<'_> {
         // Field stack: true while in the instruction part.
         let mut fields: Vec<bool> = Vec::new();
         for cp in range.clone() {
+            // A preview's deadline or cancel (`crate::preview`); the preview discards the
+            // result.
+            if crate::preview::guard::expired_every(cp as usize, 4096) {
+                return Err(DocError::Corrupt(
+                    "stopped: the preview deadline passed or it was cancelled".into(),
+                ));
+            }
             if let Some(marks) = self.sub.marks.get(&cp) {
                 buf.extend(marks.iter().map(|m| Tok::Mark(m.clone(), cp)));
             }

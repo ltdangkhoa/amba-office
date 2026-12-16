@@ -553,7 +553,12 @@ fn worksheet(
         .chain(sheet.rows.keys().copied())
         .collect();
     let mut cells = sheet.cells.iter().peekable();
-    for r in rows {
+    for (n, r) in rows.into_iter().enumerate() {
+        // A preview's deadline or cancel (`crate::preview`) cuts the sheet short; the
+        // preview discards the result.
+        if crate::preview::guard::expired_every(n, 1024) {
+            break;
+        }
         let _ = write!(s, r#"<row r="{}""#, r + 1);
         if let Some(info) = sheet.rows.get(&r) {
             if let Some(xf) = info.xf {

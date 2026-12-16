@@ -134,7 +134,13 @@ pub fn read(
     let mut cf_records: Vec<(u16, Vec<u8>)> = Vec::new();
     // An embedded chart's substream (BOF of type chart … EOF), read when it ends.
     let mut substream: Vec<Record<'static>> = Vec::new();
-    for rec in records {
+    for (n, rec) in records.enumerate() {
+        // A preview's deadline or cancel (`crate::preview`).
+        if crate::preview::guard::expired_every(n, 4096) {
+            return Err(XlsError::Corrupt(
+                "stopped: the preview deadline passed or it was cancelled".into(),
+            ));
+        }
         let rec = rec?;
         let mut c = Cursor::of(&rec);
         if depth > 0 {

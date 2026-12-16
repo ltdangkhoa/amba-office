@@ -7,7 +7,7 @@ public API, the same API the AMBA desktop app uses.
 
 ```toml
 [dependencies]
-amba-office = "0.4"
+amba-office = "0.5"
 serde_json = "1" # op batches are JSON values
 ```
 
@@ -94,18 +94,66 @@ fn thumbnail(bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>, bool), Stri
   the name only decides an encrypted package. It checks the package against the limits and
   lays nothing out. A binary file (`legacy`) is converted to its OOXML twin here.
 - `thumbnail(max_px)`: the embedded `docProps/thumbnail.jpeg`/`.png` when its long side is at
-  least `min(max_px, 256)` (scaled down, never up), else page 1, slide 1 or the first printed
-  page of the first visible worksheet. Only that page is laid out: a 300-page document costs
-  one page.
+  least `min(max_px, 256)` (scaled down, never up) and it is not one flat colour (a
+  template's blank placeholder), else page 1, slide 1 or the first printed page of the first
+  visible worksheet. Only that page is laid out: a 300-page document costs one page, a very
+  long Word body is read only up to its first 2 MB of XML, and a workbook only up to
+  `Limits::max_thumb_cells` cells (10,000 by default) of its first sheet.
 - `page_count()`: pages (a full layout, capped by `Limits::max_pages`), slides (counted from
   the presentation part, nothing drawn) or sheets.
+- `render_page(index, max_px)`: page, slide or printed sheet page `index` (0-based), always
+  drawn (`ThumbSource::Rendered`, never the embedded thumbnail). A Word document is laid out
+  only up to that page. `OutOfRange` past the last page; for a workbook `index` counts the
+  printed pages of its first visible sheet (as `to_pdf` does), read in full:
+  `Limits::max_thumb_cells` applies to `thumbnail` only.
+- `info()`: title, subject, author, last modified by, created and modified (as stored),
+  application, the first page's size in points and, when known without layout, a page
+  count: slides counted, else app.xml's stored `Pages` (`pages_stored` true; it may be stale,
+  `page_count()` is exact). Reads only `docProps/core.xml`, `docProps/app.xml` and the main
+  part (a workbook's first visible sheet streamed to its `pageSetup`); lays nothing out.
 - `to_pdf(Some(0..10))` (feature `pdf`): those pages with a text layer (ToUnicode), so text
   can be selected and searched in a PDF viewer.
 - `simplified()`: something was drawn as a stand-in or left out (charts or SmartArt as boxes,
   video, embedded objects, tracked changes shown as final, what a binary conversion
   dropped, no font).
 - Errors: `Encrypted` (no password is ever tried), `Unsupported(format)`, `Corrupt(why)`,
-  `TooLarge(which_limit)`, `Timeout`, `OutOfRange`.
+  `TooLarge(which_limit)`, `Timeout`, `OutOfRange`, `Cancelled`.
+
+### A preview pane
+
+A pane shows the file's facts at once (no layout) and then the page the user pages to:
+
+```rust,no_run
+use amba_office::preview::{Document, Error, Info, Limits, Thumbnail};
+use std::time::Duration;
+
+struct Pane {
+    doc: Document,
+}
+
+impl Pane {
+    fn open(bytes: &[u8], name: &str) -> Result<(Pane, Info), Error> {
+        let mut doc = Document::open(bytes, Some(name), &Limits::page())?;
+        // Title, author, dates, page size, and the slide count or the stored page count.
+        let info = doc.info()?;
+        Ok((Pane { doc }, info))
+    }
+
+    /// Page `index` (0-based) for a pane `px` pixels tall; `None` past the last page.
+    fn page(&mut self, index: usize, px: u32) -> Result<Option<Thumbnail>, Error> {
+        self.doc
+            .set_deadline(std::time::Instant::now().checked_add(Duration::from_secs(5)));
+        match self.doc.render_page(index, px) {
+            Ok(t) => Ok(Some(t)),
+            Err(Error::OutOfRange) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+}
+```
+
+Layouts are kept between calls, so paging forward through a Word document lays out each page
+once. `Info::page_size_pt` sizes the pane before the first page is drawn.
 
 ### Limits and deadline
 
@@ -113,10 +161,43 @@ fn thumbnail(bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>, bool), Stri
 64 MB per part (256 MB per streamed worksheet), 512 MB in all and a 200:1 ratio; XML nested
 at most 256 deep; 1,000 pages; 16 megapixels per image. `Limits::page()` is larger, for a
 preview pane. The deadline (`with_timeout`, `with_deadline`) is checked between zip parts, XML
-elements, Word paragraphs, slides and worksheet rows; once it passes the call returns
-`Timeout`, never a partial image. Converting a binary file is checked only before and after,
-so give legacy formats a size cap of their own if they matter. Output pixels are checked
-before the buffer is allocated.
+elements, Word paragraphs, slides, worksheet rows and the records of a binary file; once it
+passes the call returns `Timeout`, never a partial image. Output pixels are checked before
+the buffer is allocated. `Document::set_deadline` gives each later call its own deadline.
+
+### Cancel
+
+A tile that scrolls out of view drops its work: give the call a `Cancel` token and cancel it
+from any thread. The call stops at its next check (the same points as the deadline) and
+returns `Error::Cancelled`. The document stays usable; the next call takes a fresh token.
+
+```rust,no_run
+use amba_office::preview::{Cancel, Document, Error, Limits};
+
+struct Tile {
+    cancel: Cancel,
+}
+
+impl Tile {
+    /// On the worker thread.
+    fn render(&self, bytes: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+        let limits = Limits::default().with_cancel(&self.cancel);
+        let mut doc = Document::open(bytes, None, &limits)?;
+        match doc.thumbnail(256) {
+            Ok(t) => Ok(Some(t.rgba)),
+            Err(Error::Cancelled) => Ok(None), // scrolled away: nothing to show
+            Err(e) => Err(e),
+        }
+    }
+
+    /// On the UI thread, when the tile leaves the viewport.
+    fn scrolled_away(&self) {
+        self.cancel.cancel();
+    }
+}
+```
+
+Reusing an open `Document` for the next request: `doc.set_cancel(Some(&Cancel::new()))`.
 
 ### In a Tauri command
 
@@ -181,6 +262,16 @@ Text needs faces. Pick one:
   yourself, then `Document::open_with_fonts`.
 
 With no face at all, pages still render (blank, `simplified()` is true); nothing panics.
+
+Hosts without bundled faces (`default-features = false`, system fonts only): the default
+fallback (Noto Sans) and the metric twins (Carlito, Caladea, Liberation) are usually not
+installed, so a family that is not loaded resolves, in order, to the Office family its twin
+stands for (Carlito → Calibri, Caladea → Cambria, Liberation Sans → Arial, …), then to a
+common system family of its class (sans: Arial, Helvetica Neue, Helvetica, Segoe UI,
+Liberation Sans, DejaVu Sans, Noto Sans; serif: Times New Roman, Times, Liberation Serif,
+DejaVu Serif; mono: Courier New, Courier, Menlo, Consolas, Liberation Mono, DejaVu Sans
+Mono), then to the first loaded face that draws Latin letters and is not a symbol, emoji or
+last-resort face. With bundled faces nothing changes: the bundled fallback is found first.
 
 Memory mapping: `memmap2` is in the dependency tree through fontdb (cosmic-text). It is used
 only while `load_system_fonts` scans font files. The bytes path (`Document::open`,

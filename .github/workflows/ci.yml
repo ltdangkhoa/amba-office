@@ -208,6 +208,44 @@ jobs:
           path: fuzz/artifacts/${{ matrix.target }}
           if-no-files-found: ignore
 
+  preview-bench:
+    name: preview bench (${{ matrix.os }}, report only)
+    # Pushes to main and manual runs. Measures, never gates: the bench asserts no timing, so
+    # only a crash or a failed build fails the job. The table (time and peak heap per file and
+    # operation, see BENCH.md) is uploaded as an artifact; numbers are from a GitHub runner,
+    # not a laptop. Windows only: the maintainers' Mac numbers are in BENCH.md, and macOS
+    # minutes cost 10x.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: preview-bench
+      - name: Run the bench
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            echo "# Preview bench, GitHub ${{ matrix.os }} runner (not a laptop)"
+            echo
+            echo "commit ${GITHUB_SHA}, $(rustc --version)"
+            echo
+            cargo run --locked --release --example preview -- --bench --system-fonts
+          } | tee preview-bench-${{ matrix.os }}.md
+      - name: Upload the table
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-bench-${{ matrix.os }}
+          path: preview-bench-${{ matrix.os }}.md
+          if-no-files-found: warn
+
   alloc-bench:
     name: allocation benches (report only)
     # Weekly and manual runs only. Reports peak and total heap bytes of the main entry points

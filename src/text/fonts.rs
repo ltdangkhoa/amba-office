@@ -45,6 +45,58 @@ pub const DEFAULT_ALIASES: &[(&str, &str)] = &[
 /// for characters the resolved face has no glyph for.
 pub const DEFAULT_FALLBACK: &[&str] = &["Noto Sans"];
 
+/// The Office or system family a missing metric twin stands for: tried when an alias points
+/// to a twin that is not loaded (a host with system fonts only).
+const SYSTEM_TWINS: &[(&str, &str)] = &[
+    ("Carlito", "Calibri"),
+    ("Caladea", "Cambria"),
+    ("Liberation Sans", "Arial"),
+    ("Liberation Serif", "Times New Roman"),
+    ("Liberation Mono", "Courier New"),
+];
+
+/// Common system families tried, by class, when neither a family, its aliases nor the
+/// fallback families are loaded, before any other loaded face.
+const SYSTEM_SANS: &[&str] = &[
+    "Arial",
+    "Helvetica Neue",
+    "Helvetica",
+    "Segoe UI",
+    "Liberation Sans",
+    "DejaVu Sans",
+    "Noto Sans",
+];
+const SYSTEM_SERIF: &[&str] = &[
+    "Times New Roman",
+    "Times",
+    "Liberation Serif",
+    "DejaVu Serif",
+];
+const SYSTEM_MONO: &[&str] = &[
+    "Courier New",
+    "Courier",
+    "Menlo",
+    "Consolas",
+    "Liberation Mono",
+    "DejaVu Sans Mono",
+    "DejaVu Mono",
+];
+
+/// Name parts of faces that never serve as the general fallback (symbols, emoji, the
+/// last-resort box font).
+const NOT_TEXT_FACES: &[&str] = &[
+    "symbol",
+    "emoji",
+    "lastresort",
+    "last resort",
+    "dingbat",
+    "wingding",
+    "webding",
+    "marlett",
+    "ornament",
+    "music",
+];
+
 /// Weight at or above which a face counts as bold.
 const BOLD_WEIGHT: u16 = 600;
 
@@ -571,16 +623,72 @@ impl FontLibrary {
     /// ("Bitstream Charter" is Charter), the class its name suggests
     /// ([`class_substitute`]), each fallback family, and the first loaded face. `None` only
     /// for an empty library.
+    ///
+    /// When the fallback families are not loaded either (a host with system fonts only), the
+    /// common system families of the requested family's class come next (sans: Arial,
+    /// Helvetica Neue, Helvetica, Segoe UI, …; serif: Times New Roman, Times, …; mono:
+    /// Courier New, Courier, Menlo, Consolas, …), then the first loaded face that is not a
+    /// symbol, emoji or last-resort face. An alias whose metric twin is missing tries the
+    /// family the twin stands for (Carlito → Calibri, Caladea → Cambria, Liberation Sans →
+    /// Arial, …).
     pub fn resolve(&self, family: &str, bold: bool, italic: bool) -> Option<ResolvedFont> {
         let face = self
             .named_face(family, bold, italic)
             .or_else(|| {
                 self.fallback
                     .iter()
-                    .find_map(|f| self.match_family(f, bold, italic))
+                    .find_map(|f| self.match_or_twin(f, bold, italic))
             })
+            .or_else(|| self.system_class_face(family, bold, italic))
+            .or_else(|| self.first_text_face())
             .or_else(|| (!self.slots.is_empty()).then_some(FaceId(0)))?;
         Some(self.style_face(face, bold, italic))
+    }
+
+    /// [`FontLibrary::match_family`], else the family a missing metric twin stands for.
+    fn match_or_twin(&self, family: &str, bold: bool, italic: bool) -> Option<FaceId> {
+        self.match_family(family, bold, italic).or_else(|| {
+            let (_, office) = SYSTEM_TWINS
+                .iter()
+                .find(|(twin, _)| twin.eq_ignore_ascii_case(family))?;
+            self.match_family(office, bold, italic)
+        })
+    }
+
+    /// A common system family of `family`'s class (sans unless its aliases or name say
+    /// serif or mono).
+    fn system_class_face(&self, family: &str, bold: bool, italic: bool) -> Option<FaceId> {
+        let key = family.to_lowercase();
+        let hint = self
+            .metric_aliases
+            .get(&key)
+            .or_else(|| self.aliases.get(&key))
+            .map(|s| s.to_lowercase())
+            .or_else(|| class_substitute(family).map(str::to_lowercase))
+            .unwrap_or_default();
+        let list = if hint.contains("mono") {
+            SYSTEM_MONO
+        } else if hint.contains("sans") || hint == "carlito" {
+            SYSTEM_SANS
+        } else if hint.contains("serif") || hint == "caladea" {
+            SYSTEM_SERIF
+        } else {
+            SYSTEM_SANS
+        };
+        list.iter().find_map(|f| self.match_family(f, bold, italic))
+    }
+
+    /// The first loaded face whose family is not a symbol, emoji or last-resort face and
+    /// that draws Latin letters.
+    fn first_text_face(&self) -> Option<FaceId> {
+        (0..self.slots.len() as u32)
+            .map(FaceId)
+            .filter(|&id| {
+                let name = self.slots[id.0 as usize].info.family.to_lowercase();
+                !NOT_TEXT_FACES.iter().any(|n| name.contains(n))
+            })
+            .take(64)
+            .find(|&id| self.covers(id, "Aa"))
     }
 
     /// Whether `family` resolves by its name (itself, an alias, a family its name contains or
@@ -595,7 +703,7 @@ impl FontLibrary {
             self.metric_aliases
                 .get(&name.to_lowercase())
                 .and_then(|a| self.match_family(a, bold, italic))
-                .or_else(|| self.match_family(name, bold, italic))
+                .or_else(|| self.match_or_twin(name, bold, italic))
         };
         let known = |name: &str| {
             let key = name.to_lowercase();
@@ -604,10 +712,10 @@ impl FontLibrary {
         exact(family)
             .or_else(|| {
                 let alias = self.aliases.get(&family.to_lowercase())?;
-                self.match_family(alias, bold, italic)
+                self.match_or_twin(alias, bold, italic)
             })
             .or_else(|| exact(&partial_family(family, known)?))
-            .or_else(|| self.match_family(class_substitute(family)?, bold, italic))
+            .or_else(|| self.match_or_twin(class_substitute(family)?, bold, italic))
     }
 
     /// How to draw `face` in the requested style (variable or synthetic bold, synthetic italic).

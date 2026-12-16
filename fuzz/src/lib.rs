@@ -20,7 +20,8 @@
 //! - [`xlsb_convert`]: bytes as an Excel binary workbook (and as one BIFF12 part); a
 //!   workbook that converts must open as xlsx.
 //! - [`preview_thumbnail`] and [`preview_pdf`]: bytes through `preview::Document::open`, then
-//!   a 256 px thumbnail or the PDF of the first two pages, with a short deadline. The crate's
+//!   `info`, a 256 px thumbnail and page 1 through `render_page`, or the PDF of the first two
+//!   pages, with a short deadline. The crate's
 //!   `preview::tests_broken` runs the same calls over mutated seeds on stable.
 
 use std::io::{Cursor, Write};
@@ -536,16 +537,23 @@ pub fn xlsb_seeds() -> Vec<Vec<u8>> {
 /// The preview's deadline for one fuzz input.
 const PREVIEW_DEADLINE: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// `preview::Document::open` and a 256 px thumbnail; a thumbnail must fit and match its size.
+/// `preview::Document::open`, `info`, a 256 px thumbnail, the page count and page 1 drawn
+/// with `render_page`; an image must fit and match its size.
 pub fn preview_thumbnail(data: &[u8]) {
-    use amba_office::preview::{Document, Limits};
+    use amba_office::preview::{Document, Limits, ThumbSource};
     let limits = Limits::default().with_timeout(PREVIEW_DEADLINE);
     if let Ok(mut doc) = Document::open(data, None, &limits) {
+        let _ = doc.info();
         if let Ok(t) = doc.thumbnail(256) {
             assert!(t.width.max(t.height) <= 256);
             assert_eq!(t.rgba.len(), (t.width * t.height * 4) as usize);
         }
         let _ = doc.page_count();
+        if let Ok(t) = doc.render_page(1, 128) {
+            assert!(t.width.max(t.height) <= 128);
+            assert_eq!(t.rgba.len(), (t.width * t.height * 4) as usize);
+            assert_eq!(t.source, ThumbSource::Rendered);
+        }
     }
 }
 

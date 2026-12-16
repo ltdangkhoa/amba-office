@@ -242,6 +242,12 @@ pub(super) fn convert(
         return Err(PptError::Limit(format!("more than {MAX_SLIDES} slides")));
     }
     for e in slides {
+        // A preview's deadline or cancel (`crate::preview`).
+        if crate::preview::guard::expired() {
+            return Err(PptError::Corrupt(
+                "stopped: the preview deadline passed or it was cancelled".into(),
+            ));
+        }
         let rec = match persist.object(e.persist, &limits) {
             Ok(r) if r.rec_type == rt::SLIDE => r,
             _ => {

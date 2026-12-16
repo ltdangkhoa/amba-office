@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use super::{Error, Format, Limit, Limits};
 use crate::display::{DisplayList, DisplayListBuilder};
-use crate::docx_layout::{layout_docx_limited, LayoutError, LayoutOptions, PagedDocument};
-use crate::pptx_layout::{layout_pptx_limited, SlideDeck, SlideError, SlideOptions};
+use crate::docx_layout::{layout_docx_shared, LayoutError, LayoutOptions, PagedDocument};
+use crate::pptx_layout::{layout_pptx_shared, SlideDeck, SlideError, SlideOptions};
 use crate::text::FontLibrary;
 use crate::xlsx::print::{sheet_plan, workbook_page, PrintOptions, SheetSelection};
 use crate::xlsx::view::{SheetKind, SheetState, ViewWorkbook};
@@ -23,12 +23,14 @@ pub(super) enum Laid {
     /// Nothing yet.
     #[default]
     None,
-    /// Word pages: the layout and whether it holds every page.
-    Word(Box<PagedDocument>, bool),
+    /// Word pages: the layout, whether it holds every page, and whether it was laid out
+    /// from the head of a long document (first page only, [`word`]).
+    Word(Box<PagedDocument>, bool, bool),
     /// Slides: the deck and whether it holds every slide.
     Deck(Box<SlideDeck>, bool),
-    /// A workbook opened for printing.
-    Book(Box<ViewWorkbook>),
+    /// A workbook opened for printing, and whether its sheets are capped at
+    /// [`Limits::max_thumb_cells`] (thumbnail only).
+    Book(Box<ViewWorkbook>, bool),
 }
 
 /// A white page of `size` with nothing on it.
@@ -68,17 +70,20 @@ pub(super) fn package_error(m: String) -> Error {
 }
 
 /// Word pages laid out up to `pages` (at most `limits.max_pages`), reusing `laid` when it
-/// already holds them.
+/// already holds them. One page (a thumbnail) of a long document is laid out from the head
+/// of its body only; that layout serves later thumbnails, never more pages.
 pub(super) fn word<'a>(
     laid: &'a mut Laid,
-    package: &[u8],
+    package: &Arc<[u8]>,
     fonts: &FontLibrary,
     limits: &Limits,
     pages: usize,
 ) -> Result<(&'a PagedDocument, bool), Error> {
     let want = pages.clamp(1, limits.max_pages.max(1));
     let enough = match laid {
-        Laid::Word(doc, complete) => *complete || doc.pages.len() >= want,
+        Laid::Word(doc, complete, cut) => {
+            (*complete || doc.pages.len() >= want) && (!*cut || want == 1)
+        }
         _ => false,
     };
     if !enough {
@@ -87,13 +92,14 @@ pub(super) fn word<'a>(
             hit_regions: false,
             ..LayoutOptions::default()
         };
-        let doc =
-            layout_docx_limited(package, fonts, &options, &limits.zip).map_err(layout_error)?;
-        let complete = !doc.truncated;
-        *laid = Laid::Word(Box::new(doc), complete);
+        let (doc, cut) =
+            layout_docx_shared(package.clone(), fonts, &options, &limits.zip, want == 1)
+                .map_err(layout_error)?;
+        let complete = !doc.truncated && !cut;
+        *laid = Laid::Word(Box::new(doc), complete, cut);
     }
     match laid {
-        Laid::Word(doc, complete) => Ok((doc, *complete)),
+        Laid::Word(doc, complete, _) => Ok((doc, *complete)),
         _ => Err(Error::Corrupt("layout cache".into())),
     }
 }
@@ -101,7 +107,7 @@ pub(super) fn word<'a>(
 /// Slides drawn up to `slides` (at most `limits.max_pages`), reusing `laid`.
 pub(super) fn deck<'a>(
     laid: &'a mut Laid,
-    package: &[u8],
+    package: &Arc<[u8]>,
     fonts: &FontLibrary,
     limits: &Limits,
     slides: usize,
@@ -117,8 +123,8 @@ pub(super) fn deck<'a>(
             hit_regions: false,
             ..SlideOptions::default()
         };
-        let deck =
-            layout_pptx_limited(package, fonts, &options, &limits.zip).map_err(slide_error)?;
+        let deck = layout_pptx_shared(package.clone(), fonts, &options, &limits.zip)
+            .map_err(slide_error)?;
         let complete = !deck.truncated;
         *laid = Laid::Deck(Box::new(deck), complete);
     }
@@ -128,19 +134,28 @@ pub(super) fn deck<'a>(
     }
 }
 
-/// The workbook, opened once.
+/// The workbook, opened once. With `thumb`, its sheets keep at most
+/// [`Limits::max_thumb_cells`] cells (page 1 only); a full open serves both.
 pub(super) fn book<'a>(
     laid: &'a mut Laid,
-    package: &[u8],
+    package: &Arc<[u8]>,
     limits: &Limits,
+    thumb: bool,
 ) -> Result<&'a ViewWorkbook, Error> {
-    if !matches!(laid, Laid::Book(_)) {
-        let wb = ViewWorkbook::from_bytes_with_limits(package.to_vec(), &limits.zip)
+    let reuse = match laid {
+        Laid::Book(_, capped) => thumb || !*capped,
+        _ => false,
+    };
+    if !reuse {
+        let mut wb = ViewWorkbook::from_shared_with_limits(package.clone(), &limits.zip)
             .map_err(package_error)?;
-        *laid = Laid::Book(Box::new(wb));
+        if thumb {
+            wb = wb.with_cell_cap(limits.max_thumb_cells.max(1));
+        }
+        *laid = Laid::Book(Box::new(wb), thumb);
     }
     match laid {
-        Laid::Book(wb) => Ok(wb),
+        Laid::Book(wb, _) => Ok(wb),
         _ => Err(Error::Corrupt("layout cache".into())),
     }
 }
@@ -149,7 +164,7 @@ pub(super) fn book<'a>(
 /// or time zone read).
 fn print_options() -> PrintOptions {
     PrintOptions {
-        now: chrono::NaiveDate::from_ymd_opt(2000, 1, 1).and_then(|d| d.and_hms_opt(0, 0, 0)),
+        now: super::guard::today().and_hms_opt(0, 0, 0),
         ..PrintOptions::default()
     }
 }
@@ -202,10 +217,14 @@ pub(super) fn sheet_pages(
     Ok((out, total))
 }
 
-/// The package's slide count, read from `ppt/presentation.xml` without drawing a slide.
-pub(super) fn slide_count(package: &[u8], limits: &Limits) -> Result<usize, Error> {
-    let mut parts = crate::opc::Parts::open_with_limits(package.to_vec(), &limits.zip)
-        .map_err(package_error)?;
+/// The package's slide count and slide size in points, read from `ppt/presentation.xml`
+/// without drawing a slide (the size is the layout's 16:9 default when the file names none).
+pub(super) fn presentation(
+    package: &Arc<[u8]>,
+    limits: &Limits,
+) -> Result<(usize, (f32, f32)), Error> {
+    let mut parts =
+        crate::opc::Parts::open_shared(package.clone(), &limits.zip).map_err(package_error)?;
     let main = parts
         .rels_of("")
         .map_err(package_error)?
@@ -215,12 +234,24 @@ pub(super) fn slide_count(package: &[u8], limits: &Limits) -> Result<usize, Erro
         .unwrap_or_else(|| "ppt/presentation.xml".into());
     let raw = parts.read_raw(&main).map_err(package_error)?;
     let doc = crate::verifier::xml::parse(&raw).map_err(Error::Corrupt)?;
-    Ok(doc
+    let count = doc
         .root
         .els()
         .filter(|e| e.local() == "sldIdLst")
         .flat_map(|l| l.els().filter(|e| e.local() == "sldId"))
-        .count())
+        .count();
+    // EMU per point; the layout's own defaults when `sldSz` is missing or not a number.
+    let dim = |k: &str, d: f64| {
+        let v = doc
+            .root
+            .child("sldSz")
+            .and_then(|s| s.get(k))
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(d);
+        (v / 12_700.0) as f32
+    };
+    Ok((count, (dim("cx", 12_192_000.0), dim("cy", 6_858_000.0))))
 }
 
 /// Whether the package holds content the preview leaves out or draws as a stand-in, judged

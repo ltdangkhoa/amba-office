@@ -10,8 +10,23 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::zip_limits::{self, Limits};
 
+/// The bytes a package was opened from: owned, or shared with the caller (a preview).
+enum Original {
+    Owned(Vec<u8>),
+    Shared(std::sync::Arc<[u8]>),
+}
+
+impl Original {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Original::Owned(b) => b,
+            Original::Shared(b) => b,
+        }
+    }
+}
+
 pub struct Package {
-    original: Vec<u8>,
+    original: Original,
     /// Entry names in original order.
     order: Vec<String>,
     /// Lazily read part contents.
@@ -37,6 +52,18 @@ impl Package {
     /// that is never read is copied raw on save (never inflated), so a part over the
     /// per-part cap does not stop edits of other parts or of the core properties.
     pub fn open_with_limits(bytes: Vec<u8>, limits: &Limits) -> Result<Self, String> {
+        Self::open_original(Original::Owned(bytes), limits)
+    }
+
+    /// [`Package::open_with_limits`] over bytes shared with the caller (no copy).
+    pub(crate) fn open_shared(
+        bytes: std::sync::Arc<[u8]>,
+        limits: &Limits,
+    ) -> Result<Self, String> {
+        Self::open_original(Original::Shared(bytes), limits)
+    }
+
+    fn open_original(bytes: Original, limits: &Limits) -> Result<Self, String> {
         let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(|e| e.to_string())?;
         zip_limits::check_declared(&mut zip, limits)?;
         let mut order = Vec::new();
@@ -101,6 +128,19 @@ impl Package {
         let buf = zip_limits::read_entry_limited(&mut f, &self.limits, &mut self.inflated)?;
         self.cache.insert(name.to_string(), buf.clone());
         Ok(buf)
+    }
+
+    /// [`Package::read`] that does not keep the bytes it inflates (a caller that parses
+    /// them once and keeps the tree).
+    pub(crate) fn read_uncached(&mut self, name: &str) -> Result<Vec<u8>, String> {
+        if self.modified.contains_key(name) || self.cache.contains_key(name) {
+            return self.read(name);
+        }
+        let mut zip =
+            ZipArchive::new(Cursor::new(self.original.as_slice())).map_err(|e| e.to_string())?;
+        let mut f = zip.by_name(name).map_err(|e| format!("{name}: {e}"))?;
+        zip_limits::read_entry_limited(&mut f, &self.limits, &mut self.inflated)
+            .map_err(|e| e.to_string())
     }
 
     pub fn read_str(&mut self, name: &str) -> Result<String, String> {

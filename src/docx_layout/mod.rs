@@ -128,6 +128,7 @@
 
 mod cache;
 mod comments;
+mod cut;
 mod doc_fonts;
 mod drawing;
 mod first;
@@ -534,14 +535,52 @@ pub(crate) fn layout_docx_limited(
     layout_parts(&mut parts, &main, fonts, options)
 }
 
+/// Body bytes of `word/document.xml` a first-page layout reads ([`layout_docx_shared`]):
+/// pages of text take a few kilobytes of XML each, so the first page is well inside.
+pub(crate) const FIRST_PAGE_XML_BYTES: usize = 2 << 20;
+
+/// [`layout_docx_limited`] over bytes shared with the caller (no copy of the package).
+/// With `first_page`, a main part longer than [`FIRST_PAGE_XML_BYTES`] is laid out from its
+/// head ([`cut::head`]); the second value says whether it was, and the layout then holds
+/// fewer pages than the document has.
+pub(crate) fn layout_docx_shared(
+    bytes: std::sync::Arc<[u8]>,
+    fonts: &FontLibrary,
+    options: &LayoutOptions,
+    limits: &crate::zip_limits::Limits,
+    first_page: bool,
+) -> Result<(PagedDocument, bool), LayoutError> {
+    let parts = Parts::open_shared(bytes, limits).map_err(LayoutError::Package)?;
+    let (mut parts, main) = package_main(parts)?;
+    let mut was_cut = false;
+    if first_page {
+        let raw = parts
+            .pkg
+            .read_uncached(&main)
+            .map_err(LayoutError::Package)?;
+        if let Some(head) = cut::head(&raw, FIRST_PAGE_XML_BYTES) {
+            drop(raw);
+            let doc = crate::verifier::xml::parse(&head)
+                .map_err(|e| LayoutError::Package(format!("{main}: {e}")))?;
+            parts.put_parsed(&main, doc);
+            was_cut = true;
+        }
+    }
+    let doc = layout_parts(&mut parts, &main, fonts, options)?;
+    Ok((doc, was_cut))
+}
+
 /// The package of a Word file and its main document part.
 fn open_package(
     bytes: &[u8],
     limits: &crate::zip_limits::Limits,
 ) -> Result<(Parts, String), LayoutError> {
-    let mut parts = Parts::open_with_limits(bytes.to_vec(), limits)
-        .map_err(LayoutError::Package)?
-        .with_hot(crate::hot_parts::shared());
+    package_main(Parts::open_with_limits(bytes.to_vec(), limits).map_err(LayoutError::Package)?)
+}
+
+/// `parts` (a Word package) and its main document part.
+fn package_main(parts: Parts) -> Result<(Parts, String), LayoutError> {
+    let mut parts = parts.with_hot(crate::hot_parts::shared());
     let main = parts
         .rels_of("")
         .map_err(LayoutError::Package)?

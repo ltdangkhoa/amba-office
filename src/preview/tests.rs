@@ -59,7 +59,7 @@ fn a_thumbnail_lays_out_only_the_first_page() {
     let mut doc = open(&bytes, "long.docx");
     doc.thumbnail(128).unwrap();
     match &doc.laid {
-        render::Laid::Word(d, complete) => {
+        render::Laid::Word(d, complete, _) => {
             assert_eq!(d.pages.len(), 1);
             assert!(!complete);
         }
