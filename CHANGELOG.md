@@ -8,6 +8,74 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Added
+
+- `amba-office-render` (render-ts): `GridViewer`, a read-only spreadsheet grid for a host
+  webview, from `sheet_layout_json` and AMBT v1 tiles (`fetchTile(rows, cols, signal)`,
+  half-open blocks of 64 × 32, at most 3 in flight, aborted off screen, decoded LRU). One
+  canvas sized to the viewport and scaled by the device pixel ratio and zoom paints only
+  the visible cells with the AMBA app's grid painter (fills, patterns, borders, number-format
+  colours, alignment, wrap, shrink, rotation, overflow, merges, gridlines, data bars and
+  icons, frozen panes, row and column headers, `headers: false` to hide them). Selection
+  (click, drag, shift-click, headers, Cmd/Ctrl+A), arrows, PageUp/PageDown, Home/End,
+  Cmd/Ctrl+C as TSV and a `selectionchange` event in A1; `find(query, { caseSensitive,
+  wholeCell })`, `findNext`, `findPrev`, `clearFind` through the host's optional `findCells`
+  (`sheet_find`) or else over the loaded tiles only (`loadedOnly`); `setZoom`,
+  `scrollToCell`, `reset(layout)`, `destroy`. `SheetTabs`, an optional tab strip for the
+  `sheets()` names. The grid's parts (`decodeTile`, `SheetGeometry`, `paintFrame`,
+  `SheetLayoutJson`) are exported too.
+- `preview::Document::page_display(index)` and `preview::PageDisplay` (`#[non_exhaustive]`):
+  a page as an AMBD display list (`display::codec::encode`) with its size in points,
+  `simplified`, and the distinct fonts its glyph runs use (`preview::FontUse`: family, weight
+  and italic as a canvas painter names them, plus `synthetic_bold` and `synthetic_italic`).
+  Same pages, errors, limits, deadline and cancel behaviour as `render_page`, which shares
+  its code path; no pixels.
+- `preview::Document::sheets()` and `preview::SheetInfo`: a workbook's visible worksheets
+  with their printed page counts and paper size; `Document::sheet_page_display(sheet, index)`
+  draws a page of any of them. Each sheet is planned once per `Document`, so paging through
+  a sheet no longer plans it again for every page.
+- `preview::Document::page_sizes()` and `preview::PageSizes`: the page count (when known,
+  and whether exact), the default page size and exact per-page sizes when already laid out,
+  without layout.
+- `preview::Document::font_data(&FontUse)`: the font file bytes of the face the layout used,
+  for a host's `FontFace`.
+- `examples/preview`: `--display N` (writes `<file>.ambd`, prints its size and fonts),
+  `--sheets`, and `page_display(mid)` and `sheet_page_display` columns in `--bench`.
+- `docs/INTEGRATING.md`: "Viewer: drawing pages yourself" (the calls, the font registration
+  contract and the AMBD version check).
+- `amba-office-render` (render-ts): text selection, copy and find in `PageViewer`. A page
+  text model (`buildPageText`: graphemes of the glyph runs in paint order with boxes at the
+  painter's pen positions, spaces and line breaks added); mouse drag, double and triple click
+  selection across pages, painted on an overlay above the canvas; Cmd/Ctrl+C copy
+  (`navigator.clipboard`, else the `copy` event); `getSelectionText()`, `selectAll()`,
+  `clearSelection()` and a `selectionchange` event; option `selectable` (default true).
+  `find(query, { caseSensitive, wholeWord })`, `findNext()`, `findPrev()`, `clearFind()` and a
+  `findprogress` event: NFC and case folding, page by page from the current page, at most 2
+  page loads at once through the new optional `fetchText(index, signal)` or `fetchPage`, page
+  text kept in an LRU of 200 pages, aborted on a new query. The package's specs also run
+  standalone (`vitest.config.ts`, jsdom), and CI has a `render-ts` job (Node 22, `tsc`,
+  Vitest).
+- `docs/INTEGRATING.md`: select, copy and find in the viewer section.
+- `preview::Document::sheet_layout(sheet)` and `sheet_layout_json(sheet)`: the geometry of a
+  visible worksheet for a scrolling grid (`xlsx::view::sheet_layout`; `SheetLayout`,
+  `AxisRun`, `Frozen` and `CellRange` re-exported from `preview`), the JSON with
+  `sheetNames`, `sheetIndex` and `date1904`.
+- `preview::Document::sheet_tile(sheet, rows, cols)`: a window of a visible worksheet as an
+  AMBT tile (`xlsx::tile_codec`), from the workbook read once per `Document` with its sheets
+  and resolved styles kept. `Document::set_locale` / `locale` choose the locale of its number
+  formats (default en-US, as printed pages).
+- `preview::Document::sheet_fonts(sheet)`: the fonts a sheet's cell styles name, as a grid's
+  CSS font names them, each with the face the font library resolves; `font_data` returns
+  their bytes.
+- `preview::Document::sheet_find(sheet, query, FindOptions)` and `preview::SheetMatches`
+  (`#[non_exhaustive]`): cells whose shown text contains (or equals) the query, row-major,
+  case-insensitive by default, capped at the new `Limits::max_find_results` (10,000) with a
+  `truncated` flag.
+- `preview::Document::page_text(index)` and `sheet_page_text(sheet, index)`: the plain text
+  of a page in paint order, cheaper than `page_display`, for a viewer's find.
+- `examples/preview`: `--grid S`, `--text N`, and `page_text(mid)`, `sheet_tile first /
+  next` and `sheet_find` columns in `--bench`.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

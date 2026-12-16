@@ -116,6 +116,24 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo doc --locked --no-deps --all-features
 
+  render-ts:
+    name: render-ts (amba-office-render)
+    # The TypeScript viewer package: typecheck and its Vitest specs under jsdom (some read
+    # tests/fixtures). No lockfile is committed, so this installs the newest allowed versions.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: render-ts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx tsc --noEmit
+      - run: npx vitest run
+
   msrv:
     name: MSRV (rust-version from Cargo.toml)
     if: github.event_name != 'schedule'

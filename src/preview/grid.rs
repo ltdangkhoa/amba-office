@@ -1,0 +1,325 @@
+//! A read-only grid of a workbook for a viewer that paints cells itself: the geometry of a
+//! visible sheet ([`Document::sheet_layout`]), windows of cells as AMBT tiles
+//! ([`Document::sheet_tile`], format in [`crate::xlsx::tile_codec`]), the fonts its cell styles
+//! name ([`Document::sheet_fonts`]) and find ([`Document::sheet_find`]).
+//!
+//! Every call reads the workbook in full once per document (never the capped thumbnail read)
+//! and keeps it, with its parsed sheets and its resolved cell styles, for the next call.
+//! `sheet` is an index into [`Document::sheets`] (visible worksheets only), and AMBT tiles and
+//! the layout JSON carry that same index.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::sync::Arc;
+
+use super::render::{self, package_error, Book};
+use super::{forget_partial, guard, guarded, kind, Document, Error, FontUse, Kind, Limits};
+use crate::numfmt::Locale;
+use crate::text::FontLibrary;
+use crate::xlsx::paint::paint_cell;
+use crate::xlsx::style_table::StyleTable;
+use crate::xlsx::tile_codec::encode_tile;
+use crate::xlsx::view::{sheet_layout, CellValue, SheetLayout, ViewSheet};
+
+/// How [`Document::sheet_find`] matches.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FindOptions {
+    /// Match letter case exactly. Default off: case-insensitive (Unicode lowercase).
+    pub case_sensitive: bool,
+    /// The shown text must equal the query, not only contain it. Default off.
+    pub whole_cell: bool,
+}
+
+impl FindOptions {
+    /// Sets [`FindOptions::case_sensitive`].
+    pub fn with_case_sensitive(mut self, on: bool) -> FindOptions {
+        self.case_sensitive = on;
+        self
+    }
+
+    /// Sets [`FindOptions::whole_cell`].
+    pub fn with_whole_cell(mut self, on: bool) -> FindOptions {
+        self.whole_cell = on;
+        self
+    }
+}
+
+/// The cells [`Document::sheet_find`] found.
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SheetMatches {
+    /// `(row, column)`, 0-based sheet coordinates, row-major; at most
+    /// [`Limits::max_find_results`].
+    pub cells: Vec<(u32, u32)>,
+    /// More cells matched than [`Limits::max_find_results`]; the rest are not listed.
+    pub truncated: bool,
+}
+
+/// What [`Document::sheet_layout_json`] writes: the shape the host app's canvas grid reads.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LayoutJson<'a> {
+    sheet_names: Vec<String>,
+    sheet_index: u32,
+    date1904: bool,
+    #[serde(flatten)]
+    layout: &'a SheetLayout,
+}
+
+impl Document {
+    /// The locale that number formats of [`Document::sheet_tile`] and the shown text that
+    /// [`Document::sheet_find`] matches are written in (separators, short dates, month
+    /// names). Default [`Locale::EnUs`], the locale of the printed pages
+    /// ([`Document::to_pdf`], [`Document::sheet_page_display`]), which this does not change.
+    pub fn set_locale(&mut self, locale: Locale) {
+        self.locale = locale;
+    }
+
+    /// The locale set with [`Document::set_locale`].
+    pub fn locale(&self) -> Locale {
+        self.locale
+    }
+
+    /// The geometry of visible worksheet `sheet` for a virtualised grid: sizes as runs,
+    /// extent, frozen pane, merges, gridlines, zoom ([`SheetLayout`], the same value as
+    /// [`crate::xlsx::view::sheet_layout`]). Reads the workbook once per document; honours
+    /// the limits, the deadline and the [`super::Cancel`] token. [`Error::OutOfRange`] past
+    /// the last visible sheet, [`Error::Unsupported`] for a file that is not a workbook.
+    pub fn sheet_layout(&mut self, sheet: usize) -> Result<SheetLayout, Error> {
+        self.with_sheet(sheet, |_, view, _| Ok(sheet_layout(view)))
+    }
+
+    /// [`Document::sheet_layout`] as JSON (camelCase), with `sheetNames` (the visible sheets,
+    /// as [`Document::sheets`] lists them), `sheetIndex` (`sheet`) and `date1904` beside the
+    /// layout's own fields: the object a canvas grid takes as its sheet layout, ready to hand
+    /// to a webview as is.
+    pub fn sheet_layout_json(&mut self, sheet: usize) -> Result<String, Error> {
+        self.with_sheet(sheet, |book, view, _| {
+            let layout = sheet_layout(view);
+            let json = LayoutJson {
+                sheet_names: render::visible_sheets(book)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect(),
+                sheet_index: u32::try_from(sheet).unwrap_or(u32::MAX),
+                date1904: book.date1904(),
+                layout: &layout,
+            };
+            serde_json::to_string(&json).map_err(|e| Error::Corrupt(e.to_string()))
+        })
+    }
+
+    /// The window `rows` × `cols` (0-based, end exclusive) of visible worksheet `sheet` as an
+    /// AMBT tile ([`crate::xlsx::tile_codec`], read back with
+    /// [`crate::xlsx::tile_codec::decode_tile`]): cell text with number formats applied in
+    /// [`Document::locale`], resolved styles, merges, sizes, hidden rows and columns. The
+    /// tile's sheet index is `sheet`. A window over 65,535 rows or columns is cut there.
+    ///
+    /// The workbook, its parsed sheets and its resolved styles (one table per locale) are
+    /// kept, so the next tile only encodes. Honours the limits, the deadline and the
+    /// [`super::Cancel`] token (checked before and after encoding; a call they stop returns
+    /// the error, never a tile). [`Error::OutOfRange`] past the last visible sheet,
+    /// [`Error::Unsupported`] for a file that is not a workbook.
+    pub fn sheet_tile(
+        &mut self,
+        sheet: usize,
+        rows: Range<u32>,
+        cols: Range<u32>,
+    ) -> Result<Vec<u8>, Error> {
+        let index = u32::try_from(sheet).unwrap_or(u32::MAX);
+        self.with_sheet(sheet, |_, view, table| {
+            let table = table()?;
+            if guard::expired() {
+                return Err(Error::Timeout);
+            }
+            Ok(encode_tile(view, &table, index, rows, cols))
+        })
+    }
+
+    /// The fonts the cell styles of visible worksheet `sheet` name, distinct, for a canvas
+    /// grid to register before it paints tiles.
+    ///
+    /// Each [`FontUse`] is named the way a grid writes a style's CSS font
+    /// (`[italic ][bold ]<px>px "<font name>", <stand-ins>, <fallback>`): `family` is the
+    /// style's font name as the tile carries it (`"`, `\`, `;`, `{`, `}`, `<` and `>` removed,
+    /// trimmed), `weight` 700 for bold and 400 otherwise, `italic` as the style says. Its face
+    /// is the one this document's [`FontLibrary`] resolves for that name and style, the face
+    /// [`Document::page_display`] lays the same font out with (Carlito for Calibri with the
+    /// bundled fonts): register [`Document::font_data`] under `family`, `weight` and style as
+    /// for pages, and honour the `synthetic_*` flags the same way.
+    ///
+    /// Covers every cell of the sheet (styled empty cells too). When the sheet has
+    /// conditional formats or table styles, which can turn bold or italic on per cell, every
+    /// bold and italic variant of each name is listed. Empty without fonts (an empty
+    /// library). Honours the limits, the deadline and the [`super::Cancel`] token.
+    pub fn sheet_fonts(&mut self, sheet: usize) -> Result<Vec<FontUse>, Error> {
+        let lib = self.fonts.clone();
+        self.with_sheet(sheet, |_, view, table| {
+            let table = table()?;
+            fonts_of_sheet(view, &table, &lib)
+        })
+    }
+
+    /// The cells of visible worksheet `sheet` whose shown text contains `query` (or equals
+    /// it, [`FindOptions::whole_cell`]), row-major. The shown text is the tile's: number
+    /// formats applied in [`Document::locale`], numbers in `General` shortened to the column
+    /// width, values a conditional format hides left empty. An empty query matches nothing.
+    /// At most [`Limits::max_find_results`] cells, then [`SheetMatches::truncated`].
+    ///
+    /// Searches the kept sheet (no re-read); honours the deadline and the [`super::Cancel`]
+    /// token between cells. [`Error::OutOfRange`] past the last visible sheet,
+    /// [`Error::Unsupported`] for a file that is not a workbook.
+    pub fn sheet_find(
+        &mut self,
+        sheet: usize,
+        query: &str,
+        opts: FindOptions,
+    ) -> Result<SheetMatches, Error> {
+        let max = self.limits.max_find_results;
+        self.with_sheet(sheet, |_, view, table| {
+            let table = table()?;
+            find_in(view, &table, query, opts, max)
+        })
+    }
+
+    /// Runs `f` on visible worksheet `sheet` of the fully read workbook, inside the call's
+    /// guard; `f` gets the book, the sheet and a getter of the style table in
+    /// [`Document::locale`]. A stopped call drops the workbook.
+    fn with_sheet<T>(
+        &mut self,
+        sheet: usize,
+        f: impl FnOnce(
+            &Book,
+            &ViewSheet,
+            &dyn Fn() -> Result<Arc<StyleTable>, Error>,
+        ) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if kind(self.format) != Kind::Sheet {
+            return Err(Error::Unsupported(self.format));
+        }
+        let (limits, locale) = (self.limits.clone(), self.locale);
+        let Document { package, laid, .. } = self;
+        let out = guarded(&limits, || {
+            let book = render::book(laid, package, &limits, false)?;
+            let (index, _) = render::visible_sheets(book)
+                .into_iter()
+                .nth(sheet)
+                .ok_or(Error::OutOfRange)?;
+            let view = book.sheet_at(index).map_err(package_error)?;
+            if guard::expired() {
+                return Err(Error::Timeout);
+            }
+            let table = || book.style_table(locale).map_err(package_error);
+            f(book, &view, &table)
+        });
+        forget_partial(laid, &out);
+        out
+    }
+}
+
+/// Characters a grid strips from a font name before it writes the CSS font.
+const CSS_UNSAFE: &[char] = &['"', '\\', ';', '{', '}', '<', '>'];
+
+/// The fonts `view`'s cells name (see [`Document::sheet_fonts`]).
+fn fonts_of_sheet(
+    view: &ViewSheet,
+    table: &StyleTable,
+    lib: &FontLibrary,
+) -> Result<Vec<FontUse>, Error> {
+    let mut styles = BTreeSet::new();
+    for (i, cell) in view.cells_in(0..u32::MAX, 0..u32::MAX).enumerate() {
+        if guard::expired_every(i, 4096) {
+            return Err(Error::Timeout);
+        }
+        styles.insert(cell.style);
+    }
+    let variants = !view.conditional_formats().is_empty() || !view.style_areas().is_empty();
+    let mut wanted: Vec<(String, bool, bool)> = Vec::new();
+    let mut push = |name: String, bold: bool, italic: bool| {
+        let known = |w: &(String, bool, bool)| w.0 == name && w.1 == bold && w.2 == italic;
+        if !name.is_empty() && !wanted.iter().any(known) {
+            wanted.push((name, bold, italic));
+        }
+    };
+    for style in styles {
+        let font = &table.style(style).font;
+        let name: String = font.name.replace(CSS_UNSAFE, "").trim().to_string();
+        if variants {
+            for (b, i) in [(false, false), (true, false), (false, true), (true, true)] {
+                push(name.clone(), b, i);
+            }
+        } else {
+            push(name, font.bold, font.italic);
+        }
+    }
+    Ok(wanted
+        .into_iter()
+        .filter_map(|(family, bold, italic)| {
+            let r = lib.resolve(&family, bold, italic)?;
+            Some(FontUse {
+                family,
+                weight: if bold { 700 } else { 400 },
+                italic,
+                synthetic_bold: r.synthetic_bold,
+                synthetic_italic: r.synthetic_italic,
+                face: r.face,
+            })
+        })
+        .collect())
+}
+
+/// The matches of `query` in `view` (see [`Document::sheet_find`]).
+fn find_in(
+    view: &ViewSheet,
+    table: &StyleTable,
+    query: &str,
+    opts: FindOptions,
+    max: usize,
+) -> Result<SheetMatches, Error> {
+    let mut out = SheetMatches::default();
+    if query.is_empty() {
+        return Ok(out);
+    }
+    let fold = |s: &str| {
+        if opts.case_sensitive {
+            s.to_string()
+        } else {
+            s.to_lowercase()
+        }
+    };
+    let query = fold(query);
+    for (i, cell) in view.cells_in(0..u32::MAX, 0..u32::MAX).enumerate() {
+        if guard::expired_every(i, 1024) {
+            return Err(Error::Timeout);
+        }
+        if cell.value == CellValue::Empty {
+            continue;
+        }
+        let painted = paint_cell(table, view, &cell);
+        let Some(shown) = painted.formatted.as_ref().map(|f| fold(&f.text)) else {
+            continue;
+        };
+        let hit = if opts.whole_cell {
+            shown == query
+        } else {
+            shown.contains(&query)
+        };
+        if hit {
+            if out.cells.len() >= max {
+                out.truncated = true;
+                break;
+            }
+            out.cells.push((cell.row, cell.col));
+        }
+    }
+    Ok(out)
+}
+
+impl Limits {
+    /// Sets [`Limits::max_find_results`] (at least 1).
+    pub fn with_max_find_results(mut self, n: usize) -> Limits {
+        self.max_find_results = n.max(1);
+        self
+    }
+}

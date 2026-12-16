@@ -1,0 +1,414 @@
+//! Pages for a viewer that draws them itself: a page as an AMBD display list
+//! ([`crate::display::codec`]) with the fonts it uses, the page sizes before any layout, a
+//! workbook's visible sheets, and the bytes of each font for the host's `FontFace`.
+
+use super::render::{self, Laid, LETTER};
+use super::{forget_partial, guard, guarded, info, kind, page_list, Document, Error, Kind};
+use crate::display::{Affine, DisplayList, Item};
+use crate::text::{FaceId, FontLibrary};
+
+/// One page as a display list for a canvas painter: what [`Document::page_display`] and
+/// [`Document::sheet_page_display`] return.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageDisplay {
+    /// The display list encoded with [`crate::display::codec::encode`]: the `AMBD` magic,
+    /// then the format version as a little-endian `u16`, the lowest that holds the page and
+    /// never above [`crate::display::codec::VERSION`]. A painter refuses a version above the
+    /// newest it reads.
+    pub ambd: Vec<u8>,
+    /// Page width in points.
+    pub width: f32,
+    /// Page height in points.
+    pub height: f32,
+    /// [`Document::simplified`] after this call: something was left out or drawn as a
+    /// stand-in so far.
+    pub simplified: bool,
+    /// The distinct fonts the page's glyph runs use, in order of first use. Register each
+    /// before painting (see [`FontUse`]).
+    pub fonts: Vec<FontUse>,
+}
+
+/// A font a page's text is drawn with, as a canvas painter names it in its CSS font string
+/// (`[italic ]<weight> <size>px "<family>"`): family, weight and style.
+///
+/// The host loads [`Document::font_data`] for it and registers the face under exactly
+/// [`FontUse::family`], with `weight` [`FontUse::weight`] and style `italic` when
+/// [`FontUse::italic`] is set, `normal` otherwise. Two runs that a painter names alike share
+/// one `FontUse`.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FontUse {
+    /// The CSS family name.
+    pub family: String,
+    /// The CSS weight (700 for bold, else the face's own weight).
+    pub weight: u16,
+    /// Whether the text is drawn italic.
+    pub italic: bool,
+    /// The face has no bold: the bytes are a lighter face that the layout emboldens. A host
+    /// that registers them at the face's own weight instead lets the browser synthesise bold.
+    pub synthetic_bold: bool,
+    /// The face has no italic: the bytes are an upright face that the layout slants. A host
+    /// that registers them as `normal` instead lets the browser synthesise the slant.
+    pub synthetic_italic: bool,
+    /// The face the layout used, in the document's font library.
+    pub(super) face: FaceId,
+}
+
+/// The page sizes of a document, known before any page is laid out: what
+/// [`Document::page_sizes`] returns. Sizes are in points.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageSizes {
+    /// The page count, when known.
+    pub count: Option<usize>,
+    /// Whether `count` is exact (laid out or counted) rather than the count the saving
+    /// application stored.
+    pub count_exact: bool,
+    /// The size of every page not in `sizes`.
+    pub default: (f32, f32),
+    /// Exact sizes, page by page; empty means every page is `default`.
+    pub sizes: Vec<(f32, f32)>,
+}
+
+/// A visible worksheet of a workbook: what [`Document::sheets`] lists.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SheetInfo {
+    /// The tab name.
+    pub name: String,
+    /// Its printed pages (a sheet that prints nothing has one blank page).
+    pub pages: usize,
+    /// Its paper in points, orientation applied (Letter for a sheet that prints nothing).
+    pub page_size: (f32, f32),
+}
+
+impl Document {
+    /// Page `index` (0-based) as an AMBD display list for a canvas painter: the same pages,
+    /// errors, limits, deadline and cancel behaviour as [`Document::render_page`] (a Word
+    /// document is laid out up to page `index` only; a workbook's pages are the printed pages
+    /// of its first visible worksheet), without drawing pixels.
+    pub fn page_display(&mut self, index: usize) -> Result<PageDisplay, Error> {
+        self.display(0, index)
+    }
+
+    /// Printed page `index` of visible worksheet `sheet`, an index into
+    /// [`Document::sheets`], as [`Document::page_display`] returns it.
+    /// [`Error::OutOfRange`] past the last sheet or page; [`Error::Unsupported`] for a file
+    /// that is not a workbook. The workbook is read once and each sheet planned once per
+    /// document, so paging through a sheet only draws.
+    pub fn sheet_page_display(&mut self, sheet: usize, index: usize) -> Result<PageDisplay, Error> {
+        if kind(self.format) != Kind::Sheet {
+            return Err(Error::Unsupported(self.format));
+        }
+        self.display(sheet, index)
+    }
+
+    /// A workbook's visible worksheets in tab order, with their printed page counts (hidden
+    /// sheets and chart sheets are left out). Reads the whole workbook and plans every
+    /// visible sheet (kept for [`Document::sheet_page_display`]); honours the limits, the
+    /// deadline and the [`super::Cancel`] token. [`Error::Unsupported`] for a file that is
+    /// not a workbook.
+    pub fn sheets(&mut self) -> Result<Vec<SheetInfo>, Error> {
+        if kind(self.format) != Kind::Sheet {
+            return Err(Error::Unsupported(self.format));
+        }
+        let limits = self.limits.clone();
+        let Document { package, laid, .. } = self;
+        let out = guarded(&limits, || {
+            let book = render::book(laid, package, &limits, false)?;
+            let mut out = Vec::new();
+            for (index, name) in render::visible_sheets(book) {
+                if guard::expired() {
+                    return Err(Error::Timeout);
+                }
+                let plan = render::sheet_plan_of(book, index)?;
+                out.push(SheetInfo {
+                    name,
+                    pages: plan.pages.max(1),
+                    page_size: if plan.pages == 0 { LETTER } else { plan.paper },
+                });
+            }
+            Ok(out)
+        });
+        forget_partial(laid, &out);
+        out
+    }
+
+    /// The page sizes, cheaply and without layout, so a viewer can size its scroll area
+    /// before any page loads. A Word document gives its first section's page size and the
+    /// page count the saving application stored, if any (not exact), or every page's exact
+    /// size once a call laid it out in full ([`Document::page_count`]). A deck gives its
+    /// slide size and exact slide count. A workbook gives the paper of its first visible
+    /// worksheet, with its exact page count once that sheet was planned
+    /// ([`Document::sheets`], [`Document::page_display`]); else `count` is `None`.
+    pub fn page_sizes(&mut self) -> Result<PageSizes, Error> {
+        let limits = self.limits.clone();
+        let (format, package) = (self.format, self.package.clone());
+        let (fonts, laid) = (&self.fonts, &self.laid);
+        guarded(&limits, || {
+            let sizes = |count, count_exact, default| PageSizes {
+                count,
+                count_exact,
+                default,
+                sizes: Vec::new(),
+            };
+            if fonts.is_empty() {
+                return Ok(sizes(Some(1), true, render::blank_size(format)));
+            }
+            let k = kind(format);
+            let planned = match laid {
+                Laid::Book(book, _) => first_planned(book),
+                _ => None,
+            };
+            match (k, laid, planned) {
+                (Kind::Word, Laid::Word(doc, true, _), _) => {
+                    let all: Vec<_> = doc
+                        .pages
+                        .iter()
+                        .map(|p| (p.list.width, p.list.height))
+                        .collect();
+                    let default = all.first().copied().unwrap_or(LETTER);
+                    Ok(PageSizes {
+                        sizes: all,
+                        ..sizes(Some(doc.pages.len()), true, default)
+                    })
+                }
+                (Kind::Slides, _, _) => {
+                    let (count, size) = render::presentation(&package, &limits)?;
+                    Ok(sizes(Some(count), true, size))
+                }
+                (Kind::Sheet, _, Some(p)) => {
+                    let paper = if p.pages == 0 { LETTER } else { p.paper };
+                    Ok(sizes(Some(p.pages.max(1)), true, paper))
+                }
+                _ => {
+                    let info = info::read(&package, k, &limits)?;
+                    let default = info.page_size_pt.unwrap_or(LETTER);
+                    let count = (k == Kind::Word && info.pages_stored)
+                        .then_some(info.pages)
+                        .flatten();
+                    Ok(sizes(count, false, default))
+                }
+            }
+        })
+    }
+
+    /// The bytes of the font file the layout used for `font` (from this document's
+    /// [`PageDisplay::fonts`]), for the host's `FontFace`: register them as [`FontUse`] says.
+    /// Bundled faces are single-face files. A face loaded from a collection (`.ttc`, whose
+    /// bytes start with `ttcf`) returns the whole collection; a host that cannot load one
+    /// leaves the family to its own fallback. `None` when the face's bytes cannot be read.
+    pub fn font_data(&self, font: &FontUse) -> Option<Vec<u8>> {
+        let lib = &self.fonts;
+        // A grid's font ([`Document::sheet_fonts`]) is named as the cell style names it and
+        // drawn with the face the library resolves for that name.
+        let resolved = || {
+            lib.resolve(&font.family, font.weight >= 600, font.italic)
+                .is_some_and(|r| r.face == font.face)
+        };
+        let face = match lib.face_info(font.face) {
+            Some(info) if info.family == font.family || resolved() => font.face,
+            _ => face_named(lib, font)?,
+        };
+        lib.face_data(face).map(|(data, _)| data.to_vec())
+    }
+
+    /// The plain text of page `index` (the pages of [`Document::page_display`], with its
+    /// errors, limits, deadline and cancel behaviour): the text of the page's glyph runs in
+    /// paint order, a newline between lines, a space between runs of one line that a gap
+    /// separates (cells of a printed row). For a viewer's find, without the display list.
+    pub fn page_text(&mut self, index: usize) -> Result<String, Error> {
+        self.text(0, index)
+    }
+
+    /// [`Document::page_text`] of printed page `index` of visible worksheet `sheet`, the
+    /// page [`Document::sheet_page_display`] returns. [`Error::Unsupported`] for a file that
+    /// is not a workbook.
+    pub fn sheet_page_text(&mut self, sheet: usize, index: usize) -> Result<String, Error> {
+        if kind(self.format) != Kind::Sheet {
+            return Err(Error::Unsupported(self.format));
+        }
+        self.text(sheet, index)
+    }
+
+    /// Page `index` of visible sheet `sheet` (0 for other formats) as plain text.
+    fn text(&mut self, sheet: usize, index: usize) -> Result<String, Error> {
+        let limits = self.limits.clone();
+        let Document {
+            format,
+            package,
+            fonts,
+            laid,
+            simplified,
+            ..
+        } = self;
+        let format = *format;
+        let out = guarded(&limits, || {
+            let list = page_list(
+                format,
+                package,
+                fonts,
+                &limits,
+                laid,
+                simplified,
+                Some(index),
+                sheet,
+            )?;
+            Ok(text_of(&list))
+        });
+        forget_partial(laid, &out);
+        out
+    }
+
+    /// Page `index` of visible sheet `sheet` (0 for other formats) as a [`PageDisplay`].
+    fn display(&mut self, sheet: usize, index: usize) -> Result<PageDisplay, Error> {
+        let limits = self.limits.clone();
+        let Document {
+            format,
+            package,
+            fonts,
+            laid,
+            simplified,
+            ..
+        } = self;
+        let format = *format;
+        let out = guarded(&limits, || {
+            let list = page_list(
+                format,
+                package,
+                fonts,
+                &limits,
+                laid,
+                simplified,
+                Some(index),
+                sheet,
+            )?;
+            if guard::expired() {
+                return Err(Error::Timeout);
+            }
+            Ok(PageDisplay {
+                ambd: crate::display::codec::encode(&list),
+                width: list.width,
+                height: list.height,
+                simplified: *simplified,
+                fonts: fonts_used(&list, fonts),
+            })
+        });
+        forget_partial(laid, &out);
+        out
+    }
+}
+
+/// The text of `list`'s glyph runs in paint order (see [`Document::page_text`]). A run
+/// starts a new line when its baseline moves by half a line or it starts left of where the
+/// previous run ended; positions are compared on the page, transforms applied.
+pub(super) fn text_of(list: &DisplayList) -> String {
+    let mut out = String::new();
+    let mut stack: Vec<Affine> = Vec::new();
+    let mut ctm = Affine::IDENTITY;
+    // Baseline y, end x and size of the previous run, on the page.
+    let mut prev: Option<(f32, f32, f32)> = None;
+    for item in &list.items {
+        let run = match item {
+            Item::PushTransform(t) => {
+                stack.push(ctm);
+                ctm = ctm.then_after(*t);
+                continue;
+            }
+            Item::PushClip(_) | Item::PushOpacity(_) => {
+                stack.push(ctm);
+                continue;
+            }
+            Item::Pop => {
+                ctm = stack.pop().unwrap_or(Affine::IDENTITY);
+                continue;
+            }
+            Item::Glyphs(run) if !run.text.is_empty() => run,
+            _ => continue,
+        };
+        let scale = (ctm.a * ctm.d - ctm.b * ctm.c).abs().sqrt();
+        let size = (run.size * scale).max(0.01);
+        let (x, y) = ctm.apply(run.x, run.y);
+        let advance = run.glyphs.last().map_or(0.0, |g| g.x) + run.size * 0.5;
+        let end = ctm.apply(run.x + advance, run.y).0;
+        if let Some((py, pend, psize)) = prev {
+            let line = size.max(psize);
+            if (y - py).abs() > line * 0.5 || x < pend - line {
+                out.push('\n');
+            } else if x - pend > line * 0.3
+                && !out.ends_with(char::is_whitespace)
+                && !run.text.starts_with(char::is_whitespace)
+            {
+                out.push(' ');
+            }
+        }
+        out.push_str(&run.text);
+        prev = Some((y, end.max(x), size));
+    }
+    out
+}
+
+/// The plan of a workbook's first visible worksheet, if already made.
+fn first_planned(book: &render::Book) -> Option<render::Planned> {
+    match render::visible_sheets(book).first() {
+        Some((index, _)) => book.cached(*index),
+        None => Some(render::Planned {
+            pages: 0,
+            paper: LETTER,
+        }),
+    }
+}
+
+/// The distinct fonts of `list`'s glyph runs, keyed as a painter names them. When faces share
+/// a name, a real face beats a synthesised style and a single-face file beats a collection.
+pub(super) fn fonts_used(list: &DisplayList, lib: &FontLibrary) -> Vec<FontUse> {
+    let mut out: Vec<(FontUse, u8)> = Vec::new();
+    for item in &list.items {
+        let Item::Glyphs(run) = item else { continue };
+        let Some(f) = list.fonts.get(run.font.0 as usize) else {
+            continue;
+        };
+        let rank = u8::from(f.synthetic_bold || f.synthetic_italic) * 2
+            + u8::from(in_collection(lib, f.face));
+        let font = FontUse {
+            family: f.family.clone(),
+            weight: f.weight,
+            italic: f.italic,
+            synthetic_bold: f.synthetic_bold,
+            synthetic_italic: f.synthetic_italic,
+            face: f.face,
+        };
+        let same = |u: &FontUse| (&u.family, u.weight, u.italic) == (&f.family, f.weight, f.italic);
+        match out.iter_mut().find(|(u, _)| same(u)) {
+            Some(slot) if rank < slot.1 => *slot = (font, rank),
+            Some(_) => {}
+            None => out.push((font, rank)),
+        }
+    }
+    out.into_iter().map(|(u, _)| u).collect()
+}
+
+/// Whether `face` comes from a font collection.
+fn in_collection(lib: &FontLibrary, face: FaceId) -> bool {
+    lib.face_data(face)
+        .is_some_and(|(data, index)| index > 0 || data.starts_with(b"ttcf"))
+}
+
+/// The library's best face for `font` by name: of its family (case-insensitive), bundled or
+/// supplied before system faces, then the matching style, then the closest weight.
+fn face_named(lib: &FontLibrary, font: &FontUse) -> Option<FaceId> {
+    (0..lib.len() as u32)
+        .map(FaceId)
+        .filter_map(|id| lib.face_info(id).map(|i| (id, i)))
+        .filter(|(_, i)| i.family.eq_ignore_ascii_case(&font.family))
+        .min_by_key(|(id, i)| {
+            (
+                i.system,
+                i.italic != font.italic,
+                (i32::from(i.weight) - i32::from(font.weight)).abs(),
+                id.0,
+            )
+        })
+        .map(|(id, _)| id)
+}

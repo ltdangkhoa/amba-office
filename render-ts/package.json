@@ -1,0 +1,41 @@
+{
+  "name": "amba-office-render",
+  "version": "0.1.0",
+  "description": "Framework-free canvas viewers for the amba-office crate: AMBD page display lists and a read-only spreadsheet grid.",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ltdangkhoa/amba-office.git",
+    "directory": "render-ts"
+  },
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./src/*": "./src/*"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.ts",
+    "!src/**/*.testkit.ts",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "jsdom": "30.0.1",
+    "typescript": "~5.6.2",
+    "vitest": "^4.1.10"
+  }
+}

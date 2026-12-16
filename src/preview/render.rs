@@ -1,8 +1,9 @@
 //! Laying out what a preview draws: the first pages of a Word document, the first slides of a
 //! deck, the first printed pages of a workbook's first sheet.
 
-use std::ops::Range;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::ops::{Deref, Range};
+use std::sync::{Arc, Mutex};
 
 use super::{Error, Format, Limit, Limits};
 use crate::display::{DisplayList, DisplayListBuilder};
@@ -13,7 +14,7 @@ use crate::xlsx::print::{sheet_plan, workbook_page, PrintOptions, SheetSelection
 use crate::xlsx::view::{SheetKind, SheetState, ViewWorkbook};
 
 /// US Letter, in points: the blank page of a document or sheet drawn without fonts.
-const LETTER: (f32, f32) = (612.0, 792.0);
+pub(super) const LETTER: (f32, f32) = (612.0, 792.0);
 /// A 16:9 slide, in points.
 const WIDE_SLIDE: (f32, f32) = (960.0, 540.0);
 
@@ -30,7 +31,37 @@ pub(super) enum Laid {
     Deck(Box<SlideDeck>, bool),
     /// A workbook opened for printing, and whether its sheets are capped at
     /// [`Limits::max_thumb_cells`] (thumbnail only).
-    Book(Box<ViewWorkbook>, bool),
+    Book(Box<Book>, bool),
+}
+
+/// How one worksheet prints: its page count and paper in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Planned {
+    pub pages: usize,
+    pub paper: (f32, f32),
+}
+
+/// A workbook opened for printing, with the print plans found so far (by tab index), so
+/// paging through a sheet plans it once. A capped workbook (thumbnail) caches no plan.
+pub(super) struct Book {
+    wb: ViewWorkbook,
+    capped: bool,
+    plans: Mutex<HashMap<usize, Planned>>,
+}
+
+impl Deref for Book {
+    type Target = ViewWorkbook;
+    fn deref(&self) -> &ViewWorkbook {
+        &self.wb
+    }
+}
+
+impl Book {
+    /// The cached plan of tab `index`, if planned already.
+    pub(super) fn cached(&self, index: usize) -> Option<Planned> {
+        let plans = self.plans.lock().unwrap_or_else(|p| p.into_inner());
+        plans.get(&index).copied()
+    }
 }
 
 /// A white page of `size` with nothing on it.
@@ -141,7 +172,7 @@ pub(super) fn book<'a>(
     package: &Arc<[u8]>,
     limits: &Limits,
     thumb: bool,
-) -> Result<&'a ViewWorkbook, Error> {
+) -> Result<&'a Book, Error> {
     let reuse = match laid {
         Laid::Book(_, capped) => thumb || !*capped,
         _ => false,
@@ -152,7 +183,12 @@ pub(super) fn book<'a>(
         if thumb {
             wb = wb.with_cell_cap(limits.max_thumb_cells.max(1));
         }
-        *laid = Laid::Book(Box::new(wb), thumb);
+        let book = Book {
+            wb,
+            capped: thumb,
+            plans: Mutex::new(HashMap::new()),
+        };
+        *laid = Laid::Book(Box::new(book), thumb);
     }
     match laid {
         Laid::Book(wb, _) => Ok(wb),
@@ -169,39 +205,60 @@ fn print_options() -> PrintOptions {
     }
 }
 
-/// The first visible worksheet's tab name, if any.
-fn first_sheet(wb: &ViewWorkbook) -> Option<String> {
+/// The visible worksheets in tab order: tab index and name (hidden sheets and chart sheets
+/// are left out).
+pub(super) fn visible_sheets(wb: &ViewWorkbook) -> Vec<(usize, String)> {
     wb.sheets()
         .iter()
-        .find(|s| s.state == SheetState::Visible && s.kind == SheetKind::Worksheet)
-        .map(|s| s.name.clone())
+        .enumerate()
+        .filter(|(_, s)| s.state == SheetState::Visible && s.kind == SheetKind::Worksheet)
+        .map(|(i, s)| (i, s.name.clone()))
+        .collect()
 }
 
-/// The printed pages `range` of the first visible worksheet (clamped to the pages it has),
-/// and how many pages it prints. Blank Letter pages when it prints nothing.
+/// How tab `index` prints, planned once per fully read workbook.
+pub(super) fn sheet_plan_of(book: &Book, index: usize) -> Result<Planned, Error> {
+    if let Some(p) = book.cached(index) {
+        return Ok(p);
+    }
+    let plan = sheet_plan(book, index, &print_options()).map_err(package_error)?;
+    let planned = Planned {
+        pages: plan.pages.len(),
+        paper: (plan.paper_width, plan.paper_height),
+    };
+    if !book.capped {
+        let mut plans = book.plans.lock().unwrap_or_else(|p| p.into_inner());
+        plans.insert(index, planned);
+    }
+    Ok(planned)
+}
+
+/// The printed pages `range` of visible worksheet `sheet` (0 is the first; clamped to the
+/// pages it has), and how many pages it prints. Blank Letter pages when it prints nothing or
+/// the workbook has no visible worksheet; [`Error::OutOfRange`] for a `sheet` past the last
+/// one (but the first).
 pub(super) fn sheet_pages(
-    wb: &ViewWorkbook,
+    book: &Book,
+    sheet: usize,
     fonts: &FontLibrary,
     limits: &Limits,
     range: Range<usize>,
 ) -> Result<(Vec<DisplayList>, usize), Error> {
-    let Some(name) = first_sheet(wb) else {
-        return Ok((vec![blank(LETTER)], 0));
+    let Some((index, name)) = visible_sheets(book).into_iter().nth(sheet) else {
+        return if sheet == 0 {
+            Ok((vec![blank(LETTER)], 0))
+        } else {
+            Err(Error::OutOfRange)
+        };
     };
-    let opts = print_options();
-    let index = wb
-        .sheet_index(&name)
-        .ok_or_else(|| Error::Corrupt("sheet vanished".into()))?;
-    let total = sheet_plan(wb, index, &opts)
-        .map_err(package_error)?
-        .pages
-        .len();
+    let total = sheet_plan_of(book, index)?.pages;
     if super::guard::expired() {
         return Err(Error::Timeout);
     }
     if total == 0 {
         return Ok((vec![blank(LETTER)], 0));
     }
+    let opts = print_options();
     let end = range
         .end
         .min(total)
@@ -212,7 +269,7 @@ pub(super) fn sheet_pages(
         if super::guard::expired() {
             return Err(Error::Timeout);
         }
-        out.push(workbook_page(wb, &selection, &opts, fonts, page).map_err(package_error)?);
+        out.push(workbook_page(book, &selection, &opts, fonts, page).map_err(package_error)?);
     }
     Ok((out, total))
 }

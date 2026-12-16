@@ -8,7 +8,10 @@
 //! ([`ThumbSource::Rendered`]). [`Document::render_page`] draws any page, slide or printed
 //! sheet page; [`Document::info`] reads the file's properties, page size and stored page
 //! count without layout. [`Document::to_pdf`] (feature `pdf`) writes pages as a PDF with a
-//! text layer.
+//! text layer. A viewer that draws pages itself takes [`Document::page_display`] (an AMBD
+//! display list and the fonts it uses), [`Document::page_sizes`], [`Document::sheets`] and
+//! [`Document::font_data`]; a workbook grid takes [`Document::sheet_layout`],
+//! [`Document::sheet_tile`] (AMBT tiles), [`Document::sheet_fonts`] and [`Document::sheet_find`].
 //!
 //! Rules of every call here, for hosts with strict invariants:
 //! - Bytes in, pixels out: no path, no file read or write, no network, no process, no thread,
@@ -34,6 +37,8 @@
 //! assert_eq!(thumb.source, ThumbSource::Rendered);
 //! ```
 
+mod display;
+mod grid;
 pub(crate) mod guard;
 mod info;
 mod load;
@@ -51,6 +56,11 @@ mod tests;
 mod tests_broken;
 #[cfg(test)]
 mod tests_cancel;
+// Every test here needs the fallback faces; the helpers would be dead code without them.
+#[cfg(all(test, feature = "fallback-fonts"))]
+mod tests_display;
+#[cfg(test)]
+mod tests_grid;
 #[cfg(test)]
 mod tests_page;
 
@@ -62,6 +72,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use crate::text::FontLibrary;
+pub use crate::xlsx::view::{AxisRun, CellRange, Frozen, SheetLayout};
+pub use display::{FontUse, PageDisplay, PageSizes, SheetInfo};
+pub use grid::{FindOptions, SheetMatches};
 pub use info::Info;
 pub use sniff::sniff;
 
@@ -212,6 +225,9 @@ pub struct Limits {
     /// that print the page total, can then differ from [`Document::to_pdf`]'s, which reads
     /// every cell. Default 10,000 (page 1 at 100 % shows a few hundred).
     pub max_thumb_cells: usize,
+    /// Most cells [`Document::sheet_find`] returns; past it the result is truncated.
+    /// Default 10,000.
+    pub max_find_results: usize,
 }
 
 impl Default for Limits {
@@ -228,6 +244,7 @@ impl Default for Limits {
             deadline: None,
             cancel: None,
             max_thumb_cells: 10_000,
+            max_find_results: 10_000,
         }
     }
 }
@@ -349,6 +366,8 @@ pub struct Document {
     fonts: Arc<FontLibrary>,
     simplified: bool,
     laid: Laid,
+    /// Locale of the grid's number formats ([`Document::set_locale`]).
+    locale: crate::numfmt::Locale,
 }
 
 impl fmt::Debug for Document {
@@ -418,6 +437,7 @@ impl Document {
             fonts,
             simplified,
             laid: Laid::None,
+            locale: crate::numfmt::Locale::default(),
         })
     }
 
@@ -530,7 +550,7 @@ impl Document {
             if guard::expired() {
                 return Err(Error::Timeout);
             }
-            let list = page_list(format, package, fonts, &limits, laid, simplified, page)?;
+            let list = page_list(format, package, fonts, &limits, laid, simplified, page, 0)?;
             if guard::expired() {
                 return Err(Error::Timeout);
             }
@@ -632,6 +652,8 @@ fn limit_side(limits: &Limits, list: &crate::display::DisplayList) -> u32 {
 
 /// The display list of page `page` (0-based), or of the thumbnail's first page for `None`
 /// (a workbook read up to [`Limits::max_thumb_cells`] cells); blank page 0 without fonts.
+/// A workbook's pages are those of visible worksheet `sheet` (0 for other formats).
+#[allow(clippy::too_many_arguments)]
 fn page_list(
     format: Format,
     package: &Arc<[u8]>,
@@ -640,6 +662,7 @@ fn page_list(
     laid: &mut Laid,
     simplified: &mut bool,
     page: Option<usize>,
+    sheet: usize,
 ) -> Result<crate::display::DisplayList, Error> {
     let index = page.unwrap_or(0);
     if fonts.is_empty() {
@@ -684,7 +707,7 @@ fn page_list(
         Kind::Sheet => {
             let wb = render::book(laid, package, limits, page.is_none())?;
             let (mut pages, total) =
-                render::sheet_pages(wb, fonts, limits, index..index.saturating_add(1))?;
+                render::sheet_pages(wb, sheet, fonts, limits, index..index.saturating_add(1))?;
             // A sheet that prints nothing has one blank page, as in `to_pdf`.
             if index > 0 && index >= total {
                 return Err(Error::OutOfRange);
@@ -742,7 +765,7 @@ fn pdf_pages(
         }
         Kind::Sheet => {
             let wb = render::book(laid, package, limits, false)?;
-            let (pages, total) = render::sheet_pages(wb, fonts, limits, range.clone())?;
+            let (pages, total) = render::sheet_pages(wb, 0, fonts, limits, range.clone())?;
             if total == 0 && range.start == 0 {
                 return Ok(pages);
             }

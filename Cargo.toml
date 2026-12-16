@@ -13,7 +13,7 @@ readme = "README.md"
 keywords = ["xlsx", "docx", "pptx", "excel", "office"]
 categories = ["parser-implementations", "encoding", "text-processing", "rendering"]
 # Repository-only files: CI, the cargo-fuzz project and the test that runs its harnesses.
-exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml"]
+exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml", "render-ts/"]
 
 [lib]
 name = "amba_office"

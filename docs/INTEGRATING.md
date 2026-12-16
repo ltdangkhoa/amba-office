@@ -220,6 +220,153 @@ async fn office_thumbnail(bytes: Vec<u8>, name: String) -> Result<Vec<u8>, Strin
 }
 ```
 
+### Viewer: drawing pages yourself
+
+A file browser that paints pages on a canvas (a webview, for instance) asks for display
+lists instead of pixels and draws them with an AMBD painter. The calls:
+
+```rust,ignore
+use amba_office::preview::{Document, Limits};
+
+let mut doc = Document::open(&bytes, Some("report.docx"), &Limits::page())?;
+// Size the scroll area first: no layout.
+let sizes = doc.page_sizes()?;
+// sizes.count (None when unknown), sizes.count_exact, sizes.default (points),
+// sizes.sizes (page by page, empty means every page is sizes.default).
+
+// Then each page as it scrolls into view.
+let page = doc.page_display(3)?;
+// page.ambd: the encoded list; page.width / page.height in points;
+// page.simplified; page.fonts: the fonts its text is drawn with.
+for font in &page.fonts {
+    if let Some(bytes) = doc.font_data(font) {
+        // send bytes, font.family, font.weight and font.italic to the webview
+    }
+}
+```
+
+- `page_display(i)` returns the same pages as `render_page(i)`, with the same errors,
+  limits, deadline and cancel behaviour: a Word document is laid out up to page `i` only, a
+  deck gives its slides, a workbook the printed pages of its first visible worksheet.
+- Workbooks: `sheets()` lists the visible worksheets (hidden ones left out) with their
+  printed page count and paper size; it reads the whole workbook and plans every visible
+  sheet. `sheet_page_display(sheet, i)` draws page `i` of `sheets()[sheet]`. The workbook is
+  read once and each sheet planned once per `Document`, so keep the `Document` while the
+  user pages through it.
+- `page_sizes()` reads no layout: a Word document's first section size and the page count
+  the saving application stored (not exact), or exact sizes once a call laid it out in full;
+  a deck's slide size and exact count; a workbook's first sheet paper, with `count: None`
+  until that sheet is planned (`sheets()` gives exact counts).
+
+**Fonts.** The painter names each glyph run's font as a CSS font string,
+`[italic ]<weight> <size>px "<family>"`. Before painting a page, register every
+`FontUse` in `page.fonts` that is not registered yet:
+
+```js
+const face = new FontFace(font.family, bytes, {
+  weight: String(font.weight),
+  style: font.italic ? "italic" : "normal",
+});
+await face.load();
+document.fonts.add(face);
+```
+
+The family must be exactly `FontUse.family`, with the matching weight and style, or the
+canvas falls back to another font and the text no longer lines up with the layout.
+`font_data` returns the whole file of the face the layout used; bundled faces are
+single-face files. A face from a collection (bytes starting with `ttcf`) comes back as the
+whole collection, which a browser may not load; the canvas then uses its own fallback.
+`FontUse.synthetic_bold` or `synthetic_italic` means the bytes are a regular or upright face
+the layout emboldened or slanted; registering it as weight 400 or style `normal` instead lets
+the browser synthesise the style. The `amba-office-render` package's `registerFonts` does this
+when it is given the `FontUse` fields (`synthetic_bold`, `synthetic_italic`).
+
+**Version check.** `page.ambd` starts with the magic `AMBD` and a little-endian `u16`
+format version: the lowest that holds the page, never above
+`amba_office::display::codec::VERSION`. A painter refuses a version above the newest it
+reads; ship the painter and the crate together, or check the version before painting and
+fall back to `render_page` pixels.
+
+**Select, copy and find.** A painted page has no DOM text, so `amba-office-render`'s
+`PageViewer` builds a text model from each page's glyph runs (graphemes in paint order, boxed
+at the painter's pen positions) and does selection and find itself: drag, double click (word)
+and triple click (line) select across pages; Cmd/Ctrl+C on the focused viewer copies plain
+text (`getSelectionText()`, `selectAll()`, `clearSelection()`); `find(query, { caseSensitive,
+wholeWord })` searches page by page (`findprogress` events), highlights matches on an overlay
+and steps with `findNext()` / `findPrev()`. Pages not in view are searched through the host's
+optional `fetchText(index, signal)` (plain page text the host already has) or, without
+it, by fetching and decoding their display lists, two at a time.
+
+**Workbooks as a grid.** Instead of printed pages, `amba-office-render`'s `GridViewer` shows a
+worksheet as a read-only spreadsheet grid. The host gives it three things from the crate:
+`sheet_layout_json(sheet)` (the sheet's `xlsx::view::SheetLayout` as camelCase JSON: axis
+runs, frozen pane, merges, default sizes; pass it to the webview as is and `JSON.parse` it
+there), `sheet_tile(sheet, rows, cols)` for its `fetchTile(rows, cols, signal)` (AMBT v1 bytes;
+the viewer asks for half-open `[start, end)` blocks of 64 rows × 32 columns, at most 3 at a
+time, aborting those that scroll away), and the faces of `sheet_fonts(sheet)` with
+`font_data`, registered through `registerFonts` as for pages. `sheets()` gives the names for
+a tab strip (`SheetTabs`, or the host's own); switching sheets is `grid.reset(layout)`. Click,
+drag and shift-click select, Cmd/Ctrl+C copies the shown text as TSV, and
+`find(query, { caseSensitive, wholeCell })` uses the host's optional `findCells(query, opts,
+signal)` (backed by `sheet_find`) to search the whole sheet; without it, it searches only the
+tiles already loaded and says so (`loadedOnly: true`). `sheet_find` returns
+`SheetMatches { cells, truncated }`: the callback resolves to `cells` as `[row, col]` pairs.
+
+**Find in pages.** `page_text(i)` (and `sheet_page_text(sheet, i)` for a workbook) returns
+the plain text of the page `page_display(i)` draws: its glyph runs' text in paint order, a
+newline between lines and a space between runs of one line that a gap separates. It costs
+less than `page_display` (no encoding, no font list) and serves a viewer's find without
+shipping display lists; same errors, limits, deadline and cancel behaviour.
+
+### Viewer: a workbook grid
+
+A viewer that shows a workbook as a scrolling grid of cells (not printed pages) takes the
+sheet's geometry once, then AMBT tiles (`amba_office::xlsx::tile_codec`) for the rows and
+columns on screen:
+
+```rust,ignore
+use amba_office::numfmt::Locale;
+use amba_office::preview::{Document, FindOptions, Limits};
+
+let mut doc = Document::open(&bytes, Some("book.xlsx"), &Limits::page())?;
+let sheets = doc.sheets()?;                 // visible sheets; `sheet` below indexes this
+doc.set_locale(Locale::ViVn);               // number formats of tiles and find (default en-US)
+let layout_json = doc.sheet_layout_json(0)?; // hand to the webview as is
+let fonts = doc.sheet_fonts(0)?;            // register before painting tiles
+let tile: Vec<u8> = doc.sheet_tile(0, 0..100, 0..20)?; // AMBT bytes
+let found = doc.sheet_find(0, "total", FindOptions::default())?;
+// found.cells: (row, col) row-major; found.truncated past Limits::max_find_results
+```
+
+- `sheet` is an index into `sheets()`: hidden sheets and chart sheets are skipped. Past the
+  last one is `Error::OutOfRange`; a file that is not a workbook is `Error::Unsupported`.
+  The tile header and the layout JSON carry that same index.
+- `sheet_layout(sheet)` is `amba_office::xlsx::view::sheet_layout` of the sheet
+  (`preview::SheetLayout`, `AxisRun`, `Frozen`, `CellRange` are re-exported).
+  `sheet_layout_json(sheet)` serialises it camelCase with `sheetNames` (the visible sheets),
+  `sheetIndex` and `date1904` beside its fields.
+- `sheet_tile(sheet, rows, cols)` is `tile_codec::encode_tile` of the window (end
+  exclusive, cut at 65,535 rows or columns). The workbook is read in full once per
+  `Document` (never the capped thumbnail read), and its parsed sheets and resolved styles
+  (one table per locale) are kept, so later tiles only encode.
+- `sheet_find(sheet, query, opts)` matches the text a tile shows (number formats in the
+  document's locale, `General` numbers shortened to the column, values a conditional format
+  hides left empty), case-insensitive unless `opts.case_sensitive`, containing the query
+  unless `opts.whole_cell`. At most `Limits::max_find_results` (default 10,000) cells.
+- Every call honours the limits, the deadline and the cancel token; a call they stop returns
+  the error and drops the kept workbook, never a partial tile or match list.
+
+**Grid fonts.** A grid writes each cell style's CSS font as
+`[italic ][bold ]<px>px "<font name>", <stand-ins>, <fallback>`. `sheet_fonts(sheet)` lists
+the distinct fonts the sheet's cell styles name in that form: `family` is the style's font
+name as the tile carries it (`"`, `\`, `;`, `{`, `}`, `<`, `>` removed, trimmed), `weight`
+700 for bold and 400 otherwise, `italic` as the style says. Each comes with the face the
+document's `FontLibrary` resolves for that name and style (Carlito for Calibri with the
+bundled fonts), the face page layout uses for it. Register `font_data(font)` under
+`font.family` with that weight and style, exactly as for pages; the grid's first family then
+finds the layout's face. When the sheet has conditional formats or table styles (which can
+turn bold or italic on per cell) every bold and italic variant of each name is listed.
+
 ### Fonts
 
 Text needs faces. Pick one:

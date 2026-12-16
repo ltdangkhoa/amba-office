@@ -2,7 +2,7 @@
 //! optionally a PDF, with timings.
 //!
 //! ```text
-//! cargo run --release --example preview -- <file> [max_px] [--info] [--page N] [--pdf out.pdf] [--png out.png] [--system-fonts]
+//! cargo run --release --example preview -- <file> [max_px] [--info] [--page N] [--display N] [--text N] [--sheets] [--grid S] [--pdf out.pdf] [--png out.png] [--system-fonts]
 //! cargo run --release --example preview -- --bench [--system-fonts] [--save <dir>]
 //! ```
 //!
@@ -13,10 +13,17 @@
 //! system allocator.
 //! `--info` prints the file's properties ([`Document::info`]); `--page N` draws page `N`
 //! (0-based) with [`Document::render_page`], and `--png` then writes that page.
+//! `--display N` takes page `N` as a display list ([`Document::page_display`]), writes it to
+//! `<file>.ambd` and prints its size and fonts; `--sheets` lists a workbook's visible sheets
+//! with their printed page counts ([`Document::sheets`]). `--text N` prints page `N` as plain
+//! text ([`Document::page_text`]). `--grid S` prints the layout of visible sheet `S`
+//! ([`Document::sheet_layout`]) and its fonts, and writes its first tile
+//! ([`Document::sheet_tile`]) to `<file>.s<S>.ambt`.
 //! `--system-fonts` adds the machine's fonts to the bundled ones (its load time is printed).
 //! `--save <dir>` also writes the bench files there (about 220 MB), to open them elsewhere.
 
 mod alloc;
+mod grid;
 mod synth;
 
 /// Counts heap bytes for the bench's peak-memory column (this example only).
@@ -61,8 +68,11 @@ fn main() -> Res<()> {
             && Some(*a) != value("--pdf").as_ref()
             && Some(*a) != value("--png").as_ref()
             && Some(*a) != value("--page").as_ref()
+            && Some(*a) != value("--display").as_ref()
+            && Some(*a) != value("--text").as_ref()
+            && Some(*a) != value("--grid").as_ref()
     }) else {
-        eprintln!("usage: preview <file> [max_px] [--info] [--page N] [--pdf out.pdf] [--png out.png] [--system-fonts] | --bench");
+        eprintln!("usage: preview <file> [max_px] [--info] [--page N] [--display N] [--text N] [--sheets] [--grid S] [--pdf out.pdf] [--png out.png] [--system-fonts] | --bench");
         std::process::exit(2);
     };
     let page: Option<usize> = match value("--page") {
@@ -71,7 +81,13 @@ fn main() -> Res<()> {
     };
     let max_px: u32 = args
         .iter()
-        .filter(|a| *a != path && Some(*a) != value("--page").as_ref())
+        .filter(|a| {
+            *a != path
+                && Some(*a) != value("--page").as_ref()
+                && Some(*a) != value("--display").as_ref()
+                && Some(*a) != value("--text").as_ref()
+                && Some(*a) != value("--grid").as_ref()
+        })
         .find_map(|a| a.parse().ok())
         .unwrap_or(256);
     let bytes = std::fs::read(path)?;
@@ -114,6 +130,47 @@ fn main() -> Res<()> {
                 "counted"
             };
             println!("  {:<17} {n} ({how})", "pages");
+        }
+    }
+    if flag("--sheets") {
+        let t = Instant::now();
+        let sheets = doc.sheets()?;
+        println!("sheets:     {} in {}", sheets.len(), ms(t.elapsed()));
+        for (i, s) in sheets.iter().enumerate() {
+            let (w, h) = s.page_size;
+            println!("  {i}: {} ({} pages, {w:.1} x {h:.1} pt)", s.name, s.pages);
+        }
+    }
+    if let Some(s) = value("--grid") {
+        grid::show(&mut doc, s.parse()?, path)?;
+    }
+    if let Some(n) = value("--text") {
+        let n: usize = n.parse()?;
+        let t = Instant::now();
+        let text = doc.page_text(n)?;
+        println!("text {n}:     {} chars in {}", text.len(), ms(t.elapsed()));
+        println!("{text}");
+    }
+    if let Some(n) = value("--display") {
+        let n: usize = n.parse()?;
+        let t = Instant::now();
+        let shown = doc.page_display(n)?;
+        let out = format!("{path}.ambd");
+        std::fs::write(&out, &shown.ambd)?;
+        println!(
+            "display {n}:  {:.1} x {:.1} pt, {} bytes in {} -> {out}",
+            shown.width,
+            shown.height,
+            shown.ambd.len(),
+            ms(t.elapsed())
+        );
+        for f in &shown.fonts {
+            let bytes = doc.font_data(f).map_or(0, |d| d.len());
+            let style = if f.italic { "italic" } else { "normal" };
+            println!(
+                "  font \"{}\" {} {style} ({bytes} bytes)",
+                f.family, f.weight
+            );
         }
     }
     let t = Instant::now();
@@ -261,9 +318,9 @@ fn bench(fonts: &Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
         println!("bench files written to {dir}\n");
     }
     println!(
-        "| file | bytes | pages | open | info | thumbnail 256 | source | page_count | render_page(mid) 1024 | to_pdf(0..10) |"
+        "| file | bytes | pages | open | info | thumbnail 256 | source | page_count | render_page(mid) 1024 | page_display(mid) | page_text(mid) | warm page_text / page_display | sheet_page_display first / next | sheet_tile first / next | sheet_find | to_pdf(0..10) |"
     );
-    println!("|---|---:|---:|---:|---:|---:|---|---:|---:|---:|");
+    println!("|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
     for c in &set {
         let hint = format!("{}.{}", c.name, c.ext);
         let open_doc =
@@ -304,13 +361,24 @@ fn bench(fonts: &Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
             open_doc()?.render_page(mid, 1024)?;
             Ok(())
         });
+        let display = measure(c.runs, || {
+            open_doc()?.page_display(mid)?;
+            Ok(())
+        });
+        let text = measure(c.runs, || {
+            open_doc()?.page_text(mid)?;
+            Ok(())
+        });
+        let warm = grid::bench_text_warm(c.runs, &open_doc, mid);
+        let sheet = sheet_paging(c.runs, &open_doc, mid);
+        let (tiles, find) = grid::bench_tiles(c.runs, &open_doc);
         let pdf = measure(c.runs, || {
             let mut d = open_doc()?;
             d.to_pdf(Some(0..10))?;
             Ok(())
         });
         println!(
-            "| {} | {} | {pages} | {} | {} | {} | {source} | {} | {} (p{mid}) | {} |",
+            "| {} | {} | {pages} | {} | {} | {} | {source} | {} | {} (p{mid}) | {} | {} | {warm} | {sheet} | {tiles} | {find} | {} |",
             c.name,
             c.bytes.len(),
             cell(&open),
@@ -318,6 +386,8 @@ fn bench(fonts: &Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
             cell(&thumb),
             cell(&count),
             cell(&page),
+            cell(&display),
+            cell(&text),
             cell(&pdf)
         );
     }
@@ -327,9 +397,52 @@ fn bench(fonts: &Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
          at once above what was live before it (the input bytes, held by the caller, are not \
          counted). thumbnail = open + thumbnail(256); info, page_count, render_page and to_pdf \
          also include open. render_page draws the middle page (pN, 0-based) at 1024 px: of a \
-         workbook, the middle printed page of its first sheet."
+         workbook, the middle printed page of its first sheet. page_display is the same page as a \
+         display list (open included). sheet_page_display (workbooks only): first = open + \
+         sheet_page_display(0, mid), next = page mid + 1 on the same Document. page_text is \
+         the same page as plain text (open included); warm = page_text(mid) and \
+         page_display(mid) again on a Document that already drew that page (median of 3). sheet_tile (workbooks only): first = open + \
+         a 100 x 20 tile of the first sheet, next = the next 100 rows on the same Document; \
+         sheet_find = then a case-insensitive find of \"item 99\" in that sheet (kept, no \
+         re-read), with the cells found (+ when truncated at 10,000)."
     );
     Ok(())
+}
+
+/// A workbook's `sheet_page_display(0, mid)` on a new Document (open included), then page
+/// `mid + 1` (or `mid` again on a one-page sheet) on the same one: "first / next" medians,
+/// or "-" for other formats.
+fn sheet_paging(
+    runs: usize,
+    open_doc: &impl Fn() -> Result<Document, amba_office::preview::Error>,
+    mid: usize,
+) -> String {
+    let (mut first, mut next) = (Vec::new(), Vec::new());
+    for _ in 0..runs.max(1) {
+        let t = Instant::now();
+        let Ok(mut d) = open_doc() else {
+            return "-".into();
+        };
+        if d.format() != amba_office::preview::Format::Xlsx {
+            return "-".into();
+        }
+        if let Err(e) = d.sheet_page_display(0, mid) {
+            return format!("error: {e}");
+        }
+        first.push(t.elapsed());
+        let t = Instant::now();
+        if d.sheet_page_display(0, mid + 1).is_err() && d.sheet_page_display(0, mid).is_err() {
+            return "error: next page".into();
+        }
+        next.push(t.elapsed());
+    }
+    first.sort();
+    next.sort();
+    format!(
+        "{} / {}",
+        ms(first[first.len() / 2]),
+        ms(next[next.len() / 2])
+    )
 }
 
 /// The printed pages of a workbook's first visible sheet: the first index render_page refuses,
