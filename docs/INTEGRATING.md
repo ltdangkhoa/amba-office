@@ -401,10 +401,10 @@ the locale changes neither. The recommended flow for a tab strip:
 1. On open: `sheet_names()` for the tabs, then the first sheet as above (layout, fonts,
    tiles, then `sheet_complete` or a `SheetLoader`, then `updateLayout`).
 2. After the first paint: `doc.prefetch_layouts()?` gives a `Send` `LayoutPrefetch` of every
-   sheet whose layout is not kept yet. Run `prefetch.run()` on a worker thread (it reads
-   each sheet in full with its layout and fonts, honouring the deadline and cancel token the
-   document had; a stopped run keeps nothing), then `doc.finish_prefetch(done)?`. Every
-   later switch is then a cache hit.
+   sheet whose layout is not kept yet. Run it sheet by sheet on a worker thread (below), or
+   in one batch: `prefetch.run()` (it reads each sheet in full with its layout, fonts and
+   drawings, honouring the deadline and cancel token the document had; a stopped run keeps
+   nothing), then `doc.finish_prefetch(done)?`. Every later switch is then a cache hit.
 3. On a switch: `sheet_fonts(s)` (register the new ones), `sheet_layout_json(s)`, and the
    webview's `grid.reset(layout)`. With the layout's `sheetIndex`, `GridViewer` keeps each
    sheet's decoded tiles (one LRU for all sheets), scroll position, zoom and selection, so
@@ -412,6 +412,89 @@ the locale changes neither. The recommended flow for a tab strip:
    old frame up until its first tile arrives. If the layout came back `complete: false`
    (the prefetch has not reached it), go on as for the first sheet.
 4. Ask for page counts only where they are shown: `sheet_page_count(s)`.
+
+**Prefetch sheet by sheet.** A batch `run()` holds every sheet until the last is read, and a
+tab clicked meanwhile reads its sheet again under the document lock, beside the prefetch. The
+step API takes the lock for one cheap call per sheet and lets the clicked sheet go first:
+
+```rust,ignore
+use amba_office::preview::{Document, LayoutPrefetch, Prioritized};
+use std::sync::{Arc, Mutex};
+
+// `docs: Arc<Mutex<Document>>`, the host's shared document. After the first paint:
+let mut prefetch: LayoutPrefetch = docs.lock().unwrap().prefetch_layouts()?;
+let queue = prefetch.queue(); // a Send + Clone handle for the UI side
+let worker_docs = Arc::clone(&docs);
+std::thread::spawn(move || {
+    // Read one sheet without the lock, then take it to keep that sheet only.
+    while let Some(step) = prefetch.run_next() {
+        let Ok(sheet) = step else { break };  // stopped (cancel, deadline) or unreadable
+        let taken = worker_docs.lock().unwrap().finish_prefetched_sheet(sheet); // microseconds
+        // Ok(false): the document read that sheet itself meanwhile; its own entries stay.
+        notify_ui(taken);
+    }
+});
+
+// On a tab click (UI side):
+match queue.prioritize(clicked) {
+    Prioritized::Next => {}          // the worker reads it next: wait for its step
+    Prioritized::InFlight => {}      // being read now: wait for that step, do not read it again
+    Prioritized::NotQueued => {}     // kept already, or not prefetched: ask the document
+}
+```
+
+- `run_next()` reads the next sheet (layout, fonts and drawings in the document's locale at
+  `prefetch_layouts` time) and returns `None` when the queue is empty. The first step opens
+  the workbook. A step stopped by the deadline or the cancel token returns the error and puts
+  its sheet back at the front; a sheet that cannot be read is dropped from the queue with its
+  error.
+- `finish_prefetched_sheet(step)` keeps the step's whole sheet (within the cell budget), its
+  layout, fonts and drawings, skipping what the document already has, and returns whether it
+  took the layout. `finish_prefetch` does the same per sheet and counts the sheets taken.
+- `prioritize(sheet)` (on the prefetch, or on a `PrefetchQueue` from `queue()` while a worker
+  owns it) moves a sheet to the front of the queue. On a click, call it first: for `Next` or
+  `InFlight` wait for that step's `finish_prefetched_sheet` before `sheet_layout_json(s)`
+  (then a cache hit) instead of calling `sheet_layout_json` at once, which would read the
+  same sheet again under the lock and compete with the step for the CPU. For `NotQueued`
+  call the document as usual. `queue.in_flight()` and `queue.pending()` show the state.
+
+**Charts, pictures and shapes.** `sheet_drawings(sheet)` returns what the sheet's drawing part
+anchors: charts (drawn from their cached values, or the workbook's cells for a series without
+a cache), pictures, text boxes, lines and groups, each drawn by the crate into an AMBD display
+list at its size on the sheet's grid. A sheet whose visible cells are almost empty (charts
+and slicers over hidden pivot columns) shows nothing without them.
+
+```rust,ignore
+let drawings = doc.sheet_drawings(0)?;       // SheetDrawings { drawings, fonts }
+for d in &drawings.drawings {
+    // d.kind (Chart, Picture, Shape), d.from / d.to (CellPoint: row, col, dx, dy in CSS px),
+    // d.width, d.height (CSS px at zoom 1), d.native, d.ambd (AMBD bytes, points)
+}
+for f in &drawings.fonts { let bytes = doc.font_data(f); /* register as for pages */ }
+let json = doc.sheet_drawings_json(0)?;      // the same, camelCase, `ambd` in base64
+```
+
+- Anchors need the exact row heights and column widths, so the first call reads the whole
+  sheet if only its head is read (as `sheet_complete`). Ask for drawings after the complete
+  layout; `GridViewer` does (its `fetchDrawings` is called once per sheet, with a complete
+  layout only).
+- The JSON is `{"sheetIndex", "drawings": [{"id", "name", "kind", "from": {"row", "col",
+  "dx", "dy"}, "to", "width", "height", "native", "ambd"}], "fonts": [{"family", "weight",
+  "italic", "syntheticBold", "syntheticItalic"}]}`: the shape `GridViewer`'s `fetchDrawings`
+  resolves to (parsed or as the string). `to` is null for a one-cell or absolute anchor.
+- Fonts: chart labels and text boxes are laid out with the document's `FontLibrary` in the
+  document's locale. `SheetDrawings::fonts` lists their faces as `FontUse`, apart from
+  `sheet_fonts` (which stays the cell styles' fonts and never reads drawings); register each
+  with `font_data`, under its family, weight and style, as for pages. The JSON's `fonts`
+  names the same faces for a webview that registers them through the host.
+- The answer is kept per sheet: a switch back takes microseconds. `set_locale` with another
+  locale drops it (chart number formats and labels follow the locale). `prefetch_layouts`
+  fills it too: on the bench's sheet of 11 charts, a picture and a text box, the drawings take
+  about 11 ms cold and 0 ms kept, and a prefetch step of that sheet (layout, fonts and
+  drawings) about 8 ms in release.
+- A metafile picture the crate does not draw and a chart type it does not draw come as
+  stand-in boxes (`native` false). At most 200 drawings per sheet.
+- Honours the limits, the deadline and the cancel token, cold and kept.
 
 In a dev build of the host, compile the crate optimised; unoptimised it is about 25 times
 slower (a layout that takes 190 ms in release took 4.8 s in debug):

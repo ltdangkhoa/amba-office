@@ -299,16 +299,18 @@ limit, the error starts with `package_too_large`. `open_with_limits` and
 
 ```mermaid
 timeline
-    0.1 : standalone repository
-        : first crates.io release
-        : CI on Linux, macOS, Windows
-    0.2 : smaller public surface
-        : typed errors, non_exhaustive enums
-        : JSON schema for edit ops
-        : dependency upgrades
-    Later : xls and doc to stable
-          : docx and pptx layout fidelity
-          : more fuzz targets
+    0.1–0.5 : standalone repository, crates.io
+            : typed errors, edit-op JSON schema
+            : CI on Linux, macOS, Windows
+    0.6 : page viewer (preview API, AMBD display lists)
+        : amba-office-render, a TypeScript canvas viewer
+    0.7 : read-only spreadsheet grid viewer
+        : fast first tile, per-sheet caches, prefetch
+        : charts, pictures and shapes on the grid
+    Next : xls and doc to stable
+         : ppt and xlsb edit and save
+         : docx and pptx layout fidelity
+         : npm release of amba-office-render
 ```
 
 Changes: [CHANGELOG.md](CHANGELOG.md) · versioning and MSRV: [docs/POLICY.md](docs/POLICY.md).

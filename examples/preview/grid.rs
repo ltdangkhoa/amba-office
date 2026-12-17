@@ -68,7 +68,7 @@ pub fn show(doc: &mut Document, sheet: usize, path: &str) -> Res<()> {
             f.family, f.weight
         );
     }
-    Ok(())
+    super::drawings::show(doc, sheet)
 }
 
 fn median(mut v: Vec<Duration>) -> String {

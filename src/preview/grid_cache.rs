@@ -5,14 +5,16 @@
 //!
 //! Only results of a whole read are kept: a layout or font list of a sheet's head
 //! ([`super::GridLayout::complete`] false) is computed again on each call until the sheet is
-//! read in full, then kept. Nothing here depends on [`super::Document::locale`] (layouts and
-//! font names do not), so a locale change keeps every entry.
+//! read in full, then kept. Only the drawings depend on [`super::Document::locale`] (their
+//! number formats and labels); a locale change drops them and keeps every other entry.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::drawings::KeptDrawings;
 use super::render::Planned;
 use super::{Error, FontUse, GridLayout};
+use crate::numfmt::Locale;
 use crate::xlsx::view::ViewSheet;
 
 /// Cells of whole sheets a document keeps for its grid, all sheets together; past it the
@@ -36,6 +38,8 @@ pub(super) struct GridCache {
     fonts: HashMap<usize, Arc<Vec<FontUse>>>,
     /// Print plans by visible sheet; a sheet that cannot be planned keeps its error.
     plans: HashMap<usize, Result<Planned, Error>>,
+    /// Drawings by visible sheet, each in the locale it was drawn in.
+    drawings: HashMap<usize, Arc<KeptDrawings>>,
 }
 
 impl GridCache {
@@ -73,6 +77,11 @@ impl GridCache {
         }
     }
 
+    /// Whether the whole read of tab `tab` is kept (does not mark it as used).
+    pub fn has_sheet(&self, tab: usize) -> bool {
+        self.sheets.iter().any(|(t, _)| *t == tab)
+    }
+
     /// Tab indexes of the whole sheets kept, least recently used first (tests).
     #[cfg(test)]
     pub fn kept_tabs(&self) -> Vec<usize> {
@@ -97,6 +106,25 @@ impl GridCache {
         let kept = Arc::new(fonts);
         self.fonts.insert(sheet, kept.clone());
         kept
+    }
+
+    /// The drawings of visible sheet `sheet` drawn in `locale`, if kept.
+    pub fn drawings(&self, sheet: usize, locale: Locale) -> Option<Arc<KeptDrawings>> {
+        self.drawings
+            .get(&sheet)
+            .filter(|d| d.locale == locale)
+            .cloned()
+    }
+
+    pub fn keep_drawings(&mut self, sheet: usize, drawings: KeptDrawings) -> Arc<KeptDrawings> {
+        let kept = Arc::new(drawings);
+        self.drawings.insert(sheet, kept.clone());
+        kept
+    }
+
+    /// Drops every sheet's drawings (a locale change).
+    pub fn forget_drawings(&mut self) {
+        self.drawings.clear();
     }
 
     pub fn plan(&self, sheet: usize) -> Option<Result<Planned, Error>> {

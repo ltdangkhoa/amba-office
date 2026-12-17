@@ -8,6 +8,37 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-17
+
+### Fixed
+
+- `preview::Document::prefetch_layouts` no longer lists (and reads again) a sheet read in
+  full by `finish_sheet` whose fonts the host has not asked for yet.
+
+### Added
+
+- `preview::Document::sheet_drawings(sheet)` → `SheetDrawings { drawings, fonts }`: the
+  charts, pictures and shapes anchored on a visible sheet, each with its cell anchor
+  (`from`/`to` as `CellPoint`), size in CSS px, `DrawingKind`, `native` flag and AMBD bytes,
+  plus the fonts they use (for `font_data`). `Document::sheet_drawings_json(sheet)` gives the
+  same as camelCase JSON with the AMBD in base64. Reads the whole sheet for exact anchors,
+  kept per sheet, dropped by `set_locale` with another locale, filled by the layout prefetch.
+- Incremental prefetch: `LayoutPrefetch::run_next()` reads one sheet off the document,
+  `Document::finish_prefetched_sheet(PrefetchedSheet)` keeps it under a short lock, and
+  `LayoutPrefetch::prioritize(sheet)` (or a `PrefetchQueue` handle from `queue()`, for
+  another thread) moves a clicked sheet to the front or reports it `InFlight`. `run()` and
+  `finish_prefetch` keep working on top of the steps; both finishes now skip a sheet the
+  document already read.
+- render-ts `GridViewer` option `fetchDrawings(signal)`: charts, pictures and shapes painted
+  above the cells, scrolling with them, clipped to their frozen pane and following the zoom;
+  fetched once per sheet when its layout is complete and kept per sheet. New exports:
+  `paintCharts`, `decodeCharts`, `loadChartImages`, `chartOrigin`, `resolveChartFont` and
+  the `SheetDrawingsJson` types; event `drawingerror`.
+- `examples/preview --grid S` lists the sheet's drawings with their timings;
+  `--bench --drawings [--save file.xlsx]` times them on a sheet of 11 charts.
+- `examples/preview --bench --switch --save <file.xlsx>` writes the synthetic multi-sheet
+  workbook of the switch bench, to time tab switches in a host.
+
 ## [0.7.1] - 2026-12-17
 
 ### Added
@@ -821,7 +852,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.5.0...v0.7.0
 [0.5.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.4.0...v0.5.0

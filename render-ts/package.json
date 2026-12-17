@@ -1,6 +1,6 @@
 {
   "name": "amba-office-render",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Framework-free canvas viewers for the amba-office crate: AMBD page display lists and a read-only spreadsheet grid.",
   "type": "module",
   "license": "MIT OR Apache-2.0",

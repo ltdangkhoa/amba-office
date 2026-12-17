@@ -127,9 +127,14 @@ pub(super) fn grid_layout(view: &ViewSheet, read: Read) -> GridLayout {
 impl Document {
     /// The locale that number formats of [`Document::sheet_tile`] and the shown text that
     /// [`Document::sheet_find`] matches are written in (separators, short dates, month
-    /// names). Default [`Locale::EnUs`], the locale of the printed pages
-    /// ([`Document::to_pdf`], [`Document::sheet_page_display`]), which this does not change.
+    /// names), and that [`Document::sheet_drawings`] draws charts in. Default
+    /// [`Locale::EnUs`], the locale of the printed pages ([`Document::to_pdf`],
+    /// [`Document::sheet_page_display`]), which this does not change. A new locale drops the
+    /// kept drawings.
     pub fn set_locale(&mut self, locale: Locale) {
+        if locale != self.locale {
+            self.grid.forget_drawings();
+        }
         self.locale = locale;
     }
 

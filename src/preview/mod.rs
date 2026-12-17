@@ -11,8 +11,9 @@
 //! text layer. A viewer that draws pages itself takes [`Document::page_display`] (an AMBD
 //! display list and the fonts it uses), [`Document::page_sizes`], [`Document::sheets`] and
 //! [`Document::font_data`]; a workbook grid takes [`Document::sheet_layout`],
-//! [`Document::sheet_tile`] (AMBT tiles), [`Document::sheet_fonts`], [`Document::sheet_find`]
-//! and [`Document::sheet_complete`] (or a [`SheetLoader`] on a worker thread).
+//! [`Document::sheet_tile`] (AMBT tiles), [`Document::sheet_fonts`], [`Document::sheet_find`],
+//! [`Document::sheet_drawings`] (charts, pictures and shapes over the cells) and
+//! [`Document::sheet_complete`] (or a [`SheetLoader`] on a worker thread).
 //!
 //! Rules of every call here, for hosts with strict invariants:
 //! - Bytes in, pixels out: no path, no file read or write, no network, no process, no thread,
@@ -39,6 +40,7 @@
 //! ```
 
 mod display;
+mod drawings;
 mod grid;
 mod grid_cache;
 mod grid_prefetch;
@@ -64,6 +66,8 @@ mod tests_cancel;
 #[cfg(all(test, feature = "fallback-fonts"))]
 mod tests_display;
 #[cfg(test)]
+mod tests_drawings;
+#[cfg(test)]
 mod tests_grid;
 #[cfg(test)]
 mod tests_grid_head;
@@ -71,6 +75,8 @@ mod tests_grid_head;
 mod tests_page;
 #[cfg(all(test, feature = "bundled-fonts"))]
 mod tests_page_text;
+#[cfg(test)]
+mod tests_prefetch_steps;
 #[cfg(test)]
 mod tests_switch;
 
@@ -82,10 +88,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use crate::text::FontLibrary;
-pub use crate::xlsx::view::{AxisRun, CellRange, Frozen, SheetLayout};
+pub use crate::xlsx::view::{AxisRun, CellPoint, CellRange, Frozen, SheetLayout};
 pub use display::{FontUse, PageDisplay, PageSizes, SheetInfo};
+pub use drawings::{DrawingKind, SheetDrawing, SheetDrawings};
 pub use grid::{FindOptions, GridLayout, SheetMatches};
-pub use grid_prefetch::{LayoutPrefetch, PrefetchedLayouts};
+pub use grid_prefetch::{
+    LayoutPrefetch, PrefetchQueue, PrefetchedLayouts, PrefetchedSheet, Prioritized,
+};
 pub use grid_read::{LoadedSheet, SheetLoader};
 pub use info::Info;
 pub use sniff::sniff;

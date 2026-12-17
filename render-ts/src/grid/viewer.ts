@@ -16,10 +16,15 @@
  *   `GRID_SWITCH_HOLD_MS`), so a switch never flashes an empty grid.
  * - Nothing runs while idle: at most one animation frame per scroll, resize, tile arrival,
  *   selection, find or zoom change. No innerHTML, no style tags, no data or blob URLs.
+ * - Charts, pictures and shapes (`fetchDrawings`, the crate's `sheet_drawings_json`) paint
+ *   above the cells, scroll with them, stay clipped to their frozen pane and follow the zoom;
+ *   fetched once per sheet when its layout is complete and kept per sheet (`drawingStore.ts`).
+ *   Read-only: no drawing selection or move.
  * - Selection, keys and copy: `gridSelection.ts`; find: `gridFind.ts`.
  */
 import { cancelFrame, reducedMotion, requestFrame } from "../dom.js";
 import { releaseCanvas } from "../releaseCanvas.js";
+import { DrawingStore } from "./drawingStore.js";
 import { fitFrozen, SheetGeometry, type Hit, type ViewState } from "./geometry.js";
 import { GridFind } from "./gridFind.js";
 import { GridSelection, type SelectionSnapshot } from "./gridSelection.js";
@@ -33,6 +38,7 @@ import {
   GRID_MAX_ZOOM,
   GRID_MIN_ZOOM,
   GRID_SWITCH_HOLD_MS,
+  type GridDrawingErrorDetail,
   type GridFindOptions,
   type GridFindResult,
   type GridSelectionChangeDetail,
@@ -75,6 +81,7 @@ export class GridViewer extends EventTarget {
   private readonly tiles: TileStore;
   private readonly selection: GridSelection;
   private readonly finder: GridFind;
+  private readonly drawings: DrawingStore;
   private ctx: Ctx2D | null = null;
   private measure: MeasureCache | null = null;
   private frame: number | null = null;
@@ -154,6 +161,13 @@ export class GridViewer extends EventTarget {
       changed: () => this.schedule(),
     });
 
+    this.drawings = new DrawingStore({
+      fetch: opts.fetchDrawings ? (s) => opts.fetchDrawings!(s) : undefined,
+      changed: () => this.schedule(),
+      error: (error, drawing) => this.emit<GridDrawingErrorDetail>("drawingerror", drawing ? { error, drawing } : { error }),
+    });
+    this.drawings.show(this.sheet, this.complete);
+
     el.addEventListener("scroll", this.onScroll, { passive: true });
     if (typeof ResizeObserver !== "undefined") {
       this.resize = new ResizeObserver(this.onScroll);
@@ -208,10 +222,14 @@ export class GridViewer extends EventTarget {
     this.geo = this.base;
     const complete = layout.complete !== false;
     let painted = false;
-    if (next === undefined || this.sheet === undefined) this.tiles.clear(this.base.rows.count, this.base.cols.count);
+    if (next === undefined || this.sheet === undefined) {
+      this.tiles.clear(this.base.rows.count, this.base.cols.count);
+      this.drawings.clear();
+    }
     if (next !== undefined) painted = this.tiles.switchTo(next, this.base.rows.count, this.base.cols.count, saved?.complete === false && complete);
     this.sheet = next;
     this.complete = complete;
+    this.drawings.show(next, complete);
     if (saved) this.applyZoom(saved.zoom);
     else if (!this.zoomChosen) this.applyZoom(layoutZoom(layout));
     this.sizeSpacer();
@@ -257,8 +275,11 @@ export class GridViewer extends EventTarget {
     if (this.destroyed) return;
     this.base = SheetGeometry.fromLayout(layout, this.headers);
     this.geo = this.base;
+    const was = this.complete;
     this.complete = layout.complete !== false;
     this.tiles.resize(this.base.rows.count, this.base.cols.count, opts.refetch ?? this.complete);
+    // Drawings come with the first complete layout, and again on an explicit refetch.
+    if (this.complete && (!was || opts.refetch === true || !this.drawings.loading)) this.drawings.show(this.sheet, true, opts.refetch === true);
     this.sizeSpacer();
     this.schedule();
   }
@@ -321,6 +342,7 @@ export class GridViewer extends EventTarget {
     this.destroyed = true;
     this.hold(false);
     this.finder.clear();
+    this.drawings.clear();
     this.selection.detach();
     this.tiles.clear(0, 0);
     if (this.frame !== null) cancelFrame(this.frame);
@@ -461,6 +483,7 @@ export class GridViewer extends EventTarget {
         selection: sel?.range ?? null,
         marks: sel,
         find: this.finder.marks(),
+        charts: this.drawings.charts,
       });
     }
   }

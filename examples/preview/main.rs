@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release --example preview -- <file> [max_px] [--info] [--page N] [--display N] [--text N] [--sheets] [--grid S] [--pdf out.pdf] [--png out.png] [--system-fonts]
-//! cargo run --release --example preview -- --bench [--switch] [--system-fonts] [--save <dir>]
+//! cargo run --release --example preview -- --bench [--switch | --drawings] [--system-fonts] [--save <dir>]
 //! ```
 //!
 //! `--bench` needs no files: it builds a fixed synthetic set in memory (10-page docx, docx
@@ -17,15 +17,20 @@
 //! `<file>.ambd` and prints its size and fonts; `--sheets` lists a workbook's visible sheets
 //! with their printed page counts ([`Document::sheets`]). `--text N` prints page `N` as plain
 //! text ([`Document::page_text`]). `--grid S` prints the layout of visible sheet `S`
-//! ([`Document::sheet_layout`]) and its fonts, and writes its first tile
-//! ([`Document::sheet_tile`]) to `<file>.s<S>.ambt`.
+//! ([`Document::sheet_layout`]) and its fonts, writes its first tile
+//! ([`Document::sheet_tile`]) to `<file>.s<S>.ambt`, and lists its charts, pictures and
+//! shapes ([`Document::sheet_drawings`]) with their timings.
 //! `--system-fonts` adds the machine's fonts to the bundled ones (its load time is printed).
 //! `--save <dir>` also writes the bench files there (about 220 MB), to open them elsewhere.
+//! With `--switch`, `--save <file.xlsx>` writes the synthetic multi-sheet workbook instead.
 //! The bench ends with a "switch sheets" table: tab switches on a five-sheet report, cold,
 //! warm and after [`Document::prefetch_layouts`], and the time of `sheet_layout` itself;
-//! `--bench --switch` prints that table only.
+//! `--bench --switch` prints that table only. `--bench --drawings` times
+//! [`Document::sheet_drawings`] on a sheet of 11 charts, a picture and a text box (cold, kept,
+//! and in a prefetch step); with `--save <file.xlsx>` it writes that workbook.
 
 mod alloc;
+mod drawings;
 mod grid;
 mod switch;
 mod synth;
@@ -64,8 +69,11 @@ fn main() -> Res<()> {
     } else {
         bundled_fonts()
     };
+    if flag("--bench") && flag("--drawings") {
+        return drawings::bench(&fonts, value("--save").as_deref());
+    }
     if flag("--bench") && flag("--switch") {
-        return switch::bench(&fonts);
+        return switch::bench(&fonts, value("--save").as_deref());
     }
     if flag("--bench") {
         return bench(&fonts, value("--save").as_deref());
@@ -79,7 +87,7 @@ fn main() -> Res<()> {
             && Some(*a) != value("--text").as_ref()
             && Some(*a) != value("--grid").as_ref()
     }) else {
-        eprintln!("usage: preview <file> [max_px] [--info] [--page N] [--display N] [--text N] [--sheets] [--grid S] [--pdf out.pdf] [--png out.png] [--system-fonts] | --bench");
+        eprintln!("usage: preview <file> [max_px] [--info] [--page N] [--display N] [--text N] [--sheets] [--grid S] [--pdf out.pdf] [--png out.png] [--system-fonts] | --bench [--save DIR] | --bench --switch [--save report.xlsx] | --bench --drawings [--save drawings.xlsx]");
         std::process::exit(2);
     };
     let page: Option<usize> = match value("--page") {
@@ -432,7 +440,7 @@ fn bench(fonts: &Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
          it). sheet_complete = the whole read after the first tile, with its peak; tile after \
          complete = the next 100 rows."
     );
-    switch::bench(fonts)
+    switch::bench(fonts, None)
 }
 
 /// A workbook's `sheet_page_display(0, mid)` on a new Document (open included), then page

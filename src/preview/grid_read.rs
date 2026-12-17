@@ -217,7 +217,7 @@ impl std::fmt::Debug for LoadedSheet {
 }
 
 /// The tab index of visible worksheet `sheet`.
-fn tab_of(book: &Book, sheet: usize) -> Result<usize, Error> {
+pub(super) fn tab_of(book: &Book, sheet: usize) -> Result<usize, Error> {
     render::visible_sheets(book)
         .into_iter()
         .nth(sheet)

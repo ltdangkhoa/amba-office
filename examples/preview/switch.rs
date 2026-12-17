@@ -30,10 +30,19 @@ fn us(d: Duration) -> String {
     }
 }
 
-/// Prints the switch table and the `sheet_layout` profile.
-pub fn bench(fonts: &std::sync::Arc<FontLibrary>) -> Res<()> {
+/// Prints the switch table and the `sheet_layout` profile. With `save`, first writes the
+/// synthetic workbook there, to open it in a host.
+pub fn bench(fonts: &std::sync::Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
     let sheets = synth::REPORT_SHEETS;
     let bytes = synth::xlsx_report(sheets);
+    if let Some(path) = save {
+        std::fs::write(path, &bytes)?;
+        println!(
+            "wrote {path} ({} sheets, {} bytes)",
+            sheets.len(),
+            bytes.len()
+        );
+    }
     let open =
         || Document::open_with_fonts(&bytes, Some("report.xlsx"), &Limits::page(), fonts.clone());
 

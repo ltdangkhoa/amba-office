@@ -199,6 +199,12 @@ fn a_prefetch_on_another_thread_fills_every_sheet_cache() {
     }
     assert!(doc.prefetch_layouts().unwrap().sheets().is_empty());
 
+    // A sheet read in full whose fonts were never asked for is not read again.
+    let mut fresh = open(&bytes);
+    fresh.sheet_complete(0).unwrap();
+    assert_eq!(fresh.prefetch_layouts().unwrap().sheets(), [1, 2, 3, 4]);
+    assert_eq!(&fresh.sheet_fonts(0).unwrap(), &want[0].1);
+
     // Another document's prefetch is refused; a cancelled one keeps nothing.
     let mut other = open(&bytes);
     let theirs = other.prefetch_layouts().unwrap().run().unwrap();

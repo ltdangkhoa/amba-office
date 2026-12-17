@@ -693,3 +693,34 @@ fn report_sheet<W: Write>(zip: &mut W, s: &ReportSheet<'_>) {
     xml.push_str(r#"<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>"#);
     zip.write_all(xml.as_bytes()).expect("zip write");
 }
+
+/// A workbook whose first sheet ("Drawings") holds `charts` column charts over its data in
+/// row 0 to 11, a picture at B2 (offset 4, 6 px) and a text box at J20, with 2 frozen rows;
+/// the second ("Plain") has cells and no drawing part.
+pub fn xlsx_drawings(charts: usize) -> Vec<u8> {
+    use rust_xlsxwriter::{Chart, ChartType, Image, Shape, Workbook};
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet().set_name("Drawings").expect("name");
+    ws.set_freeze_panes(2, 0).expect("freeze");
+    for r in 0..12u32 {
+        ws.write_string(r, 0, format!("M{}", r + 1)).expect("cell");
+        ws.write_number(r, 1, f64::from(r * 7 % 11 + 1))
+            .expect("cell");
+    }
+    for i in 0..charts {
+        let mut ch = Chart::new(ChartType::Column);
+        ch.add_series()
+            .set_categories(("Drawings", 0, 0, 11, 0))
+            .set_values(("Drawings", 0, 1, 11, 1));
+        let row = 30 + 16 * u32::try_from(i).unwrap_or(0);
+        ws.insert_chart(row, 2, &ch).expect("chart");
+    }
+    let image = Image::new_from_buffer(&png(40, 30)).expect("image");
+    ws.insert_image_with_offset(1, 1, &image, 4, 6)
+        .expect("image");
+    let shape = Shape::textbox().set_text("Note");
+    ws.insert_shape(19, 9, &shape).expect("shape");
+    let plain = wb.add_worksheet().set_name("Plain").expect("name");
+    plain.write_string(0, 0, "no drawings").expect("cell");
+    wb.save_to_buffer().expect("xlsx")
+}

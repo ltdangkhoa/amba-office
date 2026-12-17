@@ -1,6 +1,7 @@
 /** Options, event details and limits of {@link GridViewer} (`viewer.ts`). */
 import type { Palette } from "./paintCells.js";
 import type { SheetLayoutJson } from "./sheetLayout.js";
+import type { SheetDrawingJson, SheetDrawingsJson } from "./sheetDrawings.js";
 
 /** Rows `[start, end)` or columns `[start, end)`, 0-based, like the crate's `Range<u32>`. */
 export type Span = [number, number];
@@ -29,6 +30,15 @@ export interface GridViewerOptions {
   findCells?(query: string, opts: GridFindOptions, signal: AbortSignal): Promise<Array<[number, number]>>;
   /** Colours; missing entries keep the light palette. */
   palette?: Partial<Palette>;
+  /**
+   * The charts, pictures and shapes of the sheet shown (`sheet_drawings_json`, parsed or as
+   * the JSON string). Called once per sheet when its layout is complete (the constructor's,
+   * `reset`'s or `updateLayout`'s), never for a partial layout; the answer is kept per
+   * `sheetIndex`. Abort when `signal` fires (the sheet was switched away). Register the
+   * answer's `fonts` (`registerFonts` with the crate's `font_data`); the viewer repaints when
+   * they load. Without it no drawing is painted.
+   */
+  fetchDrawings?(signal: AbortSignal): Promise<SheetDrawingsJson | string>;
 }
 
 export interface GridSelectionChangeDetail {
@@ -55,6 +65,12 @@ export interface GridTileErrorDetail {
   rows: Span;
   cols: Span;
   error: unknown;
+}
+
+export interface GridDrawingErrorDetail {
+  error: unknown;
+  /** The drawing that did not decode; absent when the fetch failed. */
+  drawing?: SheetDrawingJson;
 }
 
 /** Tile block size: rows and columns per fetched tile. */

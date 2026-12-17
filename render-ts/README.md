@@ -115,6 +115,9 @@ const grid = new GridViewer(document.getElementById("grid")!, {
   // Optional: whole-sheet find (`sheet_find`); without it find searches the loaded tiles only.
   findCells: (query, opts, signal) => invoke<[number, number][]>("office_sheet_find", { doc, sheet, query, ...opts }),
   label: sheets[0]?.name,
+  // Optional: charts, pictures and shapes (`sheet_drawings_json`, AMBD in base64). Called once
+  // per sheet when its layout is complete; register the answer's fonts (`font_data`) as above.
+  fetchDrawings: (signal) => invoke<string>("office_sheet_drawings", { doc, sheet }),
 });
 grid.addEventListener("selectionchange", (e) => console.log((e as CustomEvent).detail.range)); // "B2:D7"
 
@@ -147,7 +150,7 @@ new SheetTabs(document.getElementById("tabs")!, {
 | Export | What |
 |---|---|
 | `PageViewer` | `new PageViewer(container, options)`; methods `setZoom(z \| "fit-width")`, `scrollToPage(i)`, `currentPage()`, `reset({ pageCount, defaultSize, sizes })` (another sheet), `destroy()`, plus `zoom()`, `pageCount()`. Text: `getSelectionText()`, `selectAll()`, `clearSelection()`, `find(query, { caseSensitive?, wholeWord? })` → `Promise<{ total, current }>`, `findNext()`, `findPrev()` (→ `{ total, current }`), `clearFind()`. An `EventTarget` firing `pagechange` (`{ index }`), `countchange` (`{ count, exact }`, after the count grows, is truncated or becomes exact, and on `reset`; `pageCount()` already returns the new count), `zoomchange` (`{ zoom, mode }`), `error` (`{ index, error }`), `selectionchange` (`{ empty }`) and `findprogress` (`{ searched, total, matches }`). |
-| `GridViewer` | `new GridViewer(container, { layout, fetchTile(rows, cols, signal), zoom?, headers?, label?, findCells?, palette? })`; methods `setZoom(z)` (1 = 100 %, 0.1–4), `zoom()`, `scrollToCell(row, col)`, `reset(layout)` (another sheet; with `layout.sheetIndex` the sheet left keeps its tiles, scroll, zoom and selection for a switch back, from an LRU of 96 tiles shared by all sheets), `updateLayout(layout, { refetch? })` (a grown or completed layout of the same sheet: keeps scroll, zoom, selection and find; refetches every tile by default when `layout.complete` is not false), `destroy()`, `refresh()` (re-measure after late fonts). Selection: `select(r0, c0, r1?, c1?)`, `selectAll()`, `clearSelection()`, `getSelection()` → `{ range: "A1:C5", bounds }`, `getSelectionText()` (TSV). Find: `find(query, { caseSensitive?, wholeCell? })` → `Promise<{ total, current, loadedOnly }>`, `findNext()`, `findPrev()`, `clearFind()`. Events: `selectionchange` (`{ range, bounds }`), `zoomchange` (`{ zoom }`), `tileerror` (`{ rows, cols, error }`). |
+| `GridViewer` | `new GridViewer(container, { layout, fetchTile(rows, cols, signal), zoom?, headers?, label?, findCells?, palette? })`; methods `setZoom(z)` (1 = 100 %, 0.1–4), `zoom()`, `scrollToCell(row, col)`, `reset(layout)` (another sheet; with `layout.sheetIndex` the sheet left keeps its tiles, scroll, zoom and selection for a switch back, from an LRU of 96 tiles shared by all sheets), `updateLayout(layout, { refetch? })` (a grown or completed layout of the same sheet: keeps scroll, zoom, selection and find; refetches every tile by default when `layout.complete` is not false), `destroy()`, `refresh()` (re-measure after late fonts). Selection: `select(r0, c0, r1?, c1?)`, `selectAll()`, `clearSelection()`, `getSelection()` → `{ range: "A1:C5", bounds }`, `getSelectionText()` (TSV). Find: `find(query, { caseSensitive?, wholeCell? })` → `Promise<{ total, current, loadedOnly }>`, `findNext()`, `findPrev()`, `clearFind()`. Events: `selectionchange` (`{ range, bounds }`), `zoomchange` (`{ zoom }`), `tileerror` (`{ rows, cols, error }`), `drawingerror` (`{ error, drawing? }`). Option `fetchDrawings(signal)` → `Promise<SheetDrawingsJson \| string>` (`sheet_drawings_json`): charts, pictures and shapes over the cells. |
 | `SheetTabs` | `new SheetTabs(container, { names, index?, label?, onChange(index, name) })`: buttons in a `role="tablist"`, arrow keys, Home and End; `select(i)`, `setNames(names)`, `index()`, `destroy()`. |
 | `splitFramedPage(buf)` | Reads a page framed as a little-endian `u32` length, that many bytes of JSON (the page's `FontUse` list) and the AMBD bytes, for one IPC round trip per page: `{ meta, ambd: ArrayBuffer }`; throws `FramedPageError` on a short frame or bad JSON. |
 | `SheetLayoutJson`, `decodeTile`, `SheetGeometry`, `paintFrame`, `tileCellSource`, `MeasureCache`, `LIGHT_PALETTE` | The grid's parts: the layout type, the `AMBT` v1 tile decoder, sheet geometry (axes, frozen panes, merges, hit testing), the frame painter and its cell source and text measurer, for hosts that drive a canvas themselves. |
@@ -185,6 +188,16 @@ NFC and case, searches from the current page on with at most 2 page loads at onc
 (`findprogress`), and aborts on a new query or `clearFind`; a replaced search resolves
 `{ total: 0, current: -1 }`. The current match scrolls into view (instantly under
 `prefers-reduced-motion`).
+
+`GridViewer` drawings: with `fetchDrawings`, the charts, pictures and shapes the crate drew
+(`sheet_drawings_json`) are painted above the cells and the find marks, below the selection,
+with the package's AMBD painter; each is placed at its anchor cell plus offset, scrolls with
+the cells, is clipped to the frozen pane it falls in (one crossing the freeze is painted in
+both, each part clipped) and follows the zoom. They are fetched once per sheet, only with a
+complete layout (anchors need the exact geometry), kept per `sheetIndex` so a switch back
+paints them at once, and aborted when the sheet is switched away. Pictures decode off the UI
+thread (`createImageBitmap`) and repaint when ready. A fetch that fails, or a drawing that does
+not decode, fires `drawingerror`. Read-only: no drawing selection or move.
 
 `GridViewer` behaviour: one scroll element with a spacer the size of the sheet (the used range
 plus 30 rows and 8 columns, at least 100 × 26, capped at 1,048,576 × 16,384), times the zoom,
