@@ -13,7 +13,9 @@
 
 use std::collections::BTreeSet;
 use std::ops::Range;
+use std::sync::Arc;
 
+use super::grid_cache::{stopped, KeptLayout};
 use super::grid_read::{Need, Read};
 use super::render;
 use super::{guard, Document, Error, FontUse, Limits};
@@ -22,7 +24,7 @@ use crate::text::FontLibrary;
 use crate::xlsx::paint::paint_cell;
 use crate::xlsx::style_table::StyleTable;
 use crate::xlsx::tile_codec::encode_tile;
-use crate::xlsx::view::{sheet_layout, CellValue, SheetLayout, ViewSheet};
+use crate::xlsx::view::{sheet_layout, CellValue, SheetLayout, ViewSheet, ViewWorkbook};
 
 /// How [`Document::sheet_find`] matches.
 #[non_exhaustive]
@@ -87,7 +89,30 @@ struct LayoutJson<'a> {
     layout: &'a SheetLayout,
 }
 
-fn grid_layout(view: &ViewSheet, read: Read) -> GridLayout {
+/// The layout of `view` (visible sheet `sheet`, read as `read`) with its JSON.
+pub(super) fn kept_layout(
+    book: &ViewWorkbook,
+    view: &ViewSheet,
+    read: Read,
+    sheet: usize,
+) -> Result<KeptLayout, Error> {
+    let grid = grid_layout(view, read);
+    let json = LayoutJson {
+        complete: grid.complete,
+        rows_read: grid.rows_read,
+        sheet_names: render::visible_sheets(book)
+            .into_iter()
+            .map(|(_, n)| n)
+            .collect(),
+        sheet_index: u32::try_from(sheet).unwrap_or(u32::MAX),
+        date1904: book.date1904(),
+        layout: &grid.layout,
+    };
+    let json = serde_json::to_string(&json).map_err(|e| Error::Corrupt(e.to_string()))?;
+    Ok(KeptLayout { grid, json })
+}
+
+pub(super) fn grid_layout(view: &ViewSheet, read: Read) -> GridLayout {
     let rows_read = match read {
         Read::Whole => None,
         Read::Head(rows) => Some(rows),
@@ -122,32 +147,40 @@ impl Document {
     /// [`super::Cancel`] token. [`Error::OutOfRange`] past the last visible sheet,
     /// [`Error::Unsupported`] for a file that is not a workbook.
     pub fn sheet_layout(&mut self, sheet: usize) -> Result<GridLayout, Error> {
-        self.with_sheet(sheet, Need::Any, |_, view, read, _| {
-            Ok(grid_layout(view, read))
-        })
+        Ok(self.layout_entry(sheet, Need::Any)?.grid.clone())
     }
 
     /// [`Document::sheet_layout`] as JSON (camelCase), with `sheetNames` (the visible sheets,
     /// as [`Document::sheets`] lists them), `sheetIndex` (`sheet`), `date1904`, `complete` and
     /// `rowsRead` (null when complete) beside the layout's own fields: the object a canvas
     /// grid takes as its sheet layout, ready to hand to a webview as is.
+    ///
+    /// Once the sheet is read in full the layout and its JSON are kept per sheet, so asking
+    /// again (switching back to the tab) takes microseconds; see also
+    /// [`Document::prefetch_layouts`].
     pub fn sheet_layout_json(&mut self, sheet: usize) -> Result<String, Error> {
-        self.with_sheet(sheet, Need::Any, |book, view, read, _| {
-            let grid = grid_layout(view, read);
-            let layout = grid.layout;
-            let json = LayoutJson {
-                complete: grid.complete,
-                rows_read: grid.rows_read,
-                sheet_names: render::visible_sheets(book)
-                    .into_iter()
-                    .map(|(_, n)| n)
-                    .collect(),
-                sheet_index: u32::try_from(sheet).unwrap_or(u32::MAX),
-                date1904: book.date1904(),
-                layout: &layout,
-            };
-            serde_json::to_string(&json).map_err(|e| Error::Corrupt(e.to_string()))
+        Ok(self.layout_entry(sheet, Need::Any)?.json.clone())
+    }
+
+    /// The layout of visible sheet `sheet` with its JSON: the kept one, else made from what
+    /// `need` reads and kept when that is the whole sheet.
+    fn layout_entry(&mut self, sheet: usize, need: Need) -> Result<Arc<KeptLayout>, Error> {
+        if let Some(kept) = self.grid.layout(sheet) {
+            stopped(&self.limits)?;
+            return Ok(kept);
+        }
+        let (kept, read) = self.with_sheet(sheet, need, |book, view, read, _| {
+            Ok((kept_layout(book, view, read, sheet)?, read))
+        })?;
+        Ok(match read {
+            Read::Whole => self.grid.keep_layout(sheet, kept),
+            Read::Head(_) => Arc::new(kept),
         })
+    }
+
+    /// The exact layout of visible sheet `sheet`, read in full if needed, kept.
+    pub(super) fn whole_layout(&mut self, sheet: usize) -> Result<Arc<KeptLayout>, Error> {
+        self.layout_entry(sheet, Need::Whole)
     }
 
     /// The window `rows` × `cols` (0-based, end exclusive) of visible worksheet `sheet` as an
@@ -175,7 +208,12 @@ impl Document {
         cols: Range<u32>,
     ) -> Result<Vec<u8>, Error> {
         let index = u32::try_from(sheet).unwrap_or(u32::MAX);
-        self.with_sheet(sheet, Need::Rows(rows.end), |_, view, _, table| {
+        // Once the exact layout is out, tiles come from the whole sheet only.
+        let need = match self.grid.layout(sheet) {
+            Some(_) => Need::Whole,
+            None => Need::Rows(rows.end),
+        };
+        self.with_sheet(sheet, need, |_, view, _, table| {
             let table = table()?;
             if guard::expired() {
                 return Err(Error::Timeout);
@@ -204,12 +242,25 @@ impl Document {
     /// table styles in the rows read; ask again after it to drop unused ones and add the
     /// variants of conditional formats. Empty without fonts (an empty library). Honours the
     /// limits, the deadline and the [`super::Cancel`] token.
+    ///
+    /// The list of a sheet read in full is kept, so asking again takes microseconds.
     pub fn sheet_fonts(&mut self, sheet: usize) -> Result<Vec<FontUse>, Error> {
+        if let Some(kept) = self.grid.fonts(sheet) {
+            stopped(&self.limits)?;
+            return Ok(kept.to_vec());
+        }
         let lib = self.fonts.clone();
-        self.with_sheet(sheet, Need::Any, |_, view, read, table| {
+        let (fonts, read) = self.with_sheet(sheet, Need::Any, |_, view, read, table| {
             let table = table()?;
-            fonts_of_sheet(view, &table, &lib, read == Read::Whole)
-        })
+            Ok((
+                fonts_of_sheet(view, &table, &lib, read == Read::Whole)?,
+                read,
+            ))
+        })?;
+        if read == Read::Whole {
+            self.grid.keep_fonts(sheet, fonts.clone());
+        }
+        Ok(fonts)
     }
 
     /// The cells of visible worksheet `sheet` whose shown text contains `query` (or equals
@@ -241,7 +292,7 @@ const CSS_UNSAFE: &[char] = &['"', '\\', ';', '{', '}', '<', '>'];
 
 /// The fonts `view`'s cells name (see [`Document::sheet_fonts`]); those of every cell style
 /// of `table` when `view` is not the whole sheet.
-fn fonts_of_sheet(
+pub(super) fn fonts_of_sheet(
     view: &ViewSheet,
     table: &StyleTable,
     lib: &FontLibrary,

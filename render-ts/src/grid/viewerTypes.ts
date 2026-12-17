@@ -62,8 +62,13 @@ export const TILE_ROWS = 64;
 export const TILE_COLS = 32;
 /** Tile fetches running at once. */
 export const GRID_IN_FLIGHT = 3;
-/** Decoded tiles kept (more while more are on screen). */
-export const GRID_CACHE_SIZE = 48;
+/** Decoded tiles kept, all sheets together (more while more are on screen). */
+export const GRID_CACHE_SIZE = 96;
+/**
+ * On a switch to a sheet with no tile kept, the old frame stays up to this long, until the
+ * new sheet's first tile arrives, instead of painting an empty grid first.
+ */
+export const GRID_SWITCH_HOLD_MS = 250;
 /** Excel's zoom range. */
 export const GRID_MIN_ZOOM = 0.1;
 export const GRID_MAX_ZOOM = 4;

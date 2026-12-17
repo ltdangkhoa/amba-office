@@ -8,6 +8,50 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-17
+
+### Added
+
+- `preview::Document::sheet_names` (the visible sheets, reads no sheet) and
+  `Document::sheet_page_count(sheet)` (one sheet's printed pages, planned on demand and
+  kept, its error too).
+- `preview::Document::prefetch_layouts` → `LayoutPrefetch` (`Send`), whose `run()` reads
+  every sheet whose layout is not kept yet, with its exact layout and fonts, on any thread;
+  `Document::finish_prefetch(PrefetchedLayouts)` keeps the result. Honours the deadline and
+  cancel token; a stopped run keeps nothing.
+- `SheetInfo::pages_error` (new field; `SheetInfo` is `#[non_exhaustive]`).
+- `amba-office-render` (render-ts): `GridViewer.reset(layout)` with the layout's
+  `sheetIndex` keeps each sheet's decoded tiles (one LRU of 96 tiles for all sheets,
+  `GRID_CACHE_SIZE`), scroll position, zoom and selection; switching back repaints from the
+  cache at once with no fetch. A sheet with no kept tile keeps the old frame until its first
+  tile arrives (at most `GRID_SWITCH_HOLD_MS`, 250 ms). `SheetLayoutJson` types
+  `sheetIndex` and `sheetNames`.
+- `examples/preview --bench` ends with a "switch sheets" table (`--bench --switch` alone).
+
+### Changed
+
+- `preview::Document` keeps, per sheet read in full, the whole sheet (all sheets together
+  up to 8 million cells, least recently used dropped first), its exact layout and layout
+  JSON, its `sheet_fonts` list and its print plan. A second `sheet_layout`,
+  `sheet_layout_json`, `sheet_complete` or `sheet_fonts` of the sheet takes microseconds
+  and its tiles come from the kept sheet; set_locale keeps them (neither depends on it).
+  Once a sheet's exact layout is kept, its tiles are always served from the whole sheet.
+- `preview::Document::sheets` no longer fails the whole list when one sheet cannot be
+  planned (a print area that would print more than 5,000 pages): that sheet is listed with
+  `pages` 0 and `pages_error` set. A deadline or cancel still fails the call.
+
+- Reading a worksheet for the viewer (`xlsx::view`) no longer lays out wrapped text of a
+  row whose stored height wins anyway, and lays out a repeated text once per column width
+  and style: the 20,000 × 60 input sheet of the switch bench reads in 175 ms instead of
+  530 ms (release). Row heights are unchanged (a test compares both paths).
+  `xlsx::view::sheet_layout` itself takes about 2 µs there and is unchanged.
+
+### Fixed
+
+- Switching tabs round-robin over more than 3 sheets parsed each sheet again on every
+  switch (the workbook keeps 3 parsed sheets), so `sheet_layout_json` cost a full sheet
+  read (190 ms in release on a real 8 MB workbook) each time; see Changed.
+
 ## [0.7.0] - 2026-12-17
 
 ### Fixed
@@ -777,7 +821,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.5.0...v0.7.0
 [0.5.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.3.0...v0.4.0

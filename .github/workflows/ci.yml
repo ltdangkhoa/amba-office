@@ -119,7 +119,8 @@ jobs:
   render-ts:
     name: render-ts (amba-office-render)
     # The TypeScript viewer package: typecheck and its Vitest specs under jsdom (some read
-    # tests/fixtures). No lockfile is committed, so this installs the newest allowed versions.
+    # tests/fixtures). Installs the committed render-ts/package-lock.json with `npm ci`
+    # (npm 10's resolver failed on this tree without a lockfile).
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
@@ -129,8 +130,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
-      - run: npm install --no-audit --no-fund
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit
       - run: npx vitest run
 

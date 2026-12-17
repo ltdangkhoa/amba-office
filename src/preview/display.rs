@@ -77,10 +77,15 @@ pub struct PageSizes {
 pub struct SheetInfo {
     /// The tab name.
     pub name: String,
-    /// Its printed pages (a sheet that prints nothing has one blank page).
+    /// Its printed pages (a sheet that prints nothing has one blank page; 0 only with
+    /// [`SheetInfo::pages_error`]).
     pub pages: usize,
-    /// Its paper in points, orientation applied (Letter for a sheet that prints nothing).
+    /// Its paper in points, orientation applied (Letter for a sheet that prints nothing or
+    /// cannot be planned).
     pub page_size: (f32, f32),
+    /// Why the sheet cannot be planned (for example a print area that would print more
+    /// than 5,000 pages); `pages` is 0 then. `None` for a sheet that plans.
+    pub pages_error: Option<Error>,
 }
 
 impl Document {
@@ -105,11 +110,43 @@ impl Document {
     }
 
     /// A workbook's visible worksheets in tab order, with their printed page counts (hidden
-    /// sheets and chart sheets are left out). Reads the whole workbook and plans every
-    /// visible sheet (kept for [`Document::sheet_page_display`]); honours the limits, the
-    /// deadline and the [`super::Cancel`] token. [`Error::Unsupported`] for a file that is
-    /// not a workbook.
+    /// sheets and chart sheets are left out). Plans every visible sheet, so it reads every
+    /// one in full: a tab strip takes [`Document::sheet_names`] instead and asks
+    /// [`Document::sheet_page_count`] for the sheet it shows. A sheet that cannot be planned
+    /// (a print area that would print more than 5,000 pages, a damaged part) is listed with
+    /// [`SheetInfo::pages_error`] set and `pages` 0; it never fails the list. Plans are kept
+    /// for [`Document::sheet_page_display`] and the calls that follow. Honours the limits, the
+    /// deadline and the [`super::Cancel`] token (a stopped call fails as a whole).
+    /// [`Error::Unsupported`] for a file that is not a workbook.
     pub fn sheets(&mut self) -> Result<Vec<SheetInfo>, Error> {
+        let names = self.sheet_names()?;
+        let mut out = Vec::with_capacity(names.len());
+        for (sheet, name) in names.into_iter().enumerate() {
+            let info = match self.sheet_plan(sheet) {
+                Ok(plan) => SheetInfo {
+                    name,
+                    pages: plan.pages.max(1),
+                    page_size: if plan.pages == 0 { LETTER } else { plan.paper },
+                    pages_error: None,
+                },
+                Err(e @ (Error::Timeout | Error::Cancelled)) => return Err(e),
+                Err(e) => SheetInfo {
+                    name,
+                    pages: 0,
+                    page_size: LETTER,
+                    pages_error: Some(e),
+                },
+            };
+            out.push(info);
+        }
+        Ok(out)
+    }
+
+    /// The names of a workbook's visible worksheets in tab order (hidden sheets and chart
+    /// sheets are left out), the indexes every grid and sheet page call takes. Cheap: opens
+    /// the workbook (its sheet list, shared strings and styles) and reads no sheet.
+    /// [`Error::Unsupported`] for a file that is not a workbook.
+    pub fn sheet_names(&mut self) -> Result<Vec<String>, Error> {
         if kind(self.format) != Kind::Sheet {
             return Err(Error::Unsupported(self.format));
         }
@@ -117,21 +154,45 @@ impl Document {
         let Document { package, laid, .. } = self;
         let out = guarded(&limits, || {
             let book = render::book(laid, package, &limits, false)?;
-            let mut out = Vec::new();
-            for (index, name) in render::visible_sheets(book) {
-                if guard::expired() {
-                    return Err(Error::Timeout);
-                }
-                let plan = render::sheet_plan_of(book, index)?;
-                out.push(SheetInfo {
-                    name,
-                    pages: plan.pages.max(1),
-                    page_size: if plan.pages == 0 { LETTER } else { plan.paper },
-                });
-            }
-            Ok(out)
+            Ok(render::visible_sheets(book)
+                .into_iter()
+                .map(|(_, n)| n)
+                .collect())
         });
         forget_partial(laid, &out);
+        out
+    }
+
+    /// The printed pages of visible worksheet `sheet` (as [`SheetInfo::pages`]: a sheet that
+    /// prints nothing has one blank page), planned on the first call and kept. A sheet that
+    /// cannot be planned returns its error (`Corrupt` for a print area of more than 5,000
+    /// pages), kept as well. [`Error::OutOfRange`] past the last visible sheet,
+    /// [`Error::Unsupported`] for a file that is not a workbook.
+    pub fn sheet_page_count(&mut self, sheet: usize) -> Result<usize, Error> {
+        self.sheet_plan(sheet).map(|p| p.pages.max(1))
+    }
+
+    /// How visible sheet `sheet` prints: kept, else planned and kept.
+    fn sheet_plan(&mut self, sheet: usize) -> Result<render::Planned, Error> {
+        if kind(self.format) != Kind::Sheet {
+            return Err(Error::Unsupported(self.format));
+        }
+        if let Some(plan) = self.grid.plan(sheet) {
+            super::grid_cache::stopped(&self.limits)?;
+            return plan;
+        }
+        let limits = self.limits.clone();
+        let Document { package, laid, .. } = self;
+        let out = guarded(&limits, || {
+            let book = render::book(laid, package, &limits, false)?;
+            let (index, _) = render::visible_sheets(book)
+                .into_iter()
+                .nth(sheet)
+                .ok_or(Error::OutOfRange)?;
+            render::sheet_plan_of(book, index)
+        });
+        forget_partial(laid, &out);
+        self.grid.keep_plan(sheet, &out);
         out
     }
 

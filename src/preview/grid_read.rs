@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use super::render::{self, package_error, Book, Laid};
 use super::{forget_partial, guard, guarded, kind, Document, Error, Kind, Limits};
-use crate::xlsx::view::{sheet_layout, SheetLayout, ViewSheet, ViewWorkbook};
+use crate::xlsx::view::{SheetLayout, ViewSheet, ViewWorkbook};
 
 /// Rows read past the last row a call asks for when a head is read or grown: a few
 /// milliseconds of parsing, so scrolling the first screens does not read again.
@@ -68,12 +68,28 @@ impl Document {
             package,
             laid,
             head,
+            grid,
             ..
         } = self;
         let out = guarded(&limits, || {
             let book = render::book(laid, package, &limits, false)?;
             let index = tab_of(book, sheet)?;
-            let (view, read) = sheet_view(book, index, head, need, &limits)?;
+            // A whole read the document kept serves any need; a new one is kept.
+            let (view, read) = match grid.sheet(index) {
+                Some(kept) => {
+                    if head.as_ref().is_some_and(|h| h.tab == index) {
+                        *head = None;
+                    }
+                    (kept, Read::Whole)
+                }
+                None => {
+                    let (view, read) = sheet_view(book, index, head, need, &limits)?;
+                    if read == Read::Whole {
+                        grid.keep_sheet(index, view.clone());
+                    }
+                    (view, read)
+                }
+            };
             if guard::expired() {
                 return Err(Error::Timeout);
             }
@@ -93,7 +109,7 @@ impl Document {
     /// Honours the limits, the deadline and the [`super::Cancel`] token; a call they stop
     /// leaves the head read so far in place, so tiles keep coming from it.
     pub fn sheet_complete(&mut self, sheet: usize) -> Result<SheetLayout, Error> {
-        self.with_sheet(sheet, Need::Whole, |_, view, _, _| Ok(sheet_layout(view)))
+        Ok(self.whole_layout(sheet)?.grid.layout.clone())
     }
 
     /// A full read of visible worksheet `sheet` that runs without the document: call
@@ -128,10 +144,14 @@ impl Document {
         if !Arc::ptr_eq(&loaded.package, &self.package) {
             return Err(Error::OutOfRange);
         }
-        let layout = sheet_layout(&loaded.sheet);
         if self.head.as_ref().is_some_and(|h| h.tab == loaded.tab) {
             self.head = None;
         }
+        let kept =
+            super::grid::kept_layout(&loaded.book, &loaded.sheet, Read::Whole, loaded.sheet_index)?;
+        let layout = kept.grid.layout.clone();
+        self.grid.keep_sheet(loaded.tab, loaded.sheet);
+        self.grid.keep_layout(loaded.sheet_index, kept);
         self.laid = Laid::Book(loaded.book, false);
         Ok(layout)
     }
@@ -159,7 +179,7 @@ impl SheetLoader {
     pub fn load(self) -> Result<LoadedSheet, Error> {
         let limits = self.limits;
         let package = self.package;
-        let tab = self.tab;
+        let (tab, sheet_index) = (self.tab, self.sheet);
         guarded(&limits, || {
             let wb = ViewWorkbook::from_shared_with_limits(package.clone(), &limits.zip)
                 .map_err(package_error)?;
@@ -171,6 +191,7 @@ impl SheetLoader {
                 package: package.clone(),
                 book: Box::new(Book::new(wb)),
                 sheet,
+                sheet_index,
                 tab,
             })
         })
@@ -183,6 +204,7 @@ pub struct LoadedSheet {
     package: Arc<[u8]>,
     book: Box<Book>,
     sheet: Arc<ViewSheet>,
+    sheet_index: usize,
     tab: usize,
 }
 

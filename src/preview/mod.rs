@@ -40,6 +40,8 @@
 
 mod display;
 mod grid;
+mod grid_cache;
+mod grid_prefetch;
 mod grid_read;
 pub(crate) mod guard;
 mod info;
@@ -69,6 +71,8 @@ mod tests_grid_head;
 mod tests_page;
 #[cfg(all(test, feature = "bundled-fonts"))]
 mod tests_page_text;
+#[cfg(test)]
+mod tests_switch;
 
 use std::fmt;
 #[cfg(feature = "pdf")]
@@ -81,6 +85,7 @@ pub use crate::text::FontLibrary;
 pub use crate::xlsx::view::{AxisRun, CellRange, Frozen, SheetLayout};
 pub use display::{FontUse, PageDisplay, PageSizes, SheetInfo};
 pub use grid::{FindOptions, GridLayout, SheetMatches};
+pub use grid_prefetch::{LayoutPrefetch, PrefetchedLayouts};
 pub use grid_read::{LoadedSheet, SheetLoader};
 pub use info::Info;
 pub use sniff::sniff;
@@ -377,6 +382,8 @@ pub struct Document {
     head: Option<grid_read::Head>,
     /// Locale of the grid's number formats ([`Document::set_locale`]).
     locale: crate::numfmt::Locale,
+    /// Per-sheet whole reads, layouts, fonts and page counts (`grid_cache.rs`).
+    grid: grid_cache::GridCache,
 }
 
 impl fmt::Debug for Document {
@@ -448,6 +455,7 @@ impl Document {
             laid: Laid::None,
             head: None,
             locale: crate::numfmt::Locale::default(),
+            grid: grid_cache::GridCache::default(),
         })
     }
 

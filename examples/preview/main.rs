@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release --example preview -- <file> [max_px] [--info] [--page N] [--display N] [--text N] [--sheets] [--grid S] [--pdf out.pdf] [--png out.png] [--system-fonts]
-//! cargo run --release --example preview -- --bench [--system-fonts] [--save <dir>]
+//! cargo run --release --example preview -- --bench [--switch] [--system-fonts] [--save <dir>]
 //! ```
 //!
 //! `--bench` needs no files: it builds a fixed synthetic set in memory (10-page docx, docx
@@ -21,9 +21,13 @@
 //! ([`Document::sheet_tile`]) to `<file>.s<S>.ambt`.
 //! `--system-fonts` adds the machine's fonts to the bundled ones (its load time is printed).
 //! `--save <dir>` also writes the bench files there (about 220 MB), to open them elsewhere.
+//! The bench ends with a "switch sheets" table: tab switches on a five-sheet report, cold,
+//! warm and after [`Document::prefetch_layouts`], and the time of `sheet_layout` itself;
+//! `--bench --switch` prints that table only.
 
 mod alloc;
 mod grid;
+mod switch;
 mod synth;
 
 /// Counts heap bytes for the bench's peak-memory column (this example only).
@@ -60,6 +64,9 @@ fn main() -> Res<()> {
     } else {
         bundled_fonts()
     };
+    if flag("--bench") && flag("--switch") {
+        return switch::bench(&fonts);
+    }
     if flag("--bench") {
         return bench(&fonts, value("--save").as_deref());
     }
@@ -425,7 +432,7 @@ fn bench(fonts: &Arc<FontLibrary>, save: Option<&str>) -> Res<()> {
          it). sheet_complete = the whole read after the first tile, with its peak; tile after \
          complete = the next 100 rows."
     );
-    Ok(())
+    switch::bench(fonts)
 }
 
 /// A workbook's `sheet_page_display(0, mid)` on a new Document (open included), then page

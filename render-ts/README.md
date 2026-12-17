@@ -92,7 +92,7 @@ async fn office_page(state: tauri::State<'_, Docs>, doc: u32, index: usize) -> R
 import { invoke } from "@tauri-apps/api/core";
 import { GridViewer, registerFonts, SheetTabs, type SheetLayoutJson } from "amba-office-render";
 
-// 1. Sheets: the workbook's visible sheets (`Document::sheets()`), in order.
+// 1. Sheets: the workbook's visible sheets (`Document::sheet_names()`, cheap), in order.
 const sheets = await invoke<{ name: string }[]>("office_sheets", { doc });
 
 // 2. Fonts of a sheet's cell styles (`sheet_fonts` + `font_data`), as for pages.
@@ -128,7 +128,10 @@ if (first.complete === false) {
   grid.updateLayout(await layoutOf(sheet)); // complete: refetches every tile
 }
 
-// 4. Tabs (optional; any tab strip works): switching sheets resets the grid.
+// 4. Tabs (optional; any tab strip works): `reset` with the layout's `sheetIndex` keeps each
+// sheet's tiles, scroll, zoom and selection, so switching back repaints at once without a
+// fetch; a sheet not shown yet keeps the old frame up until its first tile arrives. On the
+// Rust side, `prefetch_layouts` after the first paint makes every switch a cache hit.
 new SheetTabs(document.getElementById("tabs")!, {
   names: sheets.map((s) => s.name),
   onChange: async (index) => {
@@ -144,7 +147,7 @@ new SheetTabs(document.getElementById("tabs")!, {
 | Export | What |
 |---|---|
 | `PageViewer` | `new PageViewer(container, options)`; methods `setZoom(z \| "fit-width")`, `scrollToPage(i)`, `currentPage()`, `reset({ pageCount, defaultSize, sizes })` (another sheet), `destroy()`, plus `zoom()`, `pageCount()`. Text: `getSelectionText()`, `selectAll()`, `clearSelection()`, `find(query, { caseSensitive?, wholeWord? })` → `Promise<{ total, current }>`, `findNext()`, `findPrev()` (→ `{ total, current }`), `clearFind()`. An `EventTarget` firing `pagechange` (`{ index }`), `countchange` (`{ count, exact }`, after the count grows, is truncated or becomes exact, and on `reset`; `pageCount()` already returns the new count), `zoomchange` (`{ zoom, mode }`), `error` (`{ index, error }`), `selectionchange` (`{ empty }`) and `findprogress` (`{ searched, total, matches }`). |
-| `GridViewer` | `new GridViewer(container, { layout, fetchTile(rows, cols, signal), zoom?, headers?, label?, findCells?, palette? })`; methods `setZoom(z)` (1 = 100 %, 0.1–4), `zoom()`, `scrollToCell(row, col)`, `reset(layout)` (another sheet), `updateLayout(layout, { refetch? })` (a grown or completed layout of the same sheet: keeps scroll, zoom, selection and find; refetches every tile by default when `layout.complete` is not false), `destroy()`, `refresh()` (re-measure after late fonts). Selection: `select(r0, c0, r1?, c1?)`, `selectAll()`, `clearSelection()`, `getSelection()` → `{ range: "A1:C5", bounds }`, `getSelectionText()` (TSV). Find: `find(query, { caseSensitive?, wholeCell? })` → `Promise<{ total, current, loadedOnly }>`, `findNext()`, `findPrev()`, `clearFind()`. Events: `selectionchange` (`{ range, bounds }`), `zoomchange` (`{ zoom }`), `tileerror` (`{ rows, cols, error }`). |
+| `GridViewer` | `new GridViewer(container, { layout, fetchTile(rows, cols, signal), zoom?, headers?, label?, findCells?, palette? })`; methods `setZoom(z)` (1 = 100 %, 0.1–4), `zoom()`, `scrollToCell(row, col)`, `reset(layout)` (another sheet; with `layout.sheetIndex` the sheet left keeps its tiles, scroll, zoom and selection for a switch back, from an LRU of 96 tiles shared by all sheets), `updateLayout(layout, { refetch? })` (a grown or completed layout of the same sheet: keeps scroll, zoom, selection and find; refetches every tile by default when `layout.complete` is not false), `destroy()`, `refresh()` (re-measure after late fonts). Selection: `select(r0, c0, r1?, c1?)`, `selectAll()`, `clearSelection()`, `getSelection()` → `{ range: "A1:C5", bounds }`, `getSelectionText()` (TSV). Find: `find(query, { caseSensitive?, wholeCell? })` → `Promise<{ total, current, loadedOnly }>`, `findNext()`, `findPrev()`, `clearFind()`. Events: `selectionchange` (`{ range, bounds }`), `zoomchange` (`{ zoom }`), `tileerror` (`{ rows, cols, error }`). |
 | `SheetTabs` | `new SheetTabs(container, { names, index?, label?, onChange(index, name) })`: buttons in a `role="tablist"`, arrow keys, Home and End; `select(i)`, `setNames(names)`, `index()`, `destroy()`. |
 | `splitFramedPage(buf)` | Reads a page framed as a little-endian `u32` length, that many bytes of JSON (the page's `FontUse` list) and the AMBD bytes, for one IPC round trip per page: `{ meta, ambd: ArrayBuffer }`; throws `FramedPageError` on a short frame or bad JSON. |
 | `SheetLayoutJson`, `decodeTile`, `SheetGeometry`, `paintFrame`, `tileCellSource`, `MeasureCache`, `LIGHT_PALETTE` | The grid's parts: the layout type, the `AMBT` v1 tile decoder, sheet geometry (axes, frozen panes, merges, hit testing), the frame painter and its cell source and text measurer, for hosts that drive a canvas themselves. |

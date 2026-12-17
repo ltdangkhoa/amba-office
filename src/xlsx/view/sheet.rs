@@ -24,6 +24,8 @@ use crate::xlsx::cond_format::{parse_conditional_formats, CellLookup, Conditiona
 
 #[path = "autosize.rs"]
 mod autosize;
+#[cfg(test)]
+pub(super) use autosize::FIT_SHORTCUTS;
 #[path = "glyph_width.rs"]
 mod glyph_width;
 pub use autosize::{col_width_px, line_height_pt, width_from_base_col_width, MAX_DIGIT_WIDTH_PX};

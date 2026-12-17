@@ -79,6 +79,8 @@
 //! pixels minus 5 px of padding. Other fonts, and builds without the feature, use an estimate
 //! from Calibri proportions.
 
+use std::collections::HashMap;
+
 use super::{Raw, RowMeta, ViewSheet};
 use crate::xlsx::style_table::{Font, StyleTable};
 
@@ -321,6 +323,21 @@ fn estimated_lines(text: &str, px: u32, size: f64) -> usize {
     lines.max(1)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Off: `fit_rows` measures every wrapped cell, as before its shortcuts (tests compare).
+    pub(in crate::xlsx::view) static FIT_SHORTCUTS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether `fit_rows` skips wrapped text in rows whose stored height wins anyway and reuses
+/// the lines of a text it measured already; both leave the result as it was.
+fn shortcuts() -> bool {
+    #[cfg(test)]
+    return FIT_SHORTCUTS.with(|s| s.get());
+    #[cfg(not(test))]
+    true
+}
+
 impl ViewSheet {
     /// Height in points `text` needs in column `col` with wrapping on, in `font`: lines (line
     /// breaks and the column width) × the font's line height, as automatic rows are sized.
@@ -344,9 +361,14 @@ impl ViewSheet {
         let base = self.default_row_height;
         // (row, single-line need, need with wrapped text), rows ascending.
         let mut needs: Vec<(u32, f64, f64)> = Vec::new();
-        // The current height of the row being scanned (cells are row-major).
+        // The current height of the row being scanned (cells are row-major), and whether the
+        // wrapped need is used for it: only a row without a stored height (see below).
         let mut current = (u32::MAX, base);
         let mut row_is_hidden = false;
+        let mut wrap_counts = false;
+        // Lines of a text already wrapped in this column width and style:
+        // a sheet repeats texts, and laying each one out again dominated the sheet's read.
+        let mut lines_of: HashMap<(&str, u32, u32), usize> = HashMap::new();
         for c in &self.cells {
             let text = match c.value {
                 Raw::Empty => continue,
@@ -364,6 +386,10 @@ impl ViewSheet {
             if current.0 != c.row {
                 current = (c.row, self.row_height(c.row));
                 row_is_hidden = self.row_hidden(c.row);
+                wrap_counts = match self.row_meta(c.row) {
+                    Some(m) => m.height.is_none(),
+                    None => !self.rows_hidden_by_default,
+                } || !shortcuts();
             }
             if row_is_hidden {
                 continue;
@@ -376,11 +402,17 @@ impl ViewSheet {
                 continue;
             }
             let mut wrapped = line;
-            if let (true, None, Some(v)) = (wrap, merge, text) {
+            if let (true, true, None, Some(v)) = (wrap, wrap_counts, merge, text) {
                 if let super::CellValue::Text(t) = self.value_of(v) {
-                    wrapped = (line
-                        * wrapped_lines(t, self.col_width_px(c.col), &style.font) as f64)
-                        .min(MAX_ROW_HEIGHT);
+                    let px = self.col_width_px(c.col);
+                    let lines = if shortcuts() {
+                        *lines_of
+                            .entry((t, px, c.style))
+                            .or_insert_with(|| wrapped_lines(t, px, &style.font))
+                    } else {
+                        wrapped_lines(t, px, &style.font)
+                    };
+                    wrapped = (line * lines as f64).min(MAX_ROW_HEIGHT);
                 }
             }
             match needs.last_mut() {
@@ -392,6 +424,7 @@ impl ViewSheet {
             }
         }
 
+        drop(lines_of);
         let mut added = Vec::new();
         for (row, line, wrapped) in needs {
             match self.rows.binary_search_by_key(&row, |r| r.0) {

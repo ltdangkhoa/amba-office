@@ -455,3 +455,241 @@ pub fn xlsx_streamed_rows(rows: u32) -> Vec<u8> {
     zip.write_all(xml.as_bytes()).expect("zip write");
     zip.finish().expect("zip finish").into_inner()
 }
+
+/// One sheet of [`xlsx_report`]: tab name, data rows, columns, and a print area far past the
+/// data (so the sheet would print more pages than the planner allows).
+#[derive(Clone, Copy)]
+pub struct ReportSheet<'a> {
+    pub name: &'a str,
+    pub rows: u32,
+    pub cols: u32,
+    pub huge_print_area: bool,
+}
+
+/// The sheets of the switch bench: one big input sheet (20k rows × 60 columns, mostly
+/// styled empty cells, fills and borders on a subset, merges, custom row heights), smaller
+/// summary sheets, and a sheet whose print area would print over 5,000 pages.
+pub const REPORT_SHEETS: &[ReportSheet<'static>] = &[
+    ReportSheet {
+        name: "Summary",
+        rows: 60,
+        cols: 12,
+        huge_print_area: false,
+    },
+    ReportSheet {
+        name: "Input",
+        rows: 20_000,
+        cols: 60,
+        huge_print_area: false,
+    },
+    ReportSheet {
+        name: "Brands",
+        rows: 2_000,
+        cols: 30,
+        huge_print_area: false,
+    },
+    ReportSheet {
+        name: "Lists",
+        rows: 400,
+        cols: 8,
+        huge_print_area: true,
+    },
+    ReportSheet {
+        name: "Notes",
+        rows: 30,
+        cols: 4,
+        huge_print_area: false,
+    },
+];
+
+/// Column letters of 0-based `col`.
+fn col_name(col: u32) -> String {
+    let mut n = col + 1;
+    let mut out = Vec::new();
+    while n > 0 {
+        let r = (n - 1) % 26;
+        out.push(b'A' + r as u8);
+        n = (n - 1) / 26;
+    }
+    out.reverse();
+    String::from_utf8(out).expect("ascii")
+}
+
+/// A monthly-report shaped workbook of `sheets`, written as SpreadsheetML straight into the
+/// zip. Cell styles: 0 default, 1 header (bold, fill, border), 2 number, 3 italic font only
+/// (an empty cell of it draws nothing), 4 fill, 5 border, 6 number with border, 7 wrapped
+/// text. Each data row has values in its first twelve columns and styled empty cells after
+/// them (a fill every tenth row, a border down the last column), plus styled empty cells far
+/// right on some rows; every 25th row is taller, every 97th hidden; every 100th row merges
+/// its first four cells.
+pub fn xlsx_report(sheets: &[ReportSheet<'_>]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let mut types = String::new();
+    let mut rels = String::new();
+    let mut tabs = String::new();
+    let mut names = String::new();
+    for (i, s) in sheets.iter().enumerate() {
+        let n = i + 1;
+        types.push_str(&format!(r#"<Override PartName="/xl/worksheets/sheet{n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>"#));
+        rels.push_str(&format!(
+            r#"<Relationship Id="rId{n}" Type="{OD}/worksheet" Target="worksheets/sheet{n}.xml"/>"#
+        ));
+        tabs.push_str(&format!(
+            r#"<sheet name="{}" sheetId="{n}" r:id="rId{n}"/>"#,
+            s.name
+        ));
+        if s.huge_print_area {
+            names.push_str(&format!(
+                r#"<definedName name="_xlnm.Print_Area" localSheetId="{i}">{}!$A$1:$ZZ$200000</definedName>"#,
+                s.name
+            ));
+        }
+    }
+    let mut part = |name: &str, xml: String| {
+        zip.start_file(name, opts).expect("zip entry");
+        zip.write_all(xml.as_bytes()).expect("zip write");
+    };
+    part(
+        "[Content_Types].xml",
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="{CT}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>{types}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>"#
+        ),
+    );
+    part(
+        "_rels/.rels",
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{PR}"><Relationship Id="rId1" Type="{OD}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#
+        ),
+    );
+    let defined = if names.is_empty() {
+        String::new()
+    } else {
+        format!("<definedNames>{names}</definedNames>")
+    };
+    part(
+        "xl/workbook.xml",
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="{S}" xmlns:r="{OD}"><sheets>{tabs}</sheets>{defined}</workbook>"#
+        ),
+    );
+    let k = sheets.len();
+    part(
+        "xl/_rels/workbook.xml.rels",
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{PR}">{rels}<Relationship Id="rId{}" Type="{OD}/styles" Target="styles.xml"/><Relationship Id="rId{}" Type="{OD}/sharedStrings" Target="sharedStrings.xml"/></Relationships>"#,
+            k + 1,
+            k + 2
+        ),
+    );
+    part(
+        "xl/styles.xml",
+        format!(
+            r##"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="{S}"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><i/><sz val="10"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDEEFF"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="8"><xf/><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf fontId="2" applyFont="1"/><xf fillId="2" applyFill="1"/><xf borderId="1" applyBorder="1"/><xf numFmtId="164" borderId="1" applyNumberFormat="1" applyBorder="1"/><xf applyAlignment="1"><alignment wrapText="1"/></xf></cellXfs></styleSheet>"##
+        ),
+    );
+    let mut sst =
+        format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="{S}">"#);
+    for t in WORDS {
+        sst.push_str(&format!("<si><t>{t}</t></si>"));
+    }
+    for i in 0..997 {
+        sst.push_str(&format!("<si><t>Item {i}</t></si>"));
+    }
+    sst.push_str("</sst>");
+    part("xl/sharedStrings.xml", sst);
+    for (i, s) in sheets.iter().enumerate() {
+        zip.start_file(format!("xl/worksheets/sheet{}.xml", i + 1), opts)
+            .expect("zip entry");
+        report_sheet(&mut zip, s);
+    }
+    zip.finish().expect("zip finish").into_inner()
+}
+
+/// The worksheet part of one [`ReportSheet`], streamed into `zip`.
+fn report_sheet<W: Write>(zip: &mut W, s: &ReportSheet<'_>) {
+    let cols = s.cols.max(1);
+    let mut xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="{S}"><dimension ref="A1:{}{}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="24" customWidth="1"/><col min="2" max="4" width="14" customWidth="1"/><col min="{}" max="{}" width="11" customWidth="1" style="3"/></cols><sheetData><row r="1">"#,
+        col_name(cols + 140),
+        s.rows + 1,
+        cols.min(5),
+        cols + 1,
+    );
+    for c in 0..cols {
+        xml.push_str(&format!(
+            r#"<c r="{}1" s="1" t="s"><v>{}</v></c>"#,
+            col_name(c),
+            c as usize % WORDS.len()
+        ));
+    }
+    xml.push_str("</row>");
+    let item = WORDS.len();
+    let mut merges = Vec::new();
+    for r in 1..=s.rows {
+        let n = r + 1;
+        let i = r as usize;
+        let mut attrs = String::new();
+        if r % 25 == 0 {
+            attrs.push_str(r#" ht="30" customHeight="1""#);
+        }
+        if r % 97 == 0 {
+            attrs.push_str(r#" hidden="1""#);
+        }
+        xml.push_str(&format!(r#"<row r="{n}"{attrs}>"#));
+        for c in 0..cols {
+            let name = col_name(c);
+            if c < 12 {
+                match c {
+                    0 => xml.push_str(&format!(
+                        r#"<c r="{name}{n}" s="7" t="s"><v>{}</v></c>"#,
+                        item + i % 997
+                    )),
+                    1 | 2 => xml.push_str(&format!(
+                        r#"<c r="{name}{n}" t="s"><v>{}</v></c>"#,
+                        (i + c as usize) % WORDS.len()
+                    )),
+                    _ => {
+                        let v = ((i * 31 + c as usize * 17) % 10_000) as f64 / 7.0;
+                        let st = if c == 11 { 6 } else { 2 };
+                        xml.push_str(&format!(r#"<c r="{name}{n}" s="{st}"><v>{v}</v></c>"#));
+                    }
+                }
+            } else {
+                let st = if c == cols - 1 {
+                    5
+                } else if r % 10 == 0 {
+                    4
+                } else {
+                    3
+                };
+                xml.push_str(&format!(r#"<c r="{name}{n}" s="{st}"/>"#));
+            }
+        }
+        if r % 7 == 0 {
+            // Styled empty cells far right that draw nothing.
+            for c in cols + 100..cols + 140 {
+                xml.push_str(&format!(r#"<c r="{}{n}" s="3"/>"#, col_name(c)));
+            }
+        }
+        xml.push_str("</row>");
+        if r % 100 == 0 && cols >= 4 {
+            merges.push(format!("A{n}:D{n}"));
+        }
+        if xml.len() > 1 << 20 {
+            zip.write_all(xml.as_bytes()).expect("zip write");
+            xml.clear();
+        }
+    }
+    xml.push_str("</sheetData>");
+    if !merges.is_empty() {
+        xml.push_str(&format!(r#"<mergeCells count="{}">"#, merges.len()));
+        for m in merges {
+            xml.push_str(&format!(r#"<mergeCell ref="{m}"/>"#));
+        }
+        xml.push_str("</mergeCells>");
+    }
+    xml.push_str(r#"<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>"#);
+    zip.write_all(xml.as_bytes()).expect("zip write");
+}

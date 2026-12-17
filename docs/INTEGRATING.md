@@ -334,7 +334,7 @@ use amba_office::numfmt::Locale;
 use amba_office::preview::{Document, FindOptions, Limits};
 
 let mut doc = Document::open(&bytes, Some("book.xlsx"), &Limits::page())?;
-let sheets = doc.sheets()?;                 // visible sheets; `sheet` below indexes this
+let names = doc.sheet_names()?;            // visible sheets (cheap); `sheet` below indexes this
 doc.set_locale(Locale::ViVn);               // number formats of tiles and find (default en-US)
 let layout_json = doc.sheet_layout_json(0)?; // hand to the webview as is (may be partial)
 let fonts = doc.sheet_fonts(0)?;            // register before painting tiles
@@ -346,7 +346,8 @@ let found = doc.sheet_find(0, "total", FindOptions::default())?;
 // found.cells: (row, col) row-major; found.truncated past Limits::max_find_results
 ```
 
-- `sheet` is an index into `sheets()`: hidden sheets and chart sheets are skipped. Past the
+- `sheet` is an index into `sheet_names()` (the same list as `sheets()`): hidden sheets and
+  chart sheets are skipped. Past the
   last one is `Error::OutOfRange`; a file that is not a workbook is `Error::Unsupported`.
   The tile header and the layout JSON carry that same index.
 - `sheet_layout(sheet)` is `amba_office::xlsx::view::sheet_layout` of the sheet
@@ -384,6 +385,41 @@ let found = doc.sheet_find(0, "total", FindOptions::default())?;
   unless `opts.whole_cell`. At most `Limits::max_find_results` (default 10,000) cells.
 - Every call honours the limits, the deadline and the cancel token; a call they stop returns
   the error and drops the kept workbook, never a partial tile or match list.
+- `sheet_names()` reads no sheet. `sheets()` plans every visible sheet to count its printed
+  pages, so it reads every sheet in full; a sheet that cannot be planned (a print area that
+  would print more than 5,000 pages) is listed with `SheetInfo::pages_error` set and
+  `pages` 0 instead of failing the list. `sheet_page_count(sheet)` plans one sheet on demand
+  and keeps the count (or the error).
+
+**Switching sheets.** The document keeps, per sheet read in full, the whole sheet (all
+sheets together up to 8 million cells, least recently used dropped first; the workbook
+itself keeps only 3 parsed sheets), its exact layout and layout JSON, and its `sheet_fonts`
+list. A second `sheet_layout_json(s)` or `sheet_fonts(s)` of such a sheet takes
+microseconds, and its tiles come from the kept sheet. Partial layouts (a head) are not kept;
+the locale changes neither. The recommended flow for a tab strip:
+
+1. On open: `sheet_names()` for the tabs, then the first sheet as above (layout, fonts,
+   tiles, then `sheet_complete` or a `SheetLoader`, then `updateLayout`).
+2. After the first paint: `doc.prefetch_layouts()?` gives a `Send` `LayoutPrefetch` of every
+   sheet whose layout is not kept yet. Run `prefetch.run()` on a worker thread (it reads
+   each sheet in full with its layout and fonts, honouring the deadline and cancel token the
+   document had; a stopped run keeps nothing), then `doc.finish_prefetch(done)?`. Every
+   later switch is then a cache hit.
+3. On a switch: `sheet_fonts(s)` (register the new ones), `sheet_layout_json(s)`, and the
+   webview's `grid.reset(layout)`. With the layout's `sheetIndex`, `GridViewer` keeps each
+   sheet's decoded tiles (one LRU for all sheets), scroll position, zoom and selection, so
+   switching back repaints at once with no tile fetch; a sheet not shown before keeps the
+   old frame up until its first tile arrives. If the layout came back `complete: false`
+   (the prefetch has not reached it), go on as for the first sheet.
+4. Ask for page counts only where they are shown: `sheet_page_count(s)`.
+
+In a dev build of the host, compile the crate optimised; unoptimised it is about 25 times
+slower (a layout that takes 190 ms in release took 4.8 s in debug):
+
+```toml
+[profile.dev.package.amba-office]
+opt-level = 3
+```
 
 **Grid fonts.** A grid writes each cell style's CSS font as
 `[italic ][bold ]<px>px "<font name>", <stand-ins>, <fallback>`. `sheet_fonts(sheet)` lists

@@ -297,3 +297,69 @@ fn general_numbers_fit_their_column() {
     assert_eq!(text(1, 0), "1.23E+11");
     assert_eq!(text(0, 1), "28.2119213");
 }
+
+/// Sheets of wrapped text in every kind of row: no `<row>`, a stored `ht` with and without
+/// `customHeight`, hidden, merged, under `zeroHeight`, with repeated and unique texts.
+fn wrapped_book(variant: u32) -> Vec<u8> {
+    let mut wb = Writer::new();
+    let ws = wb.add_worksheet();
+    let wrap = Format::new().set_text_wrap();
+    let big = Format::new()
+        .set_text_wrap()
+        .set_font_size(14)
+        .set_font_name("Arial");
+    ws.set_column_width(0, 9).unwrap();
+    ws.set_column_width(1, 22).unwrap();
+    for r in 0..300u32 {
+        let text = match r % 4 {
+            0 => "doanh thu tăng trưởng đều ở các khu vực".to_string(),
+            1 => format!("mục {r} của báo cáo tháng sáu, ghi chú dài"),
+            2 => "ngắn".to_string(),
+            _ => "quarterly revenue grew across every region\nsecond line".to_string(),
+        };
+        let f = if r % 5 == 0 { &big } else { &wrap };
+        ws.write_string_with_format(r, (r % 3) as u16, &text, f)
+            .unwrap();
+        ws.write_string_with_format(r, 1, &text, &wrap).unwrap();
+        if r % 7 == 0 {
+            ws.set_row_height(r, 30).unwrap();
+        }
+        if r % 11 == 0 {
+            ws.set_row_hidden(r).unwrap();
+        }
+    }
+    ws.merge_range(40, 0, 40, 1, "một dòng gộp có chữ xuống dòng", &wrap)
+        .unwrap();
+    ws.merge_range(50, 0, 52, 0, "gộp ba dòng có chữ xuống dòng", &wrap)
+        .unwrap();
+    let bytes = wb.save_to_buffer().unwrap();
+    patch(bytes, "xl/worksheets/sheet1.xml", |xml| match variant {
+        // Stored heights Excel fitted itself (no customHeight).
+        1 => xml.replace(r#" customHeight="1""#, ""),
+        // Rows without a `<row>` hidden by default.
+        2 => xml.replace("<sheetFormatPr ", r#"<sheetFormatPr zeroHeight="1" "#),
+        _ => xml,
+    })
+}
+
+#[test]
+fn fit_rows_shortcuts_leave_every_row_height_as_it_was() {
+    use super::sheet::FIT_SHORTCUTS;
+    for variant in 0..3 {
+        let bytes = wrapped_book(variant);
+        let read = |shortcuts: bool| {
+            FIT_SHORTCUTS.with(|s| s.set(shortcuts));
+            let s = open(bytes.clone()).sheet_at(0).unwrap();
+            FIT_SHORTCUTS.with(|s| s.set(true));
+            (sheet_layout(&s), s.row_metas().to_vec())
+        };
+        let (fast, slow) = (read(true), read(false));
+        assert_eq!(fast, slow, "variant {variant}");
+        // Rows fitted for wrapped text (none under zeroHeight): the comparison is not vacuous.
+        assert_eq!(
+            fast.1.iter().any(|(_, m)| m.fitted),
+            variant != 2,
+            "variant {variant}"
+        );
+    }
+}
