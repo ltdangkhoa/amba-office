@@ -57,7 +57,12 @@ fn a_chart_a_picture_and_a_shape_come_with_their_anchors_and_decode() {
     let chart = of(DrawingKind::Chart);
     assert_eq!((chart.from.row, chart.from.col), (30, 2));
     assert!(chart.native);
+    // A two-cell anchor spans columns, whose widths come from the default font's digit
+    // width: Calibri's metric twin gives 480 px; the Noto Sans fallback is wider.
+    #[cfg(feature = "bundled-fonts")]
     assert!((chart.width - 480.0).abs() < 2.0, "{}", chart.width);
+    #[cfg(not(feature = "bundled-fonts"))]
+    assert!(chart.width >= 480.0 - 2.0, "{}", chart.width);
     assert!((chart.height - 288.0).abs() < 2.0, "{}", chart.height);
     let pic = of(DrawingKind::Picture);
     assert_eq!((pic.from.row, pic.from.col), (1, 1));
