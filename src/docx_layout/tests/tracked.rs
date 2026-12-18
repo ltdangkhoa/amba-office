@@ -1,4 +1,4 @@
-//! Tracked changes in the page layout (TASK-859): "All markup" against "Final", change bars,
+//! Tracked changes in the page layout: "All markup" against "Final", change bars,
 //! revision places, and deleted paragraphs and rows.
 
 use super::{fonts, page_text, runs};

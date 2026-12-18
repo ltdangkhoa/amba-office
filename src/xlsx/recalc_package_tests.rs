@@ -1,9 +1,9 @@
-//! Whole-package recalculation (TASK-879, for the office_script cache fill of TASK-880): an
+//! Whole-package recalculation (for the cache fill of scripted edits): an
 //! openpyxl-shaped reconciliation workbook (`<f>…</f><v/>`) gets every value the evaluator
 //! can compute; only the sheets that gained a value change; every formula left without one
 //! is reported with its reason.
 //!
-//! Before the TASK-879 evaluator fixes (per-cell `MID` over a range inside `SUMPRODUCT`,
+//! Before the evaluator fixes (per-cell `MID` over a range inside `SUMPRODUCT`,
 //! `INDEX`/`MATCH`), all 18 month cells of `Rec` came back unresolved.
 
 use crate::verifier::package::Package;

@@ -1,4 +1,4 @@
-//! TASK-545 / pre-TASK-548 code kept verbatim as the parity oracle of the op table: the
+//! The code from before the op table, kept verbatim as the parity oracle of the op table: the
 //! hand-written `OP_SHAPES`, the normalizer and the `spreadsheet_edit` op schema. Test-only.
 
 #![allow(dead_code)]

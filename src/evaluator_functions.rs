@@ -1,4 +1,4 @@
-//! Functions of a flat argument list (TASK-564): the aggregates, rounding, and the text
+//! Functions of a flat argument list: the aggregates, rounding, and the text
 //! functions models write in derived columns (`="Q"&ROUNDUP(VALUE(RIGHT(A2,2))/3,0)`).
 //! A function the evaluator does not know leaves the formula without a value and is named
 //! in [`SheetGrid::unsupported`](super::SheetGrid) for the workbook warning.

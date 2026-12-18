@@ -1,13 +1,9 @@
-/*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/cellFit.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: none.
- */
+/* Part of amba-office-render, the source of this module. */
 /**
- * Horizontal text fit of a grid cell, as ONLYOFFICE and Excel lay it out (TASK-788). Pure and
- * import-free, so `scripts/office-fidelity/grid-fit.mjs` runs the same rules in Node against
- * ONLYOFFICE's output.
+ * Horizontal text fit of a grid cell, as Excel and other spreadsheet apps lay it out. Pure and
+ * import-free, so a Node script can run the same rules against a reference engine's output.
  *
- * Measured against ONLYOFFICE (x2t, 96 dpi):
+ * Measured against a reference engine (print layout, 96 dpi):
  * - Padding: `max(ceil(MDW / 4), 1)` px on each side plus the 1 px gridline, so a cell of
  *   W px holds W − 5 px of text with Excel's MDW of 7 px.
  * - Widths: every glyph advances by its width rounded to whole pixels at the rendered size
@@ -38,8 +34,8 @@ export function clusters(text: string): string[] {
 }
 
 /**
- * A glyph's advance on the device pixel grid, in CSS pixels: whole pixels at `dpr` 1 (x2t's
- * print), half pixels on a Retina screen (ONLYOFFICE Desktop at 2x, TASK-789).
+ * A glyph's advance on the device pixel grid, in CSS pixels: whole pixels at `dpr` 1 (print layout),
+ * half pixels on a Retina screen (a desktop spreadsheet app at 2x).
  */
 export function snap(advance: number, dpr = 1): number {
   return Math.round(advance * dpr) / dpr;
@@ -54,9 +50,9 @@ export function snappedWidth(raw: (cluster: string) => number, text: string, dpr
 
 /**
  * The cell width text has to fit in. At `dpr` 1 the column's pixel width (Excel's rule,
- * which x2t prints). On a denser screen ONLYOFFICE keeps the stored width in characters at
- * device precision, `round(chars × MDW × dpr) / dpr`: its auto-fit widths of the Founder's
- * Times New Roman and Calibri columns hold their text exactly by this rule (TASK-789), while
+ * as in print layout). On a denser screen the reference app keeps the stored width in characters at
+ * device precision, `round(chars × MDW × dpr) / dpr`: its auto-fit widths of the tested
+ * Times New Roman and Calibri columns hold their text exactly by this rule, while
  * Excel's truncated pixel width is up to half a pixel narrower and made such text overflow.
  */
 export function fitCellWidth(cellPx: number, chars: number | undefined, dpr = 1, mdw = MDW_PX): number {
@@ -68,7 +64,7 @@ export function fitCellWidth(cellPx: number, chars: number | undefined, dpr = 1,
  * Pen x of a single text line in a cell whose pixels run from `x0` to `right` (the gridline
  * pixel, exclusive): left-aligned after the padding and indent, right-aligned against the
  * padding before the gridline, centred on the cell including its gridline and rounded to a
- * whole pixel (half up), as ONLYOFFICE places it.
+ * whole pixel (half up), as spreadsheet apps place it.
  */
 export function textLeft(align: "left" | "right" | "center", x0: number, right: number, w: number, indent = 0): number {
   if (align === "right") return right - CELL_PAD - indent - w;

@@ -128,7 +128,7 @@ fn a_note_follows_an_inserted_row() {
 
 #[test]
 fn an_external_link_gets_a_relationship_and_reads_back() {
-    let out = run(&small_book(), json!([{ "op": "set_hyperlink", "sheet": "Data", "cell": "A2", "url": "https://ambadesk.com/docs?a=1&b=2", "tooltip": "Docs" }])).0.bytes;
+    let out = run(&small_book(), json!([{ "op": "set_hyperlink", "sheet": "Data", "cell": "A2", "url": "https://example.org/docs?a=1&b=2", "tooltip": "Docs" }])).0.bytes;
     let rels = text(&out, "xl/worksheets/_rels/sheet1.xml.rels");
     assert!(
         rels.contains("TargetMode=\"External\"") && rels.contains("relationships/hyperlink"),
@@ -144,7 +144,7 @@ fn an_external_link_gets_a_relationship_and_reads_back() {
     assert_eq!((n.links[0].row, n.links[0].col), (1, 0));
     assert_eq!(
         n.links[0].url.as_deref(),
-        Some("https://ambadesk.com/docs?a=1&b=2")
+        Some("https://example.org/docs?a=1&b=2")
     );
     assert_eq!(n.links[0].tooltip.as_deref(), Some("Docs"));
 }

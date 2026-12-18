@@ -8,6 +8,517 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
+First npm releases: `amba-office-render` 0.2.0 (the canvas viewer plus headless spreadsheet
+editing building blocks) and `amba-office-vue` 0.1.0 (Vue 3 views for the format bar, formula
+bar, sheet tabs, find and replace, AutoFilter and sort, and small grid controls). The crate
+adds Excel's Insert / Delete Cells with shift, whole-row and whole-column formats, structured
+references in recalculation, Excel parity of list validation and default row height / column
+width, and refuses binary edits a saved `.xls`, `.xlsb` or `.ppt` would not carry.
+
+### Breaking
+
+- `ValidationList` (not `#[non_exhaustive]`) has a new public field `arrow_hidden`
+  (`arrowHidden` on the wire); struct literals and exhaustive patterns must add it.
+- `verifier::refs::RefEdit` (not `#[non_exhaustive]`) has a new variant `ShiftCells`;
+  exhaustive `match`es need an arm.
+- `verifier::model_xlsx::Anchor` (not `#[non_exhaustive]`) has a new public field `fixed`;
+  struct literals must add it (`..Default::default()` still works).
+- `numfmt::Formatted` and `xlsx::tile_extras::TileExtras` are now `#[non_exhaustive]`, so later
+  fields can be added without a breaking release; build them with the crate's functions (or
+  `TileExtras::default()`), not struct literals.
+- Behaviour: `ViewWorkbook::validation_list(_in)` now also returns list rules whose in-cell
+  arrow is hidden (`showDropDown="1"`); hosts that show a ▾ for every returned rule must check
+  `arrow_hidden`.
+- Behaviour: the recalculation after an edit caches `#REF!` as an error (`t="e"`) for a formula
+  that evaluates to it, instead of keeping its old cached value.
+- `amba-office-render`: the package exports only its entry point; deep `amba-office-render/src/*`
+  imports are gone (`exports["./src/*"]` dropped).
+- `amba-office-render`, for code that followed the main branch since 0.7.2 (these APIs are new
+  in this release): the structure dialog's `setDialogAxis` is replaced by `setDialogChoice`
+  (state `{ action, choice }`, `confirm` takes a `StructureChoice`); `FILL_DOUBLE_CLICK_ROWS`
+  is removed (the fill handle's double-click scans to the used range, `fillDownEnd`);
+  `selectionKeyAction` returns `{ kind: "selectAll" }` for Ctrl/Cmd+A instead of a
+  `selectRect` of the used range.
+
+### Added
+
+- Op `set_default_size` (`Op::SetDefaultSize`, the `#[non_exhaustive]` op enum): the sheet's
+  default row height (`sheetFormatPr defaultRowHeight` with `customHeight="1"`) and/or default
+  column width (`defaultColWidth`), as Excel writes when the whole sheet is selected and a
+  row or column border is dragged; rows drop their own heights and columns with a width take
+  the new one, hidden ones stay hidden. `.xls` and `.xlsb` saves refuse it
+  (`xls_edit_unsupported` / `xlsb_edit_unsupported`) until their writers carry it.
+- `amba-office-render` (render-ts): with the whole sheet selected, a row or column border drag
+  calls the optional `EditTransport.resizeDefault(sheet, { rowHeight? | colWidth? }, base)`
+  (types `SpreadsheetDefaultSize`, `SpreadsheetDefaultSizeResult`), painted through the
+  optional `ResizeGrid.previewDefault`, one undo step; hosts without it keep the old writes.
+- The Excel tables (ListObjects) of a sheet in its grid layout: `LayoutTable` (name, range,
+  header and totals rows, column names, `data_range`), read with the sheet
+  (`ViewSheet::tables`), as `GridLayout::tables` and as `tables` in
+  `Document::sheet_layout_json`. Old readers of the JSON ignore the new field.
+- `amba-office-render` (render-ts): Ctrl/Cmd+A inside an Excel table takes Excel's steps:
+  in the data rows the data, then the whole table (header and totals included), then the
+  sheet; on the header or totals row the table, then the sheet. `selectAll` and
+  `selectAllRect` take the layout's tables as an optional last argument (`tables?`); new
+  `tableSelectAllRect`, `tableDataRect` and the `SelectAllTable` type; `SheetLayoutJson.tables`
+  (`SheetTable`). `GridViewer` reads them from its layout.
+- Deleting every row (`delete_rows` from 1, 1,048,576 rows) or every column (`delete_cols`
+  from A, 16,384 columns) of a sheet empties it as one edit, the way Excel's Delete on a
+  whole-sheet selection does: cells, merges, rules, notes, hyperlinks, tables, drawings
+  anchored to cells and every row and column format and size go, in time that follows the
+  sheet's content; references to its cells become `#REF!` (refused unless
+  `allow_ref_errors`). `.xls` saves it; `.xlsb` refuses it where its structure save does.
+- `amba-office-render` (render-ts): on a whole-sheet selection the structure menu greys out its
+  inserts (`StructureMenuEntry.disabled`), ⌘⇧= does nothing, Insert… does not open
+  (`sheetInsertAllowed`), and Delete sends one `delete` of every row.
+- Whole-column, whole-row and whole-sheet formats stored the way Excel stores them:
+  `set_format`, `set_cell_xf` and `copy_format` on a range that spans every row (`B:B`,
+  `B1:B1048576`), every column (`3:3`, `A3:XFD3`) or the sheet write column styles
+  (`<col style>`) and row styles (`<row s customFormat="1">`) and merge the change into the
+  cells that exist, in O(columns + rows + existing cells); cells typed there later take the
+  format. A new `Obj::AxisFormats` scope declares it; `.xls` and `.xlsb` saves refuse it
+  (`xls_edit_unsupported` / `xlsb_edit_unsupported`) until their writers carry column and
+  row styles. More than 200,000 whole rows at once are refused with a reason.
+- `amba-office-render` (render-ts): headless editing building blocks, now maintained here:
+  `caretAction`/`CARET_KEYS` (editor caret keys), `editorRect`/`editorTextWidth` (editor
+  box while typing), the grid's text layout and cell fit (`fontFor`, `wrapLines`,
+  `overflowSpan`, `fitCellWidth`, `neededWidth`, ...) and `setFontRequester`, a host hook
+  called with each new CSS font for lazily loaded faces.
+- `amba-office-render` (render-ts): clipboard and paste building blocks, now maintained here:
+  `blockFromClipboard`/`blockFromHtml`/`blockFromTsv` (Excel, Google Sheets, Numbers and
+  ONLYOFFICE HTML or TSV as a block of cells with formats and merges), `gridHtml` (the grid's
+  copy as an HTML table), the grid's own-copy tracking (`markGridCopy`, `gridWrite`,
+  `gridCopyIsCurrent`), paste placement (`planPaste`, `sourceFromCopy`, `rememberCopy`,
+  `recallCopy`), `inputOf` (a cell's editor text) and the paste wire types (`PasteStyle`,
+  `SpreadsheetPasteCell`, `SpreadsheetArea`, `PasteBorderLine`).
+- `amba-office-render` (render-ts): formula editing building blocks, now maintained here:
+  `FUNCTION_CATALOG`/`findFunction`/`describeFunction` (every function the evaluator computes,
+  with arguments and en/vi descriptions, checked against the evaluator's sources), name
+  completion and argument hints (`completionAt`, `matchFunctions`, `applyCompletion`,
+  `argContext`, `signatureParts`), and references in a draft (`findRefs`, `colorRuns`,
+  `canInsertRef`, `refText`, `cycleAbsolute` for F4, `closeFormula`).
+- `amba-office-render` (render-ts): a headless selection model, now maintained here: plain
+  state and pure functions for the active cell, ranges and ⌘-click ranges (`selectCell`,
+  `selectRect`, `addRect`, `toggleCell`, `moveSelection`), moves over hidden rows/columns and
+  merges, Excel's Ctrl+arrow data edge (`dataEdge`, with the cell reader passed in) and
+  `selectionKeyAction` for the navigation keys; selection stats from the loaded tiles
+  (`tileStats`, `statText`) and the selection as a cell target and TSV (`placeOf`,
+  `selectionTsv`, `multiCopyBlock`).
+- `amba-office-render` (render-ts): a headless edit history, now maintained here: an
+  `EditTransport` interface for the host's write commands (cell writes and owner-edit reverts,
+  with the wire types), and `createEditHistory` for the file version a write is based on (an
+  outside write clears the history), the refusal outcomes (conflict, busy, binary save codes,
+  `package_too_large`) and the undo/redo steps (cell inputs, resizes and custom replays,
+  `UNDO_LIMIT`, undo during a save waits for it).
+- `amba-office-render` (render-ts): a headless cell editor session, now maintained here:
+  `createCellEditor` over an `EditHistory` (open on the active cell, the draft, Excel's enter
+  and edit modes, F2, Esc, Enter/Tab moves, line breaks, IME, a host key hook, commit with no
+  write when unchanged, host validation, the undo step reverting the write's revision), and the
+  binary save refusal codes (`BINARY_SAVE_REFUSALS`, `binarySaveRefusal`, `isBinarySaveRefusal`).
+- `amba-office-render` (render-ts): headless formula point mode and function hint list, now
+  maintained here: `createFormulaPoint` (a click, drag or arrow inserts a reference, Shift
+  extends, another sheet's reference is quoted, F4 cycles `$`, ⌘/Ctrl+click adds one after a
+  separator, the session survives a sheet switch only while pointing) with `refBoxes` for the
+  coloured boxes, and `createFormulaHintList` (↑/↓, Tab/Enter insert `NAME(`, Esc closes the
+  list for this draft) with `hintMatches`, `hintListOpen`, `hintItems` and `argumentHint`.
+- `amba-office-render` (render-ts): headless paste and fill, now maintained here:
+  `createPasteFlow` (the paste key waiting for the native event, values only, the grid's own
+  copy from memory, the clipboard read through the host, one write and one undo step, cut and
+  move with its refusals; `readClipboardApi`, `cutRefusalKey`), `createFillHandle` (drag
+  direction, the far value's preview, Ctrl/⌥ toggling at once, double-click down the data, one
+  undo step; `fillHandleBox`, `fillPreviewBoxes`, `fillTipAt`, `fillTarget`) and the optimistic
+  cell overlay (`createCellOverlay`, `optimisticCell`). `EditTransport` gains optional `paste`,
+  `fill`, `previewFill` and `putCells` with their wire types (`PasteTransport`,
+  `FillTransport`).
+- `amba-office-render` (render-ts): headless column/row resize and row/column structure edits,
+  now maintained here: `createResizeFlow` (the cursor over a header boundary, the drag with its
+  guide and size label, double-click AutoFit, whole selected columns or rows together, hiding at
+  0 and showing a hidden one again, sizes painted before the write lands, resizes during another
+  write joined into the next one, one undo step per write; `replay` for the history's
+  `replayResize`), the pure rules (`boundaryAt`, `dragSize`, `colChars`, `storedColWidth`,
+  `rowPoints`, `resizeTargets`, `autofitColPx`, `withSizes`, `resizeGuide`) and
+  `createStructureEdit` (insert and delete whole rows or columns from the menu or ⌘⇧= / ⌘-, the
+  "entire row or column" dialog, one undo step; `wholeOf`, `changeFor`, `structureMenu`,
+  `structureKeyAction`). `EditTransport` gains optional `resize` and `changeStructure` with
+  their wire types (`ResizeTransport`, `StructureTransport`).
+- `amba-office-render` (render-ts): headless cell actions, now maintained here:
+  `createCellActions` (clear contents of every selected range, the note on a cell with its
+  thread, replies, resolve and reopen, cell links to a web address or a place, ⌘/Ctrl-click
+  follow, ⌘K and Delete, menu entries as label keys, binary refusals, one undo step per
+  write), `noteCorners`/`notePopover`, the link parsing (`linkFromInput`, `parseLocation`,
+  `inputFromLink`) and `binaryEditOff`. `EditTransport` gains optional `readNotes`,
+  `editNote` and `clearContents` with their wire types (`CellActionsTransport`,
+  `SpreadsheetNoteEdit`, `SpreadsheetCellComment`, `SpreadsheetCellLink`,
+  `SpreadsheetSheetNotes`).
+- `amba-office-render` (render-ts): headless sort and AutoFilter, now maintained here:
+  `createSortRange` (the planned block, A→Z / Z→A by the active column with the grid busy while
+  it plans, the "Sort…" dialog, refusal reasons, one undo step per sort), `createAutoFilter`
+  (the sheet's and Excel tables' filters, the toggle and its notice, Ctrl+Shift+L, the ▾
+  buttons, the column popover with its values and ticks, values, rules, clear and sort, one undo
+  step per change), the pure rules (`sortFilterRefusalKey`, `activeFilters`, `filterTarget`,
+  `filterButtons`, `filterChecks`) and the number and date rule form (`filterRuleDraft`,
+  `filterRuleOf`, `dateToSerial`, `serialToDate`). `EditTransport` gains optional `planSort`,
+  `sort`, `readFilters`, `readFilterValues` and `filter` with their wire types
+  (`SortTransport`, `AutoFilterTransport`).
+- `amba-office-render` (render-ts): headless edit-op glue and list validation, now maintained
+  here: `createEditOps` (routes ⌘V / ⌘⇧V, ⌘⇧= / ⌘-, ⌘B / I / U, ⌘⇧! # $ % and Esc to the paste
+  flow, structure edits and format bar a host supplies, and builds the paste and format menu
+  entries), the pure rules (`editOpsKeyAction`, `formatKeyAction`, `editOpsShortcut`, `canCut`),
+  and `createListValidation` (the active cell's list rule, the ▾ list with Alt+↓ and its keys,
+  picking the underlying value, and `allows` for the cell editor's `validate`: `stop` refuses,
+  `warning` and `information` note) with `listVerdict`, `listIndexOf` and `editorPickWrite`.
+  `EditTransport` gains optional `readValidationList` with the wire type
+  `SpreadsheetValidationList` (`ListValidationTransport`).
+- `amba-office-render` (render-ts): the headless cell format, now maintained here:
+  `createCellFormat` (the active cell's format read after a short delay with late answers
+  dropped, one owner write per action on every selected area with one undo step, the format
+  painter, the custom number code dialog and its preview, the format keys) and the format bar's
+  pure rules (`cellFormatAction`, `patchedCellFormat`, `numberEntry`, `numberCodeProblem`, the
+  number, date, border and alignment presets with label keys and icons). `EditTransport` gains
+  optional `readCellFormat`, `format` and `previewNumberFormat` (`CellFormatTransport`) with the
+  wire types `FormatAction`, `FormatStyle`, `BorderPreset`, `NumberPreset`, `NumberKind`,
+  `SpreadsheetCellFormat`, `CellStyleChoice`, `SpreadsheetFormatResult` and
+  `SpreadsheetNumberPreview`.
+- `amba-office-render` (render-ts): headless find and replace, now maintained here:
+  `createCellFind` (the find box's query, matches and current match over the host's search,
+  one search in flight with only the latest query searched after it, next / previous from the
+  active cell, the find box keys), `createCellReplace` (the replace row: the search with match
+  case, entire cell, formulas or values, sheet or workbook; replace one and replace all, each
+  one owner edit with one undo step; the status as keys) and the rules `isReplaceKey`,
+  `findJumpIndex`, `findTotalText`, `cellsOfFlat`, `replaceStatusOf`. `EditTransport` gains
+  optional `find`, `replaceFind` and `replace` (`FindTransport`, `ReplaceTransport`) with the
+  wire types `SpreadsheetFindResult`, `ReplaceOptions`, `ReplaceLookIn`, `ReplaceWithin`,
+  `ReplaceMatches` and `ReplaceResult`; `FindMarks` is exported for the grid painter's find
+  highlights.
+- `amba-office-render` (render-ts): headless freeze panes and drawing edits, now maintained
+  here: `createFreezePanes` (freeze at the active cell, the top row, the first column and
+  unfreeze, each one owner edit with one undo step, or in the view only when the file cannot be
+  written) with `createFrozenView` and the rules `freezeMenu`, `freezeSplitOf`, `shownFreeze`;
+  `createDrawingEdit` (select, drag to move, handles to resize, arrow nudges, Delete, Escape;
+  each write one owner edit with one undo step) with the structural geometry `drawingAt`,
+  `handleAt`, `dragBox`, `placementOf`, `placedAt`, `sheetBox`. `EditTransport` gains optional
+  `freeze`, `moveDrawing` and `deleteDrawing` (`FreezeTransport`, `DrawingTransport`) with the
+  wire type `DrawingPlacement`.
+- `amba-office-render` (render-ts): headless pivot tables, now maintained here:
+  `createPivotRefresh` (the file's pivots, "refresh pivot" inside a pivot and "refresh all" for
+  the sheet, off with the host's reason for a pivot it cannot refresh), `createPivotCreate`
+  (plan the block around the selection with the sort's planner, a dialog of its headers, create
+  as one owner edit and show the pivot's sheet) and `createPivotFields` (a field panel whose
+  changes are written after a pause, or held until applied, each one owner edit with one undo
+  step), with the panel moves as `pivotFieldModel`, the rules `pivotAt`, `pivotFormat`,
+  `pivotInput`, `sheetRef`, `pivotRangeA1`, `pivotMenuLabel` and the refusal readers
+  `pivotRefusal`, `pivotCreateRefusal`, `pivotEditRefusal`. `EditTransport` gains optional
+  `listPivots`, `refreshPivot`, `createPivot`, `pivotPanel` and `editPivot` (`PivotTransport`,
+  `PivotCreateTransport`, `PivotFieldsTransport`) with the wire types `PivotInfo`, `PivotList`,
+  `PivotCreateInput`, `PivotCreateResult`, `PivotPanel`, `PivotPanelResult`, `PivotEditInput`,
+  `PivotAxis`, `PivotValue`, `PivotAggName` and `SheetRect`.
+- `amba-office-render` (render-ts): the cell editor element's view, headless, now maintained
+  here: `editorCellOf` (the cell or merge and the pane it shows in, over the structural
+  `EditorViewGeometry`), `editorLookOf` (font, alignment, wrap, colours), `editorLayoutOf` (the
+  element's style as plain data, clipped to its pane and kept mounted while scrolled away),
+  `editorDom` with `editorNaturalStyle`/`editorWrappedStyle` (the textarea measures itself),
+  `editorMeasurer`, `revealsEditorBeforeKey`, `holdsEditorScroll`, `isSecondaryPress` and
+  `createEditorScrollLock` (caret and IME keys never scroll the grid; the wheel always does).
+- `amba-office-render` (render-ts): dynamic-array spills, the number check and the workbook
+  tidy, headless, now maintained here. `createSpillGuard` reads a sheet's spills once per file
+  version and refuses Delete on part of a spill, with `spillAt`, `isSpillAnchor`, `partOfSpill`,
+  `spillBoxes` (the outline) and `spilledFormulaAt` (the anchor's formula, dimmed).
+  `createNumberCheck` compares stored formula values with a recalculation: marks, next and
+  previous across sheets, accept one or all as one owner edit with one undo step, with
+  `sheetCellRef`, `sortSheetCells`, `cellMarkBoxes` and `numberCheckPosition`.
+  `createWorkbookTidy` offers the tidy only for a bloated workbook, runs it after the confirm as
+  one owner edit with one undo step and takes the host's progress through `progress(phase)`
+  (`TIDY_PHASES`, `OWN_FORMAT_DEFAULT_ON`, `tidyBytes`, an injectable clock). `EditTransport`
+  gains optional `readSpills`, `numberCheck`, `acceptRecalculated`, `tidyInfo` and `tidy`
+  (`SpillTransport`, `NumberCheckTransport`, `TidyTransport`) with the wire types
+  `SpreadsheetSpillRange`, `NumberDiff`, `NumberCheckResult`, `SpreadsheetTidyInfo`,
+  `SpreadsheetTidyResult` and `TidyProgress`.
+- `amba-office-render` (render-ts): sheet tabs, headless, now maintained here.
+  `createSheetTabs` keeps the tab list (the file's, or the parsed sheets until it loads), keeps
+  a visible sheet active and runs add, rename, delete, duplicate, move, hide, unhide and tab
+  colour as one owner edit each with one undo step, with the delete preview and the binary
+  greying (`off`). `sheetNameProblem` checks Excel's sheet-name rules (`SHEET_NAME_MAX`,
+  `SHEET_NAME_FORBIDDEN`); `parsedSheetTabs`, `sheetNeighbourPosition`. `EditTransport` gains
+  optional `sheetTabs`, `changeSheets` and `previewSheetDelete` (`SheetTabsTransport`) with the
+  wire types `SheetTab`, `SheetTabState`, `SheetTabList`, `SheetOp`, `SpreadsheetSheetsResult`
+  and `SheetDeletePreview`.
+- Edit-op truth-table tests for `.xls`, `.xlsb`, `.doc` and `.ppt`: every op of the xlsx,
+  docx and pptx vocabularies, run on synthetic files through the host's entry points, is
+  either saved (the saved file read again shows the change) or refused with a stable code.
+- `amba-office-vue` (vue/), a new Vue 3 package (0.1.0): `Icon` (offline Iconify,
+  `registerIconCollections`), `HelpTip`, `Tooltip` parts and `Switch` on Reka UI, with
+  injectable i18n (`provideOfficeI18n`/`useOfficeI18n`, vi and en). Styles are `ao:`-prefixed
+  Tailwind 4 utilities compiled into the committed `dist/amba-office-vue.css` (theme variables
+  `--ao-*` and utilities only, no preflight); `npm run check:css` and the CI `vue` job fail when
+  the sheet is stale.
+- `amba-office-vue`: the office format bar, one toolbar for sheets, Word pages and slides.
+  `OfficeFormatBar` draws a host adapter's `FormatControl`s (toggles, buttons, font and size
+  comboboxes, colour palettes with recent colours, menus, an insert-table size grid and host
+  slots) and reports `run(id, value)`; it fits one row (`fit`, the overflow into a "more" menu
+  from the right end) or moves `secondary` controls into the menu below `narrowAt`. A control
+  with a double-click (the format painter's lock) keeps the menu open until a press outside it.
+  Also `fitControls`/`splitControls`, `officeKey`/`modKey`, the `FONTS`/`SIZES` lists, the
+  caret-word and pending-format helpers (`caretWord`, `pendingWith`, `pendingAfterMove`,
+  `pendingAfterEdit`, `withPending`), vi/en names for the bar, its built-in icons, and the
+  theme tokens `--ao-color-card`, `--ao-color-muted` and `--ao-color-destructive`.
+- `amba-office-vue`: the sheet tab bar and the find and replace bars of a spreadsheet grid, as
+  views over a host model. `SheetTabBar` (with `SheetTabPopover`) draws a `SheetTabsPort`:
+  "+", the sheet list with hidden marks, the tabs (active one raised, tab colours), rename in
+  place with the host's name rule inline, drag to move, the delete confirm with the `#REF!`
+  count, unhide and the tab colour palette (`SHEET_TAB_COLORS`); a right-click emits
+  `requestContextMenu` with the items. `CellFindBar` and `CellReplaceBar` draw a `CellFindPort`
+  and a `CellReplacePort` (count, ↑ ↓, replace one or all, match case, entire cell, look in,
+  within). amba-office-render's `createSheetTabs`, `createCellFind` and `createCellReplace`,
+  mirrored into refs, fit the ports. `useOfficeI18n().t` fills `{name}` placeholders; vi/en
+  strings for the bars, their built-in icons, and the theme tokens
+  `--ao-color-destructive-solid`, `--ao-color-warning-soft`, `--ao-color-warning-strong`,
+  `--ao-color-tooltip`, `--ao-color-tooltip-foreground`, `--ao-shadow-dropdown` and
+  `--ao-shadow-tooltip`.
+- `amba-office-vue`: a spreadsheet grid's AutoFilter and "Sort…" views over a host model.
+  `AutoFilterLayer` draws an `AutoFilterPort`: a ▾ button on each header cell of a filter (a
+  funnel on a filtered column) and the open column's `FilterPopover` (sort A→Z / Z→A, clear,
+  search ignoring tones, the checklist with "(Select all)" and "(Blanks)", OK/Cancel, keys),
+  placed under its button inside the visible grid. With a `FilterRuleModel` (`rules`) a number
+  or date column offers `FilterRuleForm`: conditions joined by And/Or, top 10, above/below
+  average and date buckets; the model's label keys (the package's, or amba-office-render's with
+  a `canvas_` prefix) take the package's strings. `SortDialog` draws a `SortDialogPort`: the
+  column (named by its header cell), the order and "My data has headers". amba-office-render's
+  `createAutoFilter`, `filterRule` and `createSortRange`, mirrored into refs, fit the ports. Also
+  `colLetters`, vi/en strings for the views, their built-in icons and the theme token
+  `--ao-color-primary-soft`.
+- `amba-office-vue`: a spreadsheet's formula bar and function hint popup. `FormulaBar` takes
+  plain props (address, text, `editable`/`editing`/`navigable`, the coloured `runs` of a formula
+  being edited, `listOpen`, `dimmed`) and reports `begin`, `input`, `key` (Enter, Tab, F4, Esc,
+  and ↑/↓ while a function list is open), `pointer`, `blur`, `commit`, `cancel` and `goto`, so
+  the host's editor keeps the one draft and every key rule; ✓/✗ while editing, the chevron and
+  the draggable bottom edge, and a Name box that jumps to a typed address. `FormulaHintPopup`
+  draws a `FormulaHintListPort` (the function list and the argument hint under the focused
+  field); amba-office-render's `createFormulaHintList`, mirrored into refs, fits it. Also
+  `parseCellAddress`, vi/en strings, and the theme tokens `--ao-color-success`,
+  `--ao-color-warning`, `--ao-font-mono` and `--ao-font-serif`.
+- `amba-office-vue`: small spreadsheet grid controls. `ValidationDropdown` (the ▾ button and
+  value list of a list-validated cell), `NumberFormatDialog` (a typed number format code with a
+  live preview; the host passes `preview` and `codeProblem`), `SelectionStatsBar` (Sum,
+  Average, Count, Numerical count, Min and Max of the selection, copy on click, a menu of the
+  stats shown; `selectionStatText` by default or the host's `statText`), `StructureDialog`
+  (Excel's Insert / Delete cells dialog over a `StructureDialogPort`; amba-office-render's
+  `createStructureEdit`, mirrored into refs, fits it), `ZoomControl` and `ResizeGuide`. Also
+  vi/en strings for the views.
+- `amba-office-vue`: a spreadsheet's pivot views. `PivotFieldPanel` (the PivotTable Fields
+  pane: source fields with checkboxes and search, the Filters / Columns / Rows / Values areas
+  with drag and drop and keyboard moves, a chip menu for the aggregate, number format, date or
+  step grouping and "Move to", layout, grand totals and deferred update) over a
+  `PivotFieldsPort` whose `model` holds the moves (amba-office-render's `pivotFieldModel` fits
+  it), and `PivotCreateDialog` (rows, date grouping, columns, values with an aggregate,
+  filters, and a new sheet or a cell of this sheet) over a `PivotCreatePort`; amba-office-render's
+  `createPivotFields` / `createPivotCreate`, mirrored into refs, fit them. Also `pivotRangeA1`
+  and vi/en strings for the views.
+- `amba-office-vue`: cell notes and place history. `NoteLayer` (a cut's marching ants, note
+  corners with an agent dot or a resolved grey, and the note popover with its thread) and
+  `NoteDialog` (the note or link box: thread, reply, Resolve / Reopen, Delete, link address);
+  amba-office-render's `noteCorners`, `notePopover` and `CellNoteDialog` fit their types.
+  `PlaceHistory` (the recorded writes of a cell, paragraph or shape, with who, when, why,
+  old → new or a shape's change, and undo). A host action port: `HostAction` (`id`, `label`,
+  `icon?`, `run(subject)`) adds the host's links to the note popover, and `HostActor` (`kind`,
+  `name`, `badge?`, `reason?`) names a history entry's author; the views never name an agent
+  or an app. Also the `agent` theme colour, the `mdi:history` and `mdi:undo` built-in icons and
+  vi/en strings for the views.
+- `amba-office-render` (render-ts): autoscroll math for a fill-handle or selection drag past
+  the grid's edge (`autoScrollStep`, `autoScrollSpeed`, `scrollEdges`, `clampScroll`,
+  `AUTOSCROLL_TICK_MS`): the speed per tick grows faster than the distance past the edge, up to
+  a cap; the edges sit below the headers and the frozen panes. The timer and the DOM stay with
+  the host.
+- xlsx ops `insert_cells` and `delete_cells` (`{sheet, range, shift}`; `shift` is `right` or
+  `down` for an insert, `left` or `up` for a delete; `delete_cells` takes `allow_ref_errors`):
+  Excel's Insert / Delete Cells. The cells of the range's rows (right/left) or columns
+  (down/up) move with their values, styles and formulas; references on every sheet whose span
+  across the shift lies inside that band follow (others stay, as in Excel), and merges,
+  conditional-format and validation ranges, notes (with their shapes) and hyperlinks move with
+  their cells. Refused with the reason, nothing written: a table or pivot table in the moving
+  cells, part of an array formula or a dynamic array's spill, part of a merged area, a
+  conditional-format, validation or autofilter range the band cuts, and an insert that would
+  push non-empty cells off the sheet. A range the full sheet wide (tall) is the entire-row
+  (column) edit. `.xls` and `.xlsb` refuse them with `xls_structure_unsupported` /
+  `xlsb_structure_unsupported`. New `RefEdit::ShiftCells` (with `RefEdit::line`,
+  `RefEdit::in_band`) and `refs::area_span`; `xlsx::shift_cells::CellShift`.
+- `amba-office-render` (render-ts), structure edits: Excel's Insert / Delete dialog with shift
+  cells right/down (insert) and left/up (delete) besides entire row / column
+  (`structureDialogOptions`, `defaultStructureChoice`, `openDialog`, `dialogOptions`,
+  `setDialogChoice`, `confirm(choice?)`), `shiftCells(range, shift)` through the new optional
+  transport call `shiftCells`, and `shiftRefusalKey` for the engine's refusals.
+- `ViewWorkbook::validation_list_contains` / `validation_list_contains_in`: whether a typed
+  value is in the list rule of a cell, checked against the whole source (an inline list, a
+  range of any length, a defined name) as Excel checks it: trimmed, a shown text whatever its
+  case, a written value (a date's serial, a price as stored) as it is. Each source is read once
+  per workbook into a set; reading a truncated dropdown (`validation_list_in`) builds it, so the
+  check is a lookup (100 000 values: under 1 µs after the read).
+- `amba-office-render` (render-ts): `EditTransport.listAccepts` (optional) and
+  `settleTruncated(rule, value, accepts)`. A typed value missing from a `truncated` list is
+  checked against the whole source by the host; without `listAccepts` such a value is still
+  accepted.
+- A synthetic "replace all" bench (`cargo test --test perf_alloc alloc_replace_bulk --
+  --ignored --nocapture`): 10 000, 50 000 and 100 000 cells of a 100 000-row sheet as one
+  `set_cells` op, with the edit, the gate and the revision's cell diff measured.
+
+### Changed
+
+- `amba-office-render` (render-ts), structure edits: the dialog state is `{ action, choice }`
+  (was `{ action, axis }`); `setDialogAxis` is replaced by `setDialogChoice`, and `confirm`
+  takes a `StructureChoice`. Without `shiftCells` in the transport the dialog offers entire row
+  and column only, as before.
+- `amba-office-render` (render-ts), paste flow: a values-only paste now ends a pending cut
+  (the mark goes and the cells do not move), as Excel ends a cut on any paste.
+- `amba-office-render` (render-ts), fill handle: the double-click's scan has no fixed
+  100,000-row cap any more (`FILL_DOUBLE_CLICK_ROWS` is gone); it stops at the sheet's used
+  range (new optional `lastUsedRow` host callback, default the geometry's last row). The rule is
+  the new pure `fillDownEnd` (Excel's: the left neighbour column, else the right one, must
+  continue right below the source; the left one wins; the fill ends before the first gap).
+- `amba-office-render` (render-ts), resize flow: AutoFit (a double-click on a column boundary)
+  of a column without text now sets the sheet's default width whether the column is hidden or
+  only widened, as Excel's AutoFit of an empty column does; a column already at the default
+  width is not written. A visible empty column used to keep its width.
+
+- `amba-office-render` (render-ts), Excel parity of the edit core: clicking another sheet's
+  tab with a value edit open commits the edit and stays on the clicked sheet
+  (`createFormulaPoint`); only a formula session kept for pointing returns to the edited
+  sheet when it ends.
+- List validation (`createListValidation`): Tab picks the highlighted item and moves right
+  (Shift+Tab left); a rule with "Ignore blank" off (`allowBlank: false`) refuses an empty
+  commit with its error; a host `confirm` shows Excel's error alert as a dialog (stop Retry /
+  Cancel, warning Yes / No / Cancel, information OK / Cancel). The cell editor's `validate` may
+  answer `"cancel"` (the editor closes without a write), and Delete clears without a check.
+- Cell format (`createCellFormat`): the format painter has Excel's lock mode
+  (`run("painter", "lock")` on a double-click; `painterLocked` in the state), a release on the
+  painter's own button no longer pastes, format keys are refused before anything starts while
+  the grid is read-only, and the date dialog starts on the locale's short date on a non-date
+  cell (`shortDateCode`; a `dateSeed` option for the host; Vietnamese keeps `dd/mm/yyyy`).
+- Replace (`createCellReplace`): the replace-all cap is a `cap` option (default
+  `REPLACE_CAP`, 10,000), so the status names the host's own limit on one owner write.
+- Sheet tabs (`createSheetTabs`): "very hidden" sheets are no longer offered for unhide or
+  listed (`hidden()`, new `listed()`), and `unhide` refuses them, as Excel's Unhide dialog;
+  `insertBefore(sheet?)` and `handleKey` (Shift+F11) insert a sheet before the active one
+  in one write; `newSheetName` and `sheetTabsKeyAction` are exported.
+- `insert_cells` / `delete_cells`, Excel parity: inserted cells take the format of the cell
+  above (shift down) or to the left (shift right), Excel's "Format Same As Above / Left", with
+  the `insert_rows` guard (General when the cells that moved on have another number format).
+- `insert_cells` / `delete_cells`: pictures, shapes and charts now move with the shifted cells
+  ("Move and size with cells"): an object in the band follows its cells and grows or shrinks
+  when the shift cuts it (`editAs="oneCell"` moves only, `editAs="absolute"` stays); one that
+  reaches out of the band moves whole when its top-left cell shifts. The shift is refused, with
+  the reason, when only part of an object would move. render-ts: `shiftRefusalKey` answers the
+  new `canvas_shift_refused_object` for it.
+- `insert_cells` / `delete_cells`: a table is refused only when the band holds part of its
+  width (shift down/up) or height (shift right/left). Shifting down moves a table whole or grows
+  it by the cells inserted in its body, shifting up shrinks it (never through its header row);
+  shifting right or left moves it whole. Its `ref`, autoFilter and sort range follow; formulas
+  that name it are unchanged and keep pointing at it. Pivot tables stay refused.
+- `insert_cells` / `delete_cells` right or left inside a table's columns, with a band that
+  holds the table's whole height, now add or remove table columns as Excel does (they were
+  refused): inserted columns get the lowest free `Column1`, `Column2`, … names (written in the
+  header row) and new ids; `ref`, autoFilter (its filter columns renumbered) and sort follow;
+  the remaining columns keep their calculated formulas and totals-row functions; structured
+  references to a removed column become `#REF!`, refused unless `allow_ref_errors`. Deleting
+  every column of a table this way is refused (`would delete every column of table`); a band
+  holding only part of the table's height stays refused, now with Excel's reason (the
+  operation would shift only part of the table's cells). render-ts: the refusals still map to
+  `canvas_shift_refused_table`.
+- List rules that hide the in-cell arrow (`showDropDown="1"`) are now reported by
+  `ViewWorkbook::validation_list(_in)`, marked with the new `ValidationList::arrow_hidden`
+  (`arrowHidden` on the wire), and checked by `validation_list_contains(_in)`: Excel still
+  validates typed values against them. render-ts: `SpreadsheetValidationList.arrowHidden`
+  (optional); `createListValidation` checks typed values against such a rule but `hasList()` is
+  false, so no ▾ button or list is offered and Alt+↓ does not open one.
+- The crate no longer ships the npm packages: `vue/` (and any `node_modules/`) join
+  `render-ts/` in `exclude`.
+- `amba-office-render` and `amba-office-vue` export only their entry points (and the
+  stylesheet for `amba-office-vue`); deep `src/*` imports are no longer exported. Both still
+  ship `src/` (the render source maps point at it; the Vue package is compiled by the
+  consumer's bundler). `amba-office-render` builds `dist/` on `npm pack`/`npm publish`
+  (`prepack`). Both gain `homepage`, `bugs`, `keywords` and `engines` (Node 18+).
+
+### Fixed
+
+- `amba-office-render` (render-ts): a number shows `####` only when it really does not fit.
+  The `####` test now runs on the text before its `*x` fill is expanded and with a small
+  epsilon, so an accounting zero (`" -   "`) or another fill-formatted number no longer turns
+  into `####` by float error at a fractional paint ratio (Retina at 90 % zoom, dpr 1.8);
+  `expandFill` never makes a fitting text wider than the room. A number (and a `General`
+  number's digits) fits when either its width at the screen's precision or its Excel width
+  (glyph advances on whole pixels, as Excel lays it out) fits, so `1,008,948` shows in a 71 px
+  column at dpr 2. New: optional `Measurer.excelWidth`, `fitsWidth` and `FIT_EPS`.
+- The recalculation after an edit computes formulas with structured references: calculated
+  columns (`[@Qty]*[@[Unit price]]`, `[[#This Row],Qty]`) take the same row's cells, and
+  `Table1[Qty]`, `[Qty]`, `Table1[[#Data],[A]:[B]]` and `Table1[]` the table's data rows;
+  forms it cannot place (`#All`, `#Headers`, `#Totals`) keep their cached value as before.
+  Error literals in a formula (`#REF!` left by a deleted column, `#N/A`) are its error, which
+  `IFERROR` catches; a formula holding `#REF!` that evaluates to it caches `#REF!`
+  (`t="e"`) instead of its old value.
+- `amba-office-render` (render-ts): select all follows Excel. `selectionKeyAction` returns
+  `{ kind: "selectAll" }` for Ctrl/Cmd+A (was a `selectRect` of the used range); the host runs
+  `selectAll(geo, s, filled)`: the current region around the active cell (`currentRegion`,
+  Ctrl+Shift+*: filled neighbours, diagonals included), then the whole sheet on a second press,
+  or at once on an empty or isolated cell. `selectSheet(geo, s)` is the corner: the whole sheet
+  (`SHEET_RECT`). Both keep the active cell. Excel's table steps (data, then headers) are not
+  taken. `SelectionState` gains an optional `rect` for ranges not spanned by anchor…active, and
+  `selectRect` keeps a range reaching past the laid-out grid (whole rows to XFD, whole columns
+  to row 1048576) whole instead of cutting it at the grid's last laid-out row or column, with
+  its anchor-side cell active. New `selectKeepingActive`, `selectAllRect`, `isWholeSheet`,
+  `clampToUsed` (whole axes cut at the used range for consumers reading or writing cells) and
+  the `CellFilled` type. `GridViewer`: the corner and `selectAll()` select the whole sheet,
+  Cmd/Ctrl+A the current region then the sheet, header ranges run to the sheet's end; copies
+  still stop at the used range.
+- `amba-office-render` (render-ts): `resizeTargets` resizes every selected column (row) only
+  when whole columns (rows) are selected, to the sheet's last row (column); C1:D202 on data
+  ending at row 202 with D's border dragged resizes D alone, as in Excel.
+- `amba-office-render` (render-ts): `selectionTsv` cuts whole rows / columns at the used
+  range; `fillHandleBox` shows no handle for whole rows, columns or the sheet.
+- `amba-office-render` (render-ts): `wholeOf` reads a selection as whole columns only when it
+  spans the sheet's full row range (1..1048576, a column header) and as whole rows only when
+  it spans every column (A..XFD, a row header), as Excel does. A range that merely reached the
+  last used row or column (C1:D202 on data ending at row 202) was read as whole columns, so
+  ⌘⇧= / ⌘- inserted or deleted entire columns or rows without the shift dialog. New
+  `SHEET_ROWS` / `SHEET_COLS`: hosts select from headers to their last row or column; the
+  geometry argument of `wholeOf` / `structureMenu` is now optional.
+- `amba-office-render` (render-ts): Alt+↓ on a cell whose list rule hides the in-cell arrow
+  (or has no values) is handled by the list validation model (`handleKey` returns true) and
+  opens nothing, so a host no longer moves the selection down; Excel stays on the cell.
+- Deleting a table column (`delete_cols`, `delete_cells` shifting left) now turns the
+  `[#This Row],Name` form of a structured reference into `#REF!` too: the 2007 spelling of
+  `[@Name]` that some writers emit (`[[#This Row],Qty]`, a bare column name after the
+  comma), with or without the table name. It was left in place, naming a column that no
+  longer exists.
+- Threaded comments (`xl/threadedComments`) now follow their cell on `insert_rows`,
+  `delete_rows`, `insert_cols`, `delete_cols`, `insert_cells` and `delete_cells`, as their legacy
+  notes already did; they stayed on the old cell. A thread on a deleted cell goes with its
+  replies, and the part goes with the last thread (the workbook's persons list stays).
+- List validation no longer accepts any typed value once the source holds more than 1 000
+  values (the dropdown's cap): a host with `listAccepts` checks it against the whole source.
+- Batch cell writes (`set_cells`, `set_range`, `set_format`, `set_cell_xf`, appended rows,
+  pivot output) on a long sheet no longer slow down with the square of the batch: each written
+  cell found its row by walking every row before it. A batch now looks rows up in an index
+  built once (a sheet whose rows are out of order still takes the walk). One `set_cells` of
+  100 000 cells on a 100 000-row sheet: apply 36.5 s → 0.8 s (debug build).
+- A date number format on a number cell (`set_cell_xf` to a date XF, or `set_format` with a
+  date `num_format`) now saves on `.xls` and `.xlsb`: the save gate's calamine check counts a
+  cell calamine reads as a date as its serial number, so only a real value change is refused.
+- `set_row_height` and `grow_row_height` now deserialize from JSON (`{"rows":{"1":40}}`):
+  their row-number keys are read from the string keys of a JSON object.
+- Binary saves no longer report success for an edit the saved file does not carry. Refused
+  before anything is written, with `xls_edit_unsupported` / `xlsb_edit_unsupported`: on
+  `.xls`, hiding or showing a sheet, a tab colour, a hyperlink, a new note or comment thread,
+  and a new conditional format or data validation on a sheet that had none; on `.xlsb`,
+  hiding or showing a sheet and a tab colour. On `.ppt`, a new slide whose shapes have a
+  fill, line, geometry, rotation or flips (a duplicated slide) is refused with
+  `ppt_shape_unsupported` instead of being saved as plain text shapes.
+- A row grown to an automatic height (`grow_row_height`, a line break typed into a cell) is
+  saved into `.xls` and `.xlsb` as a custom height; it was dropped.
+- The `.xls` and `.xlsb` binary gates compare those sheet states (visibility, tab colour,
+  links, notes, threads, conditional formats, validations) in their round trip, and the
+  `.ppt` gate compares each slide shape's kind, flips and other properties (fill, line,
+  geometry), so they cannot drop silently again.
+
 ## [0.7.2] - 2026-12-17
 
 ### Fixed
@@ -852,7 +1363,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.5.0...v0.7.0

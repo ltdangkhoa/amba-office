@@ -1,4 +1,4 @@
-//! Column auto-width (TASK-688): the display-length rule shared with the table writer
+//! Column auto-width: the display-length rule shared with the table writer
 //! (`excel_writer::compute_column_width`) and the engine pass that sizes the columns an op
 //! batch wrote values into, when their width is still the sheet default. A width the file
 //! or the batch set (`set_col_width`, template widths, copied whole-column widths) is never

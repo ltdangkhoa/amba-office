@@ -1,4 +1,4 @@
-//! F-x-bool: `TRUE`/`FALSE` as a value type, with Excel's rules for ranges, direct
+//! `TRUE`/`FALSE` as a value type, with Excel's rules for ranges, direct
 //! arguments, coercion, comparison order and formula results.
 
 use super::{evaluate_formula_value, evaluate_workbook, CellEntry, SheetGrid, Val};

@@ -515,6 +515,8 @@ pub(crate) fn load_skipping(parts: &Parts, skip: &BTreeSet<String>) -> Result<Wo
                     .unwrap_or_else(|| "abs".into());
                 let mut a = Anchor {
                     from,
+                    fixed: anchor.local() == "twoCellAnchor"
+                        && anchor.get("editAs") == Some("absolute"),
                     ..Default::default()
                 };
                 anchor.walk(&mut |e| {

@@ -1,4 +1,4 @@
-//! The owner's light text edit inside one body paragraph (TASK-798, W3a of M122): the Word
+//! The owner's light text edit inside one body paragraph: the Word
 //! page view sends a paragraph's text before and after the edit; only the part that differs
 //! (common prefix and suffix removed, snapped to grapheme boundaries) is replaced in the runs,
 //! so the untouched text keeps its runs and their formatting exactly. Inserted text takes the
@@ -11,7 +11,7 @@
 //! bookmarks, comment ranges and comment references around them, and hyperlinks the edit does
 //! not touch. Page and column breaks (`w:br w:type="page|column"`, as in a multi-column
 //! section) stay where they are: the layout reads them as no text, so the edit works on the
-//! text around them (`LayoutText`) and refuses only a change that would remove one (TASK-829).
+//! text around them (`LayoutText`) and refuses only a change that would remove one.
 //! Footnote and endnote references are one character typed around, never removed
 //! (`para_notes`: the page shows their labels). An inline picture is one character too
 //! (`para_pictures`): typed around, and removed with its character (WP1).
@@ -73,9 +73,9 @@ pub enum ParaRefusal {
     BadText,
     /// The new text is the old text (or a format change changed nothing).
     NoChange,
-    /// The document has no list definition of the kind asked for (TASK-862).
+    /// The document has no list definition of the kind asked for.
     NoList,
-    /// The target table holds a nested table (TASK W3d, table edits).
+    /// The target table holds a nested table (table edits).
     NestedTable,
     /// The target table has tracked-change rows or cells.
     TrackedRow,
@@ -165,7 +165,7 @@ pub struct ParaInfo {
     /// Hyperlinks as character ranges `[start, end)` of `text`; an edit touching or next to
     /// one is refused ([`ParaRefusal::Link`]).
     pub links: Vec<(usize, usize)>,
-    /// Where the page and column breaks sit, as character boundaries of `text` (TASK-858: a
+    /// Where the page and column breaks sit, as character boundaries of `text` (a
     /// Backspace or Delete there removes the break).
     pub breaks: Vec<usize>,
     /// Fields' results as character ranges `[start, end)` of `text`: text is typed around a

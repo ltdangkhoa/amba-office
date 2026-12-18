@@ -42,7 +42,7 @@ fn insert_rows_shifts_references_everywhere() {
 
 #[test]
 fn insert_inside_excel_table_fixes_shared_formulas_and_pivot_source() {
-    // TASK-412 X14: the running-total shared formula must read I100+F102 at row 102.
+    // The running-total shared formula must read I100+F102 at row 102.
     let input = corpus("sales_ledger.xlsx");
     let (out, _) = run(
         &input,
@@ -139,7 +139,7 @@ fn insert_and_delete_columns_move_widths_and_formulas() {
 
 #[test]
 fn table_columns_and_pivots_are_protected() {
-    // Columns through a table: table_cols_tests.rs (F-x-fix-table).
+    // Columns through a table: table_cols_tests.rs.
     let input = corpus("sales_ledger.xlsx");
     let e = try_run(
         &input,
@@ -255,7 +255,7 @@ fn add_copy_and_delete_sheets() {
 
 #[test]
 fn financial_model_insert_row_keeps_chart_and_names_in_step() {
-    // TASK-427 X5 shape: insert a row in P&L, cross-sheet formulas, names and the chart follow.
+    // Insert a row in P&L, cross-sheet formulas, names and the chart follow.
     let input = corpus("financial_model.xlsx");
     let o = model(&input);
     let (out, _) = run(

@@ -1,4 +1,4 @@
-//! Lists from the Word page view (W3 of M122): bullets, numbering and the list level of the
+//! Lists from the Word page view: bullets, numbering and the list level of the
 //! paragraphs a selection touches. Bullets and numbering toggle as the format bar's do
 //! ([`super::owner_format`], `w:numPr` with `w:ilvl` and `w:numId`); a document that defines
 //! no list of the kind gets one: `list_num_for` reuses the document's matching `w:num`, or

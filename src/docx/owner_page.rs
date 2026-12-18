@@ -1,4 +1,4 @@
-//! Page setup from the Word page view's dialog (W3e-A of M122): the owner sets paper size,
+//! Page setup from the Word page view's dialog: the owner sets paper size,
 //! orientation and margins of one section or of every section with the same core the agent's
 //! `set_page` op uses ([`super::page`]: `w:pgSz` and `w:pgMar` only; the gate allows nothing
 //! else to differ). One call is one edit; every section it touches is declared in the scope's

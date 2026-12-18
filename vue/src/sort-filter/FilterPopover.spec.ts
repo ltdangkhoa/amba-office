@@ -1,0 +1,144 @@
+// The filter column popover: the checklist with "(Select all)" and "(Blanks)", search (tones and
+// đ ignored), keyboard, sort and clear, the loading and truncated notes, the note of a criterion
+// the editor does not change (the host's text or the package's), and vi strings.
+import { describe, expect, it } from "vitest";
+import { defineComponent, h, nextTick } from "vue";
+import { mount } from "@vue/test-utils";
+import { provideOfficeI18n } from "../i18n";
+import FilterPopover from "./FilterPopover.vue";
+import type { FilterValues } from "./sortFilter";
+
+const values = (over: Partial<FilterValues> = {}): FilterValues => ({ items: ["Hà Nội", "Đà Nẵng", "Huế"], blank: true, truncated: false, ...over });
+
+function mountPop(props: Partial<InstanceType<typeof FilterPopover>["$props"]> = {}) {
+  return mount(FilterPopover, {
+    props: { title: "Column B", values: values(), checked: ["Hà Nội", "Đà Nẵng", "Huế"], blankChecked: true, ...props },
+    attachTo: document.body,
+  });
+}
+
+const rows = (w: ReturnType<typeof mountPop>) => w.findAll('[data-testid="canvas-filter-item"]');
+const texts = (w: ReturnType<typeof mountPop>) => rows(w).map((r) => r.text());
+const checked = (w: ReturnType<typeof mountPop>) => rows(w).map((r) => r.attributes("aria-selected") === "true");
+
+describe("FilterPopover", () => {
+  it("lists select-all, the values and (Blanks), all ticked; OK with everything ticked clears", async () => {
+    const w = mountPop();
+    expect(texts(w)).toEqual(["(Select all)", "Hà Nội", "Đà Nẵng", "Huế", "(Blanks)"]);
+    expect(checked(w)).toEqual([true, true, true, true, true]);
+    expect(w.get('[data-testid="canvas-filter-popover"]').attributes("role")).toBe("dialog");
+    expect(w.find('[data-testid="canvas-filter-clear"]').exists()).toBe(false);
+    await w.get('[data-testid="canvas-filter-ok"]').trigger("click");
+    expect(w.emitted("ok")?.[0]).toEqual([["Hà Nội", "Đà Nẵng", "Huế"], true, true]);
+    w.unmount();
+  });
+
+  it("unticking a value and the blanks filters to the rest", async () => {
+    const w = mountPop({ filtered: true });
+    await rows(w)[2].trigger("click");
+    await rows(w)[4].trigger("click");
+    expect(checked(w)).toEqual([false, true, false, true, false]);
+    await w.get('[data-testid="canvas-filter-ok"]').trigger("click");
+    expect(w.emitted("ok")?.[0]).toEqual([["Hà Nội", "Huế"], false, false]);
+    expect(w.find('[data-testid="canvas-filter-clear"]').exists()).toBe(true);
+    await w.get('[data-testid="canvas-filter-clear"]').trigger("click");
+    expect(w.emitted("clear")).toHaveLength(1);
+    w.unmount();
+  });
+
+  it("select all unticks and ticks every value; nothing ticked disables OK", async () => {
+    const w = mountPop();
+    await rows(w)[0].trigger("click");
+    expect(checked(w)).toEqual([false, false, false, false, false]);
+    expect(w.get('[data-testid="canvas-filter-ok"]').attributes("disabled")).toBeDefined();
+    await rows(w)[3].trigger("click");
+    expect(checked(w)[0]).toBe(false);
+    await rows(w)[0].trigger("click");
+    expect(checked(w)).toEqual([true, true, true, true, true]);
+    w.unmount();
+  });
+
+  it("search ignores tones and đ; OK keeps only the ticked matches", async () => {
+    const w = mountPop({ checked: ["Hà Nội", "Huế"], blankChecked: false });
+    await w.get('[data-testid="canvas-filter-search"]').setValue("da nang");
+    expect(texts(w)).toEqual(["(Select all)", "Đà Nẵng"]);
+    await rows(w)[0].trigger("click");
+    await w.get('[data-testid="canvas-filter-ok"]').trigger("click");
+    expect(w.emitted("ok")?.[0]).toEqual([["Đà Nẵng"], false, false]);
+    await w.get('[data-testid="canvas-filter-search"]').setValue("zzz");
+    expect(w.text()).toContain("No value matches");
+    w.unmount();
+  });
+
+  it("is driven by the keyboard: arrows, Space, Enter, Esc", async () => {
+    const w = mountPop();
+    const search = w.get('[data-testid="canvas-filter-search"]');
+    await nextTick();
+    expect(document.activeElement).toBe(search.element);
+    await search.trigger("keydown", { key: "ArrowDown" });
+    expect(document.activeElement).toBe(w.get('[data-testid="canvas-filter-list"]').element);
+    const list = w.get('[data-testid="canvas-filter-list"]');
+    await list.trigger("keydown", { key: "ArrowDown" });
+    expect(rows(w)[1].classes()).toContain("active");
+    await list.trigger("keydown", { key: " " });
+    expect(checked(w)[1]).toBe(false);
+    await list.trigger("keydown", { key: "Enter" });
+    expect(w.emitted("ok")?.[0]).toEqual([["Đà Nẵng", "Huế"], true, false]);
+    await list.trigger("keydown", { key: "Escape" });
+    expect(w.emitted("cancel")).toHaveLength(1);
+    w.unmount();
+  });
+
+  it("sorts, says when the list is cut, and waits for the values", async () => {
+    const w = mountPop({ values: values({ truncated: true }) });
+    expect(w.get('[data-testid="canvas-filter-truncated"]').text()).toContain("3");
+    await w.get('[data-testid="canvas-filter-sort-asc"]').trigger("click");
+    await w.get('[data-testid="canvas-filter-sort-desc"]').trigger("click");
+    expect(w.emitted("sort")).toEqual([[false], [true]]);
+    w.unmount();
+    const loading = mountPop({ values: null, checked: [] });
+    expect(loading.find('[data-testid="canvas-filter-list"]').exists()).toBe(false);
+    expect(loading.get('[data-testid="canvas-filter-ok"]').attributes("disabled")).toBeDefined();
+    loading.unmount();
+  });
+
+  it("notes a criterion it does not change, with the host's text or its own", () => {
+    const own = mountPop({ other: true, filtered: true });
+    expect(own.get('[data-testid="canvas-filter-other"]').text()).toBe(
+      "This column has a filter this editor cannot change (by colour, icon or date groups). Pick values to replace it, or clear it.",
+    );
+    own.unmount();
+    const host = mountPop({ other: true, otherNote: "Host note" });
+    expect(host.get('[data-testid="canvas-filter-other"]').text()).toBe("Host note");
+    expect(host.find('[data-testid="canvas-filter-rule-active"]').exists()).toBe(false);
+    host.unmount();
+  });
+
+  it("keeps its class hooks: the title, the active and select-all rows, the primary OK", async () => {
+    const w = mountPop();
+    expect(w.get('[data-testid="canvas-filter-popover"]').classes()).toContain("fp");
+    expect(w.get(".fp-title").attributes("title")).toBe("Column B");
+    expect(rows(w)[0].classes()).toEqual(expect.arrayContaining(["fp-row", "active", "all"]));
+    expect(rows(w)[1].classes()).not.toContain("active");
+    expect(w.get('[data-testid="canvas-filter-ok"]').classes()).toEqual(expect.arrayContaining(["fp-btn", "primary"]));
+    expect(w.get('[data-testid="canvas-filter-cancel"]').classes()).not.toContain("primary");
+    w.unmount();
+  });
+
+  it("speaks vi", () => {
+    const Host = defineComponent({
+      setup() {
+        provideOfficeI18n("vi");
+        return () => h(FilterPopover, { title: "Cột B", values: values({ truncated: true }), checked: [], blankChecked: false, filtered: true, other: true });
+      },
+    });
+    const w = mount(Host, { attachTo: document.body });
+    expect(w.findAll('[data-testid="canvas-filter-item"]').map((r) => r.text())).toEqual(["(Chọn tất cả)", "Hà Nội", "Đà Nẵng", "Huế", "(Trống)"]);
+    expect(w.get('[data-testid="canvas-filter-sort-asc"]').text()).toBe("Sắp xếp A → Z");
+    expect(w.get('[data-testid="canvas-filter-clear"]').text()).toBe("Xoá lọc ở cột này");
+    expect(w.get('[data-testid="canvas-filter-truncated"]').text()).toBe("Chỉ liệt kê 3 giá trị đầu");
+    expect(w.get('[data-testid="canvas-filter-search"]').attributes("placeholder")).toBe("Tìm");
+    expect(w.get('[data-testid="canvas-filter-cancel"]').text()).toBe("Huỷ");
+    w.unmount();
+  });
+});

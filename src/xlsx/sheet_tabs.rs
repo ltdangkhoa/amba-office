@@ -1,4 +1,4 @@
-//! The sheet tab bar's own edits (TASK-873): move a sheet to another position, hide or
+//! The sheet tab bar's own edits: move a sheet to another position, hide or
 //! unhide it, and set or clear its tab colour. Everything that addresses sheets by position
 //! follows a move: sheet-local defined names (`localSheetId`: print titles and areas, filter
 //! ranges), the workbook view's `activeTab` and `firstSheet`, and the sheet titles of

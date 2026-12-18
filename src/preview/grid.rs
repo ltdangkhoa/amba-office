@@ -24,7 +24,9 @@ use crate::text::FontLibrary;
 use crate::xlsx::paint::paint_cell;
 use crate::xlsx::style_table::StyleTable;
 use crate::xlsx::tile_codec::encode_tile;
-use crate::xlsx::view::{sheet_layout, CellValue, SheetLayout, ViewSheet, ViewWorkbook};
+use crate::xlsx::view::{
+    sheet_layout, CellValue, LayoutTable, SheetLayout, ViewSheet, ViewWorkbook,
+};
 
 /// How [`Document::sheet_find`] matches.
 #[non_exhaustive]
@@ -74,6 +76,9 @@ pub struct GridLayout {
     pub complete: bool,
     /// Rows read (exclusive end) of a partial layout; `None` when complete.
     pub rows_read: Option<u32>,
+    /// The sheet's Excel tables ([`crate::xlsx::view::ViewSheet::tables`]): name, range,
+    /// header and totals rows, column names. The JSON carries them as `tables`.
+    pub tables: Vec<LayoutTable>,
 }
 
 /// What [`Document::sheet_layout_json`] writes: the shape the host app's canvas grid reads.
@@ -85,6 +90,7 @@ struct LayoutJson<'a> {
     date1904: bool,
     complete: bool,
     rows_read: Option<u32>,
+    tables: &'a [LayoutTable],
     #[serde(flatten)]
     layout: &'a SheetLayout,
 }
@@ -106,6 +112,7 @@ pub(super) fn kept_layout(
             .collect(),
         sheet_index: u32::try_from(sheet).unwrap_or(u32::MAX),
         date1904: book.date1904(),
+        tables: &grid.tables,
         layout: &grid.layout,
     };
     let json = serde_json::to_string(&json).map_err(|e| Error::Corrupt(e.to_string()))?;
@@ -121,6 +128,7 @@ pub(super) fn grid_layout(view: &ViewSheet, read: Read) -> GridLayout {
         layout: sheet_layout(view),
         complete: rows_read.is_none(),
         rows_read,
+        tables: view.tables().to_vec(),
     }
 }
 
@@ -156,8 +164,8 @@ impl Document {
     }
 
     /// [`Document::sheet_layout`] as JSON (camelCase), with `sheetNames` (the visible sheets,
-    /// as [`Document::sheets`] lists them), `sheetIndex` (`sheet`), `date1904`, `complete` and
-    /// `rowsRead` (null when complete) beside the layout's own fields: the object a canvas
+    /// as [`Document::sheets`] lists them), `sheetIndex` (`sheet`), `date1904`, `complete`, `tables`
+    /// ([`GridLayout::tables`]) and `rowsRead` (null when complete) beside the layout's own fields: the object a canvas
     /// grid takes as its sheet layout, ready to hand to a webview as is.
     ///
     /// Once the sheet is read in full the layout and its JSON are kept per sheet, so asking

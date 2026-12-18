@@ -1,11 +1,10 @@
-// Copy of the AMBA app spec `src/components/spreadsheet/canvas/geometry.spec.ts` at commit 71782aa38, adapted to
-// the package copies (`.js` imports; no formula view, tile client, charts or AMBA marks).
+// Specs run against the package's own modules (`.js` imports; no formula view, tile client, charts or host-computed marks).
 import { describe, expect, it } from "vitest";
 import { Axis } from "./axis.js";
 import { defaultColPx, SheetGeometry } from "./geometry.js";
 import type { SheetLayoutJson } from "./sheetLayout.js";
 
-describe("axis prefix sums (TASK-753)", () => {
+describe("axis prefix sums", () => {
   const axis = new Axis(1_048_576, 20, [
     { first: 2, last: 3, size: 40 },
     { first: 5, last: 5, size: 0 },
@@ -60,7 +59,7 @@ const layout = (over: Partial<SheetLayoutJson> = {}): SheetLayoutJson => ({
   ...over,
 });
 
-describe("sheet geometry (TASK-753)", () => {
+describe("sheet geometry", () => {
   it("sizes the whole sheet from the layout, with padding past the content", () => {
     const g = SheetGeometry.fromLayout(layout({ rows: [{ first: 0, last: 0, size: 30, hidden: false }], cols: [{ first: 1, last: 1, size: 20, hidden: false }, { first: 2, last: 2, size: 5, hidden: true }] }));
     expect(g.rows.count).toBe(100_000 + 30);
@@ -73,7 +72,7 @@ describe("sheet geometry (TASK-753)", () => {
     expect(g.cols.size(1)).toBe(140);
     expect(g.cols.size(2)).toBe(0);
     expect(g.contentHeight).toBe(g.headerH + 40 + 100_029 * 20);
-    // The crate's pixel value wins over converting the stored width (TASK-766).
+    // The crate's pixel value wins over converting the stored width.
     expect(SheetGeometry.fromLayout(layout({ defaultColWidth: 11.42578125, defaultColWidthPx: 80 })).cols.size(0)).toBe(80);
     const empty = SheetGeometry.fromLayout(layout({ lastRow: null, lastCol: null }));
     expect([empty.rows.count, empty.cols.count]).toEqual([100, 26]);

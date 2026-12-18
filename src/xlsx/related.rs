@@ -1,5 +1,6 @@
 //! Parts that belong to an edited sheet and carry cell positions: tables, pivot table
-//! locations, drawing anchors, comments and their VML shapes (insert/delete rows/cols).
+//! locations, drawing anchors, comments, threaded comments and their VML shapes
+//! (insert/delete rows/cols, insert/delete cells).
 
 use crate::verifier::refs::{self, Axis, RefEdit, REF_ERR};
 use crate::verifier::xml::Node;
@@ -32,6 +33,16 @@ impl Workbook {
                             l.set("ref", &refs::edit_area(&v, edit, true));
                         }
                     }
+                    self.touch(&target);
+                }
+                // Pictures, shapes and charts follow the shifted cells.
+                "drawing" if matches!(edit, RefEdit::ShiftCells { .. }) => {
+                    if super::shift_cells::move_anchors(&mut self.doc(&target)?.root, edit)? {
+                        self.touch(&target);
+                    }
+                }
+                "vmlDrawing" if matches!(edit, RefEdit::ShiftCells { .. }) => {
+                    super::shift_cells::move_note_shapes(&mut self.doc(&target)?.root, edit);
                     self.touch(&target);
                 }
                 "drawing" => {
@@ -68,6 +79,29 @@ impl Workbook {
                         }
                     }
                     self.touch(&target);
+                }
+                // Threaded comments follow their cell like notes; a thread on a deleted cell
+                // goes (all of its replies share its `ref`), and the part with the last one.
+                "threadedComment" => {
+                    let d = self.doc(&target)?;
+                    d.root.children.retain_mut(|n| {
+                        let Node::El(e) = n else { return true };
+                        let Some(v) = e.get("ref").map(String::from) else {
+                            return true;
+                        };
+                        let nv = refs::edit_area(&v, edit, true);
+                        if nv == REF_ERR {
+                            return false;
+                        }
+                        e.set("ref", &nv);
+                        true
+                    });
+                    let left = d.root.els().any(|e| e.local() == "threadedComment");
+                    self.touch(&target);
+                    if !left {
+                        self.remove_rel(part, &rel.id)?;
+                        self.remove_part(&target)?;
+                    }
                 }
                 "comments" => {
                     let d = self.doc(&target)?;

@@ -1,4 +1,4 @@
-//! Arrays through the functions that wrap them (F-x-spill2): `IFERROR(FILTER(…),"none")`,
+//! Arrays through the functions that wrap them: `IFERROR(FILTER(…),"none")`,
 //! `IFNA(XLOOKUP(…),"")` and `IF(A1:A3>1,"y","n")` keep the array and spill, element by
 //! element, as in Excel 365; aggregates over array arithmetic (`SUM(A1:A3*2)`,
 //! `MAX(IF(A1:A3>1,A1:A3))`) read the array the expression makes.

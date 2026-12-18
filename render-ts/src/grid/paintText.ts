@@ -1,7 +1,6 @@
 /*
- * Part of a copy of the AMBA app file `src/components/spreadsheet/canvas/paintCells.ts` at
- * commit 71782aa38, split out to keep files short. Until the app adopts this package, a fix goes
- * to both files. Changes here: `.js` import specifiers; no formula view and no AMBA-computed marks.
+ * Split out of `paintCells.ts` to keep files short.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /** Cell text of the canvas grid: alignment, wrap, overflow, shrink, `####`, rotation and decoration. */
 import type { TileStyle } from "./tileCodec.js";
@@ -11,7 +10,7 @@ import { fitCellWidth, innerWidth, neededWidth, textLeft } from "./cellFit.js";
 import { decimalOf, generalFit } from "./generalFit.js";
 import type { Region } from "./geometry.js";
 import type { Ctx2D, PaintOptions, PaintStats } from "./paintCells.js";
-import { CELL_PAD, expandFill, fontFor, fontPx, hashes, INDENT_PX, LINE_HEIGHT, overflowSpan, wrapLines, type MeasureCache } from "./textLayout.js";
+import { CELL_PAD, expandFill, FIT_EPS, fitsWidth, fontFor, fontPx, hashes, INDENT_PX, LINE_HEIGHT, overflowSpan, wrapLines, type MeasureCache } from "./textLayout.js";
 
 /** Text of a cell as painted: its display text. */
 export function cellText(ref: CellRef): string {
@@ -97,29 +96,33 @@ export function paintText(
     lines = wrapLines(measure, font, text, inner);
     if (h === "fill" || h === "justify") h = "left";
   } else {
-    // A `General` number takes as many digits as the cell shows, as in Excel (X2P-F12).
+    // A `General` number takes as many digits as the cell shows, as in Excel.
     if (isNumber && s.general && ref.cell.value.kind === "number") {
-      text = generalFit(ref.cell.value.value, decimalOf(text), (t) => measure.width(font, t) <= inner) ?? text;
+      text = generalFit(ref.cell.value.value, decimalOf(text), (t) => fitsWidth(measure, font, t, inner)) ?? text;
     }
-    if (ref.cell.fill) {
-      text = expandFill(measure, font, text, ref.cell.fill, inner);
-    } else if (h === "fill") {
-      const w = measure.width(font, text) || 1;
-      text = text.repeat(Math.max(1, Math.floor(inner / w)));
-      h = "left";
-    }
+    // `####` is decided on the text without its `*x` fill: the fill is elastic (Excel drops it
+    // before it hashes), and expanding it first could overshoot `inner` by float error.
     let w = measure.width(font, text);
     // Shrink to fit: a smaller font instead of overflow or ####, as Excel draws it.
-    if (s.shrink && w > inner && inner > 0) {
+    if (s.shrink && w > inner + FIT_EPS && inner > 0) {
       const shrunk = shrinkFont(s, inner / w);
       font = shrunk.font;
       size = shrunk.size;
       lineH = size * LINE_HEIGHT;
       w = measure.width(font, text);
     }
-    if (w > inner && isNumber && !s.shrink) {
+    const hashed = isNumber && !s.shrink && !fitsWidth(measure, font, text, inner, w);
+    if (hashed) {
       text = hashes(measure, font, inner);
-    } else if (w > inner && !s.shrink && span.row === span.lastRow && span.col === span.lastCol && ref.cell.value.kind === "text") {
+    } else if (ref.cell.fill) {
+      text = expandFill(measure, font, text, ref.cell.fill, inner);
+    } else if (h === "fill") {
+      const fw = measure.width(font, text) || 1;
+      text = text.repeat(Math.max(1, Math.floor(inner / fw + 1e-9)));
+      h = "left";
+    }
+    if (!hashed) w = measure.width(font, text);
+    if (!hashed && w > inner + FIT_EPS && !s.shrink && span.row === span.lastRow && span.col === span.lastCol && ref.cell.value.kind === "text") {
       const align = h === "right" ? "right" : h === "center" ? "center" : "left";
       const sp = overflowSpan({ row: span.row, col: span.col, need: neededWidth(w, indent), align, cols: geo.cols, source: o.source, isMerged: inMerge });
       if (sp.c0 !== span.col || sp.c1 !== span.col) {

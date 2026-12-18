@@ -1,11 +1,9 @@
 /*
- * Copy of the AMBA app file `src/components/office/display/ambd.ts` at commit 90d9f32cd.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers and the "newer than this renderer" version message.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Decoder of `AMBD` display lists (TASK-769), the binary format of `amba-office`'s
- * `display::codec` (`src-tauri/crates/amba-office/src/display/codec.rs` specifies it in its
+ * Decoder of `AMBD` display lists, the binary format of `amba-office`'s
+ * `display::codec` (the crate's `src/display/codec.rs` specifies it in its
  * module docs). Reads versions 1 to 3 (2 = version 1 plus hit regions after the items; 3 = version 2
  * plus the shadow opcode, with the regions section always present).
  *

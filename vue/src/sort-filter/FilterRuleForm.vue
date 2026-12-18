@@ -1,0 +1,118 @@
+<script setup lang="ts">
+/**
+ * "Number filters…" / "Date filters…" in the filter popover: a kind of rule (conditions, top 10,
+ * above/below average, or a date bucket), and for conditions one or two comparisons joined by
+ * And/Or. OK emits the rule (custom, top 10 or dynamic); Back returns to the checklist. The
+ * draft and the rule come from the host's `model` (for example amba-office-render's `filterRule`).
+ */
+import { computed, nextTick, onMounted, ref } from "vue";
+import { Icon } from "../icon";
+import { useOfficeI18n } from "../i18n";
+import { ruleLabel, type FilterColumn, type FilterModeOption, type FilterOpOption, type FilterRule, type FilterRuleKind, type FilterRuleModel } from "./sortFilter";
+
+const props = defineProps<{ kind: FilterRuleKind; model: FilterRuleModel; column?: FilterColumn | null }>();
+const emit = defineEmits<{
+  (e: "apply", rule: FilterRule): void;
+  (e: "back"): void;
+  (e: "cancel"): void;
+}>();
+
+const { t } = useOfficeI18n();
+const draft = ref(props.model.draft(props.kind, props.column));
+const first = ref<HTMLSelectElement | null>(null);
+const modes = computed(() => (props.kind === "number" ? props.model.numberModes : props.model.dateModes));
+const ops = computed(() => (props.kind === "number" ? props.model.numberOps : props.model.dateOps));
+const rule = computed(() => props.model.ruleOf(props.kind, draft.value));
+const inputType = computed(() => (props.kind === "date" ? "date" : "number"));
+const label = (o: FilterModeOption | FilterOpOption) => t(ruleLabel(o.key), "params" in o ? o.params : undefined);
+
+function ok() {
+  if (rule.value) emit("apply", rule.value);
+}
+
+function onKey(e: KeyboardEvent) {
+  if (e.key === "Enter" && (e.target as HTMLElement).tagName !== "SELECT") {
+    e.preventDefault();
+    ok();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    emit("cancel");
+  }
+}
+
+onMounted(() => nextTick(() => first.value?.focus({ preventScroll: true })));
+
+const FIELD = "fr-field ao:min-w-0 ao:py-[3px] ao:px-[4px] ao:text-[12px] ao:text-foreground ao:bg-card ao:border ao:border-border ao:rounded-[4px] ao:disabled:opacity-50";
+const ROW = "fr-row ao:flex ao:gap-[4px]";
+const JOIN = "ao:flex ao:items-center ao:gap-[4px]";
+const BTN = "fr-btn ao:py-[2px] ao:px-[12px] ao:text-[12px] ao:border ao:rounded-[4px] ao:disabled:opacity-50";
+const BTN_REST = "ao:border-border";
+const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
+</script>
+
+<template>
+  <div class="fr ao:flex ao:flex-col ao:gap-[6px] ao:bg-card" data-testid="canvas-filter-rule" :data-kind="kind" @keydown="onKey">
+    <button
+      type="button"
+      class="fr-back ao:flex ao:items-center ao:gap-[4px] ao:py-[2px] ao:px-[4px] ao:text-[12px] ao:text-left ao:rounded-[4px] ao:hover:bg-muted"
+      data-testid="canvas-filter-rule-back"
+      @click="emit('back')"
+    >
+      <Icon icon="mdi:chevron-left" width="16" /><span>{{ t("filter_rule_back") }}</span>
+    </button>
+    <label class="fr-label ao:flex ao:flex-col ao:gap-[2px] ao:text-[12px]">
+      <span>{{ t("filter_rule_mode") }}</span>
+      <select ref="first" v-model="draft.mode" :class="FIELD" data-testid="canvas-filter-rule-mode">
+        <option v-for="m in modes" :key="m.mode" :value="m.mode">{{ label(m) }}</option>
+      </select>
+    </label>
+    <template v-if="draft.mode === 'custom'">
+      <div :class="ROW">
+        <select v-model="draft.conds[0].op" :class="[FIELD, 'op ao:flex-[0_0_104px]']" data-testid="canvas-filter-rule-op1" :aria-label="t('filter_rule_op')">
+          <option v-for="o in ops" :key="o.op" :value="o.op">{{ label(o) }}</option>
+        </select>
+        <input
+          v-model="draft.conds[0].val"
+          :type="inputType"
+          :class="[FIELD, 'val ao:flex-auto']"
+          data-testid="canvas-filter-rule-val1"
+          :aria-label="t('filter_rule_value')"
+          :placeholder="t('filter_rule_value')"
+        />
+      </div>
+      <div class="fr-join ao:flex ao:gap-[12px] ao:text-[12px]" role="radiogroup">
+        <label :class="JOIN"><input v-model="draft.and" type="radio" :value="true" data-testid="canvas-filter-rule-and" />{{ t("filter_rule_and") }}</label>
+        <label :class="JOIN"><input v-model="draft.and" type="radio" :value="false" data-testid="canvas-filter-rule-or" />{{ t("filter_rule_or") }}</label>
+      </div>
+      <div :class="ROW">
+        <select v-model="draft.conds[1].op" :class="[FIELD, 'op ao:flex-[0_0_104px]']" data-testid="canvas-filter-rule-op2" :aria-label="t('filter_rule_op')">
+          <option value="">{{ t("filter_rule_none") }}</option>
+          <option v-for="o in ops" :key="o.op" :value="o.op">{{ label(o) }}</option>
+        </select>
+        <input
+          v-model="draft.conds[1].val"
+          :type="inputType"
+          :class="[FIELD, 'val ao:flex-auto']"
+          data-testid="canvas-filter-rule-val2"
+          :aria-label="t('filter_rule_value')"
+          :disabled="!draft.conds[1].op"
+        />
+      </div>
+    </template>
+    <div v-else-if="draft.mode === 'top10'" :class="ROW">
+      <select v-model="draft.top" :class="FIELD" data-testid="canvas-filter-rule-top" :aria-label="t('filter_mode_top10')">
+        <option :value="true">{{ t("filter_top") }}</option>
+        <option :value="false">{{ t("filter_bottom") }}</option>
+      </select>
+      <input v-model="draft.n" type="number" min="1" max="500" :class="[FIELD, 'n ao:flex-auto']" data-testid="canvas-filter-rule-n" :aria-label="t('filter_rule_value')" />
+      <select v-model="draft.percent" :class="FIELD" data-testid="canvas-filter-rule-percent" :aria-label="t('filter_mode_top10')">
+        <option :value="false">{{ t("filter_items") }}</option>
+        <option :value="true">%</option>
+      </select>
+    </div>
+    <div class="fr-buttons ao:flex ao:justify-end ao:gap-[6px] ao:pt-[4px]">
+      <button type="button" :class="[BTN, BTN_REST]" data-testid="canvas-filter-rule-cancel" @click="emit('cancel')">{{ t("filter_cancel") }}</button>
+      <button type="button" :class="[BTN, BTN_PRIMARY]" data-testid="canvas-filter-rule-ok" :disabled="!rule" @click="ok">{{ t("filter_ok") }}</button>
+    </div>
+  </div>
+</template>

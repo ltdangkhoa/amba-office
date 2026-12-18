@@ -1,4 +1,4 @@
-//! Slides → PDF (TASK-865): a drawn deck written through [`crate::display::pdf`].
+//! Slides → PDF: a drawn deck written through [`crate::display::pdf`].
 //!
 //! [`deck_pdf`] lays a deck out with [`super::layout_pptx`] and writes one PDF page per slide at
 //! the slide's own size; [`slides_pdf`] does the same for a deck already drawn (a viewer's

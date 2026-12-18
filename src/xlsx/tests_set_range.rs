@@ -1,4 +1,4 @@
-//! TASK-543: `set_range` patches a block of a workbook in place; other sheets, styles and
+//! `set_range` patches a block of a workbook in place; other sheets, styles and
 //! formulas stay intact and dependent formulas are recalculated (ADR-054).
 
 use serde_json::json;

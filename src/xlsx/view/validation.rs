@@ -1,9 +1,11 @@
-//! List data validation of a worksheet (F-x-dropdown): `<dataValidation type="list">` rules read
+//! List data validation of a worksheet: `<dataValidation type="list">` rules read
 //! from the sheet XML, and the allowed values of the rule that covers one cell. The source is
 //! an inline list (`"A,B,C"`), a range on this or another sheet, or a defined name that points
-//! at a range; anything else (a function such as OFFSET) offers no list. Values are capped at
-//! [`MAX_LIST_ITEMS`].
+//! at a range; anything else (a function such as OFFSET) offers no list. The dropdown's values
+//! are capped at [`MAX_LIST_ITEMS`]; [`ViewWorkbook::validation_list_contains`] checks a typed
+//! value against the whole source.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use quick_xml::events::Event;
@@ -73,6 +75,9 @@ pub struct ValidationList {
     pub error_title: Option<String>,
     /// The rule's error text.
     pub error: Option<String>,
+    /// The rule hides the in-cell arrow (`showDropDown="1"`): Excel still checks typed values
+    /// against the list but offers no dropdown, so the host shows neither arrow nor list.
+    pub arrow_hidden: bool,
 }
 
 /// The list rules of a worksheet part, in file order.
@@ -248,7 +253,9 @@ impl ViewWorkbook {
     }
 
     /// The list validation on cell (`row`, `col`) of `sheet` with its values, or `None` when
-    /// the cell has no list rule or the source cannot be turned into values.
+    /// the cell has no list rule or the source cannot be turned into values. A rule that hides
+    /// the in-cell arrow is reported too, marked [`ValidationList::arrow_hidden`]: its typed
+    /// values are still checked.
     pub fn validation_list(
         &self,
         sheet: &str,
@@ -273,13 +280,18 @@ impl ViewWorkbook {
         let rules = self.list_rules(index)?;
         let Some(rule) = rules
             .iter()
-            .find(|r| r.dropdown && r.ranges.iter().any(|g| g.contains(row, col)))
+            .find(|r| r.ranges.iter().any(|g| g.contains(row, col)))
         else {
             return Ok(None);
         };
         let Some((items, truncated)) = self.list_items(index, &rule.source, 0, locale)? else {
             return Ok(None);
         };
+        if truncated {
+            // The owner types into this cell next: read the whole source now, so the check of
+            // a typed value (`validation_list_contains_in`) is a lookup.
+            self.list_set(index, &rule.source, locale)?;
+        }
         Ok(Some(ValidationList {
             items: items.shown,
             values: items.values,
@@ -289,10 +301,11 @@ impl ViewWorkbook {
             error_style: rule.style,
             error_title: rule.error_title.clone(),
             error: rule.error.clone(),
+            arrow_hidden: !rule.dropdown,
         }))
     }
 
-    /// The values of a list source written on sheet `index`.
+    /// The values of a list source written on sheet `index`, at most [`MAX_LIST_ITEMS`].
     fn list_items(
         &self,
         index: usize,
@@ -300,27 +313,49 @@ impl ViewWorkbook {
         depth: u8,
         locale: Locale,
     ) -> EResult<Option<(Items, bool)>> {
-        if let Some(mut items) = inline_items(source) {
-            let truncated = items.len() > MAX_LIST_ITEMS;
-            items.truncate(MAX_LIST_ITEMS);
-            return Ok(Some((
-                Items {
-                    values: items.clone(),
-                    shown: items,
-                },
-                truncated,
-            )));
+        let mut items = Items::default();
+        let mut truncated = false;
+        let found = self.each_source_value(index, source, depth, locale, |shown, value| {
+            if items.shown.len() >= MAX_LIST_ITEMS {
+                truncated = true;
+                return false;
+            }
+            items.shown.push(shown);
+            items.values.push(value);
+            true
+        })?;
+        Ok(found.then_some((items, truncated)))
+    }
+
+    /// Calls `f` with every value of a list source written on sheet `index` (shown, written)
+    /// until it answers false; false when the source is not a list, a range or a name of one.
+    fn each_source_value(
+        &self,
+        index: usize,
+        source: &str,
+        depth: u8,
+        locale: Locale,
+        mut f: impl FnMut(String, String) -> bool,
+    ) -> EResult<bool> {
+        if let Some(items) = inline_items(source) {
+            for v in items {
+                if !f(v.clone(), v) {
+                    break;
+                }
+            }
+            return Ok(true);
         }
         let text = source.trim().trim_start_matches('=').trim();
         if let Some((sheet, range)) = parse_ref(text) {
             let at = match sheet {
                 Some(name) => match self.sheet_index(&name) {
                     Some(i) => i,
-                    None => return Ok(None),
+                    None => return Ok(false),
                 },
                 None => index,
             };
-            return Ok(Some(self.range_items(at, range, locale)?));
+            self.range_values(at, range, locale, f)?;
+            return Ok(true);
         }
         // A defined name (local to the sheet first), looked through once or twice.
         if depth < 2 {
@@ -336,21 +371,27 @@ impl ViewWorkbook {
                 })
             };
             if let Some(n) = hit(true).or_else(|| hit(false)) {
-                return self.list_items(index, &n.value, depth + 1, locale);
+                let value = n.value.clone();
+                return self.each_source_value(index, &value, depth + 1, locale, f);
             }
         }
-        Ok(None)
+        Ok(false)
     }
 
-    /// The shown values of the cells of `range` on sheet `at`, row-major, empties skipped.
-    fn range_items(&self, at: usize, range: CellRange, locale: Locale) -> EResult<(Items, bool)> {
+    /// Calls `f` with the shown and written values of the cells of `range` on sheet `at`,
+    /// row-major, empties skipped, until it answers false.
+    fn range_values(
+        &self,
+        at: usize,
+        range: CellRange,
+        locale: Locale,
+        mut f: impl FnMut(String, String) -> bool,
+    ) -> EResult<()> {
         let sheet = self.sheet_at(at)?;
         let format = FormatOptions {
             date1904: self.date1904,
             locale,
         };
-        let mut items = Items::default();
-        let mut truncated = false;
         for c in sheet.cells_in(
             range.first_row..range.last_row.saturating_add(1),
             range.first_col..range.last_col.saturating_add(1),
@@ -375,20 +416,131 @@ impl ViewWorkbook {
             if shown.is_empty() {
                 continue;
             }
-            if items.shown.len() >= MAX_LIST_ITEMS {
-                truncated = true;
+            if !f(shown, value) {
                 break;
             }
-            items.shown.push(shown);
-            items.values.push(value);
         }
-        Ok((items, truncated))
+        Ok(())
+    }
+
+    /// Whether `value`, typed into cell (`row`, `col`) of `sheet`, is one of the values of the
+    /// list rule that covers the cell, checked against the **whole** source (the dropdown of
+    /// [`Self::validation_list`] stops at [`MAX_LIST_ITEMS`]); `None` when the cell has no list
+    /// rule or its source is not a list.
+    ///
+    /// The match is Excel's: the value is trimmed, a source cell's shown text matches whatever
+    /// the case (`xanh` is in `Đỏ,Xanh`), and its written value matches as it is (a date typed
+    /// as its serial `46027`, a price as `1200`). An empty value or a formula is not in any
+    /// list; whether it is allowed (`allowBlank`, formulas) is the caller's rule, as are
+    /// `showErrorMessage` and the error style.
+    ///
+    /// The values of each source are read once per workbook (that is, per file version) into a
+    /// set, so a check over a long source costs one lookup after the first.
+    pub fn validation_list_contains(
+        &self,
+        sheet: &str,
+        row: u32,
+        col: u32,
+        value: &str,
+    ) -> EResult<Option<bool>> {
+        self.validation_list_contains_in(sheet, row, col, value, Locale::default())
+    }
+
+    /// [`Self::validation_list_contains`] with the source's numbers and dates shown in
+    /// `locale` (the locale of [`Self::validation_list_in`]).
+    pub fn validation_list_contains_in(
+        &self,
+        sheet: &str,
+        row: u32,
+        col: u32,
+        value: &str,
+        locale: Locale,
+    ) -> EResult<Option<bool>> {
+        let index = self
+            .sheet_index(sheet)
+            .ok_or_else(|| format!("no sheet named '{sheet}'"))?;
+        let rules = self.list_rules(index)?;
+        let Some(rule) = rules
+            .iter()
+            .find(|r| r.ranges.iter().any(|g| g.contains(row, col)))
+        else {
+            return Ok(None);
+        };
+        let Some(set) = self.list_set(index, &rule.source, locale)? else {
+            return Ok(None);
+        };
+        Ok(Some(set.contains(value)))
+    }
+
+    /// The value set of a list source written on sheet `index`, read once per workbook.
+    fn list_set(
+        &self,
+        index: usize,
+        source: &str,
+        locale: Locale,
+    ) -> EResult<Option<Arc<ListSet>>> {
+        {
+            let cache = self.list_sets.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some((_, set)) = cache
+                .iter()
+                .find(|(k, _)| k.0 == index && k.1 == source && k.2 == locale)
+            {
+                return Ok(set.clone());
+            }
+        }
+        let mut set = ListSet::default();
+        let found = self.each_source_value(index, source, 0, locale, |shown, value| {
+            set.insert(&shown, value);
+            true
+        })?;
+        let set = found.then(|| Arc::new(set));
+        let mut cache = self.list_sets.lock().unwrap_or_else(|p| p.into_inner());
+        if !cache
+            .iter()
+            .any(|(k, _)| k.0 == index && k.1 == source && k.2 == locale)
+        {
+            cache.push(((index, source.to_string(), locale), set.clone()));
+        }
+        Ok(set)
     }
 }
+
+/// The values of one list source for membership checks: the shown texts folded to lower case,
+/// and the written values as they are.
+#[derive(Debug, Default)]
+pub(super) struct ListSet {
+    shown: HashSet<String>,
+    values: HashSet<String>,
+}
+
+impl ListSet {
+    fn insert(&mut self, shown: &str, value: String) {
+        // A text's written value is its shown text, which the folded set already matches.
+        if value != shown {
+            self.values.insert(value);
+        }
+        self.shown.insert(shown.to_lowercase());
+    }
+
+    /// Whether `value` (trimmed) is a shown text, whatever its case, or a written value.
+    fn contains(&self, value: &str) -> bool {
+        let text = value.trim();
+        if text.is_empty() {
+            return false;
+        }
+        self.values.contains(text) || self.shown.contains(&text.to_lowercase())
+    }
+}
+
+/// The cache key of a [`ListSet`]: the sheet the rule is written on, its source, the locale.
+pub(super) type ListSetKey = (usize, String, Locale);
 
 #[cfg(test)]
 #[path = "tests_validation.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tests_validation_contains.rs"]
+mod tests_contains;
 #[cfg(test)]
 #[path = "tests_validation_fmt.rs"]
 mod tests_fmt;

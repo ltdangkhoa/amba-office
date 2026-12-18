@@ -113,6 +113,76 @@ pub(super) fn cell_mut(
     let Node::El(r) = &mut sd.children[row_idx] else {
         return Err("row node".into());
     };
+    cell_in_row(r, row, col, new_style)
+}
+
+/// The child indexes of the `<row>` elements of a `sheetData`, by 1-based row number, for a
+/// batch of writes: finding a row is a binary search instead of a walk over every row (a
+/// "replace all" of 100 000 cells walked 100 000 rows per cell).
+pub(super) struct RowIndex(Vec<(u32, usize)>);
+
+impl RowIndex {
+    /// The index of `root`'s rows; `None` unless every row element has a number and they
+    /// ascend (the order [`cell_mut`] keeps), so the batch then takes the plain path.
+    pub(super) fn of(root: &El) -> Option<Self> {
+        let sd = root.child("sheetData")?;
+        let mut rows = Vec::new();
+        for (i, n) in sd.children.iter().enumerate() {
+            let Node::El(r) = n else { continue };
+            let num = r.get("r")?.parse::<u32>().ok()?;
+            if rows.last().is_some_and(|&(last, _)| last >= num) {
+                return None;
+            }
+            rows.push((num, i));
+        }
+        Some(RowIndex(rows))
+    }
+}
+
+/// [`cell_mut`] through a [`RowIndex`] of `root` (kept up to date when a row is added); without
+/// an index, [`cell_mut`] itself.
+pub(super) fn cell_mut_indexed<'a>(
+    root: &'a mut El,
+    index: &mut Option<RowIndex>,
+    row: u32,
+    col: u32,
+    new_style: impl FnOnce(&El) -> Option<String>,
+) -> EResult<&'a mut El> {
+    let Some(RowIndex(rows)) = index.as_mut() else {
+        return cell_mut(root, row, col, new_style);
+    };
+    let sd = root
+        .child_mut("sheetData")
+        .ok_or("worksheet has no sheetData")?;
+    let num = row + 1;
+    let at = rows.partition_point(|&(n, _)| n < num);
+    let child = match rows.get(at) {
+        Some(&(n, i)) if n == num => i,
+        // A new row goes before the next one, or after every child, as `cell_mut` puts it.
+        next => {
+            let i = next.map_or(sd.children.len(), |&(_, i)| i);
+            sd.children
+                .insert(i, Node::El(El::new("row").with_attr("r", &num.to_string())));
+            for later in &mut rows[at..] {
+                later.1 += 1;
+            }
+            rows.insert(at, (num, i));
+            i
+        }
+    };
+    let Some(Node::El(r)) = sd.children.get_mut(child) else {
+        return Err("row node".into());
+    };
+    cell_in_row(r, row, col, new_style)
+}
+
+/// Mutable `<c>` for (row, col) in its `<row>` element `r`, created in column order when missing.
+fn cell_in_row(
+    r: &mut El,
+    row: u32,
+    col: u32,
+    new_style: impl FnOnce(&El) -> Option<String>,
+) -> EResult<&mut El> {
     r.remove("spans");
     let name = cell_name(row, col);
     let cpos = r.els().position(|c| {
@@ -263,8 +333,9 @@ impl Workbook {
         let d = self.doc(part)?;
         let col_styles = column_styles(&d.root);
         let mut formulas = false;
+        let mut index = RowIndex::of(&d.root);
         for (row, col, value, style) in items {
-            let c = cell_mut(&mut d.root, *row, *col, |r| {
+            let c = cell_mut_indexed(&mut d.root, &mut index, *row, *col, |r| {
                 default_style(r, &col_styles, *col)
             })?;
             if c.child("f").is_some() || matches!(value, CellValue::Formula(_)) {
@@ -322,8 +393,9 @@ impl Workbook {
     /// Set the format of existing or new cells without touching their values.
     pub fn set_styles(&mut self, part: &str, cells: &[(u32, u32, u32)]) -> EResult<()> {
         let d = self.doc(part)?;
+        let mut index = RowIndex::of(&d.root);
         for (row, col, s) in cells {
-            let c = cell_mut(&mut d.root, *row, *col, |_| None)?;
+            let c = cell_mut_indexed(&mut d.root, &mut index, *row, *col, |_| None)?;
             c.set("s", &s.to_string());
             sort_cell_attrs(c);
         }
@@ -379,7 +451,7 @@ impl Workbook {
 
     /// Sets the width of 0-based column `col` on worksheet part `part`, in Excel character
     /// units (0–255; out of range is an error). Marks it as a custom width. Like Excel, a
-    /// width of 0 hides the column and any other width shows a hidden one again (TASK-793).
+    /// width of 0 hides the column and any other width shows a hidden one again.
     pub fn set_col_width(&mut self, part: &str, col: u32, width: f64) -> EResult<()> {
         if !(0.0..=255.0).contains(&width) {
             return Err(format!("column width {width} out of range 0–255"));
@@ -416,7 +488,7 @@ pub fn check_cell_count(n: usize) -> EResult<()> {
 
 /// `<cols>` as spans `(min, max, element without min/max)`, 1-based, in order. Real files
 /// often give one default style to every column up to XFD; spans keep that one element
-/// instead of 16,384 copies (TASK-443: `insert_cols` on such a sheet took ~30 ms).
+/// instead of 16,384 copies (`insert_cols` on such a sheet took ~30 ms).
 pub(crate) type ColSpans = Vec<(u32, u32, El)>;
 
 const LAST_COL: u32 = 16384;
@@ -548,3 +620,7 @@ fn col_el(min: u32, max: u32, e: &El) -> El {
     c.attrs.extend(e.attrs.iter().cloned());
     c
 }
+
+#[cfg(test)]
+#[path = "cells_index_tests.rs"]
+mod index_tests;

@@ -1,4 +1,4 @@
-//! The format bar's engine side (TASK-862): runs split at the selection's edges with their
+//! The format bar's engine side: runs split at the selection's edges with their
 //! other properties kept, paragraph marks, paragraph properties and styles, lists, the
 //! readout with mixed values, refusals, and the gate.
 

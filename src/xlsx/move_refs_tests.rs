@@ -1,4 +1,4 @@
-//! Cut and paste re-points references (F-x-cut-refs): each test runs the batch the owner's
+//! Cut and paste re-points references: each test runs the batch the owner's
 //! paste sends for a cut (`move_references`, the moved cells, the emptied source) through
 //! the engine and the verification gate.
 

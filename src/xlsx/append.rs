@@ -1,4 +1,4 @@
-//! `append_rows` (TASK-443): add rows right after the last row of a block — above its totals
+//! `append_rows`: add rows right after the last row of a block — above its totals
 //! row when there is one — so every multi-row reference that ends at that row grows with the
 //! new rows: SUM ranges on any sheet, conditional formats, validations, defined names
 //! (autofilter database), chart series, the autofilter and Excel tables.

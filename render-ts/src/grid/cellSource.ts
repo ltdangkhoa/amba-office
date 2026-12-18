@@ -1,9 +1,8 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/cellSource.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import specifiers.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Cell lookup over decoded tiles for the canvas grid (TASK-753). A tile's cells are
+ * Cell lookup over decoded tiles for the canvas grid. A tile's cells are
  * row-major; a per-tile row index gives a cell or a row segment by binary search.
  */
 import type { Tile, TileCell, TileStyle } from "./tileCodec.js";

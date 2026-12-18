@@ -1,4 +1,4 @@
-//! docx part-level patch engine (engine A, TASK-417). [`Document`] owns the package through
+//! docx part-level patch engine (engine A). [`Document`] owns the package through
 //! the shared OPC part store ([`Parts`]); only the parts an operation changes are
 //! re-serialised, every other part is copied raw.
 //!

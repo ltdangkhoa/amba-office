@@ -153,7 +153,7 @@ fn layout_merges_widths_heights_hidden_and_frozen_pane() {
     assert!(s.tile(10..20, 0..3).merges.is_empty());
 }
 
-/// TASK-747: the master of a shared group holds `"TRÙNG"`; members expand on characters.
+/// The master of a shared group holds `"TRÙNG"`; members expand on characters.
 #[test]
 fn shared_formulas_expand_on_characters() {
     let mut rows = String::from("<sheetData>");

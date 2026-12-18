@@ -30,6 +30,9 @@ pub enum Obj {
     FreezePane,
     /// Pivot tables (a refresh rewrote their items and location).
     Pivots,
+    /// Column and row formats (`<col style>`, `<row s customFormat>`) of a whole-column,
+    /// whole-row or whole-sheet format; column widths may gain the sheet default.
+    AxisFormats,
 }
 
 /// One declared step, replayed on the original in order.
@@ -158,6 +161,14 @@ impl EditScope {
                 for map in [&mut self.cells, &mut self.rewritten] {
                     if let Some(set) = map.get_mut(sheet) {
                         *set = move_cells(set, *axis, *at, *n, insert);
+                    }
+                }
+            }
+            RefEdit::ShiftCells { sheet, .. } => {
+                let mv = super::structure::mover(&e);
+                for map in [&mut self.cells, &mut self.rewritten] {
+                    if let Some(set) = map.get_mut(sheet) {
+                        *set = set.iter().filter_map(|&(r, c)| mv(r, c)).collect();
                     }
                 }
             }

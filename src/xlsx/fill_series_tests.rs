@@ -86,7 +86,7 @@ fn numbers_extend_their_trend_and_a_single_number_is_copied() {
         nums(&down(vec![num(1.0), num(2.0)], 3, true)),
         vec![1.0, 2.0, 1.0]
     );
-    // TASK-827: the same two rows, series or (toggled) copy.
+    // The same two rows, series or (toggled) copy.
     assert_eq!(
         nums(&down(vec![num(1.0), num(2.0)], 2, true)),
         vec![1.0, 2.0]

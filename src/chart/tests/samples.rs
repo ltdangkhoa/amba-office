@@ -40,7 +40,7 @@ pub(crate) fn samples() -> Vec<(&'static str, String)> {
         ser(0, "2025", &CATS, &[45.0, 20.0, 30.0], ""),
         ser(1, "2026", &CATS, &[40.0, 25.0, 35.0], "")
     );
-    // Scatter, bubble and radar charts as python-pptx writes them (TASK-825).
+    // Scatter, bubble and radar charts as python-pptx writes them.
     use super::xy::{bubble, scatter, xy_ser, NO_LINE};
     let xs = [1.0, 2.5, 4.0, 6.0];
     let xy_two = |extra: &str, tail: &str| {

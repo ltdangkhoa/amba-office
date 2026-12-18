@@ -40,7 +40,7 @@ fn family(k: &Kind) -> u8 {
 }
 
 /// The OOXML default width of a line, scatter or radar series line that does not set one,
-/// points (what ONLYOFFICE and PowerPoint draw for parts without Office 2013's explicit
+/// points (what PowerPoint draws for parts without Office 2013's explicit
 /// styling).
 pub(crate) const SERIES_LINE: f32 = 3.75;
 

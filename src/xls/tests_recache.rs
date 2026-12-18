@@ -155,10 +155,10 @@ fn the_gate_rejects_a_stale_cached_result() {
     assert!(err.reason.contains("cached result"), "{}", err.reason);
 }
 
-/// ONLYOFFICE x2t as an independent reader of the refreshed results. Run with
+/// x2t as an independent reader of the refreshed results. Run with
 /// `X2T=/path/to/x2t cargo test -- --ignored x2t`.
 #[test]
-#[ignore = "needs ONLYOFFICE x2t (X2T env var)"]
+#[ignore = "needs x2t (X2T env var)"]
 fn x2t_reads_the_fresh_cached_results() {
     let x2t = std::env::var("X2T").expect("X2T");
     let dir = std::env::temp_dir().join(format!("bin2c-x2t-{}", std::process::id()));

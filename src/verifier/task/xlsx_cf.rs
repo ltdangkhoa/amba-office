@@ -1,4 +1,4 @@
-//! Conditional formats compared by what they highlight (TASK-572). A `cf_added` expectation
+//! Conditional formats compared by what they highlight. A `cf_added` expectation
 //! names rules literally (`H2:H21 type=cellIs op=lessThan f=["-0.05"]`); an output may reach
 //! the same result another way, e.g. one `expression` rule `OR($H2<-0.05,$G2<-200000)` over
 //! whole rows instead of two `cellIs` rules. Both sides are evaluated on the output's cached

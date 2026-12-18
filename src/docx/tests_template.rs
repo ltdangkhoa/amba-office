@@ -1,4 +1,4 @@
-//! New documents from templates (TASK-461): the bundled neutral template, customer
+//! New documents from templates: the bundled neutral template, customer
 //! templates with their body emptied or kept, pictures and links in new content, and
 //! template field highlighting dropped on fill.
 

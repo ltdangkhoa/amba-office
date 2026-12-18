@@ -1,4 +1,4 @@
-//! The owner's text edit inside one slide paragraph (P3b-A of M122): the slide view sends the
+//! The owner's text edit inside one slide paragraph: the slide view sends the
 //! whole new text of one paragraph; only the part that differs from the paragraph's current
 //! text (common prefix and suffix removed, snapped to grapheme boundaries, as in
 //! [`crate::docx::para_edit`]) is replaced in the runs, so untouched text keeps its runs and

@@ -1,4 +1,4 @@
-//! One-value functions over arrays (F-x-spill3): `=ROUND(A1:A3,0)`, `=LEN(A1:A5)`,
+//! One-value functions over arrays: `=ROUND(A1:A3,0)`, `=LEN(A1:A5)`,
 //! `=YEAR(A2:A9)` apply to each element, as in Excel 365. At the top of a formula the result
 //! spills; inside an aggregate (`SUM(ROUND(A1:A3,0))`) it is read element by element. Which
 //! functions lift is decided by [`ELEMENTWISE`], shared with `SUMPRODUCT`
@@ -37,7 +37,7 @@ pub(crate) const ELEMENTWISE: &[&str] = &[
     "EXACT",
 ];
 
-/// The `IS*` tests (F-x-fn): they lift too, but an error element is a value to them
+/// The `IS*` tests: they lift too, but an error element is a value to them
 /// (`ISERROR(#N/A)` is TRUE, `ISNUMBER(#N/A)` FALSE), not a result that travels.
 pub(crate) const IS_FNS: &[&str] = &[
     "ISBLANK",

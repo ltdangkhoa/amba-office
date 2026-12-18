@@ -1,0 +1,74 @@
+{
+  "name": "amba-office-vue",
+  "version": "0.1.0",
+  "description": "Vue 3 UI primitives for amba-office viewers and editors: offline icons, help tips, tooltips, switches, the office format bar, sheet tabs, the find and replace bars, the sort and filter views, the formula bar, small grid controls, the pivot views, cell notes and place history, styled with prefixed Tailwind utilities and themeable CSS variables.",
+  "keywords": [
+    "vue",
+    "vue3",
+    "xlsx",
+    "docx",
+    "pptx",
+    "spreadsheet",
+    "office",
+    "components"
+  ],
+  "homepage": "https://github.com/ltdangkhoa/amba-office/tree/main/vue#readme",
+  "bugs": "https://github.com/ltdangkhoa/amba-office/issues",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ltdangkhoa/amba-office.git",
+    "directory": "vue"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": [
+    "*.css",
+    "*.vue"
+  ],
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./dist/amba-office-vue.css": "./dist/amba-office-vue.css"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.ts",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "scripts": {
+    "build:css": "node scripts/build-css.mjs",
+    "check:css": "node scripts/build-css.mjs --check",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "reka-ui": "^2.10",
+    "vue": "^3.5"
+  },
+  "dependencies": {
+    "@iconify/vue": "^5.0.6",
+    "clsx": "^2.1.1",
+    "tailwind-merge": "^3.7.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "@types/node": "^24.19.5",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "@vue/test-utils": "^2.6.0",
+    "jsdom": "^30.0.1",
+    "reka-ui": "^2.10.4",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.6.2",
+    "vite": "^8.4.4",
+    "vitest": "^4.1.12",
+    "vue": "^3.5.47",
+    "vue-tsc": "^3.4.3"
+  }
+}

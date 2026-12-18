@@ -1,4 +1,4 @@
-//! The fill handle's rules (TASK-804): what Excel's AutoFill writes when a selection is
+//! The fill handle's rules: what Excel's AutoFill writes when a selection is
 //! dragged by its corner. The source block is repeated along the drag, line by line (a column
 //! for a vertical fill, a row for a horizontal one), and each line extends a series when it
 //! holds one:

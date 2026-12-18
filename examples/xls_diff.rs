@@ -1,12 +1,12 @@
-//! Diff of `amba_office::xls::convert` + `xlsx::read` against calamine's BIFF reader
-//! (TASK-902): values cell by cell, formula text where calamine decodes one, and merges.
+//! Diff of `amba_office::xls::convert` + `xlsx::read` against calamine's BIFF reader:
+//! values cell by cell, formula text where calamine decodes one, and merges.
 //!
 //!   cargo run -p amba-office --example xls_diff -- [--show N] <file or dir>...
 //!
 //! Directories are searched recursively for `.xls`. The report lists per file the cells
 //! compared, the formulas compared, the differences by category and the tokens our decoder
 //! did not support, then totals with up to `--show` examples per category (default 5).
-//! Categories marked "intentional" are documented in `TASK-902.md`. Exit status 1 when any
+//! Categories marked "intentional" are expected differences. Exit status 1 when any
 //! other category is non-empty. `pnpm run xls:diff` runs it.
 
 use std::collections::{BTreeMap, HashMap};

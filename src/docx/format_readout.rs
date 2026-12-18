@@ -1,4 +1,4 @@
-//! The format bar's readout (TASK-862): the resolved run and paragraph formatting at the
+//! The format bar's readout: the resolved run and paragraph formatting at the
 //! caret or over a selection, as the page layout resolves it (document defaults, paragraph
 //! style, character style, direct formatting); a property that differs inside the selection
 //! reads as `None`. Split from [`super`] for size.

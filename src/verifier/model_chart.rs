@@ -1,4 +1,4 @@
-//! Chart part model shared by the pptx verifier (TASK-460): every series (name, categories,
+//! Chart part model shared by the pptx verifier: every series (name, categories,
 //! values and their sheet refs), the *effective* data-label settings per series (group-level
 //! `c:dLbls` overridden by series-level `c:dLbls`) and a canonical remainder, so an edit of
 //! one series or of the labels can be checked without hiding any other chart change.

@@ -1,4 +1,4 @@
-//! Reference integrity and leftover template text (TASK-460; reused by the TASK-418
+//! Reference integrity and leftover template text (reused by the
 //! deliverable guard): checks that hold for any docx/pptx, independent of the task.
 //!
 //! - docx: every paragraph / character / table style id used exists in `styles.xml` with

@@ -1,4 +1,4 @@
-//! Table of contents of the Word page view (W3e-A of M122): the entries a `TOC` field shows,
+//! Table of contents of the Word page view: the entries a `TOC` field shows,
 //! recomputed from the headings and the page numbers of the current layout.
 //!
 //! Two uses of one computation:

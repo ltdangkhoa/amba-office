@@ -1,11 +1,9 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/paintFind.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers, a local `Cell` type, and `paintSelection` (the app draws its selection in HTML).
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Find highlights in the canvas grid (TASK-801): every visible match gets a soft fill and a
- * thin outline, the current match a stronger fill and a 2 px outline, as ONLYOFFICE marks
+ * Find highlights in the canvas grid: every visible match gets a soft fill and a
+ * thin outline, the current match a stronger fill and a 2 px outline, as common spreadsheet apps mark
  * search results. Matches are row-major (`findMatches`), so each paint region binary-searches
  * its first row and stops past its last: the cost follows the visible matches, not all of them.
  */

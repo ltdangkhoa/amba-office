@@ -6,12 +6,14 @@ use std::collections::HashMap;
 use crate::verifier::refs::{self, Axis, RefEdit};
 use serde_json::Value;
 
+use super::axis_format::{whole_of, Restyle};
 use super::cells::{check_cell_count, iso_date_serial, CellValue};
 use super::chart_xml::Series;
+use super::clear_sheet::covers_sheet;
 use super::objects::{CfRule, Validation};
 use super::ops::{CellSpec, Op, StyleSpec};
 use super::scope::{EditScope, Obj};
-use super::{parse_range, EResult, Workbook};
+use super::{fmt_num, parse_range, EResult, Workbook};
 
 fn cell_pos(r: &str) -> EResult<(u32, u32)> {
     let c = refs::parse_cell(&r.trim().replace('$', "").to_ascii_uppercase())
@@ -38,6 +40,15 @@ fn cells_in(range: &str) -> EResult<Vec<(u32, u32)>> {
     Ok((a.row..=b.row)
         .flat_map(|r| (a.col..=b.col).map(move |c| (r, c)))
         .collect())
+}
+
+/// Declares a whole-column, whole-row or whole-sheet format: its cells and the column and
+/// row formats.
+fn declare_whole(scope: &mut EditScope, sheet: &str, cells: &[(u32, u32)]) {
+    for (r, c) in cells {
+        scope.cell(sheet, *r, *c);
+    }
+    scope.object(sheet, Obj::AxisFormats);
 }
 
 fn literal(v: &Value) -> String {
@@ -101,7 +112,7 @@ fn range_cells(start: &str, rows: &[Vec<Value>]) -> EResult<Vec<CellSpec>> {
 
 impl Workbook {
     /// Style index for a `style_from` reference (`B2` on `part`, or `Sheet!B2`), or a
-    /// `cellXfs` index itself as `#12` (the viewer's undo of a fill puts formats back, TASK-804).
+    /// `cellXfs` index itself as `#12` (the viewer's undo of a fill puts formats back).
     fn style_from(&mut self, part: &str, r: &str) -> EResult<u32> {
         if let Some(ix) = r.strip_prefix('#') {
             let ix: u32 = ix.parse().map_err(|_| format!("bad style index '{r}'"))?;
@@ -265,6 +276,23 @@ impl Workbook {
                 }
                 let name = self.sheet(sheet)?.name;
                 let part = self.sheet_part(&name)?;
+                if let Some(whole) = whole_of(range)? {
+                    let from = match style_from {
+                        Some(f) => Some(self.style_from(&part, f)?),
+                        None => None,
+                    };
+                    let change = style.as_ref().map(|s| s.change()).unwrap_or_default();
+                    if from.is_none() && change.is_empty() {
+                        return Ok(format!("{name}: formatted {range}"));
+                    }
+                    let how = Restyle::Map {
+                        from,
+                        change: Box::new(change),
+                    };
+                    let cells = self.format_whole(&part, whole, &how)?;
+                    declare_whole(scope, &name, &cells);
+                    return Ok(format!("{name}: formatted {range}"));
+                }
                 let cells: Vec<(u32, u32, Option<String>)> = cells_in(range)?
                     .into_iter()
                     .map(|(r, c)| (r, c, None))
@@ -286,8 +314,19 @@ impl Workbook {
                 let name = self.sheet(sheet)?.name;
                 let part = self.sheet_part(&name)?;
                 let mut items = Vec::with_capacity(cells.len());
+                let mut whole_cells = 0;
                 for c in cells {
                     self.check_style_index(c.xf)?;
+                    if let Some(whole) = whole_of(&c.cell)? {
+                        let how = Restyle::Map {
+                            from: Some(c.xf),
+                            change: Default::default(),
+                        };
+                        let written = self.format_whole(&part, whole, &how)?;
+                        whole_cells += written.len();
+                        declare_whole(scope, &name, &written);
+                        continue;
+                    }
                     for (r, col) in cells_in(&c.cell)? {
                         items.push((r, col, c.xf));
                     }
@@ -298,12 +337,17 @@ impl Workbook {
                 }
                 Ok(format!(
                     "{name}: restored the format of {} cell(s)",
-                    items.len()
+                    items.len() + whole_cells
                 ))
             }
             Op::CopyFormat { sheet, from, to } => {
                 let name = self.sheet(sheet)?.name;
                 let part = self.sheet_part(&name)?;
+                if let Some(whole) = whole_of(to)? {
+                    let cells = self.copy_format_whole(&part, from, whole)?;
+                    declare_whole(scope, &name, &cells);
+                    return Ok(format!("{name}: copied formats {from} → {to}"));
+                }
                 self.copy_format(&part, from, to)?;
                 for (r, c) in cells_in(to)? {
                     scope.cell(&name, r, c);
@@ -341,6 +385,9 @@ impl Workbook {
             } => {
                 let name = self.sheet(sheet)?.name;
                 let at = row_index(*from)?;
+                if covers_sheet(Axis::Row, at, *count) {
+                    return self.clear_sheet_op(&name, *allow_ref_errors, scope);
+                }
                 self.delete(&name, Axis::Row, at, *count, *allow_ref_errors)?;
                 scope.edit(RefEdit::Delete {
                     sheet: name.clone(),
@@ -382,6 +429,9 @@ impl Workbook {
             } => {
                 let name = self.sheet(sheet)?.name;
                 let at = col_index(from)?;
+                if covers_sheet(Axis::Col, at, *count) {
+                    return self.clear_sheet_op(&name, *allow_ref_errors, scope);
+                }
                 self.delete(&name, Axis::Col, at, *count, *allow_ref_errors)?;
                 scope.edit(RefEdit::Delete {
                     sheet: name.clone(),
@@ -392,6 +442,17 @@ impl Workbook {
                 self.declare_table_effects(scope);
                 Ok(format!("{name}: deleted {count} column(s) from {from}"))
             }
+            Op::InsertCells {
+                sheet,
+                range,
+                shift,
+            } => self.shift_cells_op(sheet, range, *shift, false, true, scope),
+            Op::DeleteCells {
+                sheet,
+                range,
+                shift,
+                allow_ref_errors,
+            } => self.shift_cells_op(sheet, range, *shift, true, *allow_ref_errors, scope),
             Op::AppendRows {
                 sheet,
                 after_last_row_of,
@@ -485,6 +546,27 @@ impl Workbook {
                 }
                 // Row heights are not part of the verifier's model: nothing to declare.
                 Ok(format!("{name}: set {} row height(s)", rows.len()))
+            }
+            Op::SetDefaultSize {
+                sheet,
+                row_height,
+                col_width,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                self.set_default_size(&part, *row_height, *col_width)?;
+                if col_width.is_some() {
+                    scope.object(&name, Obj::ColWidths);
+                }
+                // Row heights are not part of the verifier's model.
+                let mut what = vec![];
+                if let Some(h) = row_height {
+                    what.push(format!("default row height {}", fmt_num(*h)));
+                }
+                if let Some(w) = col_width {
+                    what.push(format!("default column width {}", fmt_num(*w)));
+                }
+                Ok(format!("{name}: {}", what.join(", ")))
             }
             Op::GrowRowHeight { sheet, rows } => {
                 let name = self.sheet(sheet)?.name;
@@ -879,6 +961,26 @@ impl Workbook {
                 Ok(format!("{name}: added {kind} chart at {anchor}"))
             }
         }
+    }
+
+    /// `delete_rows` / `delete_cols` over every row or column: the sheet is emptied.
+    fn clear_sheet_op(
+        &mut self,
+        name: &str,
+        allow_ref_errors: bool,
+        scope: &mut EditScope,
+    ) -> EResult<String> {
+        let (edit, drawings) = self.clear_sheet(name, allow_ref_errors)?;
+        scope.edit(edit);
+        self.declare_table_effects(scope);
+        scope.object(name, Obj::ColWidths);
+        scope.object(name, Obj::Comments);
+        if drawings {
+            scope.object(name, Obj::Charts);
+        }
+        Ok(format!(
+            "{name}: cleared the sheet (every row and column deleted)"
+        ))
     }
 
     /// Defined-name key as the verifier model writes it (names are stored with their

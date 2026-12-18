@@ -220,13 +220,13 @@ described in [docs/MAINTAINING.md](docs/MAINTAINING.md).
    per feature (number formats en-US and vi-VN, fonts, fills, borders, alignment and wrap,
    merges, frozen panes, `cellIs` conditional formats, sizes, hidden rows and columns,
    Vietnamese text, overflow, gridlines) with a fixed page setup, plus the tiles and sheet
-   layout the canvas grid reads. The reference is ONLYOFFICE Desktop's `x2t` (xlsx → PDF,
+   layout the canvas grid reads. The reference is an open-source office suite's `x2t` converter (xlsx → PDF,
    print layout, locale passed as `m_nLcid`); a calibration copy with printed gridlines gives
    the reference's row and column edges. The canvas grid renders the same tiles in Chrome.
    Each merge and visible cell is compared as a region (fill colour, ink colour, ink overlap
    with a small shift tolerance), and the engine's display text is compared with the PDF
    text per cell. The output is a Markdown report with side-by-side images and a JSON
-   summary. It is skipped when ONLYOFFICE is not installed and is not yet a release gate:
+   summary. It is skipped when `x2t` is not installed and is not yet a release gate:
    once a baseline is agreed, a release will not be allowed to lower any feature's score.
    LibreOffice may become a second reference for CI.
 
@@ -234,6 +234,6 @@ described in [docs/MAINTAINING.md](docs/MAINTAINING.md).
    `examples/text_calibration.rs` writes docx paragraphs in Calibri, Cambria, Arial, Times
    New Roman and Courier New (several sizes and widths, English and Vietnamese, left and
    justified) and the lines `text` lays out for them with the bundled Carlito, Caladea and
-   Liberation. ONLYOFFICE renders them with the Office fonts it finds on the machine. ONLYOFFICE `x2t` converts the docx to PDF and
+   Liberation. The reference `x2t` renders them with the Office fonts it finds on the machine, converts the docx to PDF and
    pdf.js reads its lines: the report gives the share of identical line breaks and the line
-   width error. Skipped without ONLYOFFICE.
+   width error. Skipped without `x2t`.

@@ -1,4 +1,4 @@
-//! Paragraph text edits (TASK-798): diff to runs, formatting kept, refusals, layout order.
+//! Paragraph text edits: diff to runs, formatting kept, refusals, layout order.
 
 use super::*;
 use crate::docx::test_support::{changed, mini, part_text};
@@ -39,7 +39,7 @@ fn refused(input: &[u8], i: u32, old: &str, new: &str) -> ParaRefusal {
     }
 }
 
-/// The read-only check's refusal (TASK-798b).
+/// The read-only check's refusal.
 fn check_refused(input: &[u8], i: u32, old: &str) -> ParaRefusal {
     match check_paragraph(input, i, old) {
         Err(ParaError::Refused(r)) => r,

@@ -1,11 +1,10 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/tileEncoder.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import specifiers; test helper only (not published).
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Encoder of tile format v1 (TASK-753), the inverse of `tileCodec.decodeTile`. The app gets
- * tiles from Rust; this one only serves tests and the mock IPC of `pnpm dev:mock`, so the
- * canvas grid can be exercised (and timed) in a browser without the backend.
+ * Encoder of tile format v1, the inverse of `tileCodec.decodeTile`. Hosts get
+ * tiles from Rust; this one only serves tests and mocks, so the canvas grid can be exercised
+ * (and timed) in a browser without the backend. Test helper only (not published).
  */
 import { BORDER_STYLES, CELL_COLOR, CELL_EDIT, CELL_FILL, CELL_FORMULA, CELL_TRUE, H_ALIGN, PATTERNS, UNDERLINES, V_ALIGN, type TileGraphic, type TileStyle } from "./tileCodec.js";
 
@@ -21,11 +20,11 @@ export interface EncCell {
   /** Alignment under `general`; defaults to right for numbers, center for booleans and errors. */
   align?: "left" | "right" | "center";
   fill?: { at: number; ch: string };
-  /** Editor text of a number (TASK-795). */
+  /** Editor text of a number. */
   edit?: string;
-  /** Computed by AMBA (TASK-879): `""` when computed, else why not. */
+  /** Computed by the crate: `""` when computed, else why not. */
   amba?: string;
-  /** A data bar or icon (X2P-F3, section 9). */
+  /** A data bar or icon (section 9). */
   graphic?: TileGraphic;
 }
 

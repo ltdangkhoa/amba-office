@@ -1,4 +1,4 @@
-//! Parity fixtures for the host app's TypeScript `AMBD` decoder (TASK-769): the golden files
+//! Parity fixtures for the host app's TypeScript `AMBD` decoder: the golden files
 //! decoded here and dumped as JSON in the shape of the TypeScript model
 //! (`src/components/office/display/ambd.ts`), plus a table of `DisplayList::hit` cases. The
 //! TypeScript specs decode the same `.bin` files and deep-compare against these dumps.

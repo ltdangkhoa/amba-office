@@ -11,7 +11,13 @@ use super::{parse_range, shared, EResult, Workbook, WORKBOOK};
 
 /// The old→new position map of an insert/delete on its own sheet.
 pub(super) fn mover(edit: &RefEdit) -> impl Fn(u32, u32) -> Option<(u32, u32)> + '_ {
+    let line = edit.line();
     move |r, c| match edit {
+        // A shift of cells moves only the cells of its band, by its row/column rule.
+        RefEdit::ShiftCells { .. } => match &line {
+            Some(l) if edit.in_band(r, c) => mover(l)(r, c),
+            _ => Some((r, c)),
+        },
         RefEdit::Insert {
             axis: Axis::Row,
             at,
@@ -51,7 +57,9 @@ pub(super) fn move_index(edit: &RefEdit, v: u32) -> Option<u32> {
 
 pub(super) fn axis_of(edit: &RefEdit) -> Axis {
     match edit {
-        RefEdit::Insert { axis, .. } | RefEdit::Delete { axis, .. } => *axis,
+        RefEdit::Insert { axis, .. }
+        | RefEdit::Delete { axis, .. }
+        | RefEdit::ShiftCells { axis, .. } => *axis,
         _ => Axis::Row,
     }
 }
@@ -169,7 +177,7 @@ impl Workbook {
         )
     }
 
-    /// Excel's "Format Same As Left / Above" for an `insert_cols` / `insert_rows` op (TASK-572):
+    /// Excel's "Format Same As Left / Above" for an `insert_cols` / `insert_rows` op:
     /// the new cells take the format of the column to the left (with its width and column
     /// style) or of the row above (with the row's own style); values are not copied. One
     /// guard: when the figures on the other side (the column that moved right, the row that
@@ -183,6 +191,27 @@ impl Workbook {
         at: u32,
         n: u32,
     ) -> EResult<Vec<(u32, u32)>> {
+        self.inherit_format_in(sheet, axis, at, n, None)
+    }
+
+    /// [`Self::inherit_insert_format`] limited to `band` (0-based, across the axis) when it is
+    /// given: the cells of an `insert_cells` take the format of the cell above (shift down) or
+    /// to the left (shift right), with the same General guard; the column widths and the row
+    /// style stay, since no entire row or column was inserted.
+    pub(super) fn inherit_format_in(
+        &mut self,
+        sheet: &str,
+        axis: Axis,
+        at: u32,
+        n: u32,
+        band: Option<[u32; 2]>,
+    ) -> EResult<Vec<(u32, u32)>> {
+        let in_band = |r: u32, c: u32| {
+            band.is_none_or(|[lo, hi]| {
+                let x = if axis == Axis::Row { c } else { r };
+                lo <= x && x <= hi
+            })
+        };
         if at == 0 || n == 0 {
             return Ok(vec![]);
         }
@@ -204,7 +233,7 @@ impl Workbook {
                 if axis == Axis::Row && r != src && r != other {
                     continue;
                 }
-                if axis == Axis::Row && r == src {
+                if axis == Axis::Row && r == src && band.is_none() {
                     row_attrs = ["s", "customFormat"]
                         .iter()
                         .filter_map(|k| row.get(k).map(|v| (k.to_string(), v.to_string())))
@@ -215,6 +244,9 @@ impl Workbook {
                         continue;
                     };
                     if axis == Axis::Col && p.col != src && p.col != other {
+                        continue;
+                    }
+                    if !in_band(p.row, p.col) {
                         continue;
                     }
                     let s = c.get("s").and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
@@ -267,7 +299,7 @@ impl Workbook {
                 Axis::Row => styles.extend((at..at + n).map(|r2| (r2, c, s))),
             }
         }
-        if axis == Axis::Col {
+        if axis == Axis::Col && band.is_none() {
             let d = self.doc(&part)?;
             let mut cols = read_cols(&d.root);
             if let Some(left) = super::cells::col_at(&cols, at).cloned() {
@@ -326,6 +358,10 @@ impl Workbook {
     }
 
     fn preflight(&mut self, part: &str, edit: &RefEdit) -> EResult<()> {
+        if matches!(edit, RefEdit::ShiftCells { .. }) {
+            // Checked before by `shift_cells` (its own rules: tables, pivots, arrays, merges).
+            return self.preflight_shift(part, edit);
+        }
         let what = if matches!(edit, RefEdit::Insert { .. }) {
             "inserting"
         } else {
@@ -627,9 +663,14 @@ impl Workbook {
     fn move_sheet_contents(&mut self, part: &str, edit: &RefEdit) -> EResult<()> {
         let axis = axis_of(edit);
         let mv = mover(edit);
+        // A shift of cells moves cells, not rows or columns: rows keep their numbers, heights
+        // and breaks; the panes and the selection stay.
+        let shift = matches!(edit, RefEdit::ShiftCells { .. });
         let d = self.doc(part)?;
         let root = &mut d.root;
-        if let Some(sd) = root.child_mut("sheetData") {
+        if shift {
+            super::shift_cells::move_band_cells(root, edit);
+        } else if let Some(sd) = root.child_mut("sheetData") {
             sd.children.retain_mut(|node| {
                 let Node::El(row) = node else { return true };
                 if axis == Axis::Row {
@@ -665,6 +706,7 @@ impl Workbook {
         let extend = matches!(edit, RefEdit::Extend { .. });
         root.walk_mut(&mut |e| match e.local() {
             "mergeCell" if extend => {}
+            "selection" | "pane" | "rowBreaks" | "colBreaks" if shift => {}
             "mergeCell"
             | "hyperlink"
             | "autoFilter"

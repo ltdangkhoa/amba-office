@@ -1,13 +1,13 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/textLayout.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers; a local `familyPrefix` (from the app's `bundledFonts.ts`); no `requestFonts`
- * (the host registers faces with `registerFonts`).
+ * Part of amba-office-render, the source of this module. A host that bundles the Office
+ * stand-in faces can load them lazily: `setFontRequester` is called with each new CSS font
+ * on its first use. Without a requester (the default) the host registers faces up front
+ * with `registerFonts`.
  */
 /**
- * Text layout of the canvas grid (TASK-753): CSS fonts with a Vietnamese-capable fallback
+ * Text layout of the canvas grid: CSS fonts with a Vietnamese-capable fallback
  * chain, a measurement cache, word wrap, `*x` fills, `####` for numbers that do not fit and
- * Excel's overflow rule. Padding and pixel-snapped glyph advances: `cellFit.ts` (TASK-788).
+ * Excel's overflow rule. Padding and pixel-snapped glyph advances: `cellFit.ts`.
  */
 import type { TileStyle } from "./tileCodec.js";
 import type { Axis } from "./axis.js";
@@ -46,6 +46,16 @@ export function familyPrefix(family: string): string {
 }
 const styleFonts = new WeakMap<object, string>();
 
+let fontRequester: ((cssFont: string) => void) | null = null;
+
+/**
+ * Host hook: `fn` is called once per new CSS font `fontFor` builds, so the host can load the
+ * faces it names (and repaint when they arrive). `null` (the default) calls nothing.
+ */
+export function setFontRequester(fn: ((cssFont: string) => void) | null): void {
+  fontRequester = fn;
+}
+
 export function fontPx(pt: number): number {
   return (pt * 96) / 72;
 }
@@ -54,7 +64,8 @@ export function fontPx(pt: number): number {
  * CSS font of a style. Office families are followed by their metric-compatible stand-ins
  * (Carlito, Caladea, Liberation), so their text has Excel's widths when the host registered
  * the stand-in (`registerFonts`) and the Office font is not installed. The viewer drops its
- * measurements and repaints when the document's fonts finish loading.
+ * measurements and repaints when the document's fonts finish loading. A new font is passed to
+ * the host's font requester (`setFontRequester`), if any.
  */
 export function fontFor(s: Pick<TileStyle, "fontName" | "fontSize" | "bold" | "italic">): string {
   const known = styleFonts.get(s);
@@ -66,6 +77,7 @@ export function fontFor(s: Pick<TileStyle, "fontName" | "fontSize" | "bold" | "i
     const fam = name ? `${familyPrefix(name)}${FALLBACK}` : FALLBACK;
     f = `${s.italic ? "italic " : ""}${s.bold ? "bold " : ""}${+fontPx(s.fontSize || 11).toFixed(2)}px ${fam}`;
     fontCache.set(key, f);
+    fontRequester?.(f);
   }
   styleFonts.set(s, f);
   return f;
@@ -75,12 +87,28 @@ export interface Measurer {
   width(font: string, text: string): number;
   /** Device pixels per CSS pixel the widths are snapped to (the grid's measurer). */
   readonly dpr?: number;
+  /** Width of `text` laid out as Excel does (glyph advances snapped to whole CSS pixels at
+   * any screen density). When given, a number fits a cell if this width or `width` does. */
+  excelWidth?(font: string, text: string): number;
+}
+
+/** Slack for float error when comparing a text's width with the room for it. */
+export const FIT_EPS = 1e-6;
+
+/**
+ * Whether `text` fits in `max` pixels by Excel's rule: its width at the screen's precision or,
+ * when the measurer has one, its Excel width (whole pixels), whichever is smaller. `w` is
+ * `m.width(font, text)` when the caller has it.
+ */
+export function fitsWidth(m: Measurer, font: string, text: string, max: number, w = m.width(font, text)): boolean {
+  if (w <= max + FIT_EPS) return true;
+  return m.excelWidth !== undefined && m.excelWidth(font, text) <= max + FIT_EPS;
 }
 
 /**
  * Caches `measureText` widths per font and text (cleared when it grows past `limit`). With
  * `snap` (the grid), a text's width is the sum of its glyphs' advances rounded to whole
- * pixels, as ONLYOFFICE and Excel lay cell text out, and `runs` places the glyphs on those
+ * pixels, as common spreadsheet apps lay cell text out, and `runs` places the glyphs on those
  * positions; without it (the cell editor) widths are the browser's.
  */
 export class MeasureCache implements Measurer {
@@ -141,7 +169,7 @@ export class MeasureCache implements Measurer {
     return this.snap ? this.step : 1;
   }
 
-  /** Snaps to `dpr` device pixels from now on (the grid's canvas ratio, TASK-789). */
+  /** Snaps to `dpr` device pixels from now on (the grid's canvas ratio). */
   setDpr(dpr: number): void {
     const d = dpr > 0 && Number.isFinite(dpr) ? dpr : 1;
     if (d === this.step) return;
@@ -156,7 +184,7 @@ export class MeasureCache implements Measurer {
   }
 
   /** Width of `text` with each glyph's advance snapped to whole CSS pixels at any screen
-   * density: Excel's GDI layout, which its column AutoFit measures (TASK-793). */
+   * density: Excel's GDI layout, which its column AutoFit measures. */
   excelWidth(font: string, text: string): number {
     return snappedWidth((c) => this.raw(font, c), text, 1);
   }
@@ -234,7 +262,10 @@ export function expandFill(m: Measurer, font: string, text: string, fill: { at: 
   const before = text.slice(0, fill.at);
   const after = text.slice(fill.at);
   const w = m.width(font, fill.ch) || 1;
-  const n = Math.max(0, Math.floor((max - m.width(font, before + after)) / w));
+  // `+ 1e-9`: an exact quotient stays whole; the loop drops a character a snapped sum
+  // would push past `max` by float error.
+  let n = Math.max(0, Math.floor((max - m.width(font, before + after)) / w + 1e-9));
+  while (n > 0 && m.width(font, before + fill.ch.repeat(n) + after) > max + FIT_EPS) n--;
   return before + fill.ch.repeat(n) + after;
 }
 

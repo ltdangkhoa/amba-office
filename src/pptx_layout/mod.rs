@@ -20,7 +20,7 @@
 //! text with its page rectangle and caret positions, for find, copy and highlights. Each
 //! top-level shape is also a hit region ([`crate::location::Location::Slide`] with the shape's
 //! id), unless [`SlideOptions::hit_regions`] is off, and is listed as a [`SlideShape`] (id,
-//! name and box) so a viewer can name and outline it (TASK-802).
+//! name and box) so a viewer can name and outline it.
 //!
 //! # What is drawn
 //!
@@ -65,7 +65,7 @@
 //!
 //! [`pdf::deck_pdf`] writes a deck as a PDF through [`crate::display::pdf`]: one page per slide
 //! at the slide's size (hidden slides skipped unless asked), or A4 notes pages with the slide
-//! above its speaker notes (TASK-865).
+//! above its speaker notes.
 //!
 //! # Not yet (planned)
 //!

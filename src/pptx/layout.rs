@@ -1,4 +1,4 @@
-//! Changing a slide's layout (P3c of M122): the slide's layout relationship is repointed and
+//! Changing a slide's layout: the slide's layout relationship is repointed and
 //! its placeholders are mapped onto the new layout's, so their content stays. A placeholder
 //! the new layout has no counterpart for keeps its place through an explicit `a:xfrm` (an
 //! empty one is dropped), and the new layout's placeholders that nothing filled appear empty,

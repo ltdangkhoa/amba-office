@@ -1,5 +1,4 @@
-// Copy of the AMBA app spec `src/components/spreadsheet/canvas/paintFind.spec.ts` at commit 71782aa38, adapted to
-// the package copies (`.js` imports; no formula view, tile client, charts or AMBA marks).
+// Specs run against the package's own modules (`.js` imports; no formula view, tile client, charts or host-computed marks).
 import { describe, expect, it } from "vitest";
 import { decodeTile } from "./tileCodec.js";
 import { recordingContext, fakeWorkbook, type FakeSheet } from "./canvasTestKit.testkit.js";
@@ -23,7 +22,7 @@ function frame(sheet: FakeSheet, find: FindMarks | null, view = { width: 640, he
 const sheet: FakeSheet = { name: "S", cells: [{ row: 0, col: 0, value: "x" }, { row: 2, col: 1, value: "x" }, { row: 1500, col: 0, value: "x" }] };
 const matches = [{ row: 0, col: 0 }, { row: 2, col: 1 }, { row: 1500, col: 0 }];
 
-describe("find highlights in the canvas grid (TASK-801)", () => {
+describe("find highlights in the canvas grid", () => {
   it("marks every visible match softly and the current one with a distinct stronger outline", () => {
     const { geo, fills } = frame(sheet, { matches, current: 1 });
     // A1: soft fill over the cell (64 × 20 px) and a 1 px outline.
@@ -49,7 +48,7 @@ describe("find highlights in the canvas grid (TASK-801)", () => {
     expect(far.fills(LIGHT_PALETTE.findCurrentFill)).toHaveLength(1);
   });
 
-  it("marks in find yellow with an amber outline, the current match stronger (TASK-806)", () => {
+  it("marks in find yellow with an amber outline, the current match stronger", () => {
     const rgba = (css: string) => {
       const m = /rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/.exec(css);
       if (!m) throw new Error(css);

@@ -80,7 +80,7 @@ pub(crate) struct Prepared<'a> {
     pub end_font: usize,
     /// Each run's own font entry (before per-character fallback): line heights use its
     /// metrics, so a fallback face for a few characters does not make the line taller (as
-    /// Word and ONLYOFFICE lay out).
+    /// Word lays out).
     pub run_fonts: Vec<usize>,
     pub end_run: Option<usize>,
 }

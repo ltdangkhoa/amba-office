@@ -1,4 +1,4 @@
-//! Read-only xlsx reader for viewers (ADR-092, TASK-750).
+//! Read-only xlsx reader for viewers (ADR-092).
 //!
 //! [`ViewWorkbook::open`] reads the package once into memory and parses only what every view
 //! needs: the sheet list (`xl/workbook.xml` and its relationships), the shared strings, the
@@ -12,11 +12,10 @@
 //!   number formats is a separate layer.
 //! - per sheet: merges, column widths, row heights, hidden rows and columns, the frozen pane
 //!   and the used range. Row heights include Excel's automatic heights for larger fonts and
-//!   wrapped text, applied when the sheet loads (`autosize.rs` holds the rules, TASK-766).
+//!   wrapped text, applied when the sheet loads (`autosize.rs` holds the rules).
 //!
 //! Shared formulas are expanded per member on request, translating the master's relative
-//! references on characters (never bytes), so non-ASCII text in a master formula is safe
-//! (TASK-747).
+//! references on characters (never bytes), so non-ASCII text in a master formula is safe.
 //!
 //! Coordinates are 0-based (`row`, `col`) unless a name says otherwise.
 
@@ -39,7 +38,7 @@ mod xml;
 #[doc(hidden)]
 pub mod corpus;
 
-/// Corpus of the fidelity harness (TASK-754, `examples/fidelity_corpus.rs`).
+/// Corpus of the fidelity harness (`examples/fidelity_corpus.rs`).
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod fidelity;
@@ -73,7 +72,7 @@ pub(crate) use charts::BookCells;
 pub use charts::{CellPoint, SheetChart, WorkbookTheme, MAX_SHEET_CHARTS};
 pub use compute::{ComputedCell, ComputedValue, MAX_COMPUTE_CELLS, NOT_COMPUTED};
 pub use hit::{row_height_px, SheetGrid, SheetHit, HEADER_HEIGHT};
-pub use layout::{sheet_layout, AxisRun, SheetLayout};
+pub use layout::{sheet_layout, AxisRun, LayoutTable, SheetLayout};
 pub use parsed::MAX_PARSED_SHEETS;
 pub use print_setup::{DefinedName, HeaderFooter, Margins, Orientation, PageOrder, PageSetup};
 pub use sheet::{
@@ -172,6 +171,8 @@ pub struct ViewWorkbook {
     compute_lock: Mutex<()>,
     /// List validation rules by sheet index, parsed on first use (`validation.rs`).
     validations: Mutex<Vec<(usize, Arc<Vec<ListRule>>)>>,
+    /// The value sets of list sources, built on the first check (`validation.rs`).
+    list_sets: Mutex<Vec<(validation::ListSetKey, Option<Arc<validation::ListSet>>)>>,
     /// Cells kept per worksheet ([`ViewSheet::parse_capped`]); `None` reads every cell.
     max_cells: Option<usize>,
 }
@@ -263,6 +264,7 @@ impl ViewWorkbook {
             style_tables: Mutex::new(Vec::new()),
             compute_lock: Mutex::new(()),
             validations: Mutex::new(Vec::new()),
+            list_sets: Mutex::new(Vec::new()),
             max_cells: None,
         })
     }
@@ -379,7 +381,7 @@ impl ViewWorkbook {
 
     /// The sheet at tab position `index`, parsed on first use. Chartsheets and other
     /// non-worksheet entries read as an empty sheet. Formulas the file left without a cached
-    /// value get display values computed by AMBA on first use (TASK-879, `compute.rs`).
+    /// value get display values computed by AMBA on first use (`compute.rs`).
     pub fn sheet_at(&self, index: usize) -> EResult<Arc<ViewSheet>> {
         let sheet = self.loaded_sheet(index)?;
         if sheet.uncached > 0 && sheet.computed.get().is_none() {
@@ -448,7 +450,7 @@ impl ViewWorkbook {
 }
 
 impl ViewWorkbook {
-    /// The workbook after a resize written as `bytes` (TASK-872): sheet `index` gets the new
+    /// The workbook after a resize written as `bytes`: sheet `index` gets the new
     /// `<cols>` element and row tags ([`ViewSheet`] patched in memory), every other parsed
     /// sheet, the shared strings and the style tables are reused. The open view then follows
     /// the write without parsing the sheet again.
@@ -524,6 +526,7 @@ impl ViewWorkbook {
             ),
             compute_lock: Mutex::new(()),
             validations: Mutex::new(Vec::new()),
+            list_sets: Mutex::new(Vec::new()),
             max_cells: self.max_cells,
         })
     }

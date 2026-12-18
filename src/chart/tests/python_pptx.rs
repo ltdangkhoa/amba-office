@@ -1,4 +1,4 @@
-//! Chart parts shaped like python-pptx writes them (TASK-808): negative axis ids, an empty
+//! Chart parts shaped like python-pptx writes them: negative axis ids, an empty
 //! `c:scaling`, `c:dLbls` before the axis ids, no `c:crossBetween` or axis `c:numFmt`, and
 //! the default text size in the chart space's `c:txPr`. Also series without (or with empty)
 //! caches filled from a [`DataSource`].

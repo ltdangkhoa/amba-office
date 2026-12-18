@@ -1,4 +1,4 @@
-//! The owner's character and paragraph format on a slide (P3 format bar of M122): bold, italic,
+//! The owner's character and paragraph format on a slide: bold, italic,
 //! underline, strike, size, colour and font over a character range of one paragraph, and
 //! alignment, bullets and level of the paragraph. Only the runs the range touches change:
 //!

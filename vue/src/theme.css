@@ -1,0 +1,118 @@
+/*
+ * Default theme of amba-office-vue. Every value is a CSS variable with the `--ao-` prefix in the
+ * compiled sheet (for example `--ao-color-primary`), so a host restyles the components by
+ * overriding the variables; nothing needs a rebuild.
+ *
+ * Light values sit on :root. Dark values follow `[data-theme="dark"]` or a `.dark` class on an
+ * ancestor; `[data-theme="light"]` or `.light` switches a subtree back.
+ */
+@theme {
+  --color-background: rgb(248 250 252);
+  --color-foreground: rgb(19 27 38);
+  --color-primary: rgb(37 99 235);
+  --color-primary-foreground: rgb(255 255 255);
+  --color-primary-soft: rgb(37 99 235 / 0.12);
+  --color-border: rgb(212 221 232);
+  --color-input: rgb(212 221 232);
+  --color-ring: rgb(37 99 235);
+  --color-muted-foreground: rgb(100 116 139);
+  --color-popover: rgb(255 255 255);
+  --color-popover-foreground: rgb(19 27 38);
+  --color-card: rgb(255 255 255);
+  --color-muted: rgb(233 238 245);
+  --color-destructive: rgb(220 38 38);
+  --color-destructive-solid: rgb(220 38 38);
+  --color-warning: rgb(217 119 6);
+  --color-warning-soft: rgb(217 119 6 / 0.15);
+  --color-warning-strong: rgb(180 83 9);
+  --color-success: rgb(22 163 74);
+  /* Entries an agent wrote (note badges, dots). */
+  --color-agent: rgb(192 38 211);
+  --color-tooltip: rgb(30 41 59 / 0.95);
+  --color-tooltip-foreground: rgb(255 255 255);
+
+  --font-serif: "Times New Roman", Times, serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.15rem;
+  --radius-md: 0.625rem;
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+
+  /* The dashed border of a cut source, blinking towards the card colour (prefixed keyframes: no clash with a host). */
+  --animate-marching-ants: ao-marching-ants 0.6s linear infinite;
+  @keyframes ao-marching-ants {
+    to {
+      border-color: var(--ao-color-card);
+    }
+  }
+}
+
+[data-theme="light"],
+.light {
+  --ao-color-background: rgb(248 250 252);
+  --ao-color-foreground: rgb(19 27 38);
+  --ao-color-primary: rgb(37 99 235);
+  --ao-color-primary-soft: rgb(37 99 235 / 0.12);
+  --ao-color-border: rgb(212 221 232);
+  --ao-color-input: rgb(212 221 232);
+  --ao-color-ring: rgb(37 99 235);
+  --ao-color-muted-foreground: rgb(100 116 139);
+  --ao-color-popover: rgb(255 255 255);
+  --ao-color-popover-foreground: rgb(19 27 38);
+  --ao-color-card: rgb(255 255 255);
+  --ao-color-muted: rgb(233 238 245);
+  --ao-color-destructive: rgb(220 38 38);
+  --ao-color-destructive-solid: rgb(220 38 38);
+  --ao-color-warning: rgb(217 119 6);
+  --ao-color-warning-soft: rgb(217 119 6 / 0.15);
+  --ao-color-warning-strong: rgb(180 83 9);
+  --ao-color-success: rgb(22 163 74);
+  --ao-color-agent: rgb(192 38 211);
+  --ao-color-tooltip: rgb(30 41 59 / 0.95);
+  --ao-color-tooltip-foreground: rgb(255 255 255);
+}
+
+[data-theme="dark"],
+.dark {
+  --ao-color-background: rgb(22 28 36);
+  --ao-color-foreground: rgb(232 238 246);
+  --ao-color-primary: rgb(61 139 253);
+  --ao-color-primary-soft: rgb(61 139 253 / 0.15);
+  --ao-color-border: rgb(51 65 85);
+  --ao-color-input: rgb(51 65 85);
+  --ao-color-ring: rgb(61 139 253);
+  --ao-color-muted-foreground: rgb(139 155 176);
+  --ao-color-popover: rgb(30 38 50);
+  --ao-color-popover-foreground: rgb(232 238 246);
+  --ao-color-card: rgb(30 38 50);
+  --ao-color-muted: rgb(38 49 64);
+  --ao-color-destructive: rgb(240 113 120);
+  --ao-color-destructive-solid: rgb(127 29 29);
+  --ao-color-warning: rgb(240 180 41);
+  --ao-color-warning-soft: rgb(240 180 41 / 0.15);
+  --ao-color-warning-strong: rgb(252 211 77);
+  --ao-color-success: rgb(62 207 142);
+  --ao-color-agent: rgb(232 121 249);
+  --ao-color-tooltip: rgb(18 22 28 / 0.95);
+  --ao-color-tooltip-foreground: rgb(241 245 249);
+}
+
+/*
+ * Shadows of the floating panels, read through `var()` (the `@theme` shadows are inlined into
+ * their utilities, so they could not follow the theme).
+ */
+:root,
+[data-theme="light"],
+.light {
+  --ao-shadow-dropdown: 0 10px 30px rgba(0, 0, 0, 0.12);
+  --ao-shadow-tooltip: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+[data-theme="dark"],
+.dark {
+  --ao-shadow-dropdown: 0 10px 30px rgba(0, 0, 0, 0.5);
+  --ao-shadow-tooltip: 0 8px 24px rgba(0, 0, 0, 0.5);
+}

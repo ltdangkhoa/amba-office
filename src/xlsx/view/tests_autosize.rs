@@ -1,5 +1,5 @@
 //! Excel's automatic row heights and default column width through the view reader
-//! (TASK-766; rules in `autosize.rs`).
+//! (rules in `autosize.rs`).
 
 use crate::verifier::package::Package;
 use rust_xlsxwriter::{Format, Workbook as Writer};

@@ -62,7 +62,7 @@ pub(super) fn verify_xlsx(
         }
     };
     let ex = &spec["expect"];
-    // Generation tasks (TASK-414): the output is a whole new workbook, so nothing of the
+    // Generation tasks: the output is a whole new workbook, so nothing of the
     // (blank) input is expected to survive; every sheet must be declared in `new_sheets`.
     let mut expected = if ex["replace_workbook"].as_bool() == Some(true) {
         model_xlsx::Workbook {
@@ -91,7 +91,7 @@ pub(super) fn verify_xlsx(
                     n: i["n"].as_u64().unwrap() as u32,
                 });
             }
-            // `append_rows` (TASK-443): areas ending at the old last row grow with the rows.
+            // `append_rows`: areas ending at the old last row grow with the rows.
             if let Some(x) = e.get("extend") {
                 let axis = if x["axis"] == "col" {
                     Axis::Col
@@ -118,7 +118,7 @@ pub(super) fn verify_xlsx(
         }
     }
     // Rows the task creates (every expected cell of the row is new): blank cells formatted
-    // there, e.g. a bold totals row over its empty columns, change no content (TASK-572).
+    // there, e.g. a bold totals row over its empty columns, change no content.
     let new_rows: std::collections::BTreeSet<(String, u32)> = ex["cells"]
         .as_array()
         .into_iter()
@@ -316,7 +316,7 @@ pub(super) fn verify_xlsx(
     // Conditional formats added to an existing sheet: each prefix must match a rule in the
     // output; matched rules join the expected model (in the listed order, after the original ones).
     // A rule written another way passes when the added rules highlight the same rows
-    // (`xlsx_cf`, TASK-572).
+    // (`xlsx_cf`).
     if let Some(m) = ex["cf_added"].as_object() {
         for (sheet, list) in m {
             let wants: Vec<String> = list
@@ -378,7 +378,7 @@ pub(super) fn verify_xlsx(
         for (sheet, cols) in m {
             for (col, w) in cols.as_object().unwrap() {
                 let c = refs::letters_to_col(col).unwrap();
-                // `{"min": w}` (TASK-572): any width from `w` up is right, e.g. a new column
+                // `{"min": w}`: any width from `w` up is right, e.g. a new column
                 // that inherited the width of its left neighbour, as Excel's insert does.
                 if let Some(min) = w.get("min").and_then(|m| m.as_f64()) {
                     let got = a.sheet(sheet).and_then(|s| s.col_widths.get(&c)).cloned();

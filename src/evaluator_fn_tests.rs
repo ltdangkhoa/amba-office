@@ -1,4 +1,4 @@
-//! F-x-fn: ISERROR/ISERR/ISNA, XOR, EXACT, the `IS*` tests and `N` over arrays, and
+//! ISERROR/ISERR/ISNA, XOR, EXACT, the `IS*` tests and `N` over arrays, and
 //! TRUE/FALSE criteria with `>`/`<` in the criteria functions (incl. MAXIFS/MINIFS).
 
 use super::super::super::{general, SheetGrid, Val};

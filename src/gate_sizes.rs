@@ -1,5 +1,5 @@
 //! Scoped verification gate of a column/row resize spliced into a worksheet
-//! ([`crate::xlsx::size_patch`], TASK-872).
+//! ([`crate::xlsx::size_patch`]).
 //!
 //! The full gate ([`crate::gate::verify_xlsx_edit`]) loads both workbooks into the verifier
 //! model, which costs seconds on a sheet of two million styled cells. A resize may change

@@ -1,4 +1,4 @@
-//! New Excel tables (ListObjects) over an existing block of cells (TASK-549, the `workbook`
+//! New Excel tables (ListObjects) over an existing block of cells (the `workbook`
 //! tool's `add_table`). The header row must already hold distinct, non-empty texts: Excel
 //! repairs a table whose column names differ from its header cells.
 

@@ -1,4 +1,4 @@
-//! Typed cell values of an xlsx workbook (TASK-901): the values reader the app uses where it
+//! Typed cell values of an xlsx workbook: the values reader the app uses where it
 //! used calamine.
 //!
 //! [`Workbook`] wraps the view reader ([`ViewWorkbook`]): the package is read once, the sheet
@@ -12,7 +12,7 @@
 //!
 //! Formula cells hold the result cached in the file. A formula the producer saved without a
 //! result reads as [`Value::Empty`] with [`Source::Uncached`]; [`Formulas::Evaluated`] asks
-//! AMBA's evaluator for those cells instead (TASK-879).
+//! AMBA's evaluator for those cells instead.
 //!
 //! Coordinates are 0-based (`row`, `col`).
 

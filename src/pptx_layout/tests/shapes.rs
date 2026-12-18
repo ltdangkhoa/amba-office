@@ -75,7 +75,7 @@ fn presets_draw_their_outline_and_unknown_ones_fall_back_to_the_box() {
             shape: Some("3".into())
         })
     );
-    // TASK-802: and is listed with its id, name and box, in drawing order; the master's
+    // It is listed with its id, name and box, in drawing order; the master's
     // and the layout's shapes are not.
     let shapes = &deck.slides[0].shapes;
     assert_eq!(shapes.len(), 7);

@@ -201,7 +201,7 @@ pub enum Op {
         #[serde(default)]
         style_from: Option<String>,
     },
-    /// A block of values/formulas from `start` (TASK-543): one array per row; a string
+    /// A block of values/formulas from `start`: one array per row; a string
     /// starting with `=` is a formula, `{formula|date|value}` objects as in `set_cells`, and
     /// `null` leaves that cell as it is.
     SetRange {
@@ -256,7 +256,7 @@ pub enum Op {
         to: String,
     },
     /// Puts cells back to the format with `cellXfs` index `xf` (the owner's undo of an
-    /// agent's format change, TASK-741); an index the workbook does not have is refused.
+    /// agent's format change); an index the workbook does not have is refused.
     SetCellXf {
         /// Target sheet.
         sheet: String,
@@ -367,7 +367,7 @@ pub enum Op {
         #[serde(alias = "to")]
         name: String,
     },
-    /// Moves a sheet to 0-based tab position `to` (TASK-873: the owner's tab bar; not in the
+    /// Moves a sheet to 0-based tab position `to` (the owner's tab bar; not in the
     /// agents' op table). Sheet-local names and the workbook view follow.
     MoveSheet {
         /// Sheet to move.
@@ -375,7 +375,7 @@ pub enum Op {
         /// 0-based target position; past the end means last.
         to: u32,
     },
-    /// Hides (`hidden`) or shows a sheet (TASK-873; not in the agents' op table). Hiding the
+    /// Hides (`hidden`) or shows a sheet (not in the agents' op table). Hiding the
     /// last visible sheet is refused; `veryHidden` is never written.
     SetSheetHidden {
         /// Target sheet.
@@ -383,7 +383,7 @@ pub enum Op {
         /// `true` hides, `false` shows.
         hidden: bool,
     },
-    /// Sets (`RRGGBB`) or clears (`null`) a sheet's tab colour (TASK-873; not in the agents'
+    /// Sets (`RRGGBB`) or clears (`null`) a sheet's tab colour (not in the agents'
     /// op table).
     SetTabColor {
         /// Target sheet.
@@ -399,25 +399,42 @@ pub enum Op {
         /// Column letter → width in Excel character units (0–255).
         cols: BTreeMap<String, f64>,
     },
-    /// Sets row heights (TASK-793, the owner's row resize in the viewer; not in the agents'
+    /// Sets row heights (the owner's row resize in the viewer; not in the agents'
     /// op table). Row number (1-based) → points (0–409, 0 hides the row), or `null` to let
     /// Excel size the row automatically.
     SetRowHeight {
         /// Target sheet.
         sheet: String,
         /// 1-based row number → height in points or `null`.
+        #[serde(deserialize_with = "row_keys")]
         rows: BTreeMap<u32, Option<f64>>,
     },
+    /// Sets the sheet's default row height and/or default column width
+    /// (`<sheetFormatPr defaultRowHeight customHeight>`, `defaultColWidth`), as Excel does
+    /// when the whole sheet is selected and a row or column border is dragged: rows (columns)
+    /// with a size of their own take the new one too; hidden ones stay hidden. Not in the
+    /// agents' op table.
+    SetDefaultSize {
+        /// Target sheet.
+        sheet: String,
+        /// Points, above 0 and at most 409.
+        #[serde(default)]
+        row_height: Option<f64>,
+        /// Characters, above 0 and at most 255.
+        #[serde(default)]
+        col_width: Option<f64>,
+    },
     /// Grows rows to at least a height as Excel's automatic height (`ht` without
-    /// `customHeight`): the owner typed a line break into a cell (TASK-841; not in the
+    /// `customHeight`): the owner typed a line break into a cell (not in the
     /// agents' op table). Rows with a custom height and hidden rows are left alone.
     GrowRowHeight {
         /// Target sheet.
         sheet: String,
         /// 1-based row number → least height in points.
+        #[serde(deserialize_with = "row_keys")]
         rows: BTreeMap<u32, f64>,
     },
-    /// Sorts the rows of a range by one column (F-x-sort-filter; the owner's sort in the
+    /// Sorts the rows of a range by one column (the owner's sort in the
     /// viewer, not in the agents' op table). Whole rows of the range move with their values,
     /// formulas (relative references follow the new row) and formats; see
     /// [`super::sort_apply`].
@@ -436,7 +453,7 @@ pub enum Op {
         header: bool,
     },
     /// Writes or removes a sheet's AutoFilter and hides or shows the rows it filters
-    /// (F-x-sort-filter; the owner's filter in the viewer, not in the agents' op table).
+    /// (the owner's filter in the viewer, not in the agents' op table).
     SetAutoFilter {
         /// Target sheet.
         sheet: String,
@@ -461,7 +478,7 @@ pub enum Op {
         show: Vec<u32>,
     },
     /// Freezes the first `rows` rows and `cols` columns of a sheet, or unfreezes with `0, 0`
-    /// (F-x-freeze-zoom; the owner's freeze in the viewer, not in the agents' op table).
+    /// (the owner's freeze in the viewer, not in the agents' op table).
     SetFreeze {
         /// Target sheet.
         sheet: String,
@@ -518,7 +535,7 @@ pub enum Op {
         /// A1 address of the cell.
         cell: String,
     },
-    /// Writes a sheet's print settings (TASK-864: the owner's "save the page setup to the
+    /// Writes a sheet's print settings (the owner's "save the page setup to the
     /// file" from the PDF dialog; not in the agents' op table).
     SetPageSetup {
         /// Target sheet.
@@ -552,6 +569,35 @@ pub enum Op {
         to_sheet: String,
         /// A1 top-left cell it lands on.
         to: String,
+    },
+    /// Excel's Insert Cells: empty cells take the place of `range`, the cells at and after it in
+    /// its rows shift right (`shift: "right"`) or those in its columns shift down (`"down"`).
+    /// References, merges, conditional-format and validation ranges, notes and hyperlinks of the
+    /// moving cells follow; what the shift cannot keep exact (a table, a pivot table, part of an
+    /// array formula, spill or merge, a rule range the band cuts, cells pushed off the sheet) is
+    /// refused. A range the whole sheet wide (down) or tall (right) inserts entire rows/columns.
+    InsertCells {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range of the new cells, e.g. `B3:C4`.
+        range: String,
+        /// `right` or `down`.
+        shift: super::shift_cells::CellShift,
+    },
+    /// Excel's Delete Cells: the cells of `range` go and the cells after them in its rows shift
+    /// left (`shift: "left"`) or those below in its columns shift up (`"up"`). References into
+    /// the deleted cells become `#REF!` (refused unless `allow_ref_errors`); the rest as
+    /// [`Op::InsertCells`].
+    DeleteCells {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range of the deleted cells.
+        range: String,
+        /// `left` or `up`.
+        shift: super::shift_cells::CellShift,
+        /// Accept new `#REF!` errors instead of refusing the edit; default `false`.
+        #[serde(default)]
+        allow_ref_errors: bool,
     },
     /// Adds one conditional-format rule on `range`.
     AddConditionalFormat {
@@ -665,7 +711,7 @@ pub enum Op {
         #[serde(rename = "ref", alias = "range")]
         range: String,
     },
-    /// A new Excel table over a block whose first row holds the headers (TASK-549).
+    /// A new Excel table over a block whose first row holds the headers.
     AddTable {
         /// Target sheet.
         sheet: String,
@@ -730,6 +776,24 @@ fn num<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
             "expected a number, got {other}"
         ))),
     }
+}
+
+/// A map keyed by row number. JSON object keys are strings, which an internally tagged enum
+/// cannot turn into `u32` by itself, so each key goes through [`num`].
+fn row_keys<'de, D, V>(d: D) -> Result<BTreeMap<u32, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    V: Deserialize<'de>,
+{
+    #[derive(PartialEq, Eq, PartialOrd, Ord)]
+    struct Row(u32);
+    impl<'de> Deserialize<'de> for Row {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            num(d).map(Row)
+        }
+    }
+    let rows = BTreeMap::<Row, V>::deserialize(d)?;
+    Ok(rows.into_iter().map(|(Row(r), v)| (r, v)).collect())
 }
 
 fn opt_num<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
@@ -815,7 +879,7 @@ pub fn expected_line(op: &str) -> String {
 
 /// Parse and bound-check an op batch. Common near-miss shapes are read as the canonical op
 /// ([`super::op_shapes::normalize`]); every invalid op is reported in one error, each with
-/// its exact expected shape and an example (TASK-545).
+/// its exact expected shape and an example.
 pub fn parse_ops(v: &Value) -> EResult<Vec<Op>> {
     match parse_all(v) {
         Ok(ops) => Ok(ops),

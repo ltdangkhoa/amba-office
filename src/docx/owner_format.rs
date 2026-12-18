@@ -1,4 +1,4 @@
-//! Formatting from the Word page view's format bar (TASK-862, W3 of M122, d-office-styling):
+//! Formatting from the Word page view's format bar:
 //! the owner formats a selection, or the paragraph at the caret, with the same core styling
 //! the agent's `format_runs` / `format_paragraphs` ops use ([`super::format`]).
 //!

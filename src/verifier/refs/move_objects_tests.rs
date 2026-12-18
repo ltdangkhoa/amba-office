@@ -39,7 +39,7 @@ fn a_range_that_partly_overlaps_is_split_and_its_anchor_follows() {
     // The anchor went from A1 to A4: relative references follow it, absolute ones stay.
     assert_eq!(o.formula("A1>F1"), "A4>F4");
     assert_eq!(o.formula("A1>$F$1"), "A4>$F$1");
-    // The moved part is a copy anchored on its own top-left (F-x-cut3): D10 still tests F1.
+    // The moved part is a copy anchored on its own top-left: D10 still tests F1.
     assert_eq!(o.copy_sqref().as_deref(), Some("D10:D12"));
     assert!(o.copy_on_same_sheet());
     assert_eq!(o.copy_formula("A1>F1"), "D10>F1");

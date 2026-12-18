@@ -27,7 +27,9 @@
 //!    again shows the twin's threads (entries and resolved state) on every sheet.
 //! 4. **Round trip**: the output converted again shows the edited twin: every cell's value,
 //!    formula and style on every sheet (an edited formula compared as compiled tokens), the
-//!    new cell formats, column widths, row heights, frozen panes and merges.
+//!    new cell formats, column widths, row heights, frozen panes and merges, and the sheet
+//!    states the save does not write (`xls::marks`: visibility, tab colour, conditional
+//!    formats and validations).
 //! 5. **Independent reader**: calamine reads the edited cells with the same values, and the
 //!    edited formulas with the same functions and operators. After a structural edit it also
 //!    reads the sheets in the twin's order and every formula of every sheet (the shifted
@@ -542,6 +544,10 @@ fn round_trip(out: &[u8], edited_xlsx: &[u8], scope: &EditScope, r: &mut BinRepo
         Ok(c) => c.xlsx,
         Err(e) => return r.fail(format!("round trip: {e}")),
     };
+    if let Some(p) = crate::xls::marks::round_trip(&converted, edited_xlsx, crate::xls::marks::XLSB)
+    {
+        r.fail(p);
+    }
     let (Ok(back), Ok(twin)) = (
         Workbook::from_bytes(converted.clone()),
         Workbook::from_bytes(edited_xlsx.to_vec()),

@@ -1,4 +1,4 @@
-//! PDF output of scripts no bundled face covers (TASK-871): a fallback face inside a font
+//! PDF output of scripts no bundled face covers: a fallback face inside a font
 //! collection is subset and embedded on its own with a ToUnicode map that copies back the
 //! source, the export's East Asian language picks the Han faces, characters no face covers
 //! are reported by script, and (ignored, this machine's fonts) a Markdown page of Japanese,

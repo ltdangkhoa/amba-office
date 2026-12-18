@@ -1,15 +1,12 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/paintGrid.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers, a local `colLetters`; no drawing selection or formula view; the selection painted
- * on the canvas (`marks`); no headers when the geometry has none.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * One frame of the canvas grid (TASK-753): the four cell regions (main, frozen top, frozen
+ * One frame of the canvas grid: the four cell regions (main, frozen top, frozen
  * left, frozen corner), find marks and the selection over them, the frozen-pane lines, then the row and column headers, which stay
  * put while the cells scroll. The context is scaled to `devicePixelRatio` here, so callers
  * and the region painter work in CSS pixels. Where columns (rows) are hidden, the header shows
- * Excel's double divider (TASK-800), the place to drag or double-click to show them again.
+ * Excel's double divider, the place to drag or double-click to show them again.
  */
 import { colLetters } from "./sheetLayout.js";
 import type { CellRect, SheetGeometry, ViewState } from "./geometry.js";
@@ -30,7 +27,7 @@ export interface FrameInput {
   selection?: CellRect | null;
   /** The selection painted over the cells (package addition). */
   marks?: SelectionMarks | null;
-  /** Find matches to mark (TASK-801). */
+  /** Find matches to mark. */
   find?: FindMarks | null;
   /** Charts, pictures and shapes anchored on the sheet, painted over the cells. */
   charts?: GridChart[];
@@ -76,7 +73,7 @@ export function paintFrame(ctx: Ctx2D, f: FrameInput): PaintStats {
   ctx.fillStyle = palette.frozenLine;
   if (geo.frozenRows > 0) ctx.fillRect(geo.headerW, geo.headerH + geo.frozenH - 1, view.width - geo.headerW, 1);
   if (geo.frozenCols > 0) ctx.fillRect(geo.headerW + geo.frozenW - 1, geo.headerH, 1, view.height - geo.headerH);
-  // A freeze wider (taller) than the view scrolls with the cells; its line moves with them (TASK-872).
+  // A freeze wider (taller) than the view scrolls with the cells; its line moves with them.
   if (geo.looseRows > 0) {
     const y = geo.rowY(geo.looseRows, view) - 1;
     if (y >= geo.headerH + geo.frozenH && y < view.height) ctx.fillRect(geo.headerW, y, view.width - geo.headerW, 1);

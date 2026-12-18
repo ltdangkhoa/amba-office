@@ -99,7 +99,7 @@ pub mod display;
 mod dml_color;
 #[cfg(feature = "legacy")]
 pub mod doc;
-// TODO(TASK-775/D2): document `docx` once the page layout work (TASK-775) lands.
+// TODO: document `docx` once the page layout work lands.
 #[allow(missing_docs)]
 pub mod docx;
 // Word page layout: `.docx` pages as display lists (documented in the module itself).
@@ -125,7 +125,7 @@ pub mod gate_pptx;
 pub mod gate_sizes;
 pub mod hot_parts;
 pub mod ident;
-// TODO(TASK-775/D2): document `layout` once the page layout work (TASK-775) lands.
+// TODO: document `layout` once the page layout work lands.
 #[allow(missing_docs)]
 pub mod layout;
 pub mod location;
@@ -158,3 +158,6 @@ mod xlsx_pack;
 mod xml_ref;
 pub mod zip_limits;
 mod zip_write;
+
+#[cfg(all(test, feature = "legacy"))]
+mod tests_bin_truth;

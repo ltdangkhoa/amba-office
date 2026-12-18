@@ -1,5 +1,4 @@
-// Copy of the AMBA app spec `src/components/spreadsheet/canvas/generalFit.spec.ts` at commit 71782aa38, adapted to
-// the package copies (`.js` imports; no formula view, tile client, charts or AMBA marks).
+// Specs run against the package's own modules (`.js` imports; no formula view, tile client, charts or host-computed marks).
 import { describe, expect, it } from "vitest";
 import { decimalOf, general, generalFit } from "./generalFit.js";
 

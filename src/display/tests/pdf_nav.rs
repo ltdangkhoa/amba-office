@@ -1,4 +1,4 @@
-//! PDF quality (TASK-868): link annotations, internal destinations, the outline, JPEG kept as
+//! PDF quality: link annotations, internal destinations, the outline, JPEG kept as
 //! DCT, compressed streams, document metadata, and exact NFC text (ToUnicode, ligatures) from
 //! Markdown through the Word layout. Synthetic content and bundled fonts only.
 
@@ -377,7 +377,7 @@ fn md_source() -> String {
         .map(|i| format!("Đoạn văn số {i} của phần giới thiệu.\n\n"))
         .collect();
     format!(
-        "# Giới thiệu\n\nXem [trang AMBA](https://ambadesk.com/vi) hoặc [phần kết luận](#ket-luan).\n\n{MD_VI}\n\n\
+        "# Giới thiệu\n\nXem [trang chủ](https://example.org/vi) hoặc [phần kết luận](#ket-luan).\n\n{MD_VI}\n\n\
          ## Phạm vi\n\n{filler}## Đối tượng\n\nNội dung.\n\n# Kết luận\n\nHết.\n"
     )
 }
@@ -392,7 +392,7 @@ fn markdown_links_become_annotations_and_headings_the_outline() {
         .iter()
         .filter_map(|l| l.get(b"A").ok().map(|_| uri_of(&doc, l).unwrap()))
         .collect();
-    assert_eq!(uri, vec![&b"https://ambadesk.com/vi"[..]]);
+    assert_eq!(uri, vec![&b"https://example.org/vi"[..]]);
     let internal: Vec<usize> = ls
         .iter()
         .filter_map(|l| l.get(b"Dest").ok())

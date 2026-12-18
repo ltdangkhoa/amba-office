@@ -105,7 +105,7 @@ jobs:
     name: rustdoc
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # D2 (TASK-773) landed: the crate passes `#![deny(missing_docs)]`. Advisory until `cargo doc`
+    # The crate passes `#![deny(missing_docs)]`. Advisory until `cargo doc`
     # is warning-free on every toolchain CI uses.
     continue-on-error: true
     env:
@@ -134,6 +134,25 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit
       - run: npx vitest run
+
+  vue:
+    name: vue (amba-office-vue)
+    # The Vue primitives package: typecheck with vue-tsc, its Vitest specs under jsdom, and the
+    # committed dist/amba-office-vue.css must equal a fresh Tailwind build (check:css).
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npx vue-tsc --noEmit
+      - run: npx vitest run
+      - run: npm run check:css
 
   msrv:
     name: MSRV (rust-version from Cargo.toml)

@@ -1,4 +1,4 @@
-//! Layout ops (TASK-849): `set_page`, `format_paragraphs`, `format_runs`,
+//! Layout ops: `set_page`, `format_paragraphs`, `format_runs`,
 //! `insert_page_break` on synthetic documents, untracked and tracked, through the gate.
 
 use serde_json::{json, Value};

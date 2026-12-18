@@ -1,7 +1,6 @@
 /*
- * Part of a copy of the AMBA app file `src/components/spreadsheet/canvas/paintCells.ts` at
- * commit 71782aa38, split out to keep files short. Until the app adopts this package, a fix goes
- * to both files. Changes here: `.js` import specifiers.
+ * Split out of `paintCells.ts` to keep files short.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /** Cell borders of the canvas grid: solid, dashed and double edges, skipping merge interiors. */
 import { rgbaToCss as toCss, type TileEdge } from "./tileCodec.js";

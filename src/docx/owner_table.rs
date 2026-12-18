@@ -1,4 +1,4 @@
-//! New tables from the Word page view (W3 of M122): "Bảng" inserts an empty rows × columns
+//! New tables from the Word page view: "Bảng" inserts an empty rows × columns
 //! table at the caret, and pasting a spreadsheet range (HTML `<table>` or TSV) inserts a table
 //! with the cell texts and their formatting.
 //!

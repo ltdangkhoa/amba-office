@@ -1,4 +1,4 @@
-//! Slides → PDF (TASK-865): page count and sizes, hidden slides, notes pages, text, charts.
+//! Slides → PDF: page count and sizes, hidden slides, notes pages, text, charts.
 
 use lopdf::Document;
 use serde_json::json;
@@ -282,7 +282,7 @@ fn pdf_export_bench() {
     );
 }
 
-/// The PDF outline's top-level titles and their page numbers (1-based), in order (TASK-868).
+/// The PDF outline's top-level titles and their page numbers (1-based), in order.
 fn outline_titles(doc: &lopdf::Document) -> Vec<(String, usize)> {
     let pages: Vec<lopdf::ObjectId> = doc.get_pages().values().copied().collect();
     let root = doc

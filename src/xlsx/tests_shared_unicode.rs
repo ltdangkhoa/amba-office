@@ -1,5 +1,5 @@
-//! TASK-747: a workbook whose shared formulas hold a non-ASCII string (`"TRÙNG"`, saved by
-//! ONLYOFFICE / Excel) made calamine 0.26 fail ("fail to convert cell name") on that sheet,
+//! A workbook whose shared formulas hold a non-ASCII string (`"TRÙNG"`, saved by
+//! Excel and other writers) made calamine 0.26 fail ("fail to convert cell name") on that sheet,
 //! and the gate rejected every write to the workbook, even to another sheet. calamine 0.39
 //! reads them; the tests keep the workbook so the gate's verdicts stay pinned.
 
@@ -161,11 +161,11 @@ fn fill_with_a_non_ascii_formula_writes_plain_readable_formulas() {
 }
 
 /// The maintainer's workbook, never committed:
-/// `AMBA_TASK747_XLSX=/path/w.xlsx cargo test real_workbook -- --ignored`.
+/// `AMBA_OFFICE_UNICODE_XLSX=/path/w.xlsx cargo test real_workbook -- --ignored`.
 #[test]
 #[ignore]
 fn real_workbook_write_to_hoadonra() {
-    let Ok(path) = std::env::var("AMBA_TASK747_XLSX") else {
+    let Ok(path) = std::env::var("AMBA_OFFICE_UNICODE_XLSX") else {
         return;
     };
     let input = std::fs::read(&path).unwrap();
@@ -181,7 +181,7 @@ fn real_workbook_write_to_hoadonra() {
         sheet(&input),
         "MoPhong_CTP bytes unchanged"
     );
-    if let Ok(o) = std::env::var("AMBA_TASK747_OUT") {
+    if let Ok(o) = std::env::var("AMBA_OFFICE_UNICODE_OUT") {
         std::fs::write(o, &out.bytes).unwrap();
     }
 }

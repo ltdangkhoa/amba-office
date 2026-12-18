@@ -1,4 +1,4 @@
-//! Accepting and rejecting tracked changes of the body (TASK-859, the Word page view's review
+//! Accepting and rejecting tracked changes of the body (the Word page view's review
 //! pane), as Word does:
 //!
 //! * an insertion (`w:ins`, `w:moveTo`) accepted is unwrapped, rejected is removed with its

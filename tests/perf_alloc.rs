@@ -35,6 +35,8 @@ use amba_office::xlsx::view::{sheet_layout, RowMeta, ViewWorkbook};
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
+#[path = "alloc_steps/replace_bulk.rs"]
+mod replace_bulk;
 #[path = "alloc_steps/mod.rs"]
 mod steps;
 #[path = "alloc_steps/view_mem.rs"]
@@ -667,5 +669,19 @@ fn alloc_edit_gate_large() {
     let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let mut out = Vec::new();
     steps::edit_gate_cases("xlsx 200k", &long_xlsx(200_000), true, &mut out);
+    check(&out);
+}
+
+/// "Replace all" of 10 000, 50 000 and 100 000 cells of a 100 000-row sheet as one edit:
+/// scan, one `set_cells` op, edit, gate and the revision's cell diff.
+#[test]
+#[ignore]
+fn alloc_replace_bulk() {
+    let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let mut out = Vec::new();
+    let input = long_xlsx(100_000);
+    for limit in [10_000, 50_000, 100_000] {
+        replace_bulk::replace_cases(&input, limit, &mut out);
+    }
     check(&out);
 }

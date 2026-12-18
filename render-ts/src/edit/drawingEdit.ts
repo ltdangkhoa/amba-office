@@ -1,0 +1,270 @@
+/**
+ * Pictures, shapes and charts on a spreadsheet grid as objects, headless:
+ *
+ * - a press selects the topmost one under the pointer (the host paints its outline and
+ *   handles); a press on a handle of the selected one starts a resize, on the object a move;
+ * - a drag moves or resizes it (⇧ keeps the aspect ratio on a corner, ⌥ snaps to cell edges);
+ *   a travel under 3 px is a click and writes nothing; while the drag is on, `ghost` is the
+ *   object at the box the drag gives;
+ * - the arrow keys nudge it by 1 px (10 with ⇧); nudges within half a second make one write;
+ * - Delete or Backspace removes it, Escape lets it go.
+ *
+ * Each gesture is one owner edit (`transport.moveDrawing`, `transport.deleteDrawing`) through
+ * the host's writer with one undo step: undo reverts the write's revision, redo writes again.
+ * An object without an anchor index (negative) can be selected but not edited.
+ *
+ * Framework-free: the selection is plain state announced through `onChange` (only on a change);
+ * the host forwards its pointer positions in view px and its keys, and paints.
+ */
+import type { ViewState } from "../grid/geometry.js";
+import type { DrawingTransport, SpreadsheetStructureResult } from "./editTransport.js";
+import type { EditWriter } from "./pasteFlow.js";
+import { dragBox, drawingAt, handleAt, placedAt, placementOf, sheetBox, type DrawingGeometry, type DrawingObject, type Handle, type SheetBox } from "./drawingMove.js";
+
+/** A pointer travel shorter than this is a click, not a move (px). */
+export const DRAWING_DRAG_PX = 3;
+/** Arrow-key nudges within this time make one edit (ms). */
+export const DRAWING_NUDGE_MS = 500;
+
+/** The arrow keys' nudge direction. */
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+/** The parts of a key event the drawing keys read (a DOM `KeyboardEvent` fits). */
+export interface DrawingKey {
+  key: string;
+  shiftKey: boolean;
+}
+
+/** What a key does to the selected drawing: remove it, nudge it by (dx, dy), let it go; null for another key. */
+export type DrawingKeyAction = { kind: "remove" } | { kind: "nudge"; dx: number; dy: number } | { kind: "release" };
+
+export function drawingKeyAction(e: DrawingKey): DrawingKeyAction | null {
+  if (e.key === "Delete" || e.key === "Backspace") return { kind: "remove" };
+  const arrow = ARROWS[e.key];
+  if (arrow) {
+    const step = e.shiftKey ? 10 : 1;
+    return { kind: "nudge", dx: arrow[0] * step, dy: arrow[1] * step };
+  }
+  if (e.key === "Escape") return { kind: "release" };
+  return null;
+}
+
+/** Whether a pointer travel of (dx, dy) is a drag (else a click). */
+export const isDrawingDrag = (dx: number, dy: number): boolean => Math.hypot(dx, dy) >= DRAWING_DRAG_PX;
+
+/** The name a deleted drawing is reported with: its name, else its kind, else "object". */
+export const drawingLabel = (c: Pick<DrawingObject, "name" | "kind">): string => c.name || c.kind || "object";
+
+/** The selection; a new object after every change. */
+export interface DrawingEditState<C extends DrawingObject> {
+  readonly selected: C | null;
+  /** The selected object at the box a drag or nudge gives (its outline); null otherwise. */
+  readonly ghost: C | null;
+}
+
+/** The notice of a deleted drawing (`{ what }`: its name or kind). */
+export type DrawingNoticeKey = "canvas_deleted";
+
+export interface DrawingEditOptions<C extends DrawingObject> {
+  transport: DrawingTransport;
+  writer: EditWriter;
+  /** The sheet geometry, null before a layout (a `SheetGeometry` fits). */
+  geometry: () => DrawingGeometry | null;
+  view: () => ViewState;
+  /** The shown sheet's drawings, in paint order (the last one is on top). */
+  charts: () => readonly C[];
+  sheetName: () => string | undefined;
+  /** Whether the file may be edited at all. */
+  editable: () => boolean;
+  /** Read-only for now (another writer at work, a refused write's pause). */
+  readOnly: () => boolean;
+  /** A cell editor is open. */
+  editing: () => boolean;
+  saving: () => boolean;
+  notify: (key: DrawingNoticeKey, params: { what: string }) => void;
+  /** Timers (default: `setTimeout`, `clearTimeout`). */
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+}
+
+export interface DrawingEdit<C extends DrawingObject> {
+  state(): DrawingEditState<C>;
+  /** Calls `fn` after every change; returns the unsubscribe. */
+  onChange(fn: (s: DrawingEditState<C>) => void): () => void;
+  /** Whether a drawing may be written now (editable, writable, no editor open, nothing saving). */
+  canEdit(): boolean;
+  /**
+   * A press at view point (x, y): a handle of the selected object starts a resize, an object is
+   * selected and may be dragged; false (and nothing selected) when there is none.
+   */
+  press(x: number, y: number): boolean;
+  /** Selects the object under (x, y) without starting a drag. */
+  pick(x: number, y: number): boolean;
+  /** The pointer moved to view point `at` during a press. */
+  move(at: { x: number; y: number }, keys?: { shift?: boolean; alt?: boolean }): void;
+  /** The pointer went up: a drag writes the new place. */
+  up(): void;
+  /** A press is on and may drag. */
+  dragging(): boolean;
+  /** Moves the selected object by (dx, dy) px; nudges in a burst make one write. */
+  nudgeBy(dx: number, dy: number): void;
+  /** Places `c` at `box` as one owner edit; true when written. */
+  place(c: C, box: SheetBox): Promise<boolean>;
+  /** Deletes the selected object as one owner edit; true when written. */
+  remove(): Promise<boolean>;
+  /** Delete/Backspace removes the selected object, arrows nudge it, Esc lets it go; true when handled. */
+  handleKey(e: DrawingKey): boolean;
+  /** Drops the selection and the ghost (a new answer: another sheet, an edit). */
+  clear(): void;
+  /** Stops a pending nudge timer without writing it. */
+  dispose(): void;
+}
+
+interface Gesture<C> {
+  chart: C;
+  handle: Handle | null;
+  start: SheetBox;
+  x: number;
+  y: number;
+  box: SheetBox | null;
+}
+
+export function createDrawingEdit<C extends DrawingObject>(o: DrawingEditOptions<C>): DrawingEdit<C> {
+  const setTimer = o.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimer = o.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  let s: DrawingEditState<C> = { selected: null, ghost: null };
+  const listeners = new Set<(s: DrawingEditState<C>) => void>();
+  function set(next: Partial<DrawingEditState<C>>) {
+    const n = { ...s, ...next };
+    if (n.selected === s.selected && n.ghost === s.ghost) return;
+    s = n;
+    for (const fn of listeners) fn(s);
+  }
+  let gesture: Gesture<C> | null = null;
+  let nudge: { chart: C; box: SheetBox; timer: unknown } | null = null;
+
+  const canEdit = () => o.editable() && !o.readOnly() && !o.editing() && !o.saving();
+
+  /** Runs `call` as one owner edit with an undo step; true when it was written. */
+  async function commit(call: (sheet: string, base: string) => Promise<SpreadsheetStructureResult>): Promise<boolean> {
+    const sheet = o.sheetName();
+    if (!sheet) return false;
+    const send = () => o.writer.send((base) => call(sheet, base));
+    const res = await send();
+    if (!res) return false;
+    let revision = res.revisionId;
+    if (revision) {
+      o.writer.record({
+        sheet,
+        cells: [],
+        replay: async (side) => {
+          if (side === "before") {
+            const id = revision;
+            return !!(id && (await o.writer.send((base) => o.transport.revertOwnerEdit(id, base))));
+          }
+          const r = await send();
+          if (r) revision = r.revisionId;
+          return !!r;
+        },
+      });
+    }
+    return true;
+  }
+
+  async function place(c: C, box: SheetBox): Promise<boolean> {
+    const geo = o.geometry();
+    if (!geo || !o.sheetName() || !canEdit()) return false;
+    const to = placementOf(geo, box);
+    const ok = await commit((sheet, base) => o.transport.moveDrawing(sheet, c.anchor, to, base));
+    if (!ok) set({ ghost: null });
+    return ok;
+  }
+
+  function press(x: number, y: number): boolean {
+    const geo = o.geometry();
+    if (!geo) return false;
+    const current = s.selected;
+    const view = o.view();
+    const handle = current ? handleAt(geo, view, current, x, y) : null;
+    const hit = handle ? current : drawingAt(geo, view, o.charts(), x, y);
+    set({ selected: hit, ghost: null });
+    if (!hit) return false;
+    if (canEdit() && hit.anchor >= 0) gesture = { chart: hit, handle, start: sheetBox(geo, hit), x, y, box: null };
+    return true;
+  }
+
+  function nudgeBy(dx: number, dy: number) {
+    const c = s.selected;
+    const geo = o.geometry();
+    if (!c || !geo || !canEdit() || c.anchor < 0) return;
+    const from = nudge && nudge.chart === c ? nudge.box : sheetBox(geo, c);
+    if (nudge) clearTimer(nudge.timer);
+    const box = dragBox(geo, from, null, dx, dy);
+    set({ ghost: placedAt(geo, c, box) });
+    nudge = {
+      chart: c,
+      box,
+      timer: setTimer(() => {
+        nudge = null;
+        void place(c, box);
+      }, DRAWING_NUDGE_MS),
+    };
+  }
+
+  async function remove(): Promise<boolean> {
+    const c = s.selected;
+    if (!c || !o.sheetName() || !canEdit()) return false;
+    const ok = await commit((sheet, base) => o.transport.deleteDrawing(sheet, c.anchor, base));
+    if (!ok) return false;
+    set({ selected: null });
+    o.notify("canvas_deleted", { what: drawingLabel(c) });
+    return true;
+  }
+
+  return {
+    state: () => s,
+    onChange(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    canEdit,
+    press,
+    pick(x, y) {
+      const hit = press(x, y);
+      gesture = null;
+      return hit;
+    },
+    move(at, keys = {}) {
+      const g = gesture;
+      const geo = o.geometry();
+      if (!g || !geo) return;
+      const dx = at.x - g.x;
+      const dy = at.y - g.y;
+      if (!g.box && !isDrawingDrag(dx, dy)) return;
+      g.box = dragBox(geo, g.start, g.handle, dx, dy, keys);
+      set({ ghost: placedAt(geo, g.chart, g.box) });
+    },
+    up() {
+      const g = gesture;
+      gesture = null;
+      if (g?.box) void place(g.chart, g.box);
+    },
+    dragging: () => gesture !== null,
+    nudgeBy,
+    place,
+    remove,
+    handleKey(e) {
+      if (!s.selected) return false;
+      const a = drawingKeyAction(e);
+      if (!a) return false;
+      if (a.kind === "remove") void remove();
+      else if (a.kind === "nudge") nudgeBy(a.dx, a.dy);
+      else set({ selected: null, ghost: null });
+      return true;
+    },
+    clear: () => set({ selected: null, ghost: null }),
+    dispose() {
+      if (nudge) clearTimer(nudge.timer);
+    },
+  };
+}

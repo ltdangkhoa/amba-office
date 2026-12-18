@@ -1,4 +1,4 @@
-//! The verifier's replay of a cut and paste ([`RefEdit::Move`], F-x-cut2): conditional
+//! The verifier's replay of a cut and paste ([`RefEdit::Move`]): conditional
 //! formats, validations, x14 objects, comments and tables follow the cells by the rules of
 //! [`refs::move_objects`], computed from the original model before the generic pass of
 //! [`Workbook::apply_edit`] and written over its result afterwards.
@@ -27,7 +27,7 @@ enum Entry {
 }
 
 /// Entries to replace (`None` removes) and entries added to a sheet (the destination sheet,
-/// or the object's own sheet for the moved part of a split, F-x-cut3). An x14 object's copy
+/// or the object's own sheet for the moved part of a split). An x14 object's copy
 /// on its own sheet goes right after it ([`Entry::ExtSplit`]), as the engine places it.
 pub(super) struct Plan {
     sets: Vec<(usize, Fam, usize, Option<Entry>)>,

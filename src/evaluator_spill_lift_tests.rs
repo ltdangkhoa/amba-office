@@ -1,4 +1,4 @@
-//! F-x-spill3: logicals in arrays, one-value functions lifted over arrays, errors kept in
+//! Logicals in arrays, one-value functions lifted over arrays, errors kept in
 //! their element by FILTER/SORT/SORTBY/UNIQUE, and one-cell wrappers of XLOOKUP.
 
 use super::super::super::{general, tokenize, SheetGrid, Val};

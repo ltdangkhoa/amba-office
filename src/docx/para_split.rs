@@ -1,5 +1,5 @@
-//! Enter and Backspace/Delete across a paragraph mark in the Word page view (TASK-824, W3b of
-//! M122): split one paragraph in two at a character offset, or merge a paragraph with the next
+//! Enter and Backspace/Delete across a paragraph mark in the Word page view:
+//! split one paragraph in two at a character offset, or merge a paragraph with the next
 //! one. Same rules as the light text edit ([`super::para_edit`]): both paragraphs must hold only
 //! plain runs (body or a plain table cell), read as the layout reads them; refused otherwise,
 //! with nothing changed.
@@ -17,7 +17,7 @@
 //! the run before the offset, so text typed there looks like the text before it.
 //!
 //! A page or column break in the paragraph stays in place: a split right before it moves it
-//! to the second paragraph (TASK-829, multi-column sections).
+//! to the second paragraph (multi-column sections).
 //!
 //! Merge: the runs of the next paragraph move to the end of the paragraph, which keeps its
 //! properties; the next paragraph is removed. Only siblings (two body paragraphs in a row, or

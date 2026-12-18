@@ -434,8 +434,8 @@ fn builtins() {
     assert!(!NumFormat::parse("#,##0").is_date_time());
 }
 
-/// Every month and day name through the formatter, for both locales (TASK-766). vi-VN as
-/// Windows and Excel show it (checked against ONLYOFFICE `x2t` at LCID 1066): January is
+/// Every month and day name through the formatter, for both locales. vi-VN as
+/// Windows and Excel show it (checked against `x2t` at LCID 1066): January is
 /// "Tháng Giêng".
 #[test]
 fn month_and_day_name_tables() {

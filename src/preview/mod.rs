@@ -88,7 +88,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use crate::text::FontLibrary;
-pub use crate::xlsx::view::{AxisRun, CellPoint, CellRange, Frozen, SheetLayout};
+pub use crate::xlsx::view::{AxisRun, CellPoint, CellRange, Frozen, LayoutTable, SheetLayout};
 pub use display::{FontUse, PageDisplay, PageSizes, SheetInfo};
 pub use drawings::{DrawingKind, SheetDrawing, SheetDrawings};
 pub use grid::{FindOptions, GridLayout, SheetMatches};

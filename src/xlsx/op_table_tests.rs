@@ -1,4 +1,4 @@
-//! The workbook op table against what it replaced (TASK-548): byte-equal schemas and hints,
+//! The workbook op table against what it replaced: byte-equal schemas and hints,
 //! the same normalizer, a union form every example satisfies, and the serde parser agreeing
 //! with the table on every op's fields.
 
@@ -32,7 +32,7 @@ fn the_shapes_and_examples_are_task_545s_byte_for_byte() {
     }
 }
 
-/// Inputs models send, the TASK-545 regression shapes and edge cases of every rewrite.
+/// Inputs models send, the regression shapes and edge cases of every rewrite.
 fn corpus() -> Vec<Value> {
     let mut v = vec![
         json!({"op": "set_column_widths", "sheet": "S", "widths": {"A": 12, "B": 30}}),

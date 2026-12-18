@@ -1,5 +1,5 @@
 //! OpenDocument spreadsheets (`.ods`) converted to an in-memory xlsx package, so the xlsx
-//! readers, viewers and editors open them unchanged (TASK-903).
+//! readers, viewers and editors open them unchanged.
 //!
 //! The zip is read with the `zip` crate; `content.xml` is streamed, `styles.xml` and
 //! `settings.xml` are read whole. Kept: sheet names, order and visibility, values (numbers,

@@ -1,10 +1,9 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/tileCodec.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: none.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Decoder of the binary spreadsheet tile (TASK-752, ADR-092). The format is specified in
- * `src-tauri/crates/amba-office/src/xlsx/tile_codec.rs`; this mirrors its version 1.
+ * Decoder of the binary spreadsheet tile. The format is specified in the crate's
+ * `src/xlsx/tile_codec.rs`; this mirrors its version 1.
  * Little-endian, no alignment; colours are `0xRRGGBBAA` with 0 = automatic / none.
  */
 
@@ -20,9 +19,9 @@ export const CELL_FORMULA = 1 << 2;
 export const CELL_CF = 1 << 3;
 export const CELL_COLOR = 1 << 4;
 export const CELL_TRUE = 1 << 5;
-/** A `*x` fill of the number format (TASK-753). */
+/** A `*x` fill of the number format. */
 export const CELL_FILL = 1 << 6;
-/** The editor text of a number follows (TASK-795). */
+/** The editor text of a number follows. */
 export const CELL_EDIT = 1 << 7;
 
 export const H_ALIGN = ["general", "left", "center", "right", "fill", "justify", "centerContinuous", "distributed"] as const;
@@ -40,14 +39,14 @@ export const PATTERNS = [
   "lightGrid", "lightTrellis", "gray125", "gray0625",
 ] as const;
 
-/** A pattern fill: `fg` dots or lines over `bg` (X2P-F3, tile section 8). */
+/** A pattern fill: `fg` dots or lines over `bg` (tile section 8). */
 export interface TilePattern {
   name: (typeof PATTERNS)[number];
   fg: number;
   bg: number;
 }
 
-/** A conditional-format graphic drawn in a cell (X2P-F3, tile section 9). */
+/** A conditional-format graphic drawn in a cell (tile section 9). */
 export type TileGraphic =
   | { kind: "dataBar"; start: number; end: number; color: number }
   | { kind: "icon"; set: number; index: number };
@@ -71,7 +70,7 @@ export interface TileStyle {
   wrap: boolean;
   shrink: boolean;
   indent: number;
-  /** The number format is `General`: numbers are shortened to the cell width (X2P-F12). */
+  /** The number format is `General`: numbers are shortened to the cell width. */
   general: boolean;
   rotation: number;
   fontColor: number | null;
@@ -106,11 +105,11 @@ export interface TileCell {
   fill: { at: number; ch: string } | null;
   /**
    * What the editor shows for a number instead of the raw value: a date in the locale's short
-   * date, `12.5%` (TASK-795). Absent or null: the raw number.
+   * date, `12.5%`. Absent or null: the raw number.
    */
   edit?: string | null;
   /**
-   * The file stored no value for this formula; AMBA computed what is shown (TASK-879, tile
+   * The file stored no value for this formula; the crate computed what is shown (tile
    * section 7). `note` is null when it was computed, else why it could not be (`#AMBA?`).
    */
   amba?: { note: string | null };
@@ -292,7 +291,7 @@ export function decodeTile(input: ArrayBuffer | Uint8Array): Tile {
   const colWidths = new Float32Array(colCount);
   for (let i = 0; i < colCount; i++) colWidths[i] = f32();
   const hiddenCols = bits(colCount);
-  // Section 7 (TASK-879, optional): formula cells whose value AMBA computed.
+  // Section 7 (optional): formula cells whose value the crate computed.
   const byPos = new Map<number, TileCell>();
   if (at < bytes.byteLength) {
     for (const c of cells) byPos.set((c.row - row0) * colCount + (c.col - col0), c);
@@ -305,7 +304,7 @@ export function decodeTile(input: ArrayBuffer | Uint8Array): Tile {
       if (cell) cell.amba = { note: note || null };
     }
   }
-  // Sections 8 and 9 (X2P-F3, optional): pattern fills by style, cell graphics.
+  // Sections 8 and 9 (optional): pattern fills by style, cell graphics.
   if (at < bytes.byteLength) {
     const nPatterns = u32();
     for (let i = 0; i < nPatterns; i++) {

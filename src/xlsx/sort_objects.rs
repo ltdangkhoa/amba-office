@@ -1,4 +1,4 @@
-//! What moves with a row when the owner sorts a range (F-x-sort-filter), as in Excel:
+//! What moves with a row when the owner sorts a range, as in Excel:
 //!
 //! - cell comments: legacy `<comment ref>` with its VML note shape (`x:Row`, the anchor
 //!   rows), and threaded comments (`<threadedComment ref>`);

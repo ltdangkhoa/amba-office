@@ -1,0 +1,155 @@
+/**
+ * Part of amba-office-render (the source of this module).
+ *
+ * Where a paste lands in the canvas grid: the block anchored at the selection's
+ * top-left cell, or tiled over a selection that is an exact multiple of it (Excel), and the
+ * grid's own copy recognised so its formulas move and its formats come from the source cells.
+ *
+ * The last own copy is module-level state, so it is per JS realm: every grid in one page or
+ * webview shares it (a copy in one grid pastes with its formulas into another).
+ */
+import type { CellRef } from "../grid/cellSource.js";
+import type { CellRect } from "../grid/geometry.js";
+import { inputOf } from "./cellInput.js";
+import type { PasteBlock } from "./clipboardParse.js";
+import { clipboardChanged, markGridCopy } from "./gridClipboardOwner.js";
+import type { SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
+
+/** Cells one paste may write (the command's cap). */
+export const MAX_PASTE_CELLS = 200_000;
+const MAX_ROW = 1_048_575;
+const MAX_COL = 16_383;
+
+/** The grid's last own copy (Ctrl+C or the menu), recognised by its text on paste. */
+export interface GridCopy {
+  text: string;
+  projectId: string;
+  filePath: string;
+  sheet: string;
+  /** Source rows copied (hidden rows are skipped, as in the text). */
+  rows: number[];
+  firstCol: number;
+  /** `refs[i][j]`: the cell at `rows[i]`, `firstCol + j`. */
+  refs: Array<Array<CellRef | null>>;
+  /** "Copy values only": the copy carries values, not formulas or formats. */
+  valuesOnly: boolean;
+}
+
+let lastCopy: GridCopy | null = null;
+const norm = (t: string) => t.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+
+export function rememberCopy(c: GridCopy | null) {
+  lastCopy = c;
+  if (c) markGridCopy();
+  else clipboardChanged();
+}
+
+/** The grid's last own copy, whatever the clipboard holds now (a cut remembers which copy it made). */
+export function currentCopy(): GridCopy | null {
+  return lastCopy;
+}
+
+/** The grid's own copy when the clipboard still holds its text. */
+export function recallCopy(text: string | null | undefined): GridCopy | null {
+  return lastCopy && text != null && norm(text) === norm(lastCopy.text) ? lastCopy : null;
+}
+
+/** Excel's `'Sheet'!A1` for a style source. */
+function sheetCell(sheet: string, row: number, col: number): string {
+  let letters = "";
+  for (let n = col + 1; n > 0; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
+  return `'${sheet.replace(/'/g, "''")}'!${letters}${row + 1}`;
+}
+
+/** A formula cell's value as typed text (Paste values): its cached result. */
+function resultInput(ref: CellRef): string {
+  const v = ref.cell.value;
+  switch (v.kind) {
+    case "number":
+      return String(v.value);
+    case "bool":
+      return v.value ? "TRUE" : "FALSE";
+    case "empty":
+      return "";
+    default:
+      return `'${v.value}`;
+  }
+}
+
+/** What a paste writes for one source cell. */
+export interface PasteSource {
+  block: PasteBlock;
+  /** Per block cell (r, c): the source cell `[row, col]` of the grid's own copy. */
+  from?: (r: number, c: number) => [number, number];
+  /** Per block cell: the source cell whose format it takes (same file only). */
+  styleFrom?: (r: number, c: number) => string;
+}
+
+/** The grid's own copy as a paste source; formats from the source cells when in the same file. */
+export function sourceFromCopy(copy: GridCopy, sameFile: boolean, valuesOnly: boolean): PasteSource {
+  const values = valuesOnly || copy.valuesOnly;
+  const cols = Math.max(0, ...copy.refs.map((r) => r.length));
+  const cells = copy.refs.map((row) =>
+    Array.from({ length: cols }, (_, c) => {
+      const ref = row[c] ?? null;
+      if (!ref) return { value: "" };
+      // Text stays text (`'`), whatever it reads like; a formula is pasted as its result for values.
+      if (ref.cell.formula) return { value: values ? resultInput(ref) : inputOf(ref) };
+      return { value: ref.cell.value.kind === "text" || ref.cell.value.kind === "error" ? resultInput(ref) : inputOf(ref) };
+    }),
+  );
+  const block: PasteBlock = { rows: copy.refs.length, cols, cells, merges: [], styled: false };
+  if (values) return { block };
+  return {
+    block,
+    from: (r, c) => [copy.rows[r], copy.firstCol + c],
+    ...(sameFile ? { styleFrom: (r: number, c: number) => sheetCell(copy.sheet, copy.rows[r], copy.firstCol + c) } : {}),
+  };
+}
+
+export type PastePlan =
+  | { kind: "ok"; cells: SpreadsheetPasteCell[]; merges: SpreadsheetArea[]; area: SpreadsheetArea }
+  | { kind: "tooBig"; cells: number }
+  | { kind: "outside" };
+
+/**
+ * The cells of pasting `src` into `sel`: tiled when `sel` is an exact multiple of the block
+ * (and larger), else once at its top-left. Values only drops formats, merges and shifts.
+ */
+export function planPaste(src: PasteSource, sel: CellRect, valuesOnly: boolean): PastePlan {
+  const { block } = src;
+  const selRows = sel.lastRow - sel.firstRow + 1;
+  const selCols = sel.lastCol - sel.firstCol + 1;
+  const tile = selRows % block.rows === 0 && selCols % block.cols === 0 && (selRows > block.rows || selCols > block.cols);
+  const tr = tile ? selRows / block.rows : 1;
+  const tc = tile ? selCols / block.cols : 1;
+  const total = tr * tc * block.rows * block.cols;
+  if (total > MAX_PASTE_CELLS) return { kind: "tooBig", cells: total };
+  const area = { firstRow: sel.firstRow, firstCol: sel.firstCol, lastRow: sel.firstRow + tr * block.rows - 1, lastCol: sel.firstCol + tc * block.cols - 1 };
+  if (area.lastRow > MAX_ROW || area.lastCol > MAX_COL) return { kind: "outside" };
+  const cells: SpreadsheetPasteCell[] = [];
+  const merges: SpreadsheetArea[] = [];
+  for (let i = 0; i < tr; i++) {
+    for (let j = 0; j < tc; j++) {
+      const r0 = sel.firstRow + i * block.rows;
+      const c0 = sel.firstCol + j * block.cols;
+      for (let r = 0; r < block.rows; r++) {
+        for (let c = 0; c < block.cols; c++) {
+          const b = block.cells[r][c];
+          if (!b) continue;
+          const cell: SpreadsheetPasteCell = { row: r0 + r, col: c0 + c, value: b.value };
+          if (!valuesOnly) {
+            if (b.style) cell.style = b.style;
+            const from = src.from?.(r, c);
+            if (from && b.value.startsWith("=")) cell.from = from;
+            const styleFrom = src.styleFrom?.(r, c);
+            if (styleFrom) cell.styleFrom = styleFrom;
+          }
+          cells.push(cell);
+        }
+      }
+      if (!valuesOnly) for (const m of block.merges) merges.push({ firstRow: r0 + m.firstRow, firstCol: c0 + m.firstCol, lastRow: r0 + m.lastRow, lastCol: c0 + m.lastCol });
+    }
+  }
+  return { kind: "ok", cells, merges, area };
+}

@@ -263,7 +263,7 @@ fn a_hash_reads_a_spill_that_is_already_in_the_file() {
     );
 }
 
-/// F-x-spill2: `IFERROR(FILTER(…))` spills like FILTER and is stored as Excel 365 stores it;
+/// `IFERROR(FILTER(…))` spills like FILTER and is stored as Excel 365 stores it;
 /// with nothing to show it keeps the fallback in one cell, still marked as a dynamic array.
 #[test]
 fn iferror_around_filter_spills_and_keeps_its_markup() {
@@ -309,7 +309,7 @@ fn array_arithmetic_writes_error_elements_and_aggregates_read_it() {
     assert!(xml.contains("<f>SUM(D1:D4*2)</f><v>28</v>"), "{xml}");
 }
 
-/// F-x-spill3: a typed `IFERROR(XLOOKUP(…))` with a one-cell result is stored as a dynamic
+/// A typed `IFERROR(XLOOKUP(…))` with a one-cell result is stored as a dynamic
 /// array, like `IFERROR(FILTER(…))`; a bare one-cell `XLOOKUP` stays a plain formula.
 #[test]
 fn a_wrapped_one_cell_xlookup_is_stored_as_a_dynamic_array() {

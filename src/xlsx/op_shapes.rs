@@ -1,5 +1,5 @@
 //! The exact shape of every workbook edit op, one example each, and the tolerant reading of
-//! the shapes models reach for first (TASK-545). Since TASK-548 everything here comes from
+//! the shapes models reach for first. Everything here comes from
 //! the typed op table ([`super::op_table::WORKBOOK_OPS`]), so the tool descriptions, the
 //! schemas and the validation errors cannot drift apart.
 

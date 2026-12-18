@@ -159,8 +159,23 @@ fn list_is_capped_and_arrow_can_be_hidden() {
         dv(r#"showDropDown="1""#, "A1", r#"&quot;x,y&quot;"#)
     );
     let wb = book(&["S"], &[hidden], "");
+    // showDropDown=1 hides the arrow, but the rule is still reported (its values are checked).
+    let v = wb.validation_list("S", 0, 0).unwrap().unwrap();
+    assert!(v.arrow_hidden, "showDropDown=1 hides the arrow");
+    assert_eq!(v.items, ["x", "y"]);
+    let shown = book(
+        &["S"],
+        &[format!(
+            "<sheetData/>{}",
+            dv("", "A1", r#"&quot;x,y&quot;"#)
+        )],
+        "",
+    );
     assert!(
-        wb.validation_list("S", 0, 0).unwrap().is_none(),
-        "showDropDown=1 hides the arrow"
+        !shown
+            .validation_list("S", 0, 0)
+            .unwrap()
+            .unwrap()
+            .arrow_hidden
     );
 }

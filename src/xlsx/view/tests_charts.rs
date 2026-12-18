@@ -1,4 +1,4 @@
-//! Charts anchored on worksheets (TASK-807).
+//! Charts anchored on worksheets.
 
 use serde_json::json;
 
@@ -111,7 +111,7 @@ fn sheets_without_charts_and_unsupported_charts() {
             .unwrap()
     };
 
-    // A scatter chart (markers only, as Excel writes it) is drawn natively (TASK-825).
+    // A scatter chart (markers only, as Excel writes it) is drawn natively.
     let charts = charts_of(&book_with(rust_xlsxwriter::ChartType::Scatter, 1));
     assert_eq!(charts.len(), 1);
     assert!(charts[0].native);
@@ -127,7 +127,7 @@ fn sheets_without_charts_and_unsupported_charts() {
     assert_eq!(markers, 5);
     assert!(texts(&charts[0].list).contains(&"Phân tán".to_string()));
 
-    // A stock chart is drawn natively (P-C5).
+    // A stock chart is drawn natively.
     let stock = book_with(rust_xlsxwriter::ChartType::Stock, 3);
     let charts = charts_of(&stock);
     assert_eq!(charts.len(), 1);

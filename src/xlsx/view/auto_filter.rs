@@ -1,4 +1,4 @@
-//! The AutoFilter of a worksheet as the viewer reads it (F-x-sort-filter): the `<autoFilter>`
+//! The AutoFilter of a worksheet as the viewer reads it: the `<autoFilter>`
 //! element parsed from its bytes in the sheet XML ([`parse_auto_filter`]), and the
 //! shown values of a column for the filter's checklist.
 
@@ -107,7 +107,7 @@ impl ViewWorkbook {
     }
 }
 
-/// An Excel table (ListObject) of a worksheet as the filter and sort see it (F-x-fix-table).
+/// An Excel table (ListObject) of a worksheet as the filter and sort see it.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SheetTable {

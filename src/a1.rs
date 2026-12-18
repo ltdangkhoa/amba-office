@@ -36,7 +36,7 @@ pub const EXCEL_MAX_ROW: usize = 1_048_576;
 /// Strict: 1–3 column letters within XFD, a row within 1..=1,048,576, optional `$`
 /// markers, nothing else. A sheet prefix (`Ledger!D2`) is NOT accepted here — split it
 /// off with [`split_sheet_prefix`] first. Loose parsing used to read `LEDGERD2` as a
-/// column with ~10^8 index, which made range expansion hang (TASK-429).
+/// column with ~10^8 index, which made range expansion hang.
 pub fn parse_cell_ref(r: &str) -> Option<(usize, usize)> {
     let col = parse_col_part(r)?;
     let rest = r.trim_start_matches('$');

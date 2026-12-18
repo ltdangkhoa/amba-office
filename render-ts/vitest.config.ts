@@ -1,5 +1,5 @@
-// Standalone runs (`npx vitest run` in this directory, the public repo's CI). The AMBA
-// repository runs these specs from its root with its own config, which does not load this file.
+// Spec runs from this directory (`npx vitest run`, `npm test`, the public repo's CI). A host
+// repository that runs these specs from its own root with its own config does not load this file.
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({

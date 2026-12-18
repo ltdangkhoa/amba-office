@@ -1,4 +1,4 @@
-//! Hyperlinks, bookmarks and headings as PDF navigation (TASK-868): `w:hyperlink` with an
+//! Hyperlinks, bookmarks and headings as PDF navigation: `w:hyperlink` with an
 //! external relationship or a `w:anchor`, `HYPERLINK` fields, bookmarks as named places,
 //! headings as the outline.
 
@@ -41,7 +41,7 @@ fn doc_bytes() -> Vec<u8> {
     Fx {
         styles: STYLES.into(),
         body: body(),
-        links: vec!["https://ambadesk.com/".into()],
+        links: vec!["https://example.org/".into()],
         ..Fx::default()
     }
     .build()
@@ -56,7 +56,7 @@ fn hyperlinks_cover_their_text_and_bookmarks_name_their_page() {
     assert_eq!(
         targets,
         vec![
-            &LinkTarget::Uri("https://ambadesk.com/".into()),
+            &LinkTarget::Uri("https://example.org/".into()),
             &LinkTarget::Anchor("ket_luan".into()),
             &LinkTarget::Uri("https://example.vn/mau".into()),
         ]

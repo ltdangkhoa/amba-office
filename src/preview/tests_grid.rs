@@ -378,3 +378,108 @@ fn page_text_holds_the_paragraphs_in_order() {
     doc.set_cancel(Some(&token));
     assert_eq!(doc.page_text(0), Err(Error::Cancelled));
 }
+
+/// Two tables on one sheet: `Sales` B2:D5 with a header and no totals, `Costs` F2:G6 with a
+/// header and a totals row; a third sheet without tables.
+fn tables_book() -> Vec<u8> {
+    use rust_xlsxwriter::{Table, TableColumn, Workbook};
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet().set_name("Tables").unwrap();
+    for r in 2..5u32 {
+        ws.write_string(r, 1, format!("Item {r}")).unwrap();
+        ws.write_number(r, 2, f64::from(r)).unwrap();
+        ws.write_number(r, 3, 10.0).unwrap();
+        ws.write_string(r, 5, "x").unwrap();
+        ws.write_number(r, 6, 1.0).unwrap();
+    }
+    ws.write_string(5, 5, "y").unwrap();
+    ws.write_number(5, 6, 2.0).unwrap();
+    let cols = [
+        TableColumn::new().set_header("Item"),
+        TableColumn::new().set_header("Qty"),
+        TableColumn::new().set_header("Unit price"),
+    ];
+    ws.add_table(
+        1,
+        1,
+        4,
+        3,
+        &Table::new().set_name("Sales").set_columns(&cols),
+    )
+    .unwrap();
+    ws.add_table(
+        1,
+        5,
+        6,
+        6,
+        &Table::new().set_name("Costs").set_total_row(true),
+    )
+    .unwrap();
+    wb.add_worksheet()
+        .set_name("Plain")
+        .unwrap()
+        .write_number(0, 0, 1.0)
+        .unwrap();
+    wb.save_to_buffer().unwrap()
+}
+
+#[test]
+fn layout_lists_the_sheet_tables() {
+    let mut doc = open(&tables_book(), "t.xlsx");
+    let layout = doc.sheet_layout(0).unwrap();
+    assert_eq!(layout.tables.len(), 2, "{:?}", layout.tables);
+    let sales = &layout.tables[0];
+    assert_eq!(sales.name, "Sales");
+    assert_eq!(sales.range, CellRange::parse("B2:D5").unwrap());
+    assert_eq!((sales.header_rows, sales.totals_rows), (1, 0));
+    assert_eq!(sales.columns, ["Item", "Qty", "Unit price"]);
+    assert_eq!(sales.data_range(), CellRange::parse("B3:D5"));
+    let costs = &layout.tables[1];
+    assert_eq!(costs.name, "Costs");
+    assert_eq!(costs.range, CellRange::parse("F2:G7").unwrap());
+    assert_eq!((costs.header_rows, costs.totals_rows), (1, 1));
+    assert_eq!(costs.columns.len(), 2);
+    assert_eq!(costs.data_range(), CellRange::parse("F3:G6"));
+
+    let json: serde_json::Value = serde_json::from_str(&doc.sheet_layout_json(0).unwrap()).unwrap();
+    assert_eq!(
+        json["tables"][0],
+        serde_json::json!({
+            "name": "Sales",
+            "range": { "firstRow": 1, "firstCol": 1, "lastRow": 4, "lastCol": 3 },
+            "headerRows": 1,
+            "totalsRows": 0,
+            "columns": ["Item", "Qty", "Unit price"],
+        })
+    );
+    assert_eq!(json["tables"][1]["name"], "Costs");
+    assert_eq!(json["tables"][1]["totalsRows"], 1);
+    assert_eq!(json["tables"][1]["range"]["lastRow"], 6);
+    // The layout's own fields are unchanged beside it (the empty totals row holds no value).
+    assert_eq!(json["lastRow"], 5);
+
+    let plain: serde_json::Value =
+        serde_json::from_str(&doc.sheet_layout_json(1).unwrap()).unwrap();
+    assert_eq!(plain["tables"], serde_json::json!([]));
+    assert!(doc.sheet_layout(1).unwrap().tables.is_empty());
+
+    // The same tables straight from the view reader.
+    let wb = ViewWorkbook::from_bytes(tables_book()).unwrap();
+    let sheet = wb.sheet_at(0).unwrap();
+    assert_eq!(sheet.tables(), &layout.tables[..]);
+}
+
+#[test]
+fn layout_table_reads_header_less_tables_and_names() {
+    use crate::xlsx::view::LayoutTable;
+    let xml = br#"<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="3" name="T3" displayName="Shown" ref="A1:B4" headerRowCount="0" totalsRowCount="1"><tableColumns count="2"><tableColumn id="1" name="A"/><tableColumn id="2" name="B"/></tableColumns></table>"#;
+    let t = LayoutTable::parse(xml).unwrap();
+    assert_eq!(t.name, "Shown");
+    assert_eq!((t.header_rows, t.totals_rows), (0, 1));
+    assert_eq!(t.data_range(), CellRange::parse("A1:B3"));
+    assert_eq!(t.columns, ["A", "B"]);
+    assert!(LayoutTable::parse(br#"<table name="x"/>"#).is_none());
+    // A table of a header and a totals row only has no data rows.
+    let t = LayoutTable::parse(br#"<table name="x" ref="A1:B2" totalsRowCount="1"/>"#).unwrap();
+    assert_eq!(t.data_range(), None);
+}

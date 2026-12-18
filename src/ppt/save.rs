@@ -12,7 +12,9 @@
 //!   rotation; only the containers on the path to them are re-encoded
 //!   ([`crate::odraw::write`]).
 //! - **Slides added, deleted and reordered**: the `SlideListWithText` entries, the persist
-//!   directory, slide ids and notes pages. A new slide gets its layout's text placeholders.
+//!   directory, slide ids and notes pages. A new slide gets its layout's text placeholders;
+//!   a new slide whose shapes have a fill, line, geometry, rotation or flips (a duplicated
+//!   slide) is refused, as those are not written.
 //! - **Speaker notes added** to a slide that has none, with a notes master when the deck has
 //!   none ([`notes`]).
 //!
@@ -488,6 +490,14 @@ impl<'a> Plan<'a> {
                     "a new .ppt slide can hold only text placeholders and text boxes yet",
                 ));
             }
+            // The new shape is written plain (`text_shape`); a copied slide's fill, line,
+            // geometry, rotation or flips would be lost.
+            if sh.rot != 0 || sh.flips != (false, false) || !plain_look(&sh.rest) {
+                return Err(shape_err(
+                    "a new .ppt slide can hold only plain text shapes yet (no fill, line, \
+                     rotation or flips); save a .pptx copy",
+                ));
+            }
             let rect = sh
                 .rect
                 .or_else(|| {
@@ -742,6 +752,27 @@ fn directory(dir: &BTreeMap<u32, u32>) -> Vec<u8> {
         i = j;
     }
     out
+}
+
+/// Whether `rest` (a shape's canonical XML without its box and text) looks like the plain
+/// text shape [`text_shape`] writes: a rectangle with no fill, no line and no theme style.
+fn plain_look(rest: &str) -> bool {
+    const DRAWN: [&str; 10] = [
+        "solidFill",
+        "gradFill",
+        "blipFill",
+        "pattFill",
+        "grpFill",
+        "custGeom",
+        "fillRef",
+        "lnRef",
+        "effectRef",
+        "ln w=",
+    ];
+    let geometry_ok = rest
+        .match_indices("prstGeom prst=\"")
+        .all(|(i, m)| rest[i + m.len()..].starts_with("rect\""));
+    geometry_ok && !DRAWN.iter().any(|d| rest.contains(d))
 }
 
 fn has_text(shapes: &[Sh]) -> bool {

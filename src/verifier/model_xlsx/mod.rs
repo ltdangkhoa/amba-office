@@ -52,6 +52,9 @@ pub struct Anchor {
     pub from: String,
     pub kind: String,
     pub detail: String,
+    /// "Don't move or size with cells" (`editAs="absolute"`): a shift of cells leaves it.
+    #[serde(skip)]
+    pub fixed: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]

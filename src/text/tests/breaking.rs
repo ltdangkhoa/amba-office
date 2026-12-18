@@ -19,7 +19,7 @@ fn assert_golden(l: &LaidParagraph, want: &[(&str, f32)]) {
 #[test]
 fn english_breaks_golden() {
     let l = layout_paragraph(&lib(), &Paragraph::plain(EN, noto(11.0)), 240.0).unwrap();
-    // No kerning, as in Office (TASK-770).
+    // No kerning, as in Office.
     assert_golden(
         &l,
         &[
@@ -28,7 +28,7 @@ fn english_breaks_golden() {
             ("measure twice and cut once.", 147.521),
         ],
     );
-    // With the font's kerning the lines are a little narrower (the TASK-761 goldens).
+    // With the font's kerning the lines are a little narrower (the text engine's goldens).
     let kerned = RunStyle {
         kerning: true,
         ..noto(11.0)
@@ -524,7 +524,7 @@ fn bold_uses_the_variable_weight_and_italic_is_synthetic() {
 
 #[test]
 fn justified_lines_may_shrink_their_spaces() {
-    // TASK-820: Word 2013+ fits one more word on a justified line by shrinking its spaces
+    // Word 2013+ fits one more word on a justified line by shrinking its spaces
     // (up to 20 %); left-aligned text and a smaller allowance keep the natural width.
     let text = "The quick brown fox jumps over the lazy dog.";
     let natural = layout_paragraph(&lib(), &Paragraph::plain(text, noto(11.0)), 1.0e5).unwrap();

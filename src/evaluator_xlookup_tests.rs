@@ -216,7 +216,7 @@ fn a_return_block_of_several_columns_gives_the_first_cell_of_the_row() {
     assert_eq!(
         eval("=LEN(XLOOKUP(B2,B5:B7,C5:D7))", &mut g),
         num(13.0),
-        "LEN lifts over the returned row (F-x-spill3); its first element is the value"
+        "LEN lifts over the returned row; its first element is the value"
     );
     assert_eq!(eval("=SUM(XLOOKUP(B2,B5:B7,B5:B7))", &mut g), num(8604.0));
 }

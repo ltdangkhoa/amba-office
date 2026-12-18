@@ -1,4 +1,4 @@
-//! Range-anchored objects under a [`RefEdit::Move`] (cut and paste, F-x-cut2): conditional
+//! Range-anchored objects under a [`RefEdit::Move`] (cut and paste): conditional
 //! formats, validations, comments, hyperlinks, tables and arrays, with Excel's rules. The
 //! engine (`amba-office` `xlsx::move_objects`) and the verifier model apply the same ones.
 //!
@@ -8,7 +8,7 @@
 //! - Formulas of an object are written for the top-left cell of its first range (its anchor).
 //!   A moved part keeps pointing at the cells it pointed at, like a moved cell formula; a part
 //!   that stays and whose anchor changed is re-expressed for the new anchor.
-//! - When part of an object moves and part stays (F-x-cut3), they become two objects, each
+//! - When part of an object moves and part stays, they become two objects, each
 //!   anchored on its own top-left, so every cell still tests the cells it tested before: the
 //!   object keeps the part left behind and a copy holds the moved part ([`ObjectMove::copy_sqref`],
 //!   on the same sheet, or on the destination sheet for a move to another sheet).

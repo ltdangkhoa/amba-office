@@ -2,8 +2,10 @@
  * Cell selection, keyboard moves and copy of {@link GridViewer}.
  *
  * - Click selects a cell (a merge selects its whole area), drag or shift-click extends a
- *   range from the anchor; a row or column header selects the row or column; the corner and
- *   Cmd/Ctrl+A select the used range.
+ *   range from the anchor; a row or column header selects the whole row or column (to
+ *   XFD / 1048576); the corner selects the whole sheet. Cmd/Ctrl+A selects the current region
+ *   around the active cell (from the loaded tiles), a second time the whole sheet, as in Excel.
+ *   The corner and Cmd/Ctrl+A keep the active cell.
  * - Arrows move the active cell (shift extends), PageUp/PageDown move by a screenful,
  *   Home goes to column A (Cmd/Ctrl+Home to A1), End to the last used column (Cmd/Ctrl+End to
  *   the last used cell). The active cell is scrolled into view.
@@ -14,6 +16,8 @@
 import type { CellSource } from "./cellSource.js";
 import type { CellRect, Hit, SheetGeometry } from "./geometry.js";
 import type { Cell, SelectionMarks } from "./paintMarks.js";
+import { currentRegion, isWholeSheet, SHEET_RECT, tableSelectAllRect, type SelectAllTable } from "../edit/selectionModel.js";
+import { SHEET_COLS, SHEET_ROWS } from "../edit/structureEdit.js";
 
 export interface GridSelectionHost {
   /** The element taking pointer input (the canvas). */
@@ -30,6 +34,8 @@ export interface GridSelectionHost {
   reveal(row: number, col: number): void;
   /** The selection changed: repaint and fire `selectionchange`. */
   changed(): void;
+  /** The sheet's Excel tables (the layout's `tables`), for Cmd/Ctrl+A's table steps; absent: none. */
+  tables?(): readonly SelectAllTable[];
 }
 
 const rectOf = (a: Cell, b: Cell): CellRect => ({
@@ -49,6 +55,8 @@ export interface SelectionSnapshot {
   anchor: Cell;
   focus: Cell;
   wide: "rows" | "cols" | null;
+  /** A range around the active cell (the sheet, a Cmd/Ctrl+A region). */
+  rect?: CellRect | null;
 }
 
 export class GridSelection {
@@ -56,6 +64,8 @@ export class GridSelection {
   private focus: Cell | null = null;
   /** Whole rows or columns picked from a header. */
   private wide: "rows" | "cols" | null = null;
+  /** The range when it is not anchor…focus: the sheet or a region around the active cell. */
+  private rect: CellRect | null = null;
   private dragging = false;
 
   constructor(private readonly host: GridSelectionHost) {
@@ -75,9 +85,10 @@ export class GridSelection {
   range(): CellRect | null {
     if (!this.anchor || !this.focus) return null;
     const geo = this.host.geometry();
+    if (this.rect) return isWholeSheet(this.rect) ? { ...this.rect } : geo.expand(this.rect);
     const r = rectOf(this.anchor, this.focus);
-    if (this.wide === "rows") return { ...r, firstCol: 0, lastCol: geo.cols.count - 1 };
-    if (this.wide === "cols") return { ...r, firstRow: 0, lastRow: geo.rows.count - 1 };
+    if (this.wide === "rows") return { ...r, firstCol: 0, lastCol: SHEET_COLS - 1 };
+    if (this.wide === "cols") return { ...r, firstRow: 0, lastRow: SHEET_ROWS - 1 };
     return geo.expand(r);
   }
 
@@ -88,11 +99,12 @@ export class GridSelection {
 
   /** The selection to put back later with `restore` (another sheet shown meanwhile). */
   save(): SelectionSnapshot | null {
-    return this.anchor && this.focus ? { anchor: { ...this.anchor }, focus: { ...this.focus }, wide: this.wide } : null;
+    return this.anchor && this.focus ? { anchor: { ...this.anchor }, focus: { ...this.focus }, wide: this.wide, rect: this.rect && { ...this.rect } } : null;
   }
 
   restore(s: SelectionSnapshot): void {
-    this.select(s.anchor, s.focus, s.wide);
+    if (s.rect) this.selectAround(s.anchor, s.rect);
+    else this.select(s.anchor, s.focus, s.wide);
   }
 
   /** Selects `a` to `b` (one cell when `b` is left out); `a` becomes the active cell. */
@@ -102,17 +114,52 @@ export class GridSelection {
     const na = clamp(a);
     const nb = clamp(b);
     const same = (x: Cell | null, y: Cell) => !!x && x.row === y.row && x.col === y.col;
-    if (same(this.anchor, na) && same(this.focus, nb) && this.wide === wide) return;
+    if (same(this.anchor, na) && same(this.focus, nb) && this.wide === wide && !this.rect) return;
     this.anchor = na;
     this.focus = nb;
     this.wide = wide;
+    this.rect = null;
     this.host.changed();
   }
 
-  /** The used range, or A1 on an empty sheet. */
-  selectAll(): void {
+  /** Selects `r` with `active` (kept when inside `r`, else `r`'s first cell) as the active cell. */
+  private selectAround(active: Cell, r: CellRect): void {
     const geo = this.host.geometry();
-    this.select({ row: 0, col: 0 }, { row: Math.max(0, geo.lastRow), col: Math.max(0, geo.lastCol) });
+    const inside = active.row >= r.firstRow && active.row <= r.lastRow && active.col >= r.firstCol && active.col <= r.lastCol;
+    const a = inside ? active : { row: geo.rows.nextVisible(r.firstRow), col: geo.cols.nextVisible(r.firstCol) };
+    this.anchor = { ...a };
+    this.focus = { ...a };
+    this.wide = null;
+    this.rect = { ...r };
+    this.host.changed();
+  }
+
+  /** The whole sheet (the corner, Excel's Select All); the active cell stays (A1 when none). */
+  selectAll(): void {
+    this.selectAround(this.anchor ?? { row: 0, col: 0 }, SHEET_RECT);
+  }
+
+  /** Cmd/Ctrl+A: in an Excel table its data, then the whole table, then the sheet (Excel's
+   * steps); else the current region around the active cell, read from the loaded tiles; the
+   * whole sheet when the region is that cell alone, already selected, or the sheet is. */
+  async selectRegion(): Promise<void> {
+    const geo = this.host.geometry();
+    const at = this.anchor ?? { row: 0, col: 0 };
+    const now = this.range();
+    if (now && isWholeSheet(now)) return this.selectAll();
+    const tables = this.host.tables?.() ?? [];
+    const inTable = tables.length ? tableSelectAllRect({ active: at, anchor: at, extra: [] }, now ?? { firstRow: at.row, lastRow: at.row, firstCol: at.col, lastCol: at.col }, tables) : null;
+    if (inTable) return isWholeSheet(inTable) ? this.selectAll() : this.selectAround(at, inTable);
+    const src = this.host.source();
+    const filled = (row: number, col: number) => {
+      const ref = src.cellAt(row, col);
+      return !!ref && ref.cell.value.kind !== "empty";
+    };
+    const region = geo.expand(await currentRegion(geo, at, filled));
+    const one = geo.expand({ firstRow: at.row, lastRow: at.row, firstCol: at.col, lastCol: at.col });
+    const same = (a: CellRect, b: CellRect) => a.firstRow === b.firstRow && a.lastRow === b.lastRow && a.firstCol === b.firstCol && a.lastCol === b.lastCol;
+    if (same(region, one) || (now && same(now, region))) return this.selectAll();
+    this.selectAround(at, region);
   }
 
   clear(): void {
@@ -121,6 +168,7 @@ export class GridSelection {
     this.anchor = null;
     this.focus = null;
     this.wide = null;
+    this.rect = null;
     this.host.changed();
   }
 
@@ -197,7 +245,7 @@ export class GridSelection {
     const key = e.key;
     if (mod && key.toLowerCase() === "a") {
       e.preventDefault();
-      this.selectAll();
+      void this.selectRegion();
       return;
     }
     if (mod && key.toLowerCase() === "c") {

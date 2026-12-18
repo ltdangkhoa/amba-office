@@ -1,4 +1,4 @@
-//! The bundled neutral deck template (`templates/neutral-deck/`, TASK-461): the default
+//! The bundled neutral deck template (`templates/neutral-deck/`): the default
 //! template of `pptx_write` and of new decks when a project names no company template. Its
 //! XML parts are embedded at build time and zipped once per process.
 

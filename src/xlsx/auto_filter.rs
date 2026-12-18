@@ -1,4 +1,4 @@
-//! A worksheet's AutoFilter (F-x-sort-filter, stage B): `<autoFilter ref>` with value
+//! A worksheet's AutoFilter (stage B): `<autoFilter ref>` with value
 //! filters per column (`<filterColumn colId><filters blank><filter val/>…`), written so Excel
 //! opens the file filtered the same way. Rows a filter leaves out carry `hidden="1"`, as
 //! Excel writes them.

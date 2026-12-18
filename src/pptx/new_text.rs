@@ -1,4 +1,4 @@
-//! New text shapes on a slide, typed by the owner (F-p3-placeholders of M122): the first
+//! New text shapes on a slide, typed by the owner: the first
 //! keystroke into a layout placeholder the slide has no shape for, and into a new text box.
 //!
 //! * [`NewTextShape::Placeholder`]: a `p:sp` with `p:ph` (type, orient, size, idx as the layout

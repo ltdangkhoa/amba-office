@@ -273,6 +273,20 @@ pub(crate) fn save_with_base(
         return save_structure(original, edited_xlsx, scope);
     }
     refuse_out_of_scope(scope)?;
+    super::marks::refuse_changes(
+        base,
+        edited_xlsx,
+        super::marks::XLS,
+        "xls_edit_unsupported",
+        ".xls",
+    )?;
+    super::marks::refuse_changes(
+        base,
+        edited_xlsx,
+        super::marks::SIZES,
+        "xls_edit_unsupported",
+        ".xls",
+    )?;
     let stream = workbook(original)?;
     let book = globals::read(&stream)?;
     let names: Vec<String> = book.sheets.iter().map(|s| s.name.clone()).collect();

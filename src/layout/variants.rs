@@ -1,4 +1,4 @@
-//! The spike's labelled variants (TASK-415, ground truth checked on ONLYOFFICE renders),
+//! The spike's labelled variants (ground truth checked on reference renders),
 //! rebuilt in memory: deliberately broken decks/documents (one defect each, as an agent's
 //! edit would produce it) and near-miss controls that look risky but render fine. Bases:
 //! the bundled neutral deck/document, the Velis sample deck and the Common Paper NDA

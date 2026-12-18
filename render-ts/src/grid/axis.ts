@@ -1,9 +1,7 @@
-/*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/axis.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: none.
- */
 /**
- * One axis (rows or columns) of the canvas grid (TASK-753): CSS pixel sizes with prefix sums.
+ * Part of amba-office-render (the source of this module).
+ *
+ * One axis (rows or columns) of the canvas grid: CSS pixel sizes with prefix sums.
  *
  * Sizes are a default plus sparse runs, so a 1,048,576-row axis costs only its runs:
  * `offset(i)` is `i × default` corrected by the runs before `i` (binary search), and

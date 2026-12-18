@@ -1,4 +1,4 @@
-//! Column widths and row heights patched into a worksheet part as a byte splice (TASK-872).
+//! Column widths and row heights patched into a worksheet part as a byte splice.
 //!
 //! A resize changes no value, so the owner's fast resize path never parses the sheet into a
 //! DOM: it rewrites only the `<cols>` element (same span rules as [`Workbook::set_col_width`])

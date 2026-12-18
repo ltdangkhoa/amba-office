@@ -1,6 +1,6 @@
-//! Writes the text calibration corpus (TASK-770, roadmap S1) into a directory: synthetic
+//! Writes the text calibration corpus into a directory: synthetic
 //! paragraphs in Calibri, Cambria, Arial, Times New Roman and Courier New (laid out with the
-//! bundled Carlito, Caladea and Liberation Sans, Serif and Mono, TASK-772) at several
+//! bundled Carlito, Caladea and Liberation Sans, Serif and Mono) at several
 //! sizes and widths, English and Vietnamese, left-aligned and justified. Per case it writes a
 //! tiny docx (one paragraph per page, the page's text width equal to the layout width) and
 //! `manifest.json` with the lines `amba_office::text` produced for the same paragraphs.
@@ -10,7 +10,7 @@
 //! ```
 //!
 //! Driven by `pnpm run fidelity:text` (`scripts/office-fidelity/text-calibration.mjs`), which
-//! converts each docx to PDF with ONLYOFFICE's `x2t` and compares the line breaks and widths.
+//! converts each docx to PDF with the reference `x2t` converter and compares the line breaks and widths.
 
 use std::io::Write;
 use std::path::PathBuf;

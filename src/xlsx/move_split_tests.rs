@@ -1,4 +1,4 @@
-//! A cut that moves only part of a conditional format or validation (F-x-cut3): the part
+//! A cut that moves only part of a conditional format or validation: the part
 //! left behind and the moved part become two objects, each anchored on its own top-left, so
 //! every cell still tests the cells it tested before. Checked by evaluating the rules per
 //! cell before and after the move, through the engine and the gate's replay.

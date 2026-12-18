@@ -1,4 +1,4 @@
-//! Inspection for tests and QA: which glyphs a written PDF actually shows (TASK-871). For every page, the
+//! Inspection for tests and QA: which glyphs a written PDF actually shows. For every page, the
 //! embedded fonts used and the text of every shown code that draws `.notdef`: glyph 0 of a
 //! TrueType program (through `CIDToGIDMap`), or a CFF glyph whose charstring is the
 //! `.notdef` one. Reads only the structure this crate writes (Type 0 fonts, Identity-H).

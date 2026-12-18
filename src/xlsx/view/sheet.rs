@@ -199,8 +199,8 @@ pub struct ViewSheet {
     rows: Vec<(u32, RowMeta)>,
     /// `rows` as the file wrote them, before automatic heights (a resize fits again from them).
     rows_file: Vec<(u32, RowMeta)>,
-    /// Bounding box of the cells with a value, a formula or a visible fill or border
-    /// (TASK-872), set when the workbook loads the sheet; `None` before or when empty.
+    /// Bounding box of the cells with a value, a formula or a visible fill or border,
+    /// set when the workbook loads the sheet; `None` before or when empty.
     shown: Option<CellRange>,
     /// `sheetView zoomScale` (or `zoomScaleNormal` outside the normal view), percent.
     zoom: Option<u32>,
@@ -221,11 +221,13 @@ pub struct ViewSheet {
     cf_stats: OnceLock<StatsCache>,
     /// Tables and pivot tables with a style (X2P-F3), set when the workbook loads the sheet.
     pub(super) areas: Vec<crate::xlsx::table_style::StyleArea>,
+    /// The Excel tables of the sheet, set when the workbook loads the sheet.
+    pub(super) tables: Vec<super::layout::LayoutTable>,
     /// The print settings (`pageSetUpPr`, `printOptions`, `pageMargins`, `pageSetup`,
     /// `headerFooter`, `rowBreaks`, `colBreaks`), re-serialised as read.
     print_xml: Vec<u8>,
     print: OnceLock<super::print_setup::PageSetup>,
-    /// Formula cells without a cached value (TASK-879).
+    /// Formula cells without a cached value.
     pub(super) uncached: u32,
     /// Their display values, computed by the workbook when the sheet is first read.
     pub(super) computed: OnceLock<Arc<Computed>>,
@@ -261,6 +263,7 @@ impl ViewSheet {
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
             areas: Vec::new(),
+            tables: Vec::new(),
             print_xml: Vec::new(),
             print: OnceLock::new(),
             uncached: 0,
@@ -365,6 +368,12 @@ impl ViewSheet {
         &self.areas
     }
 
+    /// The sheet's Excel tables (ListObjects), in relationship order: name, range, header and
+    /// totals rows, column names.
+    pub fn tables(&self) -> &[super::layout::LayoutTable] {
+        &self.tables
+    }
+
     /// The sheet's print settings ([`super::PageSetup`]), parsed on first use.
     pub fn page_setup(&self) -> &super::print_setup::PageSetup {
         self.print
@@ -392,7 +401,7 @@ impl ViewSheet {
     }
 
     /// Bounding box of what the sheet shows: cells with a value or a formula, and empty
-    /// cells whose style draws a fill or a border (TASK-872). Empty cells that only carry a
+    /// cells whose style draws a fill or a border. Empty cells that only carry a
     /// font, alignment or number format draw nothing, so they do not stretch the extent (a
     /// file can hold millions of them out to column XFD).
     pub fn shown_range(&self) -> Option<CellRange> {
@@ -417,7 +426,7 @@ impl ViewSheet {
 
     /// A copy of the sheet with a new `<cols>` element (`cols_xml`, as written to the file)
     /// and new `<row>` start tags (`rows`: 1-based number and tag), so a resize updates the
-    /// open view without reading the file again (TASK-872). Automatic row heights are fitted
+    /// open view without reading the file again. Automatic row heights are fitted
     /// again with `fonts`, since a width changes how wrapped text breaks.
     pub(super) fn with_sizes(
         &self,
@@ -453,6 +462,7 @@ impl ViewSheet {
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
             areas: self.areas.clone(),
+            tables: self.tables.clone(),
             print_xml: self.print_xml.clone(),
             print: OnceLock::new(),
             uncached: self.uncached,
@@ -662,7 +672,7 @@ impl ViewSheet {
         if (mr, mc) == (c.row, c.col) {
             return Some(Cow::Borrowed(master));
         }
-        // Character-based translation (TASK-747: non-ASCII strings in the master).
+        // Character-based translation (non-ASCII strings in the master).
         let edit = RefEdit::Translate {
             drow: c.row as i64 - mr as i64,
             dcol: c.col as i64 - mc as i64,
@@ -692,7 +702,7 @@ impl ViewSheet {
     }
 
     /// The value AMBA computed for display at (row, col): a formula cell the file left
-    /// without a cached value (TASK-879, see `compute.rs`). `None` for every other cell.
+    /// without a cached value (see `compute.rs`). `None` for every other cell.
     pub fn computed_cell(&self, row: u32, col: u32) -> Option<&ComputedCell> {
         if self.uncached == 0 {
             return None;
@@ -1079,7 +1089,7 @@ impl<R: BufRead> Parser<R> {
                 b"conditionalFormatting" if !empty => {
                     Tag::Capture(e.as_bytes().to_vec(), e.name().as_ref().as_bytes().to_vec())
                 }
-                // Print settings, kept as XML for `page_setup` (TASK-863).
+                // Print settings, kept as XML for `page_setup`.
                 b"pageSetUpPr" | b"printOptions" | b"pageMargins" | b"pageSetup" => {
                     let out = &mut sheet.print_xml;
                     out.push(b'<');
@@ -1257,7 +1267,7 @@ impl<R: BufRead> Parser<R> {
             value = self.value(head.ty, &v);
         }
         CellRange::grow(&mut self.sheet.used, row, col);
-        // A formula shows a value even when the file did not store one (TASK-879).
+        // A formula shows a value even when the file did not store one.
         if !matches!(value, Raw::Empty) || formula != NO_FORMULA {
             CellRange::grow(&mut self.sheet.values, row, col);
         }

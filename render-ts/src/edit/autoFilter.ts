@@ -1,0 +1,419 @@
+/**
+ * AutoFilter of a grid, headless, Excel-like. The host reads the sheet's filters
+ * (`transport.readFilters`: its own `<autoFilter>` and its Excel tables'; the host calls
+ * `refresh()` for every file version, so a file that already has one shows its buttons) and
+ * writes every change as one owner write (`transport.filter`): on (the header row of the
+ * selection or the current region), off, or one column's values or rule; rows that do not pass
+ * are hidden through the sheet's hidden rows.
+ *
+ * - Ctrl+Shift+L / ⌘⇧L and the right-click entry toggle the filter: in an Excel table its own
+ *   filter buttons, elsewhere the sheet's filter. A sheet shows the buttons of every filter it has.
+ * - Each header cell of a filter has a ▾ button (`filterButtons`; a funnel on a filtered column)
+ *   that opens the column's popover: sort A→Z / Z→A over the filter range (through the sort's
+ *   `run`), the checklist of the column's shown values with blanks, or a rule (custom, top 10,
+ *   dynamic; `filterRule`).
+ *
+ * One undo step per change: undo reverts the write's revision, redo writes it again.
+ *
+ * Framework-free: the filters and the open popover are plain state announced through
+ * `onChange`; menu labels and notices are keys for the host to translate; the popover's DOM is
+ * the host's.
+ */
+import type { Box, CellRect, ViewState } from "../grid/geometry.js";
+import type { AutoFilterState, AutoFilterTransport, FilterAction, FilterColumn, FilterRule, FilterValues, SheetFiltersState, SheetRange } from "./editTransport.js";
+import type { EditWriter } from "./pasteFlow.js";
+import { sortFilterRefusalKey, type SortFilterRefusalKey, type SortSpec } from "./sortRange.js";
+
+/** One filter of the sheet: its own, or an Excel table's (`table`). */
+export interface ActiveFilter extends AutoFilterState {
+  table?: string;
+}
+
+/** The filter the active cell's toggle works on: its Excel table's (on or not), else the sheet's. */
+export interface FilterTarget {
+  table?: string;
+  filter: ActiveFilter | null;
+}
+
+/** The ▾ button of one header cell. */
+export interface FilterButton {
+  col: number;
+  box: Box;
+  /** The column filters (a funnel). */
+  filtered: boolean;
+  /** The Excel table whose own filter it is; none for the sheet's filter. */
+  table?: string;
+  /** Unique per filter and column. */
+  key: string;
+}
+
+/** The open popover of one column. */
+export interface FilterPopoverState {
+  col: number;
+  key: string;
+  table?: string;
+  /** The filter's range, header row first (the popover's sort works on it). */
+  range: SheetRange;
+  box: Box;
+  /** Null while the values load. */
+  values: FilterValues | null;
+  /** The values ticked when it opened (every value when the column does not filter). */
+  checked: string[];
+  blankChecked: boolean;
+  /** The column has a criterion the editor does not change (colour, icon, date groups). */
+  other: boolean;
+  filtered: boolean;
+  /** The column's filter, if it has one. */
+  column: FilterColumn | null;
+}
+
+/** The AutoFilter's state; a new object after every change. */
+export interface AutoFilterModelState {
+  /** Every filter of the shown sheet; null before a read, after a failed one, or off. */
+  readonly sheetFilters: SheetFiltersState | null;
+  readonly popover: FilterPopoverState | null;
+}
+
+/** The key of a filter's button: unique per filter (the table, or none) and column. */
+export const filterKey = (table: string | undefined, col: number): string => `${table ?? ""}:${col}`;
+
+/** Every filter of the sheet that is on: the sheet's first, then the tables' in order. */
+export function activeFilters(s: SheetFiltersState | null): ActiveFilter[] {
+  if (!s) return [];
+  const out: ActiveFilter[] = s.sheet ? [s.sheet] : [];
+  for (const t of s.tables) if (t.filter) out.push({ ...t.filter, table: t.name });
+  return out;
+}
+
+/** The filter the toggle at `active` works on: the Excel table holding the cell, else the sheet's. */
+export function filterTarget(s: SheetFiltersState | null, active: { row: number; col: number }): FilterTarget {
+  const t = s?.tables.find((x) => active.row >= x.range.firstRow && active.row <= x.range.lastRow && active.col >= x.range.firstCol && active.col <= x.range.lastCol);
+  if (t) return { table: t.name, filter: t.filter ? { ...t.filter, table: t.name } : null };
+  return { filter: s?.sheet ?? null };
+}
+
+/** How many filters of the sheet are on. */
+export function filterCount(s: SheetFiltersState): number {
+  return (s.sheet ? 1 : 0) + s.tables.filter((x) => x.filter).length;
+}
+
+/** The geometry the buttons need (a `SheetGeometry` fits). */
+export interface FilterGeometry {
+  boxes(rect: CellRect, v: ViewState): Box[];
+}
+
+/** The ▾ buttons on screen: one per header cell of every filter wider than 4 px. */
+export function filterButtons(geo: FilterGeometry | null, view: ViewState, filters: readonly ActiveFilter[]): FilterButton[] {
+  if (!geo) return [];
+  const out: FilterButton[] = [];
+  for (const s of filters) {
+    for (let col = s.range.firstCol; col <= s.range.lastCol; col++) {
+      const b = geo.boxes({ firstRow: s.range.firstRow, lastRow: s.range.firstRow, firstCol: col, lastCol: col }, view)[0];
+      if (b && b.width > 4) out.push({ col, box: b, filtered: s.columns.some((c) => c.col === col), table: s.table, key: filterKey(s.table, col) });
+    }
+  }
+  return out;
+}
+
+/**
+ * What the popover ticks for the column filter `own` over its shown `values`: the values that
+ * pass, and the blanks. A column without a filter, with a criterion the editor does not change,
+ * or with a rule ticks everything. Values compare trimmed and case-insensitively.
+ */
+export function filterChecks(values: FilterValues, own: FilterColumn | null | undefined): { checked: string[]; blankChecked: boolean } {
+  const rule = !!(own?.custom || own?.top10 || own?.dynamic);
+  const pass = (v: string) => !own || own.other || rule || own.values.some((x) => x.trim().toLowerCase() === v.trim().toLowerCase());
+  return { checked: values.items.filter(pass), blankChecked: !own || own.other || rule || own.blank };
+}
+
+/** The parts of a key event the filter key reads (a DOM `KeyboardEvent` fits). */
+export interface AutoFilterKey {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}
+
+/** Ctrl+Shift+L / ⌘⇧L (no ⌥). */
+export function isFilterToggleKey(e: AutoFilterKey): boolean {
+  return (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "l";
+}
+
+/** The notices the AutoFilter reports; `canvas_edit_failed` comes with `{ error }`, the refusals with `warn`. */
+export type AutoFilterNoticeKey =
+  | "canvas_filter_turned_on"
+  | "canvas_filter_turned_off"
+  | "canvas_filter_applied"
+  | "canvas_filter_cleared"
+  | "canvas_edit_failed"
+  | "canvas_edit_busy_notice"
+  | SortFilterRefusalKey;
+
+/** The menu labels' keys. */
+export type AutoFilterMenuKey = "canvas_filter_on" | "canvas_filter_off";
+
+/** The right-click entry; the host translates `labelKey`. */
+export interface AutoFilterMenuEntry {
+  id: "filter-toggle";
+  labelKey: AutoFilterMenuKey;
+  icon: string;
+  disabled: boolean;
+  run(): void;
+}
+
+export interface AutoFilterOptions {
+  transport: AutoFilterTransport;
+  writer: EditWriter;
+  /** The popover's sort: a sort's `run` (`createSortRange`). */
+  sort: { run(spec: SortSpec): Promise<boolean> };
+  /** The sheet shown. */
+  sheetName: () => string | undefined;
+  /** The viewer's language: the values are read and written in it. */
+  locale: () => string;
+  /** The file version shown; no read without one. */
+  fileVersion: () => string | undefined;
+  /** The selection a filter turned on starts from. */
+  selection: () => CellRect;
+  /** The active cell: the toggle works on its Excel table, else the sheet. */
+  active: () => { row: number; col: number };
+  /** Whether the host can reach the file now (reads are made only then). Default: always. */
+  hasFile?: () => boolean;
+  /** Whether the file may be edited at all (no filters read, no entries or keys otherwise). */
+  editable: () => boolean;
+  /** Read-only for now (another writer at work, a refused write's pause). */
+  readOnly: () => boolean;
+  /** A cell editor is open. */
+  editing: () => boolean;
+  /** A write is saving. */
+  saving: () => boolean;
+  /** `warn`: the notice is a refusal or a failure. */
+  notify: (key: AutoFilterNoticeKey, params?: Record<string, string | number>, warn?: boolean) => void;
+}
+
+export interface AutoFilter {
+  state(): AutoFilterModelState;
+  /** Calls `fn` after every state change; returns the unsubscribe. */
+  onChange(fn: (s: AutoFilterModelState) => void): () => void;
+  /** Reads the shown sheet's filters again (call it when the file, its version, the sheet or `editable` changes). */
+  refresh(): Promise<void>;
+  /** Every filter of the sheet that is on. */
+  filters(): ActiveFilter[];
+  /** The filter the active cell's toggle works on. */
+  target(): FilterTarget;
+  /** Whether a change may run now (editable, not read-only, no editor open, no write saving). */
+  canEdit(): boolean;
+  /** Turns the target filter on (header row of the selection or region, or the active cell's table) or off. */
+  toggle(): Promise<boolean>;
+  /** Opens the popover of button `b`; closes it when it is already open there. */
+  openFor(b: Pick<FilterButton, "col" | "key" | "table" | "box">): Promise<void>;
+  /** Closes the popover. */
+  close(): void;
+  /** The popover's OK: `values` (and blanks) pass; every value ticked (`all`) clears the column. */
+  apply(values: string[], blank: boolean, all: boolean): Promise<boolean>;
+  /** The rule form's OK: the column passes `rule` (custom, top 10 or dynamic). */
+  applyRule(rule: FilterRule): Promise<boolean>;
+  /** Clears the popover column's filter. */
+  clear(): Promise<boolean>;
+  /** A→Z / Z→A from the popover: the filter's rows by its column, header row kept. */
+  sortBy(descending: boolean): Promise<boolean>;
+  /** Ctrl+Shift+L / ⌘⇧L; true when handled (the host then prevents the default). */
+  handleKey(e: AutoFilterKey): boolean;
+  /** The right-click entry; none when the file is not editable. */
+  menu(): AutoFilterMenuEntry[];
+  /** Stops a read in flight from landing (the host is going away). */
+  dispose(): void;
+}
+
+export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
+  let s: AutoFilterModelState = { sheetFilters: null, popover: null };
+  const listeners = new Set<(s: AutoFilterModelState) => void>();
+  function set(patch: Partial<AutoFilterModelState>) {
+    s = { ...s, ...patch };
+    for (const fn of listeners) fn(s);
+  }
+
+  const hasFile = () => o.hasFile?.() ?? true;
+  const canEdit = () => o.editable() && !o.readOnly() && !o.editing() && !o.saving();
+  const filters = () => activeFilters(s.sheetFilters);
+  const target = () => filterTarget(s.sheetFilters, o.active());
+
+  /** The sheet's filters as the file has them now; null when they cannot be read. */
+  async function read(sheet: string): Promise<SheetFiltersState | null> {
+    try {
+      return await o.transport.readFilters(sheet);
+    } catch {
+      return null;
+    }
+  }
+
+  let seq = 0;
+  async function refresh() {
+    const mine = ++seq;
+    const sheet = o.sheetName();
+    if (!hasFile() || !sheet || !o.fileVersion() || !o.editable()) {
+      if (s.sheetFilters !== null) set({ sheetFilters: null });
+      return;
+    }
+    const got = await read(sheet);
+    if (mine !== seq) return;
+    // The popover of a column that is gone closes.
+    const p = s.popover;
+    const gone = p && !activeFilters(got).some((f) => f.table === p.table && p.col >= f.range.firstCol && p.col <= f.range.lastCol);
+    set(gone ? { sheetFilters: got, popover: null } : { sheetFilters: got });
+  }
+
+  function refused(message: string): boolean {
+    const key = sortFilterRefusalKey(message);
+    if (key) o.notify(key, undefined, true);
+    return !!key;
+  }
+
+  /** Writes `action` as one write and records its undo step; true when written. */
+  async function write(action: FilterAction, notice: AutoFilterNoticeKey | (() => Promise<AutoFilterNoticeKey>), table?: string): Promise<boolean> {
+    const sheet = o.sheetName();
+    if (!sheet || !canEdit()) {
+      if (o.readOnly()) o.notify("canvas_edit_busy_notice");
+      return false;
+    }
+    const locale = o.locale();
+    const send = () => o.writer.send((base) => o.transport.filter(sheet, action, base, locale, table), undefined, refused);
+    const res = await send();
+    if (!res) return false;
+    o.notify(typeof notice === "function" ? await notice() : notice);
+    let revision = res.revisionId;
+    if (revision) {
+      o.writer.record({
+        sheet,
+        cells: [],
+        replay: async (side) => {
+          if (side === "before") {
+            const id = revision;
+            return !!(id && (await o.writer.send((base) => o.transport.revertOwnerEdit(id, base))));
+          }
+          const again = await send();
+          if (again) revision = again.revisionId;
+          return !!again;
+        },
+      });
+    }
+    return true;
+  }
+
+  const close = () => {
+    if (s.popover) set({ popover: null });
+  };
+
+  async function toggle(): Promise<boolean> {
+    close();
+    const t = target();
+    if (t.filter) return write({ kind: "off" }, "canvas_filter_turned_off", t.table);
+    const a = o.active();
+    // A cell next to an Excel table toggles the table's own filter, so "on" may turn its buttons
+    // off: the notice follows the filter state the file has after the write.
+    const before = filters().length;
+    const notice = async (): Promise<AutoFilterNoticeKey> => {
+      const sheet = o.sheetName();
+      if (!hasFile() || !sheet) return "canvas_filter_turned_on";
+      const after = await read(sheet);
+      if (!after) return "canvas_filter_turned_on";
+      return filterCount(after) < before ? "canvas_filter_turned_off" : "canvas_filter_turned_on";
+    };
+    return write({ kind: "on", selection: { ...o.selection() }, row: a.row, col: a.col }, notice, t.table);
+  }
+
+  async function openFor(b: Pick<FilterButton, "col" | "key" | "table" | "box">) {
+    const f = filters().find((x) => x.table === b.table);
+    const sheet = o.sheetName();
+    const col = b.col;
+    if (s.popover?.key === b.key) {
+      set({ popover: null });
+      return;
+    }
+    if (!f || !hasFile() || !sheet) return;
+    const own = f.columns.find((c) => c.col === col);
+    set({ popover: { col, key: b.key, table: b.table, range: f.range, box: b.box, values: null, checked: [], blankChecked: true, other: !!own?.other, filtered: !!own, column: own ?? null } });
+    let values: FilterValues | null;
+    try {
+      values = await o.transport.readFilterValues(sheet, col, o.locale(), b.table);
+    } catch {
+      values = null;
+    }
+    const p = s.popover;
+    if (!p || p.key !== b.key) return;
+    if (!values) {
+      set({ popover: null });
+      o.notify("canvas_edit_failed", { error: "filter values" }, true);
+      return;
+    }
+    set({ popover: { ...p, values, ...filterChecks(values, own) } });
+  }
+
+  /** Takes the open popover (it closes) for a write on its column. */
+  function take(): FilterPopoverState | null {
+    const p = s.popover;
+    close();
+    return p;
+  }
+
+  async function apply(values: string[], blank: boolean, all: boolean): Promise<boolean> {
+    const p = take();
+    if (!p) return false;
+    if (all) return p.filtered ? write({ kind: "clear", col: p.col }, "canvas_filter_cleared", p.table) : true;
+    return write({ kind: "set", col: p.col, values, blank }, "canvas_filter_applied", p.table);
+  }
+
+  async function applyRule(rule: FilterRule): Promise<boolean> {
+    const p = take();
+    if (!p) return false;
+    return write({ kind: "rule", col: p.col, ...rule }, "canvas_filter_applied", p.table);
+  }
+
+  async function clear(): Promise<boolean> {
+    const p = take();
+    return p ? write({ kind: "clear", col: p.col }, "canvas_filter_cleared", p.table) : false;
+  }
+
+  async function sortBy(descending: boolean): Promise<boolean> {
+    const p = take();
+    if (!p) return false;
+    return o.sort.run({ range: p.range, keyCol: p.col, descending, header: true });
+  }
+
+  function handleKey(e: AutoFilterKey): boolean {
+    if (!isFilterToggleKey(e) || !o.editable() || o.editing()) return false;
+    if (!canEdit()) o.notify("canvas_edit_busy_notice");
+    else void toggle();
+    return true;
+  }
+
+  function menu(): AutoFilterMenuEntry[] {
+    if (!o.editable()) return [];
+    const on = !!target().filter;
+    return [{ id: "filter-toggle", labelKey: on ? "canvas_filter_off" : "canvas_filter_on", icon: on ? "mdi:filter-remove-outline" : "mdi:filter-outline", disabled: !canEdit(), run: () => void toggle() }];
+  }
+
+  return {
+    state: () => s,
+    onChange(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    refresh,
+    filters,
+    target,
+    canEdit,
+    toggle,
+    openFor,
+    close,
+    apply,
+    applyRule,
+    clear,
+    sortBy,
+    handleKey,
+    menu,
+    dispose() {
+      seq++;
+    },
+  };
+}

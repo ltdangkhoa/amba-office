@@ -1,8 +1,8 @@
 use super::*;
 
 /// A conditional-format operand that is a plain number in canonical form (`22.00` → `22`,
-/// `-0.050` → `-0.05`), so writers that print numbers differently compare equal (TASK-443).
-/// Columns of a `<col>` span the model expands, and the columns it compares (TASK-443).
+/// `-0.050` → `-0.05`), so writers that print numbers differently compare equal.
+/// Columns of a `<col>` span the model expands, and the columns it compares.
 pub const COL_MODEL_LIMIT: u32 = 1024;
 pub const COL_COMPARE_LIMIT: u32 = 960;
 

@@ -1,4 +1,4 @@
-//! Format commands of an Excel-like format bar (TASK-861), built on the op batch so an agent
+//! Format commands of an Excel-like format bar, built on the op batch so an agent
 //! and the owner's viewer write formats the same way:
 //!
 //! - border presets as per-side `set_format` ops (`border_edges` keeps the sides a preset

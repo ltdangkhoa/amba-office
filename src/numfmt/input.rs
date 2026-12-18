@@ -1,4 +1,4 @@
-//! Typed input of a cell editor, as Excel handles it (TASK-795).
+//! Typed input of a cell editor, as Excel handles it.
 //!
 //! - [`NumFormat::edit_text`]: what the in-cell editor and the formula bar show for a number,
 //!   instead of the raw serial: a date in the locale's short date, a date and time with the
@@ -510,7 +510,7 @@ mod tests {
         }
     }
 
-    /// TASK-800: the ways a date is typed in vi-VN and en-US, and the format it brings.
+    /// The ways a date is typed in vi-VN and en-US, and the format it brings.
     #[test]
     fn typed_dates_in_every_usual_spelling() {
         let day = |s: &str, o: &FormatOptions| parse_input(s, o).map(|t| (t.value, t.format));

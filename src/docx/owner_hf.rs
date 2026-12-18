@@ -1,4 +1,4 @@
-//! Creating a header or footer from the Word page view (W3 of M122): a file that has none gets
+//! Creating a header or footer from the Word page view: a file that has none gets
 //! one when the owner double-clicks the top or bottom margin of a page or picks "Add header /
 //! footer". The same core the agent's header op uses ([`super::hf::write`]) writes
 //! `word/headerN.xml` (or `footerN.xml`) with one empty paragraph of the `Header` / `Footer`

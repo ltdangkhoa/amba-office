@@ -1,4 +1,4 @@
-//! Excel's sizing rules for the viewer (TASK-766): the default column width and the
+//! Excel's sizing rules for the viewer: the default column width and the
 //! automatic height of rows.
 //!
 //! # Columns
@@ -22,7 +22,7 @@
 //! Excel sizes a row automatically unless the row has `customHeight="1"`:
 //! - The sheet's default row (`sheetFormatPr defaultRowHeight`) is kept as written. Excel
 //!   writes its own value there (15 pt for Calibri 11). Without the attribute the default
-//!   is the line height of the default font (style 0). ONLYOFFICE prints these rows at
+//!   is the line height of the default font (style 0). Some other renderers print these rows at
 //!   14.25 pt (19 px, from Carlito's metrics); we follow Excel. `dyDescent` (x14ac) is
 //!   Excel's baseline offset for drawing text, and Excel does not use it to size rows, so
 //!   it is ignored.
@@ -341,7 +341,7 @@ fn shortcuts() -> bool {
 impl ViewSheet {
     /// Height in points `text` needs in column `col` with wrapping on, in `font`: lines (line
     /// breaks and the column width) × the font's line height, as automatic rows are sized.
-    /// The row a line break typed into a cell grows to (TASK-841).
+    /// The row a line break typed into a cell grows to.
     pub fn wrapped_height_pt(&self, col: u32, text: &str, font: &Font) -> f64 {
         let line = line_height_pt_for(&font.name, font.size);
         if self.col_hidden(col) {
@@ -378,7 +378,7 @@ impl ViewSheet {
             let style = table.style(c.style);
             let line = line_height_pt_for(&style.font.name, style.font.size);
             // Wrapped text in a hidden or zero-width column is not measured: at width 0 every
-            // character would wrap onto its own line and the row would grow tall (TASK-793).
+            // character would wrap onto its own line and the row would grow tall.
             let wrap = text.is_some()
                 && style.alignment.wrap
                 && style.alignment.rotation == 0
@@ -651,7 +651,7 @@ mod tests {
     #[cfg(feature = "bundled-fonts")]
     #[test]
     fn liberation_has_the_office_fonts_win_metrics() {
-        // Arial, Times New Roman and Courier New (read from the Office fonts, TASK-772) share
+        // Arial, Times New Roman and Courier New (read from the Office fonts) share
         // these win metrics with their twins, yet stay on the Calibri table: see the module docs.
         for (data, m) in [
             (crate::fonts::LIBERATION_SANS_REGULAR_TTF, (1854.0, 434.0)),

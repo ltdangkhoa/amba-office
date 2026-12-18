@@ -1,11 +1,8 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/paintCells.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers; borders and text split out to `borders.ts` and `paintText.ts`; no formula view,
- * no AMBA-computed marks; selection colours in the palette.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Paints the cells of one region of the canvas grid (TASK-753): paper, loading
+ * Paints the cells of one region of the canvas grid: paper, loading
  * placeholders, gridlines, fills, merges, text and borders, in that order. All coordinates
  * are CSS pixels (the caller scales the context by `devicePixelRatio`).
  */
@@ -41,7 +38,7 @@ export interface Palette {
   /** The selected range: translucent fill and outline. */
   selectionFill: string;
   selectionLine: string;
-  /** Find matches (TASK-801): soft fill and outline; the current match stronger. */
+  /** Find matches: soft fill and outline; the current match stronger. */
   findFill: string;
   findLine: string;
   findCurrentFill: string;
@@ -61,7 +58,7 @@ export const LIGHT_PALETTE: Palette = {
   frozenLine: "#6B7280",
   selectionFill: "rgba(26, 115, 232, 0.12)",
   selectionLine: "#1A73E8",
-  // Find yellow, as ONLYOFFICE and Chrome mark matches (TASK-806): painted over the text, so
+  // Find yellow, as spreadsheet apps and Chrome mark matches: painted over the text, so
   // the fills are translucent (on white ≈ #FFF0B2 and #FFE066). The paper stays white in the
   // dark theme, so one set reads in both.
   findFill: "rgba(255, 204, 0, 0.30)",

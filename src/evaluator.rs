@@ -71,7 +71,7 @@ pub enum CellEntry {
     Empty,
 }
 
-/// A value inside formula evaluation (TASK-564): formulas such as
+/// A value inside formula evaluation: formulas such as
 /// `="Q"&ROUNDUP(VALUE(RIGHT(A2,2))/3,0)` produce text, and criteria functions match it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Val {
@@ -80,7 +80,7 @@ pub enum Val {
     /// A text.
     Text(String),
     /// A logical (`TRUE`/`FALSE`, a comparison): 1 and 0 in arithmetic, skipped by
-    /// aggregates in ranges and arrays, sorted after texts (F-x-bool).
+    /// aggregates in ranges and arrays, sorted after texts.
     Bool(bool),
     /// An empty cell (0 in arithmetic, `""` in text).
     Empty,
@@ -103,7 +103,7 @@ pub struct ExternalSheet {
     pub max_row: usize,
     /// Last used column (1-based).
     pub max_col: usize,
-    /// Cells whose value is an Excel error (`#N/A`, `#DIV/0!`), by cell (TASK-879).
+    /// Cells whose value is an Excel error (`#N/A`, `#DIV/0!`), by cell.
     pub errors: HashMap<(usize, usize), &'static str>,
     /// Spill ranges of the sheet by anchor, for `Sheet2!A1#`.
     pub spills: HashMap<(usize, usize), (usize, usize)>,
@@ -147,7 +147,7 @@ pub struct SheetGrid {
     /// Functions met that the evaluator does not know.
     pub unsupported: BTreeSet<String>,
     /// Formulas (and cached error literals) whose value is an Excel error such as `#N/A`
-    /// or `#DIV/0!`, by cell (TASK-879). Such a cell has no number or text value; a formula
+    /// or `#DIV/0!`, by cell. Such a cell has no number or text value; a formula
     /// that refers to it gets the same error, unless `IFERROR` catches it.
     pub errors: HashMap<(usize, usize), &'static str>,
     /// Dynamic-array results (F-spill): the anchor cell of each formula that spills, with the

@@ -1,5 +1,4 @@
-// Copy of the AMBA app spec `src/components/spreadsheet/canvas/paint.spec.ts` at commit 71782aa38, adapted to
-// the package copies (`.js` imports; no formula view, tile client, charts or AMBA marks).
+// Specs run against the package's own modules (`.js` imports; no formula view, tile client, charts or host-computed marks).
 import { describe, expect, it } from "vitest";
 import { decodeTile } from "./tileCodec.js";
 import { Axis } from "./axis.js";
@@ -12,7 +11,7 @@ import { expandFill, fontFor, hashes, MeasureCache, overflowSpan, wrapLines, typ
 
 const m7: Measurer = { width: (_f, t) => [...t].length * 7 };
 
-describe("text layout (TASK-753)", () => {
+describe("text layout", () => {
   it("wraps on spaces, keeps newlines and breaks words longer than a line", () => {
     expect(wrapLines(m7, "f", "Doanh thu thuần năm nay", 70)).toEqual(["Doanh thu", "thuần năm", "nay"]);
     expect(wrapLines(m7, "f", "a\n\nb", 70)).toEqual(["a", "", "b"]);
@@ -88,7 +87,7 @@ function frame(sheet: FakeSheet, opts: { width?: number; height?: number; scroll
   return { calls, stats, geo };
 }
 
-describe("hidden columns and rows in the headers (TASK-800)", () => {
+describe("hidden columns and rows in the headers", () => {
   it("paint Excel's double divider where they start, also for hidden column A and row 1", () => {
     const hidden = { name: "S", cells: [], layout: { cols: [{ first: 2, last: 3, size: 0, hidden: true }], rows: [{ first: 1, last: 1, size: 0, hidden: true }] } };
     const { calls, geo } = frame(hidden);
@@ -115,7 +114,7 @@ describe("hidden columns and rows in the headers (TASK-800)", () => {
   });
 });
 
-describe("painting from tiles (TASK-753)", () => {
+describe("painting from tiles", () => {
   it("scales to devicePixelRatio, paints headers, fills, text and gridlines", () => {
     const { calls, stats } = frame({
       name: "S",
@@ -137,7 +136,7 @@ describe("painting from tiles (TASK-753)", () => {
   it("General aligns numbers right and text left", () => {
     const { calls, geo } = frame({ name: "S", cells: [{ row: 0, col: 0, value: "ab" }, { row: 0, col: 1, value: 12, text: "12" }] });
     const x = (s: string) => Number(calls.find((c) => c.op === "fillText" && c.args[0] === s)!.args[1]);
-    // TASK-788: 2 px padding (Excel's and ONLYOFFICE's), before the gridline on the right.
+    // 2 px padding (Excel's and other spreadsheet apps'), before the gridline on the right.
     expect(x("ab")).toBe(geo.headerW + 2);
     expect(x("12")).toBe(geo.headerW + 64 + 64 - 1 - 2 - 14);
   });
@@ -170,7 +169,7 @@ describe("painting from tiles (TASK-753)", () => {
     expect(r3.args[2]).toBe(63);
   });
 
-  it("shortens General numbers to the column like Excel and shows more digits in a wider column (X2P-F12)", () => {
+  it("shortens General numbers to the column like Excel and shows more digits in a wider column", () => {
     const cells = [
       { row: 0, col: 0, value: 28.2119213, text: "28.2119213", style: 1 },
       { row: 1, col: 0, value: 123456789012, text: "1.23457E+11", style: 1 },
@@ -184,7 +183,7 @@ describe("painting from tiles (TASK-753)", () => {
     expect(wide).toEqual(expect.arrayContaining(["28.2119213", "1.23457E+11"]));
   });
 
-  it("shrink to fit draws a smaller font in the cell instead of overflow or #### (X2P-F5)", () => {
+  it("shrink to fit draws a smaller font in the cell instead of overflow or ####", () => {
     const long = "Chênh lệch tỷ giá cuối kỳ"; // 175 px at 7 px per glyph
     const { calls } = frame({
       name: "S",
@@ -218,7 +217,7 @@ describe("painting from tiles (TASK-753)", () => {
     });
     expect(texts(calls).filter((t) => t === "Tiêu đề")).toHaveLength(1);
     const title = calls.find((c) => c.op === "fillText" && c.args[0] === "Tiêu đề")!;
-    // Centred over three columns, on a whole pixel (half up), as ONLYOFFICE places it.
+    // Centred over three columns, on a whole pixel (half up), as spreadsheet apps place it.
     expect(Number(title.args[1])).toBe(geo.headerW + Math.round((3 * 64 - 49) / 2));
     const mergeFill = calls.find((c) => c.op === "fillRect" && c.fillStyle === "#DDEBF7" && c.args[2] === 3 * 64)!;
     expect(mergeFill.args[3]).toBe(40);

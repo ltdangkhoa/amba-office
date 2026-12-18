@@ -4,7 +4,7 @@
 //! numbered from 1 in document order, rows and columns from 1. The scope records which
 //! original blocks changed and which header/footer parts, which the gate checks.
 //!
-//! Layout ops (TASK-849): `set_page` (page size, orientation and margins of a section; its
+//! Layout ops: `set_page` (page size, orientation and margins of a section; its
 //! message reports the resulting page in mm), `format_paragraphs` (alignment, spacing, line
 //! spacing, indents, keep/page-break flags merged into each paragraph's `w:pPr`),
 //! `format_runs` (size, font, bold, italic, underline, colour merged into every run's

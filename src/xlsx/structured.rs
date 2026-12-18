@@ -1,5 +1,5 @@
 //! Structured references (`Table1[Qty]`, `Table1[[#This Row],[Qty]]`, `[@Qty]`) in formula
-//! text (F-x-fix-table). When columns of a table are deleted, Excel turns every structured
+//! text. When columns of a table are deleted, Excel turns every structured
 //! reference that names one of them into `#REF!`; when the whole table goes, every reference
 //! to the table does. Other references are left byte for byte.
 
@@ -72,18 +72,33 @@ pub fn group_columns(group: &str) -> Vec<String> {
             .into_iter()
             .collect();
     }
+    // Items are `[...]` groups or, as some writers emit (`[[#This Row],Qty]`, the 2007 form
+    // of `[@Qty]`), bare names, separated by `,` or `:`.
     let mut out = vec![];
     let mut i = 0;
     while i < inner.len() {
-        if inner[i] == '[' {
-            let end = group_end(inner, i);
-            let item: String = inner[i + 1..end.saturating_sub(1).max(i + 1)]
-                .iter()
-                .collect();
-            out.extend(name(&item));
-            i = end;
-        } else {
-            i += 1;
+        match inner[i] {
+            '[' => {
+                let end = group_end(inner, i);
+                let item: String = inner[i + 1..end.saturating_sub(1).max(i + 1)]
+                    .iter()
+                    .collect();
+                out.extend(name(&item));
+                i = end;
+            }
+            ',' | ':' => i += 1,
+            c if c.is_whitespace() => i += 1,
+            _ => {
+                let start = i;
+                while i < inner.len() && !matches!(inner[i], ',' | ':' | '[') {
+                    if inner[i] == '\'' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                let item: String = inner[start..i.min(inner.len())].iter().collect();
+                out.extend(name(&item));
+            }
         }
     }
     out
@@ -192,6 +207,14 @@ mod tests {
         assert_eq!(group_columns("[[#Data],[A]:[B]]"), vec!["a", "b"]);
         assert_eq!(group_columns("[@[Đơn giá]]"), vec!["đơn giá"]);
         assert_eq!(group_columns("[Col']x]"), vec!["col]x"]);
+        // The 2007 form of `[@Qty]` some writers emit (rust_xlsxwriter): a bare name item.
+        assert_eq!(group_columns("[[#This Row],Qty]"), vec!["qty"]);
+        assert_eq!(
+            group_columns("[[#This Row], Unit price ]"),
+            vec!["unit price"]
+        );
+        assert_eq!(group_columns("[[#Data],A:[B]]"), vec!["a", "b"]);
+        assert_eq!(group_columns("[[#This Row],[Qty]]"), vec!["qty"]);
     }
 
     #[test]
@@ -218,6 +241,23 @@ mod tests {
         assert_eq!(kill_dead_columns("[@Qty]*2", &d, false), "[@Qty]*2");
         assert_eq!(kill_dead_columns("[@Qty]*2", &d, true), "#REF!*2");
         assert_eq!(kill_dead_columns("[1]Sheet1!A1", &d, true), "[1]Sheet1!A1");
+        // The 2007 `[#This Row],` form, unqualified (inside the table) and qualified.
+        assert_eq!(
+            kill_dead_columns("[[#This Row],Qty]*[[#This Row],[Unit price]]", &d, true),
+            "#REF!*[[#This Row],[Unit price]]"
+        );
+        assert_eq!(
+            kill_dead_columns("[[#This Row],Qty]*2", &d, false),
+            "[[#This Row],Qty]*2"
+        );
+        assert_eq!(
+            kill_dead_columns("SalesTbl[[#This Row],Qty]*2", &d, false),
+            "#REF!*2"
+        );
+        assert_eq!(
+            kill_dead_columns("[[#This Row],Amount]*2", &d, true),
+            "[[#This Row],Amount]*2"
+        );
         assert_eq!(
             kill_dead_columns("SUBTOTAL(109,SalesTbl[Qty])", &d, false),
             "SUBTOTAL(109,#REF!)"

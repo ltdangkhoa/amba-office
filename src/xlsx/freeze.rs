@@ -1,4 +1,4 @@
-//! A worksheet's frozen pane (F-x-freeze-zoom): `<sheetView><pane xSplit ySplit topLeftCell
+//! A worksheet's frozen pane: `<sheetView><pane xSplit ySplit topLeftCell
 //! activePane state="frozen"/>` written the way Excel does, so the file opens frozen in
 //! Excel too. `rows` and `cols` count the frozen rows above and columns left of the split;
 //! `0, 0` removes the freeze. A split pane (`state="split"`, not frozen) is not a freeze:

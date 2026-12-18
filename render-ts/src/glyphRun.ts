@@ -1,10 +1,8 @@
 /*
- * Copy of the AMBA app file `src/components/office/display/glyphRun.ts` at commit 90d9f32cd.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Glyph runs on a canvas (TASK-769).
+ * Glyph runs on a canvas.
  *
  * A canvas cannot draw glyph ids, so a run's source `text` is drawn with `fillText` in the CSS
  * font of its font record (`cssFont`: points written as px, so one CSS px per point) at the run

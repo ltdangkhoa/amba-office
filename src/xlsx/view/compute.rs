@@ -1,7 +1,7 @@
-//! Display values of formulas the file left without a cached result (TASK-879).
+//! Display values of formulas the file left without a cached result.
 //!
 //! Writers that do not calculate (openpyxl, which writes an empty `<v/>` after every
-//! formula) leave formula cells without a value; Excel and OnlyOffice recalculate on open,
+//! formula) leave formula cells without a value; Excel recalculates on open,
 //! a reader that shows cached values shows nothing. The viewer computes those cells with the
 //! engine's evaluator ([`crate::evaluator`]) for display only: the file is never written.
 //!

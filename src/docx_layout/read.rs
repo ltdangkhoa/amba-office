@@ -247,7 +247,7 @@ pub(crate) struct Reader<'a> {
     cur_note: Option<usize>,
     /// A `NUMPAGES` or `SECTIONPAGES` field was read in the body.
     total_fields: bool,
-    /// The markup view: deletions laid out and marked, insertions marked (TASK-859).
+    /// The markup view: deletions laid out and marked, insertions marked.
     pub(super) markup: bool,
     /// Tracked changes around the content being read.
     pub(super) open: Vec<Open>,
@@ -681,7 +681,7 @@ impl Reader<'_> {
         }
         let mut label = None;
         // An empty paragraph that only carries a section break shows no list number and does
-        // not count in its list (as Word and ONLYOFFICE lay out).
+        // not count in its list (as Word lays out).
         let bare_section_mark = ppr.is_some_and(|x| x.child("sectPr").is_some())
             && p.els().all(|e| {
                 matches!(

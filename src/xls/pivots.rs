@@ -65,7 +65,7 @@ pub(crate) const VIEW_RECORDS: &[u16] = &[
 ];
 
 /// The XML namespace of the twin's pivot list.
-const NS: &str = "urn:ambadesk:legacy-pivots";
+const NS: &str = "urn:amba-office:legacy-pivots";
 /// The twin part that lists the pivots of a binary workbook.
 pub(crate) const TWIN_PART: &str = "xl/legacyPivots.xml";
 

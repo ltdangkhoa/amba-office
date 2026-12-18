@@ -1,4 +1,4 @@
-//! Format bar commands (TASK-861): border presets, number presets and steps, built-in cell
+//! Format bar commands: border presets, number presets and steps, built-in cell
 //! styles, strikethrough, automatic colour and no fill, and the readout of a cell.
 
 use serde_json::json;

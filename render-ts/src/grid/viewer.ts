@@ -1,13 +1,13 @@
 /**
  * `GridViewer`: a read-only spreadsheet grid. The host passes the sheet's layout
  * (`sheet_layout_json`) and fetches tiles through its own IPC (`fetchTile`, the crate's
- * `sheet_tile`); the viewer paints them with the AMBA app's grid painter (`paintGrid.ts`).
+ * `sheet_tile`); the viewer paints them with the package's grid painter (`paintGrid.ts`).
  *
  * - One scroll element with a spacer the size of the sheet (zoomed): its extent is the used
  *   range plus a margin (`PAD_ROWS`, `PAD_COLS`), capped at Excel's limits. One canvas, sized
  *   to the viewport and scaled by the device pixel ratio, sticks to the viewport; each frame
  *   paints only the visible cells. Frozen rows and columns stay put (a freeze wider than most
- *   of the view scrolls, as in the app: `fitFrozen`).
+ *   of the view scrolls: `fitFrozen`).
  * - Tiles of `TILE_ROWS` × `TILE_COLS` (`tiles.ts`): at most 3 fetches at once, aborted when
  *   their block leaves the view, decoded tiles in an LRU shared by the sheets shown.
  * - Sheet switches (`reset` with the layout's `sheetIndex`) keep each sheet's tiles, scroll,
@@ -30,7 +30,7 @@ import { GridFind } from "./gridFind.js";
 import { GridSelection, type SelectionSnapshot } from "./gridSelection.js";
 import { LIGHT_PALETTE, type Ctx2D, type Palette, type PaintStats } from "./paintCells.js";
 import { paintFrame } from "./paintGrid.js";
-import { rangeA1, type SheetLayoutJson } from "./sheetLayout.js";
+import { rangeA1, type SheetLayoutJson, type SheetTable } from "./sheetLayout.js";
 import { MeasureCache } from "./textLayout.js";
 import { TileStore } from "./tiles.js";
 import {
@@ -92,6 +92,8 @@ export class GridViewer extends EventTarget {
   /** The `sheetIndex` of the layout shown (undefined: none given) and whether it is complete. */
   private sheet: number | undefined;
   private complete: boolean;
+  /** The layout's Excel tables (Cmd/Ctrl+A's table steps). */
+  private tables: readonly SheetTable[] = [];
   private readonly sheets = new Map<number, SheetState>();
   /** While set, frames keep the old sheet's pixels until a tile of the new one arrives. */
   private holdUntil = 0;
@@ -113,6 +115,7 @@ export class GridViewer extends EventTarget {
     this.geo = this.base;
     this.sheet = opts.layout.sheetIndex;
     this.complete = opts.layout.complete !== false;
+    this.tables = opts.layout.tables ?? [];
 
     const el = document.createElement("div");
     el.className = "amba-grid-viewer";
@@ -152,6 +155,7 @@ export class GridViewer extends EventTarget {
       pageRows: () => this.geo.pageRows(this.view),
       reveal: (r, c) => this.reveal(r, c, false),
       changed: () => this.selectionChanged(),
+      tables: () => this.tables,
     });
     this.finder = new GridFind({
       findCells: opts.findCells ? (q, o, s) => opts.findCells!(q, o, s) : undefined,
@@ -219,6 +223,7 @@ export class GridViewer extends EventTarget {
     this.finder.clear();
     this.selection.clear();
     this.base = SheetGeometry.fromLayout(layout, this.headers);
+    this.tables = layout.tables ?? [];
     this.geo = this.base;
     const complete = layout.complete !== false;
     let painted = false;
@@ -274,6 +279,7 @@ export class GridViewer extends EventTarget {
   updateLayout(layout: SheetLayoutJson, opts: { refetch?: boolean } = {}): void {
     if (this.destroyed) return;
     this.base = SheetGeometry.fromLayout(layout, this.headers);
+    this.tables = layout.tables ?? [];
     this.geo = this.base;
     const was = this.complete;
     this.complete = layout.complete !== false;
@@ -300,7 +306,7 @@ export class GridViewer extends EventTarget {
     this.selection.select({ row: firstRow, col: firstCol }, { row: lastRow, col: lastCol });
   }
 
-  /** Selects the used range. */
+  /** Selects the whole sheet (Excel's Select All); the active cell stays. */
   selectAll(): void {
     this.selection.selectAll();
   }

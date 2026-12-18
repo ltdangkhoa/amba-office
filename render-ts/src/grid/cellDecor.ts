@@ -1,9 +1,8 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/cellDecor.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import specifiers.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Pattern fills and conditional-format graphics of a cell (X2P-F3, tile sections 8 and 9).
+ * Pattern fills and conditional-format graphics of a cell (tile sections 8 and 9).
  * Patterns are Excel's 8 × 8 bitmaps; data bars and icons are drawn shapes.
  */
 import { rgbaToCss, type TileGraphic, type TilePattern } from "./tileCodec.js";

@@ -1,4 +1,4 @@
-//! What a part that does not style itself looks like (P-C5): the OOXML defaults other
+//! What a part that does not style itself looks like: the OOXML defaults other
 //! readers use, so generated charts (python-pptx and the like) look the same everywhere.
 
 use super::*;

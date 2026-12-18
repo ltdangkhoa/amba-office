@@ -1,4 +1,4 @@
-//! Radar charts (TASK-825): styles, spokes from 12 o'clock clockwise, value gridlines and
+//! Radar charts: styles, spokes from 12 o'clock clockwise, value gridlines and
 //! vertex positions.
 
 use super::xy::{bbox, draw, fills, strokes};

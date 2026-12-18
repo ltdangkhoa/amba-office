@@ -1,4 +1,4 @@
-//! Currency marks in typed numbers (F-x-zoom-anchor): `1.000.000 ₫`, `1,000,000đ`, `₫1,000`,
+//! Currency marks in typed numbers: `1.000.000 ₫`, `1,000,000đ`, `₫1,000`,
 //! `$1,234.50`, `1.234,50 €`, `-$5`, `($5)`. [`split_mark`] takes the mark off the text;
 //! [`super::parse_grouped_number`] reads what is left as it reads any grouped number and gives
 //! the cell the number with the currency's format (when the cell has none).

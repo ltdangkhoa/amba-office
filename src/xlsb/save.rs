@@ -199,6 +199,20 @@ fn save_cells(
     links: bool,
 ) -> Result<Saved, SaveError> {
     refuse_objects(scope)?;
+    crate::xls::marks::refuse_changes(
+        base,
+        edited_xlsx,
+        crate::xls::marks::XLSB,
+        "xlsb_edit_unsupported",
+        ".xlsb",
+    )?;
+    crate::xls::marks::refuse_changes(
+        base,
+        edited_xlsx,
+        crate::xls::marks::SIZES,
+        "xlsb_edit_unsupported",
+        ".xlsb",
+    )?;
     let parts = convert::parts(original)?;
     let (book, names) = convert::formula_book(&parts.book)?;
     let twin = Workbook::from_bytes(edited_xlsx.to_vec())

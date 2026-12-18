@@ -1,4 +1,4 @@
-//! Paragraph indents from the Word page view's paragraph dialog (WIL1 of M122): left, right and
+//! Paragraph indents from the Word page view's paragraph dialog: left, right and
 //! the special first-line or hanging indent, in twips. Written into `w:ind` as Word writes it:
 //! `w:left`, `w:right`, then `w:firstLine` or `w:hanging` (the two exclude each other); the
 //! character-unit and bidi twins of a set value are dropped so the twips value counts. A special

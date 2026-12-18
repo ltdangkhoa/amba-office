@@ -1,5 +1,5 @@
-//! Cell-by-cell diff of the values reader `amba_office::xlsx::read` against calamine
-//! (TASK-901), before an app call site moves from calamine to the reader.
+//! Cell-by-cell diff of the values reader `amba_office::xlsx::read` against calamine,
+//! before an app call site moves from calamine to the reader.
 //!
 //!   cargo run -p amba-office --example xlsx_diff -- [--show N] <file or dir>...
 //!
@@ -25,7 +25,7 @@ use rust_xlsxwriter::{Format, Workbook as Writer};
 /// Relative tolerance for numbers (calamine and Rust parse the same text, so 0 is expected).
 const TOLERANCE: f64 = 1e-12;
 
-/// Categories that are intended differences (see `TASK-901.md`).
+/// Categories that are intended differences.
 const INTENTIONAL: &[&str] = &[
     "uncached formula",
     "calamine cannot read the sheet",

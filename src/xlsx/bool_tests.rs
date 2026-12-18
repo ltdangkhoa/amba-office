@@ -1,4 +1,4 @@
-//! F-x-bool through the engine: `t="b"` cells read as logicals, logical formula results and
+//! Logicals through the engine: `t="b"` cells read as logicals, logical formula results and
 //! spilled logicals are saved `t="b"`, and sorting puts logicals after texts. Every edit
 //! passes the Office verifier (`run`).
 

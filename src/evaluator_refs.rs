@@ -1,4 +1,4 @@
-//! Cell and range references of a formula (split from evaluator.rs, TASK-564): this
+//! Cell and range references of a formula (split from evaluator.rs): this
 //! sheet's cells are evaluated on demand, other sheets' come from their snapshots. A formula
 //! that waits for a value yields none (no partial sums) and notes which cell it needs.
 

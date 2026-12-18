@@ -1,6 +1,6 @@
 [package]
 name = "amba-office"
-version = "0.7.2"
+version = "0.8.0"
 edition = "2021"
 # MSRV (docs/POLICY.md). Floor set by the locked dependency tree: `zip` 9.9 and `calamine`
 # 0.39 declare rust-version 1.89. CI checks it in the `msrv` job.
@@ -12,8 +12,9 @@ documentation = "https://docs.rs/amba-office"
 readme = "README.md"
 keywords = ["xlsx", "docx", "pptx", "excel", "office"]
 categories = ["parser-implementations", "encoding", "text-processing", "rendering"]
-# Repository-only files: CI, the cargo-fuzz project and the test that runs its harnesses.
-exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml", "render-ts/"]
+# Repository-only files: CI, the cargo-fuzz project and the test that runs its harnesses, and
+# the npm packages (render-ts, vue) with any node_modules, which ship on npm, not in the crate.
+exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml", "render-ts/", "vue/", "node_modules/"]
 
 [lib]
 name = "amba_office"
@@ -55,24 +56,24 @@ sha2 = "0.10"
 ttf-parser = { version = "0.21", default-features = false, features = ["std"] }
 unicode-normalization = "0.1"
 tracing = "0.1"
-# Streaming sheet reader of the xlsx view (TASK-750).
+# Streaming sheet reader of the xlsx view.
 quick-xml = { version = "0.42", features = ["serialize"] }
-# Text engine `text` (TASK-761): font database (fontdb via cosmic-text), shaping, UAX #14
+# Text engine `text`: font database (fontdb via cosmic-text), shaping, UAX #14
 # line breaking, grapheme clusters, and the verification PNG renderer.
 cosmic-text = "0.14"
 rustybuzz = { version = "0.14", default-features = false, features = ["std"] }
 unicode-linebreak = "0.1.5"
 unicode-segmentation = "1"
 tiny-skia = "0.11"
-# PDF output `display::pdf` (TASK-768): object structure and xref (lopdf), TrueType subsetting
+# PDF output `display::pdf`: object structure and xref (lopdf), TrueType subsetting
 # and variable-font instancing (allsorts). Both already built for the app.
 # Optional (feature `pdf`); written out here because the workspace entries cannot be optional.
 # Same versions as the host workspace. lopdf without default features: no rayon, no clock.
 lopdf = { version = "0.47", default-features = false, optional = true }
 allsorts = { package = "allsorts-azul", version = "0.17", default-features = false, features = ["flate2_rust"], optional = true }
-# JPEG pictures of Word pages are decoded and written as PNG (`docx_layout`, TASK-777).
+# JPEG pictures of Word pages are decoded and written as PNG (`docx_layout`).
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
-# Markdown and plain text as Word documents and PDFs (`markdown`, TASK-866).
+# Markdown and plain text as Word documents and PDFs (`markdown`).
 pulldown-cmark = { version = "0.13", default-features = false }
 # zlib for the compressed metafiles of OfficeArt pictures (`odraw`, BIN6). Already built for
 # the app (through `zip` and the app's own dependency).
@@ -81,7 +82,7 @@ flate2 = "1.0"
 # (`offcrypto`, BIN9). Same versions the app already builds.
 md-5 = { version = "0.10", optional = true }
 sha1 = { version = "0.10", optional = true }
-# Fidelity harness corpus (TASK-754): `pnpm run fidelity` runs it.
+# Fidelity harness corpus: `pnpm run fidelity` runs it.
 [[example]]
 name = "fidelity_corpus"
 required-features = ["test-support"]

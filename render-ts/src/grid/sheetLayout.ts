@@ -1,10 +1,8 @@
 /**
  * The sheet layout a host passes to {@link GridViewer}: the crate's `xlsx::view::SheetLayout`
- * as camelCase JSON (`sheet_layout_json`). The AMBA app types the same shape as
- * `SpreadsheetSheetLayout` (`src/services/api/projects.ts`) with a few app-only fields more.
+ * as camelCase JSON (`sheet_layout_json`). A host may type the same shape with a few host-only fields more.
  *
- * Also the small unit helpers the copied grid files took from the app (`sheetStyles.ts`,
- * `utils/refGrammar.ts`): Excel's column and row pixel rules and A1 references.
+ * Also the small unit helpers the grid files use: Excel's column and row pixel rules and A1 references.
  */
 
 /** Consecutive rows (or columns) `first..=last`, 0-based, sharing one size and visibility. */
@@ -21,6 +19,20 @@ export interface SheetMerge {
   firstCol: number;
   lastRow: number;
   lastCol: number;
+}
+
+/** An Excel table (ListObject) of the sheet: the crate's `xlsx::view::LayoutTable`. */
+export interface SheetTable {
+  /** The display name formulas use (`Table1`). */
+  name: string;
+  /** The whole table, header and totals rows included, 0-based. */
+  range: SheetMerge;
+  /** Header rows at the top (0 or 1). */
+  headerRows: number;
+  /** Totals rows at the bottom (0 or 1). */
+  totalsRows: number;
+  /** Column names, left to right; may be absent in a host's own layout. */
+  columns?: string[];
 }
 
 export interface SheetLayoutJson {
@@ -57,6 +69,8 @@ export interface SheetLayoutJson {
   sheetIndex?: number;
   /** The workbook's visible sheet names (`sheet_layout_json`). */
   sheetNames?: string[];
+  /** The sheet's Excel tables, in the file's order; absent (an older host): none known. */
+  tables?: SheetTable[];
 }
 
 /** Excel's maximum digit width of Calibri 11, CSS pixels. */

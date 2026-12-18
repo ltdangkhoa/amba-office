@@ -1,5 +1,4 @@
-// Copy of the AMBA app spec `src/components/spreadsheet/canvas/cellDecor.spec.ts` at commit 71782aa38, adapted to
-// the package copies (`.js` imports; no formula view, tile client, charts or AMBA marks).
+// Specs run against the package's own modules (`.js` imports; no formula view, tile client, charts or host-computed marks).
 import { describe, expect, it } from "vitest";
 import { decodeTile } from "./tileCodec.js";
 import { fillCell, paintGraphic, patternBit } from "./cellDecor.js";
@@ -23,7 +22,7 @@ const share = (name: Parameters<typeof patternBit>[0]) => {
   return n / 64;
 };
 
-describe("cell decorations (X2P-F3)", () => {
+describe("cell decorations", () => {
   it("pattern bitmaps cover what Excel's names say", () => {
     expect(share("gray0625")).toBe(0.0625);
     expect(share("gray125")).toBe(0.125);

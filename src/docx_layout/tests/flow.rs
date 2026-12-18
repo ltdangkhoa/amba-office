@@ -250,7 +250,7 @@ fn table_columns_spans_and_merges() {
         p(None, r#"<w:jc w:val="center"/>"#, "after")
     );
     let doc = layout(&simple(body));
-    // Fragments in a cell carry the cell's box inside its border lines (TASK-829): outer
+    // Fragments in a cell carry the cell's box inside its border lines: outer
     // borders 1 pt, inside ones 0.5 pt, centred on the edges; the merged cell spans both rows.
     let cell = |para: u32| doc.place_of(para).unwrap().cell.expect("in a cell");
     let near = |a: f32, b: f32| (a - b).abs() < 0.01;

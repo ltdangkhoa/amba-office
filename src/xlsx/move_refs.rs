@@ -1,4 +1,4 @@
-//! Cut and paste as Excel's move ([`super::ops::Op::MoveReferences`], F-x-cut-refs): every
+//! Cut and paste as Excel's move ([`super::ops::Op::MoveReferences`]): every
 //! reference to the moved cells follows them, through the same rewrite as inserting or
 //! deleting rows (`Workbook::rewrite_references`): cell formulas on every sheet (shared
 //! groups re-checked), defined names, chart series, hyperlink targets, and the absolute

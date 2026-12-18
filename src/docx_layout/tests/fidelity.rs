@@ -1,4 +1,4 @@
-//! Word fidelity rules measured against ONLYOFFICE and Word's own page breaks (TASK-820):
+//! Word fidelity rules measured against a reference renderer and Word's own page breaks:
 //! paragraph spacing, page-break paragraphs, table border widths, keep-with-next rows,
 //! section-break paragraphs in lists, justified lines in Word 2013+ documents and column
 //! regions after a continuous section break.
@@ -62,7 +62,7 @@ fn space_between_paragraphs_is_the_larger_of_after_and_before() {
 fn page_break_paragraph_mark_stays_on_the_old_page() {
     // Word 2013+: `<w:p><w:r><w:br w:type="page"/></w:r></w:p>` leaves its paragraph mark
     // beside the break; the next paragraph starts the page at the top margin, its space
-    // before dropped (ONLYOFFICE agrees).
+    // before dropped (the reference renderer agrees).
     let body = [
         line("A"),
         r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#.to_string(),

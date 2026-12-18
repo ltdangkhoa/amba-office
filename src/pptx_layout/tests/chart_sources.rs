@@ -1,4 +1,4 @@
-//! Slide charts whose parts carry no cached data (TASK-808): the series are read from the
+//! Slide charts whose parts carry no cached data: the series are read from the
 //! chart's embedded workbook (`c:externalData`), and without one the frame keeps its
 //! stand-in instead of drawing nothing.
 

@@ -1,9 +1,5 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/sheetCharts.ts` at commit f488b8a74.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers, the package's AMBD decoder and painter, the crate's `sheet_drawings_json` shape
- * (`ambd` as base64 or bytes, a `fonts` list) instead of the app command's (`list`), no
- * anchor index (no drawing edits), no bundled-font request (the host registers the fonts).
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
  * Charts, pictures and shapes over the canvas grid: the crate draws each drawing anchored on

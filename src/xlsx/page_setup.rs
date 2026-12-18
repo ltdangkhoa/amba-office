@@ -1,4 +1,4 @@
-//! Writing a sheet's print settings (TASK-864, [`super::ops::Op::SetPageSetup`]): `sheetPr/
+//! Writing a sheet's print settings ([`super::ops::Op::SetPageSetup`]): `sheetPr/
 //! pageSetUpPr fitToPage`, `printOptions`, `pageMargins`, `pageSetup` and the sheet's
 //! `_xlnm.Print_Area` / `_xlnm.Print_Titles` defined names, as Excel stores them and as
 //! [`super::view::PageSetup::parse`] and `xlsx::print` read them back. Attributes the spec

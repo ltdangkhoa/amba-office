@@ -1,4 +1,4 @@
-//! Pictures and hyperlinks in new body content (TASK-461). The content builders have no
+//! Pictures and hyperlinks in new body content. The content builders have no
 //! access to the package, so they write placeholders (`r:id` / `r:embed` values and
 //! `wp:docPr` ids with a pending prefix); `Document::resolve_pending` then adds the media parts
 //! (de-duplicated by content hash) and relationships once per batch and records them in the

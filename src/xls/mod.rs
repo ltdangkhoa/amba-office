@@ -1,5 +1,5 @@
 //! Legacy Excel 97–2003 workbooks (`.xls`, BIFF8) converted to an in-memory xlsx package, so
-//! the xlsx readers, viewers and editors open them unchanged (TASK-902).
+//! the xlsx readers, viewers and editors open them unchanged.
 //!
 //! The OLE2 container is read by [`crate::cfb`] (lenient about directory order); the `Workbook`
 //! stream is decoded by our own BIFF8 record reader ([MS-XLS]). Kept: sheet names, order and visibility, cell values (shared
@@ -37,6 +37,7 @@ pub(crate) mod formula;
 pub(crate) mod functions;
 pub(crate) mod globals;
 pub(crate) mod layout_out;
+pub(crate) mod marks;
 pub(crate) mod pictures;
 mod pictures_out;
 pub(crate) mod pivots;

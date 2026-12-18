@@ -64,7 +64,14 @@ impl Workbook {
                 .retain(|k, _| !k.starts_with(&format!("{name}!")));
         }
         // New position of a 0-based (row, col) on the edited sheet; `None` = deleted.
+        let line = edit.line();
         let move_pos = |r: u32, c: u32| -> Option<(u32, u32)> {
+            let edit = match &line {
+                // A shift of cells moves its band's cells by the row/column rule.
+                Some(l) if edit.in_band(r, c) => l,
+                Some(_) => return Some((r, c)),
+                None => edit,
+            };
             match edit {
                 RefEdit::Insert { axis, at, n, .. } => Some(match axis {
                     refs::Axis::Row if r >= *at => (r + n, c),
@@ -96,7 +103,7 @@ impl Workbook {
                 };
             }
             // Conditional-format and validation formulas on every sheet follow a renamed or
-            // deleted sheet (TASK-873), inserted or deleted rows and columns, and the absolute
+            // deleted sheet, inserted or deleted rows and columns, and the absolute
             // references a cut and paste moves, as Excel rewrites them.
             if matches!(
                 edit,
@@ -105,6 +112,7 @@ impl Workbook {
                     | RefEdit::Move { .. }
                     | RefEdit::Insert { .. }
                     | RefEdit::Delete { .. }
+                    | RefEdit::ShiftCells { .. }
             ) {
                 for c in sh
                     .cond_formats
@@ -254,6 +262,16 @@ impl Workbook {
                         continue;
                     };
                     let (r2, c2) = match edit {
+                        // A shift of cells moves the objects whose top-left cell it moves
+                        // (one in deleted cells to the first cell after them), except those
+                        // that do not move with cells.
+                        RefEdit::ShiftCells { .. } if an.fixed => (r, c),
+                        RefEdit::ShiftCells { axis, at, .. } => {
+                            move_pos(r, c).unwrap_or(match axis {
+                                refs::Axis::Row => (*at, c),
+                                refs::Axis::Col => (r, *at),
+                            })
+                        }
                         // An anchor in a deleted band moves to the first row/col after it.
                         RefEdit::Delete { axis, at, .. } => move_pos(r, c).unwrap_or(match axis {
                             refs::Axis::Row => (*at, c),

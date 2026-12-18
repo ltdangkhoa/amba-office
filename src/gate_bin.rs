@@ -18,7 +18,9 @@
 //! 4. **Round trip**: the output converted again ([`crate::xls::convert`]) shows the same
 //!    cells as the edited twin: values, formulas, formula cached results and styles, on
 //!    every sheet; column widths, row heights and frozen panes too, since the save owns
-//!    COLINFO, ROW, WINDOW2, PANE and SELECTION. Merged ranges and defined names match too.
+//!    COLINFO, ROW, WINDOW2, PANE and SELECTION. Merged ranges and defined names match too,
+//!    and so do the sheet states the save does not write (`xls::marks`: visibility, tab
+//!    colour, hyperlinks, notes, threads, conditional formats and validations).
 //!    Pivot tables (SxView, DConRef) are owned by a structural save and checked by
 //!    `gate_bin_pivots`: their positions and sources against the twin's list.
 //! 5. **Independent reader**: calamine reads the edited constant cells with the same values.
@@ -406,6 +408,9 @@ fn round_trip(
     if structural {
         drawing::check_pictures(&converted, edited_xlsx, r);
     }
+    if let Some(p) = xls::marks::round_trip(&converted, edited_xlsx, xls::marks::XLS) {
+        r.fail(p);
+    }
     let first = xls::xf_count(original_stream);
     for p in xls::check_styles(stream, first, edited_xlsx, &converted) {
         r.fail(p);
@@ -539,8 +544,8 @@ fn calamine_check(
             };
             let got = range.get_value((row, col));
             let same = match (cell.value, got) {
-                (Value::Number(v), Some(d)) => d.as_f64() == Some(v),
-                (Value::DateTime(t), Some(d)) => d.as_f64() == Some(t.serial),
+                (Value::Number(v), Some(d)) => calamine_number(d) == Some(v),
+                (Value::DateTime(t), Some(d)) => calamine_number(d) == Some(t.serial),
                 (Value::Text(s), Some(d)) => d.get_string() == Some(s),
                 (Value::Bool(b), Some(Data::Bool(x))) => b == *x,
                 (Value::Empty, None | Some(Data::Empty)) => true,
@@ -557,9 +562,35 @@ fn calamine_check(
     }
 }
 
+/// The number calamine read: a number cell under a date format reads as a date or date-time
+/// (`DateTime`, or `DateTimeIso` from some readers), which counts as its serial.
+pub(crate) fn calamine_number(d: &Data) -> Option<f64> {
+    match d {
+        Data::DateTime(t) => Some(t.as_f64()),
+        Data::DateTimeIso(s) => crate::xlsx::cells::iso_date_serial(s).ok(),
+        _ => d.as_f64(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_date_reads_as_its_serial_and_only_that() {
+        use calamine::{ExcelDateTime, ExcelDateTimeType};
+        let date = Data::DateTime(ExcelDateTime::new(
+            46_000.5,
+            ExcelDateTimeType::DateTime,
+            false,
+        ));
+        assert_eq!(calamine_number(&date), Some(46_000.5));
+        assert_ne!(calamine_number(&date), Some(46_001.5));
+        let iso = Data::DateTimeIso("2025-12-09T12:00:00".into());
+        assert_eq!(calamine_number(&iso), Some(46_000.5));
+        assert_eq!(calamine_number(&Data::Float(2.0)), Some(2.0));
+        assert_eq!(calamine_number(&Data::String("x".into())), None);
+    }
 
     fn kinds(xfs: usize, ext: bool) -> BTreeMap<u16, Vec<Vec<u8>>> {
         let mut m = BTreeMap::new();
@@ -596,6 +627,55 @@ mod tests {
         let mut r = BinReport::default();
         guard_calamine(&mut r, || true, |r| r.fail("calamine: A1 reads 2"));
         assert_eq!(r.problems, ["calamine: A1 reads 2"]);
+    }
+
+    /// A number under a date format reads back from calamine as a date: the same serial
+    /// passes, a changed value is still a finding.
+    #[test]
+    fn calamine_reads_a_dated_number_as_its_serial_and_finds_a_changed_one() {
+        use crate::xls::test_writer::{number, sheet, standard_globals, xls};
+        // XF 17 has the built-in date format 14.
+        let book = |v: f64| {
+            xls(
+                &standard_globals(),
+                &[sheet("S", vec![number(0, 1, 17, v)])],
+            )
+        };
+        let (original, same, changed) = (book(46_000.0), book(46_000.0), book(46_001.0));
+        let twin = xls::convert(&same).expect("convert").xlsx;
+        let mut scope = EditScope::default();
+        scope.cells.insert("S".into(), BTreeSet::from([(0, 1)]));
+        let mut r = BinReport::default();
+        calamine_check(&original, &twin, &same, &scope, &mut r);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        let mut r = BinReport::default();
+        calamine_check(&original, &twin, &changed, &scope, &mut r);
+        assert_eq!(r.problems.len(), 1, "{:?}", r.problems);
+        assert!(
+            r.problems[0].starts_with("calamine: S!B1 reads"),
+            "{:?}",
+            r.problems
+        );
+    }
+
+    #[test]
+    fn a_date_format_on_a_number_saves() {
+        let ops: Vec<crate::xlsx::ops::Op> = serde_json::from_str(
+            r#"[{"op":"set_cell_xf","sheet":"Data","cells":[{"ref":"A1","xf":17}]}]"#,
+        )
+        .unwrap();
+        let book = crate::xls::test_writer::sample_book();
+        let out = crate::edit::edit_xls_bytes(&book, &ops).expect("saved");
+        let mut cal = Xls::new(Cursor::new(out.bytes)).unwrap();
+        let got = cal
+            .worksheet_range("Data")
+            .unwrap()
+            .get_value((0, 0))
+            .cloned();
+        assert!(
+            matches!(got, Some(Data::DateTime(ref t)) if t.as_f64() == 7.0),
+            "{got:?}"
+        );
     }
 
     /// Cells out of row order (a chart's cached values after them) are told apart.

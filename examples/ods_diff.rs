@@ -1,12 +1,12 @@
-//! Diff of `amba_office::ods::convert` + `xlsx::read` against calamine's ODS reader
-//! (TASK-903): values cell by cell, formula text where calamine gives one, and merges.
+//! Diff of `amba_office::ods::convert` + `xlsx::read` against calamine's ODS reader:
+//! values cell by cell, formula text where calamine gives one, and merges.
 //!
 //!   cargo run -p amba-office --example ods_diff -- [--show N] <file or dir>...
 //!
 //! Directories are searched recursively for `.ods`. The report lists per file the cells
 //! compared, the formulas compared, the differences by category and the formulas our
 //! translator kept as values, then totals with up to `--show` examples per category (default
-//! 5). Categories marked "intentional" are documented in `TASK-903.md`. Exit status 1 when any
+//! 5). Categories marked "intentional" are expected differences. Exit status 1 when any
 //! other category is non-empty. `pnpm run ods:diff` runs it.
 
 use std::collections::{BTreeMap, HashMap};

@@ -1,4 +1,4 @@
-//! The sheet tab bar's ops (TASK-873) on a synthetic workbook: rename re-points formulas,
+//! The sheet tab bar's ops on a synthetic workbook: rename re-points formulas,
 //! names, chart series, validation and conditional formats; delete turns references into
 //! `#REF!`; duplicate copies values, styles and merges; move keeps print titles and the
 //! active tab; hide and unhide; tab colours. Every result passes the gate.

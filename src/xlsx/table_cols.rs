@@ -1,10 +1,12 @@
-//! Sheet columns inserted or deleted through an Excel table (F-x-fix-table), as Excel does
-//! it: the table's `ref` and its filter follow the edit (see [`super::related`]); here the
-//! `tableColumns` gain a column named `ColumnN` (written into the header cell) or lose the
-//! deleted ones, the filter's and sort's columns are renumbered, and structured references
-//! to a deleted column (`Table1[Qty]`) become `#REF!` in every formula of the workbook. A
-//! deletion that covers the whole table deletes the table. Runs before references move, on
-//! the positions before the edit.
+//! Sheet columns inserted or deleted through an Excel table, and cells inserted (shift
+//! right) or deleted (shift left) inside a table's columns over its whole height, as Excel
+//! does it: the table's `ref` and its filter follow the edit (see [`super::related`]); here
+//! the `tableColumns` gain a column named `ColumnN` (written into the header cell) or lose
+//! the deleted ones, the filter's and sort's columns are renumbered, and structured
+//! references to a deleted column (`Table1[Qty]`) become `#REF!` in every formula of the
+//! workbook. A column deletion that covers the whole table deletes the table (a shift of
+//! cells that would is refused first). Runs before references move, on the positions before
+//! the edit.
 
 use std::collections::BTreeSet;
 
@@ -60,6 +62,33 @@ fn new_names(taken: &[String], n: u32) -> Vec<String> {
     out
 }
 
+/// The columns a column insert/delete, or a shift of cells right or left, adds or removes:
+/// (first 0-based column, count, insert). `None` for any other edit.
+fn column_edit(edit: &RefEdit) -> Option<(u32, u32, bool)> {
+    match edit {
+        RefEdit::Insert {
+            axis: Axis::Col,
+            at,
+            n,
+            ..
+        } => Some((*at, *n, true)),
+        RefEdit::Delete {
+            axis: Axis::Col,
+            at,
+            n,
+            ..
+        } => Some((*at, *n, false)),
+        RefEdit::ShiftCells {
+            axis: Axis::Col,
+            at,
+            n,
+            delete,
+            ..
+        } => Some((*at, *n, !*delete)),
+        _ => None,
+    }
+}
+
 /// Renumbers (or drops, `None`) the `colId` of each `filterColumn` under `af`.
 fn renumber_filter(af: &mut El, map: &dyn Fn(u32) -> Option<u32>) {
     af.children.retain_mut(|n| {
@@ -90,11 +119,18 @@ impl Workbook {
         {
             let d = self.doc(&rel.target)?;
             let (a, b) = parse_range(d.root.get("ref").unwrap_or("A1"))?;
-            let hit = match edit {
-                RefEdit::Insert { at, .. } => a.col < *at && *at <= b.col,
-                RefEdit::Delete { at, n, .. } => a.col < at + n && *at <= b.col,
-                _ => false,
+            // A shift of cells reaches a table only when its band holds the table's rows
+            // (the preflight refused any other table it touches).
+            let in_band = match edit {
+                RefEdit::ShiftCells { band, .. } => band[0] <= a.row && b.row <= band[1],
+                _ => true,
             };
+            let hit = in_band
+                && match column_edit(edit) {
+                    Some((at, _, true)) => a.col < at && at <= b.col,
+                    Some((at, n, false)) => a.col < at + n && at <= b.col,
+                    None => false,
+                };
             if !hit {
                 continue;
             }
@@ -125,23 +161,10 @@ impl Workbook {
     /// Updates the tables a column insert/delete on sheet `part` cuts through, before the
     /// cells move. No-op for other edits.
     pub(crate) fn edit_table_columns(&mut self, part: &str, edit: &RefEdit) -> EResult<()> {
-        let (RefEdit::Insert {
-            axis: Axis::Col,
-            sheet,
-            at,
-            n,
-        }
-        | RefEdit::Delete {
-            axis: Axis::Col,
-            sheet,
-            at,
-            n,
-        }) = edit
-        else {
+        let (Some((at, n, insert)), Some(sheet)) = (column_edit(edit), edit.edited_sheet()) else {
             return Ok(());
         };
-        let (sheet, at, n) = (sheet.clone(), *at, *n);
-        let insert = matches!(edit, RefEdit::Insert { .. });
+        let sheet = sheet.to_string();
         for hit in self.table_hits(part, edit)? {
             self.table_effects.tables.insert(sheet.clone());
             if insert {

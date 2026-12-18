@@ -491,8 +491,7 @@ flowchart LR
 ## Background
 
 The crate was born in the AMBA desktop app. Some module docs still cite its decision records
-(ADR-0xx) and task numbers; they are history only, and new code should explain itself
-without them.
+(ADR-0xx); they are history only, and new code should explain itself without them.
 
 | Reference | Topic |
 |---|---|

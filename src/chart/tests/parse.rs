@@ -91,7 +91,7 @@ fn lines_read_markers_smoothing_and_line_colours() {
     // through Office's shapes (the third is a triangle) at 7 pt.
     let m = s[2].marker.unwrap();
     assert_eq!((m.symbol, m.size), (Symbol::Triangle, 7.0));
-    // Default line: 3.75 pt (P-C6) in the automatic colour.
+    // Default line: 3.75 pt in the automatic colour.
     assert_eq!(s[2].line.as_ref().unwrap().width, 3.75);
     assert_eq!(s[2].fill, Rgba::rgb(0xA5, 0xA5, 0xA5));
 }
@@ -230,7 +230,7 @@ fn unsupported_types_empty_charts_and_chartex_are_refused() {
     assert!(
         matches!(parse(&part("", stock)), Err(ChartError::Unsupported(t)) if t == "ofPieChart")
     );
-    // Scatter, bubble, radar (TASK-825) and surface charts (P-C6) are drawn; without series
+    // Scatter, bubble, radar and surface charts are drawn; without series
     // they are empty.
     for t in [
         "scatterChart",

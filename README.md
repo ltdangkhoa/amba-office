@@ -105,7 +105,7 @@ This is our reading of those projects' docs; corrections are welcome.
 
 ```toml
 [dependencies]
-amba-office = "0.7"   # features: bundled-fonts, fallback-fonts, pdf, legacy (all default)
+amba-office = "0.8"   # features: bundled-fonts, fallback-fonts, pdf, legacy (all default)
 serde_json = "1"      # op batches are JSON values
 ```
 
@@ -307,10 +307,13 @@ timeline
     0.7 : read-only spreadsheet grid viewer
         : fast first tile, per-sheet caches, prefetch
         : charts, pictures and shapes on the grid
+    0.8 : Excel's Insert / Delete Cells with shift
+        : Excel parity of list validation
+        : headless editing building blocks in amba-office-render
+        : first npm releases of amba-office-render and amba-office-vue
     Next : xls and doc to stable
          : ppt and xlsb edit and save
          : docx and pptx layout fidelity
-         : npm release of amba-office-render
 ```
 
 Changes: [CHANGELOG.md](CHANGELOG.md) · versioning and MSRV: [docs/POLICY.md](docs/POLICY.md).

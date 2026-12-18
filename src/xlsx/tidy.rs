@@ -1,4 +1,4 @@
-//! "Dọn file" (TASK-872): removing what makes a workbook heavy without changing what it shows.
+//! "Dọn file": removing what makes a workbook heavy without changing what it shows.
 //!
 //! Files that went through many versions of Excel often carry millions of empty `<c>`
 //! elements with a style that draws nothing, out to column XFD, and tens of thousands of

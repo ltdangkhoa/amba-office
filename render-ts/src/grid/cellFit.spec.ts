@@ -1,7 +1,5 @@
-// Copy of the AMBA app spec `src/components/spreadsheet/canvas/cellFit.spec.ts` at commit 71782aa38, adapted to
-// the package copies (`.js` imports; no formula view, tile client, charts or AMBA marks).
-// TASK-788: the grid's `###` threshold and text positions match ONLYOFFICE. The widths below
-// are where ONLYOFFICE (x2t, `pnpm run fidelity:grid-fit`) first shows each value; one
+// The grid's `###` threshold and text positions match a reference spreadsheet engine. The widths below
+// are where the reference engine first shows each value; one
 // pixel narrower it prints `###`. Advances are the bundled stand-ins' (and Arial's / Times New
 // Roman's, which have the same metrics) at the grid's font sizes, measured with canvas.
 import { describe, expect, it } from "vitest";
@@ -53,7 +51,7 @@ function paintCell(family: Family, text: string, widthPx: number, value: number 
   return { geo, shown: runs.map((c) => String(c.args[0])).join(""), runs };
 }
 
-// Narrowest column (px) that shows the value in ONLYOFFICE.
+// Narrowest column (px) that shows the value in the reference engine.
 const THRESHOLDS: Array<[Family, string, number]> = [
   ["Calibri", "1234567", 54],
   ["Calibri", "1.234.567,89", 80],
@@ -70,7 +68,7 @@ const THRESHOLDS: Array<[Family, string, number]> = [
   ["Cambria", "Tháng Giêng 2025", 117],
 ];
 
-describe("cell fit like ONLYOFFICE (TASK-788)", () => {
+describe("cell fit like the reference engine", () => {
   it("2 px padding each side plus the gridline: a W px cell holds W − 5 px of text", () => {
     expect(CELL_PAD).toBe(2);
     expect(innerWidth(64)).toBe(59);
@@ -80,7 +78,7 @@ describe("cell fit like ONLYOFFICE (TASK-788)", () => {
 
   it("glyph advances snap to whole pixels; combining marks stay with their base", () => {
     const raw = (s: string) => rawWidth("Calibri", s);
-    // Seven Calibri 11 digits: 52 px unrounded, 49 px as ONLYOFFICE lays them out.
+    // Seven Calibri 11 digits: 52 px unrounded, 49 px as the reference engine lays them out.
     expect(raw("1234567")).toBeCloseTo(52, 0);
     expect(snappedWidth(raw, "1234567")).toBe(49);
     expect(clusters("Tháng")).toEqual(["T", "h", "á", "n", "g"]);
@@ -94,7 +92,7 @@ describe("cell fit like ONLYOFFICE (TASK-788)", () => {
     expect(runs.length).toBeLessThan(7);
   });
 
-  it("places left, right and centred text on ONLYOFFICE's pixels", () => {
+  it("places left, right and centred text on the reference engine's pixels", () => {
     expect(textLeft("left", 100, 199, 50)).toBe(102);
     expect(textLeft("left", 100, 199, 50, 9)).toBe(111);
     expect(textLeft("right", 100, 199, 50)).toBe(147);
@@ -121,7 +119,7 @@ describe("cell fit like ONLYOFFICE (TASK-788)", () => {
     }
   });
 
-  it("### fills the cell with as many # as ONLYOFFICE prints", () => {
+  it("### fills the cell with as many # as the reference engine prints", () => {
     // Calibri `#` is 7.3 px → 7 on the pixel grid: 48 px of room hold 6.
     expect(paintCell("Calibri", "1234567", 53).shown).toBe("######");
     // Cambria `#` is 9.07 px → 9: 55 px hold 6.

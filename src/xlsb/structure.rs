@@ -24,10 +24,15 @@
 //! never touches formula tokens, and deleting a sheet turns references to it into `#REF!`
 //! by marking its entries deleted.
 //!
+//! A row or column edit also moves the sheet's drawing anchors (pictures, charts, shapes),
+//! the series formulas of charts and table ranges ([`super::objects_out`], which refuses
+//! what it cannot move: a table edit that deletes its header or every data row or changes
+//! its columns, tables with formulas or sort state).
+//!
 //! Refused with `xlsb_structure_unsupported` and the reason, leaving the file untouched,
 //! when the edit would have to move references we do not own (the `refs_unknown` rule): a
-//! row or column edit on a sheet with threaded comments, pictures, tables or any record we do not
-//! know, or one that a chart's ranges use; one that renumbers a filter's columns, deletes
+//! row or column edit on a sheet with threaded comments, form controls or shapes in its
+//! notes drawing, or any record we do not know; one that renumbers a filter's columns, deletes
 //! every cell of a filter, conditional format or validation, or moves cells that a rule
 //! or validation formula refers to; deleting a sheet with its own defined names or related parts, or one
 //! that holds a pivot table's source; a row or column edit that cuts a pivot table or deletes

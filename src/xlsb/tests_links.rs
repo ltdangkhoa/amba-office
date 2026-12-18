@@ -78,9 +78,9 @@ fn an_edited_link_drops_its_old_relationship() {
     )));
     assert!(!got
         .iter()
-        .any(|l| l.2.as_deref() == Some("https://ambadesk.com/")));
+        .any(|l| l.2.as_deref() == Some("https://example.org/")));
     let rels = rels(&out);
-    assert!(!rels.contains("ambadesk.com"), "{rels}");
+    assert!(!rels.contains("example.org"), "{rels}");
     assert_eq!(rels.matches("/hyperlink\"").count(), 1, "{rels}");
 }
 
@@ -91,7 +91,7 @@ fn a_removed_place_link_leaves_the_relationships_alone() {
         &book,
         json!([{ "op": "delete_hyperlink", "sheet": S2, "cell": "C1" }]),
     );
-    assert_eq!(links(&out), vec![url(1, 1, "https://ambadesk.com/")]);
+    assert_eq!(links(&out), vec![url(1, 1, "https://example.org/")]);
     assert_eq!(part(&out, RELS), part(&book, RELS));
     let recs = families(&part(&out, SHEET));
     assert_eq!(recs.iter().filter(|&&t| t == rt::HLINK).count(), 1);
@@ -190,7 +190,7 @@ fn threaded_book() -> Vec<u8> {
     let mut s2 = sample_sheet2();
     s2.tail = vec![hlink_to(1, 1, "rId1")];
     let rels = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/hyperlink" Target="https://ambadesk.com/" TargetMode="External"/><Relationship Id="rId2" Type="{REL}/comments" Target="../comments1.bin"/><Relationship Id="rId3" Type="http://schemas.microsoft.com/office/2017/10/relationships/threadedComment" Target="../threadedComments/threadedComment1.xml"/></Relationships>"#
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/hyperlink" Target="https://example.org/" TargetMode="External"/><Relationship Id="rId2" Type="{REL}/comments" Target="../comments1.bin"/><Relationship Id="rId3" Type="http://schemas.microsoft.com/office/2017/10/relationships/threadedComment" Target="../threadedComments/threadedComment1.xml"/></Relationships>"#
     );
     let thread = r#"<?xml version="1.0" encoding="UTF-8"?><ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"><threadedComment ref="A2" dT="2026-11-30T08:00:00.00" personId="{1}" id="{2}"><text>Số liệu tạm</text></threadedComment></ThreadedComments>"#;
     book_with(
@@ -249,7 +249,7 @@ fn the_rich_book_takes_row_column_link_and_merge_edits() {
     assert_eq!(
         links(&book),
         vec![
-            url(1, 1, "https://ambadesk.com/"),
+            url(1, 1, "https://example.org/"),
             url(5, 0, "https://example.com/b")
         ]
     );

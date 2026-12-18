@@ -1,4 +1,4 @@
-//! Formula tokenizer for the workbook evaluator (split from evaluator.rs, TASK-530).
+//! Formula tokenizer for the workbook evaluator (split from evaluator.rs).
 
 /// Tokenizer for Excel formulas.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,6 +23,8 @@ pub(super) enum Token {
     GtEq,   // >=
     Amp,    // & (text join)
     Hash,   // # after a reference: its spill range (`A1#`)
+    /// An error literal (`#REF!`, `#N/A`), canonical spelling.
+    Error(&'static str),
 }
 
 pub(super) fn tokenize(expr: &str) -> Result<Vec<Token>, String> {
@@ -176,6 +178,12 @@ pub(super) fn tokenize(expr: &str) -> Result<Vec<Token>, String> {
                 tokens.push(Token::Hash);
                 i += 1;
             }
+            // An error literal (`#REF!` left by a deleted reference, `#N/A`).
+            '#' if error_at(&chars[i..]).is_some() => {
+                let (kind, n) = error_at(&chars[i..]).unwrap_or(("#VALUE!", 1));
+                tokens.push(Token::Error(kind));
+                i += n;
+            }
             '=' => {
                 tokens.push(Token::Eq);
                 i += 1;
@@ -237,6 +245,18 @@ fn anchor_calls(tokens: Vec<Token>) -> Vec<Token> {
         i += 1;
     }
     out
+}
+
+/// The error literal `chars` starts with (canonical spelling, length), if any.
+fn error_at(chars: &[char]) -> Option<(&'static str, usize)> {
+    const KNOWN: [&str; 9] = [
+        "#SPILL!", "#CALC!", "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A",
+    ];
+    KNOWN.iter().find_map(|k| {
+        let n = k.chars().count();
+        let head: String = chars.iter().take(n).collect();
+        head.eq_ignore_ascii_case(k).then_some((*k, n))
+    })
 }
 
 fn is_ident_char(c: char) -> bool {

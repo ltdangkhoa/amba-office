@@ -1,5 +1,5 @@
 //! Activity targets: **where** an agent's edit of an office file lands, for a viewer that
-//! follows the agent ("follow the agent", TASK-877).
+//! follows the agent ("follow the agent").
 //!
 //! A host asks twice per write:
 //!

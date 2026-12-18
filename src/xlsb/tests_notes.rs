@@ -29,7 +29,7 @@ fn vml_book() -> Vec<u8> {
         rec(LEGACY_DRAWING, &B::new().wide("rId3").0),
     ];
     let rels = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/hyperlink" Target="https://ambadesk.com/" TargetMode="External"/><Relationship Id="rId2" Type="{REL}/comments" Target="../comments1.bin"/><Relationship Id="rId3" Type="{REL}/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/></Relationships>"#
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/hyperlink" Target="https://example.org/" TargetMode="External"/><Relationship Id="rId2" Type="{REL}/comments" Target="../comments1.bin"/><Relationship Id="rId3" Type="{REL}/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/></Relationships>"#
     );
     let mut comments = comments_part("Kế toán", (1, 0), "Số liệu tạm");
     let second = [

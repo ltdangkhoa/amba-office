@@ -1,5 +1,5 @@
-//! The workbook edit ops as one typed table (TASK-548). It generates the `spreadsheet_edit`
-//! op schema, the `excel_write` template-ops guide, the TASK-545 shape hints and examples,
+//! The workbook edit ops as one typed table. It generates the `spreadsheet_edit`
+//! op schema, the `excel_write` template-ops guide, the shape hints and examples,
 //! the tolerant normalizer and the validation hints. The accepted inputs are still those of
 //! [`super::ops::Op`] (serde); `op_table_tests` keeps the two in step.
 

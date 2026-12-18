@@ -1,0 +1,266 @@
+/**
+ * Sort a range of a grid, headless, Excel-like. The host plans the block (`transport.planSort`:
+ * the selection, or the current region of the active cell, and whether its first row looks like
+ * headers) and sorts it as one owner write (`transport.sort`): whole rows move with their
+ * values, formulas and formats.
+ *
+ * - A→Z / Z→A (`quick`) by the active cell's column over the planned block. Planning a long
+ *   sheet takes a while, so the grid is marked as saving (`setSaving`) from the click on: an
+ *   edit or an undo cannot land between the plan and the sort's write.
+ * - "Sort…" (`custom`) opens a dialog on the planned block: column, order, "my data has
+ *   headers"; `confirm` sorts with the choices.
+ *
+ * One undo step: undo reverts the write's revision, redo sorts again. Without a revision no step
+ * is kept. A refused range (merged cells of other sizes, a table cut through, an array formula)
+ * shows its reason (`sortFilterRefusalKey`).
+ *
+ * Framework-free: the dialog is plain state announced through `onChange`; menu labels and
+ * notices are keys for the host to translate.
+ */
+import type { CellRect } from "../grid/geometry.js";
+import type { SheetRange, SortPlan, SortTransport } from "./editTransport.js";
+import type { EditWriter } from "./pasteFlow.js";
+
+/** One sort: the rows of `range` by `keyCol`; `header` keeps the first row in place. */
+export interface SortSpec {
+  range: SheetRange;
+  keyCol: number;
+  descending: boolean;
+  header: boolean;
+}
+
+/** The open "Sort…" dialog: the planned block and what each column's first-row cell shows. */
+export interface SortDialog extends SortSpec {
+  headers: string[];
+}
+
+/** The keys of the host's sort and filter refusals. */
+export type SortFilterRefusalKey =
+  | "canvas_sort_refused_merged"
+  | "canvas_sort_refused_table"
+  | "canvas_sort_refused_array"
+  | "canvas_sort_refused_empty"
+  | "canvas_filter_refused_table"
+  | "canvas_filter_refused_empty";
+
+/**
+ * The key of a refusal the host named in its message (`sort refused [merged]`,
+ * `filter refused [table]`, anywhere in the message), or null.
+ */
+export function sortFilterRefusalKey(message: string): SortFilterRefusalKey | null {
+  const m = /(sort|filter) refused \[(\w+)\]/.exec(message);
+  if (!m) return null;
+  if (m[1] === "filter") return m[2] === "table" ? "canvas_filter_refused_table" : m[2] === "empty" ? "canvas_filter_refused_empty" : null;
+  switch (m[2]) {
+    case "merged":
+      return "canvas_sort_refused_merged";
+    case "table":
+      return "canvas_sort_refused_table";
+    case "array":
+      return "canvas_sort_refused_array";
+    case "empty":
+      return "canvas_sort_refused_empty";
+    default:
+      return null;
+  }
+}
+
+/** The column a sort of `range` goes by: the active cell's, kept inside the block. */
+export function sortKeyCol(range: SheetRange, activeCol: number): number {
+  return Math.min(Math.max(activeCol, range.firstCol), range.lastCol);
+}
+
+/** The rows a sort moves (the header row stays). */
+export function sortedRows(spec: Pick<SortSpec, "range" | "header">): number {
+  return spec.range.lastRow - spec.range.firstRow + 1 - (spec.header ? 1 : 0);
+}
+
+/** The notices the sort reports; `canvas_sorted` comes with `{ n }` (rows sorted), the refusals with `warn`. */
+export type SortNoticeKey = "canvas_sorted" | "canvas_sort_nothing" | "canvas_edit_busy_notice" | SortFilterRefusalKey;
+
+/** The menu labels' keys. */
+export type SortMenuKey = "canvas_sort_asc" | "canvas_sort_desc" | "canvas_sort_custom";
+
+/** One right-click entry; the host translates `labelKey`. */
+export interface SortMenuEntry {
+  id: "sort-asc" | "sort-desc" | "sort-custom";
+  labelKey: SortMenuKey;
+  icon: string;
+  disabled: boolean;
+  run(): void;
+}
+
+export interface SortRangeState {
+  readonly dialog: SortDialog | null;
+}
+
+export interface SortRangeOptions {
+  transport: SortTransport;
+  writer: EditWriter;
+  /** The sheet shown. */
+  sheetName: () => string | undefined;
+  /** The viewer's language: the plan reads header texts in it. */
+  locale: () => string;
+  /** The selection the plan starts from. */
+  selection: () => CellRect;
+  /** The active cell: its column is the sort key. */
+  active: () => { row: number; col: number };
+  /** Whether the host can reach the file now (a plan is made only then). Default: always. */
+  hasFile?: () => boolean;
+  /** Whether the file may be edited at all (no entries otherwise). */
+  editable: () => boolean;
+  /** Read-only for now (another writer at work, a refused write's pause). */
+  readOnly: () => boolean;
+  /** A cell editor is open. */
+  editing: () => boolean;
+  /** A write is saving. */
+  saving: () => boolean;
+  /** Marks the grid as saving (`EditHistory.setSaving`) while a quick sort plans its block. */
+  setSaving: (saving: boolean) => void;
+  /** `warn`: the notice is a refusal. */
+  notify: (key: SortNoticeKey, params?: Record<string, string | number>, warn?: boolean) => void;
+}
+
+export interface SortRange {
+  state(): SortRangeState;
+  /** Calls `fn` after every state change; returns the unsubscribe. */
+  onChange(fn: (s: SortRangeState) => void): () => void;
+  /** Whether a sort may run now (editable, not read-only, no editor open, no write saving). */
+  canEdit(): boolean;
+  /** Shows the reason of a refusal the host named; true when it was one (an `EditWriter` `refused`). */
+  refused(message: string): boolean;
+  /** The block a sort of the selection works on; null (with a notice when the plan failed) when there is none. */
+  plan(): Promise<SortPlan | null>;
+  /** Sorts as one write and records its undo step; true when written. */
+  run(spec: SortSpec): Promise<boolean>;
+  /** A→Z (`descending` false) / Z→A by the active cell's column over the planned block. */
+  quick(descending: boolean): Promise<boolean>;
+  /** Opens the "Sort…" dialog on the planned block. */
+  custom(): Promise<void>;
+  /** The dialog's OK with its choices; the dialog closes. */
+  confirm(choice: Pick<SortSpec, "keyCol" | "descending" | "header">): Promise<void>;
+  /** Closes the dialog without a write. */
+  cancel(): void;
+  /** The right-click entries; none when the file is not editable. */
+  menu(): SortMenuEntry[];
+}
+
+export function createSortRange(o: SortRangeOptions): SortRange {
+  let s: SortRangeState = { dialog: null };
+  const listeners = new Set<(s: SortRangeState) => void>();
+  function setDialog(dialog: SortDialog | null) {
+    s = { dialog };
+    for (const fn of listeners) fn(s);
+  }
+
+  const hasFile = () => o.hasFile?.() ?? true;
+  const canEdit = () => o.editable() && !o.readOnly() && !o.editing() && !o.saving();
+
+  function refused(message: string): boolean {
+    const key = sortFilterRefusalKey(message);
+    if (key) o.notify(key, undefined, true);
+    return !!key;
+  }
+
+  async function plan(): Promise<SortPlan | null> {
+    const sheet = o.sheetName();
+    if (!hasFile() || !sheet) return null;
+    const a = o.active();
+    let p: SortPlan | null;
+    try {
+      p = await o.transport.planSort(sheet, { ...o.selection() }, a.row, a.col, o.locale());
+    } catch {
+      p = null;
+    }
+    if (!p) o.notify("canvas_sort_nothing", undefined, true);
+    return p;
+  }
+
+  async function run(spec: SortSpec): Promise<boolean> {
+    const sheet = o.sheetName();
+    if (!sheet || !canEdit()) {
+      if (o.readOnly()) o.notify("canvas_edit_busy_notice");
+      return false;
+    }
+    const send = () => o.writer.send((base) => o.transport.sort(sheet, spec.range, spec.keyCol, spec.descending, spec.header, base), undefined, refused);
+    const res = await send();
+    if (!res) return false;
+    o.notify("canvas_sorted", { n: sortedRows(spec) });
+    let revision = res.revisionId;
+    if (revision) {
+      o.writer.record({
+        sheet,
+        cells: [],
+        replay: async (side) => {
+          if (side === "before") {
+            const id = revision;
+            return !!(id && (await o.writer.send((base) => o.transport.revertOwnerEdit(id, base))));
+          }
+          const again = await send();
+          if (again) revision = again.revisionId;
+          return !!again;
+        },
+      });
+    }
+    return true;
+  }
+
+  async function quick(descending: boolean): Promise<boolean> {
+    if (!canEdit()) {
+      if (o.readOnly()) o.notify("canvas_edit_busy_notice");
+      return false;
+    }
+    // Busy from the click on, so nothing (an edit, an undo) slips in between the plan and the write.
+    o.setSaving(true);
+    let p: SortPlan | null;
+    try {
+      p = await plan();
+    } finally {
+      o.setSaving(false);
+    }
+    if (!p) return false;
+    return run({ range: p.range, keyCol: sortKeyCol(p.range, o.active().col), descending, header: p.header });
+  }
+
+  async function custom() {
+    if (!canEdit()) return;
+    const p = await plan();
+    if (!p) return;
+    setDialog({ range: p.range, keyCol: sortKeyCol(p.range, o.active().col), descending: false, header: p.header, headers: p.headers });
+  }
+
+  async function confirm(choice: Pick<SortSpec, "keyCol" | "descending" | "header">) {
+    const d = s.dialog;
+    if (d) setDialog(null);
+    if (d) await run({ range: d.range, ...choice });
+  }
+
+  function menu(): SortMenuEntry[] {
+    if (!o.editable()) return [];
+    const disabled = !canEdit();
+    return [
+      { id: "sort-asc", labelKey: "canvas_sort_asc", icon: "mdi:sort-alphabetical-ascending", disabled, run: () => void quick(false) },
+      { id: "sort-desc", labelKey: "canvas_sort_desc", icon: "mdi:sort-alphabetical-descending", disabled, run: () => void quick(true) },
+      { id: "sort-custom", labelKey: "canvas_sort_custom", icon: "mdi:sort", disabled, run: () => void custom() },
+    ];
+  }
+
+  return {
+    state: () => s,
+    onChange(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    canEdit,
+    refused,
+    plan,
+    run,
+    quick,
+    custom,
+    confirm,
+    cancel() {
+      if (s.dialog) setDialog(null);
+    },
+    menu,
+  };
+}

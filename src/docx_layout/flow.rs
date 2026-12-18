@@ -452,7 +452,7 @@ impl<'a> Flow<'a> {
         {
             // Word 2013+: a paragraph mark right after a page break stays beside the break on
             // this page, and the next paragraph starts the new page without its space before
-            // (as ONLYOFFICE and Word lay out a break on its own line). Older documents put
+            // (as Word lays out a break on its own line). Older documents put
             // the mark on the new page as an empty line.
             self.c.need_page = true;
             self.c.hard = false;
@@ -501,7 +501,7 @@ impl<'a> Flow<'a> {
             }
         }
         // An empty paragraph that only ends a section before a new page stays at the bottom
-        // of a full page instead of opening a blank one (ONLYOFFICE agrees).
+        // of a full page instead of opening a blank one (the reference renderer agrees).
         let squeeze = n == 1
             && self.c.has_content
             && self.c.limit.is_none()
@@ -686,7 +686,7 @@ impl<'a> Flow<'a> {
         let same_page =
             (old.page_w - new.page_w).abs() < 0.5 && (old.page_h - new.page_h).abs() < 0.5;
         self.c.limit = None;
-        // As ONLYOFFICE lays it out: a page that carries footnotes ends at a section break,
+        // As the reference renderer lays it out: a page that carries footnotes ends at a section break,
         // so a continuous section after it starts on the next page.
         let same_page = same_page && self.c.fn_slices.is_empty();
         if new.start == SectionStart::Continuous && same_page && !self.c.need_page {

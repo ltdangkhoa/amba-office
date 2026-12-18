@@ -1,4 +1,4 @@
-//! Functions that need cell positions or text, not just a flat list of numbers (TASK-561):
+//! Functions that need cell positions or text, not just a flat list of numbers:
 //! `SUMIF(S)`, `COUNTIF(S)`, `AVERAGEIF(S)`, `SUMPRODUCT` (in `arrays`) and `IFERROR`. A summary built
 //! from a detail sheet (`=SUMIFS('Chi tiết'!C:C,'Chi tiết'!B:B,A2)`, then `=SUM(B2:B5)`)
 //! otherwise has no cached value, and neither has every total over it.

@@ -1,4 +1,4 @@
-//! Pasting a spreadsheet range into an existing Word table (W3 of M122): the cells are filled
+//! Pasting a spreadsheet range into an existing Word table: the cells are filled
 //! one by one from the caret cell on ("overwrite cells", as Word and Google Docs do it).
 //!
 //! The table is addressed like [`super::table_edit`]'s edits: its index among the body's tables

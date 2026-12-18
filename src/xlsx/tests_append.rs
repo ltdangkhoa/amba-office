@@ -1,4 +1,4 @@
-//! TASK-443: `append_rows` (rows above a totals row, ranges grow) and loose sheet-name
+//! `append_rows` (rows above a totals row, ranges grow) and loose sheet-name
 //! matching (trailing spaces, case, Unicode composition).
 
 use rust_xlsxwriter::{Format, Workbook as Writer};
@@ -74,7 +74,7 @@ fn append_rows_goes_above_the_totals_row_and_grows_every_range() {
 
 #[test]
 fn append_rows_on_the_stock_template_with_a_merged_totals_row() {
-    // TASK-442 shape: Mã | Tên | Giá vốn | Tồn kho | Thành tiền, merged TỔNG row, autofilter.
+    // Shape: Mã | Tên | Giá vốn | Tồn kho | Thành tiền, merged TỔNG row, autofilter.
     let input = host_corpus!("fixtures/inventory/ton-kho-cn1-6-10.xlsx");
     let (out, _) = run(
         &input,
@@ -270,7 +270,7 @@ fn inspect_resolves_loose_sheet_names() {
 
 #[test]
 fn tool_arguments_parse_floats_exactly() {
-    // serde_json `float_roundtrip` (TASK-443): 17-significant-digit numbers in tool arguments
+    // serde_json `float_roundtrip`: 17-significant-digit numbers in tool arguments
     // must parse to the same f64 as Rust's correctly rounded parser (REAL-INV4 was 1 ULP off).
     let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
     for _ in 0..20_000 {
@@ -335,7 +335,7 @@ fn column_spans_to_xfd_shift_without_expanding() {
     let after = cols(&out.bytes);
     assert!(after.len() <= before.len() + 3, "{before:?} → {after:?}");
     assert_eq!(after.first().map(String::as_str), Some("1-1"), "{after:?}");
-    // The new columns C:D take the format of B (TASK-572); D then gets its own width.
+    // The new columns C:D take the format of B; D then gets its own width.
     assert!(
         after.contains(&"2-3".to_string()) && after.contains(&"4-4".to_string()),
         "{after:?}"

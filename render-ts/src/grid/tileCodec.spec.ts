@@ -1,5 +1,4 @@
-// Copy of the AMBA app spec `src/components/spreadsheet/tileCodec.spec.ts` at commit 71782aa38, adapted to
-// the package copies (`.js` imports; no formula view, tile client, charts or AMBA marks).
+// Specs run against the package's own modules (`.js` imports; no formula view, tile client, charts or host-computed marks).
 import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -10,7 +9,7 @@ import { encodeTile } from "./tileEncoder.testkit.js";
 /** Written by the Rust test `xlsx::tile_codec::tests::golden_tile_matches_the_fixture`. */
 const GOLDEN = resolve(import.meta.dirname, "../../../tests/fixtures/tile_v1.bin");
 
-describe("tile codec (TASK-752)", () => {
+describe("tile codec", () => {
   it("decodes the golden tile encoded by the Rust crate", () => {
     const t = decodeTile(readFileSync(GOLDEN));
     expect([t.version, t.sheet, t.row0, t.col0, t.rowCount, t.colCount]).toEqual([1, 0, 0, 0, 6, 5]);
@@ -46,7 +45,7 @@ describe("tile codec (TASK-752)", () => {
     expect(t.colWidths[1]).toBeCloseTo(20.71, 2);
   });
 
-  it("round-trips the TypeScript encoder, including a *x fill (TASK-753)", () => {
+  it("round-trips the TypeScript encoder, including a *x fill", () => {
     const t = decodeTile(
       encodeTile({
         row0: 10,
@@ -71,7 +70,7 @@ describe("tile codec (TASK-752)", () => {
     expect(t.merges).toHaveLength(1);
   });
 
-  it("marks the cells AMBA computed (section 7, TASK-879)", () => {
+  it("marks the cells the crate computed (section 7)", () => {
     const t = decodeTile(
       encodeTile({
         row0: 0,

@@ -1,4 +1,4 @@
-//! Tiles of a plain text grid (TASK-796): a delimited text file (CSV, TSV) shown in the same
+//! Tiles of a plain text grid: a delimited text file (CSV, TSV) shown in the same
 //! canvas viewer as a worksheet. The bytes are [`super::tile_codec`] version 1, so the viewer
 //! needs no second decoder: one sheet (index 0), gridlines on, no frozen pane or merges, every
 //! row at the default height, one default style record (Calibri 11, General alignment), and

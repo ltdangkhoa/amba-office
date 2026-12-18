@@ -1,4 +1,4 @@
-//! pptx task expectations beyond single-run edits (TASK-460): the expected slide sequence
+//! pptx task expectations beyond single-run edits: the expected slide sequence
 //! (`deck`: keep / reorder / duplicate / delete original slides, insert new ones anywhere),
 //! text replacement keeping run formatting, chart series and data-label edits (with the
 //! embedded workbook kept in sync), new slides from layouts (placeholders, table, chart,

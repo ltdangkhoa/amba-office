@@ -1,9 +1,9 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/canvasTestKit.ts` at commit 71782aa38.
- * Changes here: `.js` import specifiers, the package's layout type (no sheet names). Test helper only.
+ * A host may keep its own copy of this module; keep both in step.
+ * Test helper only.
  */
 /**
- * Test helpers for the canvas grid (TASK-753, specs only): a recording 2D context (jsdom has
+ * Test helpers for the canvas grid (specs only): a recording 2D context (jsdom has
  * no canvas) and an in-memory workbook served as sheet layouts and binary tiles.
  */
 import type { SheetLayoutJson } from "./sheetLayout.js";
@@ -40,7 +40,7 @@ export function recordingContext(charWidth = 7) {
     },
     measureText: (t: string) => ({ width: [...t].length * charWidth }),
   } as Record<string, unknown>;
-  // The grid's own calls, plus what the display-list painter uses for charts (TASK-807).
+  // The grid's own calls, plus what the display-list painter uses for charts.
   for (const op of ["beginPath", "rect", "clip", "fillRect", "moveTo", "lineTo", "stroke", "setLineDash", "translate", "rotate", "setTransform", "clearRect", "fill", "strokeRect", "transform", "closePath", "bezierCurveTo", "quadraticCurveTo", "drawImage"]) {
     ctx[op] = (...args: unknown[]) => calls.push({ op, args, fillStyle: ctx.fillStyle as string });
   }
@@ -99,7 +99,7 @@ export function fakeWorkbook(sheets: FakeSheet[]) {
       colHidden: (c) => !!runSize(l.cols, c)?.hidden,
     });
   };
-  /** `spreadsheet_find` (TASK-875): shown text (or the value) and `=formula`, row-major. */
+  /** `spreadsheet_find`: shown text (or the value) and `=formula`, row-major. */
   const search = (name: string | null, query: string) => {
     const q = query.trim().toLocaleLowerCase();
     const cells = [...find(name).cells].sort((a, b) => a.row - b.row || a.col - b.col);

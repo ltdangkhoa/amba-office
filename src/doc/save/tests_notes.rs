@@ -152,13 +152,13 @@ fn unchanged_notes_keep_the_original_bytes() {
     assert_eq!(s.bytes, doc);
 }
 
-/// ONLYOFFICE x2t as an independent reader of a `.doc` with an inserted footnote and typing
+/// x2t as an independent reader of a `.doc` with an inserted footnote and typing
 /// beside a reference: `X2T=/path/to/x2t cargo test -- --ignored x2t_reads_doc_notes`. x2t 10
 /// does not decode the note stories of the test writer's files (the originals too: their
 /// references come back as empty superscript runs), so it checks the body: the text and one
 /// more reference.
 #[test]
-#[ignore = "needs ONLYOFFICE x2t (X2T env var)"]
+#[ignore = "needs x2t (X2T env var)"]
 fn x2t_reads_doc_notes() {
     let x2t = std::env::var("X2T").expect("X2T");
     let dir = std::env::temp_dir().join(format!("bin16-x2t-{}", std::process::id()));

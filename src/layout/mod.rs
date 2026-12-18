@@ -1,4 +1,4 @@
-//! Layout estimates of decks and Word documents in the app (ADR-065 a, TASK-464): the
+//! Layout estimates of decks and Word documents in the app (ADR-065 a): the
 //! `crate::verifier::layout` checks measured with the bundled Noto Sans (the face the PDF
 //! compiler embeds) times the crate's per-family width factors. Used by the office
 //! deliverable guard, `presentation_inspect` / `document_inspect` and `pptx_write`.

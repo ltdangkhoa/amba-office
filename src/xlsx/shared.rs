@@ -2,7 +2,7 @@
 //!
 //! Excel stores one master formula per group; members are the master translated by their
 //! offset. A structural edit can break that relationship: inserting a row inside the group
-//! moves the members below it while a reference to a row above stays put (TASK-412 X14:
+//! moves the members below it while a reference to a row above stays put (for example
 //! `I101+F102` instead of `I100+F102`). [`rewrite_formulas`] therefore re-checks each group
 //! after the edit and writes explicit per-cell formulas when the group is no longer a
 //! translation of one master.

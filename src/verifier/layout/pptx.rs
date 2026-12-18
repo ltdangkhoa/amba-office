@@ -1,7 +1,7 @@
 //! Geometric layout check of a deck (ADR-065 a):
 //! - every shape's frame resolved through slide → layout → master placeholders and groups;
 //! - text height estimated per text body ([`super::pptx_text`]);
-//! - `normAutofit` applies only when a `fontScale` is written (PowerPoint and ONLYOFFICE show
+//! - `normAutofit` applies only when a `fontScale` is written (PowerPoint shows
 //!   unscaled text until it is edited); otherwise the shrink a renderer would need is
 //!   recorded; `spAutoFit` grows the shape; table rows grow with their content.
 //!

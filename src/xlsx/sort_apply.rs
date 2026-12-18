@@ -1,4 +1,4 @@
-//! The owner's sort of a range (F-x-sort-filter, stage A), applied to the worksheet XML, as
+//! The owner's sort of a range (stage A), applied to the worksheet XML, as
 //! Excel does it:
 //!
 //! - whole rows of the range move together: values, formulas and cell formats (`s`); row

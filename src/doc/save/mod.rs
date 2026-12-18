@@ -75,6 +75,8 @@ mod tests_real;
 mod tests_revisions;
 #[cfg(test)]
 mod tests_tables;
+#[cfg(test)]
+mod tests_truth;
 
 use std::collections::HashMap;
 

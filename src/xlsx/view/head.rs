@@ -99,7 +99,12 @@ impl ViewWorkbook {
                 continue;
             };
             let area = match rel.ty.rsplit('/').next() {
-                Some("table") => crate::xlsx::table_style::StyleArea::parse_table(&xml),
+                Some("table") => {
+                    parsed
+                        .tables
+                        .extend(super::layout::LayoutTable::parse(&xml));
+                    crate::xlsx::table_style::StyleArea::parse_table(&xml)
+                }
                 Some("pivotTable") => crate::xlsx::table_style::parse_pivot_area(&xml),
                 _ => None,
             };

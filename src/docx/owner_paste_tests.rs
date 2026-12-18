@@ -1,4 +1,4 @@
-//! Multi-line paste (WH-8): first line joins, further lines are paragraphs with the caret
+//! Multi-line paste: first line joins, further lines are paragraphs with the caret
 //! paragraph's properties, a selection is replaced, rich runs keep bold/italic/underline.
 
 use super::*;

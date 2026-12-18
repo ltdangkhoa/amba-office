@@ -2,7 +2,7 @@
 //! (previews, graders, the app's own readers) show the cached `<v>`; Excel recalculates
 //! anyway because the engine sets `fullCalcOnLoad`.
 //!
-//! Scope (TASK-564): the formulas of every sheet whose inputs may have changed are
+//! Scope: the formulas of every sheet whose inputs may have changed are
 //! re-evaluated in dependency order across the whole workbook: the sheets the batch
 //! changed, and every sheet whose formulas reference one of them (transitively), so a
 //! summary on an untouched sheet follows its detail sheet. Formulas without any cached
@@ -16,6 +16,7 @@ use crate::verifier::refs;
 use crate::verifier::xml::{El, Node};
 
 use super::spill::{self, Span};
+use super::structured_eval;
 use super::{fmt_num, shared, sheet_key, EResult, Workbook};
 use crate::evaluator::{evaluate_workbook, SheetGrid, Val};
 
@@ -46,12 +47,12 @@ pub struct RecalcStats {
     /// Functions the evaluator does not know, met in those formulas.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unsupported: Vec<String>,
-    /// [`recalc_package`] only (TASK-879): the formula cells left without a value, with why
+    /// [`recalc_package`] only: the formula cells left without a value, with why
     /// (`unsupported function LOOKUP`, `#N/A: MATCH: no match`, `circular reference`), at most
     /// [`MAX_UNRESOLVED_CELLS`]; `unresolved_total` counts them all.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unresolved_cells: Vec<UnresolvedCell>,
-    /// [`recalc_package`] only (TASK-879): the sheets whose part changed because a cached
+    /// [`recalc_package`] only: the sheets whose part changed because a cached
     /// value was filled or changed; every other part keeps its bytes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub changed_sheets: Vec<String>,
@@ -61,7 +62,7 @@ pub struct RecalcStats {
     pub spilled: Vec<(String, u32, u32)>,
 }
 
-/// A formula cell the recalculation left without a value (TASK-879).
+/// A formula cell the recalculation left without a value.
 #[derive(Debug, Default, Clone, PartialEq, serde::Serialize)]
 pub struct UnresolvedCell {
     /// `Sheet!A1`.
@@ -281,6 +282,21 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         });
     }
     let names: Vec<String> = sheets.iter().map(|s| s.name.clone()).collect();
+    // Structured references the evaluator does not read become cell references (calculated
+    // columns, sums of a table column); only when a formula has a bracket.
+    if cells
+        .iter()
+        .any(|c| c.formulas.iter().any(|(_, f, ..)| f.contains('[')))
+    {
+        let tables = table_refs(wb, &sheets)?;
+        for (i, c) in cells.iter_mut().enumerate() {
+            for ((r, col), f, ..) in c.formulas.iter_mut() {
+                if f.contains('[') {
+                    *f = structured_eval::resolve(f, &names[i], *r, *col, &tables);
+                }
+            }
+        }
+    }
     let recompute = affected(&names, &dirty, &cells);
 
     let mut grids = Vec::with_capacity(sheets.len());
@@ -360,6 +376,14 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         }
         let written = std::mem::take(&mut written_of[i]);
         let mut results: HashMap<(u32, u32), Val> = HashMap::new();
+        // A formula holding `#REF!` (a deleted reference) that evaluates to it shows it.
+        let ref_errors: HashSet<(u32, u32)> = cells[i]
+            .formulas
+            .iter()
+            .filter(|(_, f, ..)| f.to_ascii_uppercase().contains(REF_ERROR))
+            .map(|(at, ..)| *at)
+            .collect();
+        let mut errors: HashSet<(u32, u32)> = HashSet::new();
         let mut plans: Vec<spill::Plan> = vec![];
         for &(r, c) in &targets[i] {
             stats.evaluated += 1;
@@ -398,6 +422,10 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             if blocked {
                 continue;
             }
+            if ref_errors.contains(&(r, c)) && grids[i].formula_error(r1, c1) == Some(REF_ERROR) {
+                errors.insert((r, c));
+                continue;
+            }
             if whole || written.contains(&(r, c)) {
                 stats.unresolved_total += 1;
                 let (r1, c1) = (r as usize + 1, c as usize + 1);
@@ -432,6 +460,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         }
         unsupported.extend(grids[i].unsupported.iter().cloned());
         let mut updated = write_results(wb, &s.part, &results, &written)?;
+        updated += write_ref_errors(wb, &s.part, &errors)?;
         let moved = spill::apply(wb, &s.part, &plans, &grids[i], &written)?;
         updated += moved.len();
         stats
@@ -449,8 +478,71 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     Ok(stats)
 }
 
+const REF_ERROR: &str = "#REF!";
+
+/// The tables of every sheet, for [`structured_eval::resolve`].
+fn table_refs(
+    wb: &mut Workbook,
+    sheets: &[super::SheetInfo],
+) -> EResult<Vec<structured_eval::TableRefs>> {
+    let mut out = vec![];
+    for s in sheets {
+        for rel in wb
+            .rels_of(&s.part)?
+            .into_iter()
+            .filter(|r| r.kind == "table")
+        {
+            if !wb.has_part(&rel.target) {
+                continue;
+            }
+            let d = wb.doc(&rel.target)?;
+            out.extend(structured_eval::TableRefs::parse(&s.name, &d.root));
+        }
+    }
+    Ok(out)
+}
+
+/// Writes `#REF!` (`t="e"`) into the cells of `errors`; marks the part changed when one
+/// changed.
+fn write_ref_errors(wb: &mut Workbook, part: &str, errors: &HashSet<(u32, u32)>) -> EResult<usize> {
+    if errors.is_empty() {
+        return Ok(0);
+    }
+    let mut updated = 0;
+    {
+        let d = wb.doc(part)?;
+        let Some(sd) = d.root.child_mut("sheetData") else {
+            return Ok(0);
+        };
+        for row in sd.els_mut() {
+            for c in row.els_mut() {
+                let Some(p) = c.get("r").and_then(refs::parse_cell) else {
+                    continue;
+                };
+                if !errors.contains(&(p.row, p.col)) {
+                    continue;
+                }
+                if c.get("t") == Some("e")
+                    && c.child("v").map(|x| x.text()).as_deref() == Some(REF_ERROR)
+                {
+                    continue;
+                }
+                c.set("t", "e");
+                c.children
+                    .retain(|n| !matches!(n, Node::El(e) if e.local() == "v"));
+                c.children.push(Node::El(El::new("v").with_text(REF_ERROR)));
+                updated += 1;
+            }
+        }
+    }
+    if updated > 0 {
+        wb.touch(part);
+    }
+    Ok(updated)
+}
+
 /// Writes the computed values into the cells' `<v>`; marks the part changed only when a
-/// value changed. A logical result is `t="b"` (F-x-bool); a number computed for a cell the
+/// value changed. A logical result is `t="b"`; a number computed for a cell the
 /// file caches as a logical, outside the edit, is left alone (a function the evaluator may
 /// not see as logical).
 fn write_results(
@@ -512,7 +604,7 @@ fn write_results(
 /// Recompute cached values of every worksheet of a package (engine C outputs, ADR-067 §3).
 /// Only the sheets where a value was filled or changed are rewritten (and get
 /// `fullCalcOnLoad`); `stats.changed_sheets` names them, `stats.unresolved_total` and
-/// `stats.unresolved_cells` report every formula left without a value (TASK-879).
+/// `stats.unresolved_cells` report every formula left without a value.
 pub fn recalc_package(bytes: Vec<u8>) -> EResult<(Vec<u8>, RecalcStats)> {
     let mut wb = Workbook::open(bytes)?;
     let stats = recalc_with(&mut wb, true)?;
@@ -546,7 +638,7 @@ mod tests {
         assert!(part_text(&out, "xl/worksheets/sheet2.xml").contains("<f>Data!B1+1</f><v>9</v>"));
     }
 
-    /// TASK-879: a formula the engine writes but cannot compute gets no `<v>` at all (never an
+    /// A formula the engine writes but cannot compute gets no `<v>` at all (never an
     /// empty `<v/>`) and the workbook recalculates on open; the empty `<v/>` openpyxl leaves
     /// on a sheet the engine edits is filled where the evaluator can (SUMPRODUCT over MID per
     /// cell, INDEX/MATCH on another sheet).

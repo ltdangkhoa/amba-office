@@ -773,7 +773,7 @@ fn sheet_rels(rels: &[(&str, &str, &str, bool)]) -> Vec<u8> {
 }
 
 /// [`sample`] with rich sheets (BIN17c QA): "Chi tiết" has a filter on A1:C4, a
-/// conditional format on A1:B4 and a link on C1 to `https://ambadesk.com/`; "Doanh thu" has a
+/// conditional format on A1:B4 and a link on C1 to `https://example.org/`; "Doanh thu" has a
 /// note on A1.
 pub fn rich() -> Vec<u8> {
     let mut s2 = sample_sheet2();
@@ -813,7 +813,7 @@ pub fn rich() -> Vec<u8> {
         ),
         (
             "xl/worksheets/_rels/sheet2.bin.rels".to_string(),
-            sheet_rels(&[("rId1", "hyperlink", "https://ambadesk.com/", true)]),
+            sheet_rels(&[("rId1", "hyperlink", "https://example.org/", true)]),
         ),
     ]);
     zip_parts(&parts)

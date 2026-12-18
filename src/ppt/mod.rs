@@ -73,6 +73,8 @@ mod tests_notes;
 mod tests_repair;
 #[cfg(test)]
 mod tests_save;
+#[cfg(test)]
+mod tests_truth;
 
 /// Why a file cannot be converted. [`PptError::code`] is a stable key for localized messages.
 #[derive(Debug, Clone, PartialEq)]

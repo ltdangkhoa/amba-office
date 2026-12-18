@@ -118,7 +118,7 @@ pub enum RefEdit {
     /// Delete a sheet: every reference qualified with its name becomes `#REF!`.
     DeleteSheet { name: String },
     /// Grow every multi-row (multi-col) area on `sheet` that ends exactly at 0-based `last`
-    /// on the axis by `n` — rows/cols appended right after a block (TASK-443 `append_rows`,
+    /// on the axis by `n` — rows/cols appended right after a block (`append_rows`,
     /// like an Excel table growing). Nothing moves; single cells and areas that start at
     /// `last` (one row/col high) are unchanged.
     Extend {
@@ -141,15 +141,71 @@ pub enum RefEdit {
         dcol: i64,
         absolute_only: bool,
     },
+    /// Excel's Insert or Delete Cells with a shift: [`RefEdit::Insert`] (`delete: false`) or
+    /// [`RefEdit::Delete`] (`delete: true`) of `n` rows (`axis: Row`, shift down or up) or
+    /// columns (`axis: Col`, shift right or left) at `at` on `sheet`, limited to `band`, the
+    /// first and last 0-based index on the other axis. A reference whose span on the other
+    /// axis lies inside the band follows the row/column rule; any other reference stays as it
+    /// is (Excel keeps a range the shift only partly moves).
+    ShiftCells {
+        sheet: String,
+        axis: Axis,
+        at: u32,
+        n: u32,
+        band: [u32; 2],
+        delete: bool,
+    },
 }
 
 impl RefEdit {
+    /// The whole-row/column edit a [`RefEdit::ShiftCells`] applies inside its band.
+    pub fn line(&self) -> Option<RefEdit> {
+        match self {
+            RefEdit::ShiftCells {
+                sheet,
+                axis,
+                at,
+                n,
+                delete,
+                ..
+            } => Some(if *delete {
+                RefEdit::Delete {
+                    sheet: sheet.clone(),
+                    axis: *axis,
+                    at: *at,
+                    n: *n,
+                }
+            } else {
+                RefEdit::Insert {
+                    sheet: sheet.clone(),
+                    axis: *axis,
+                    at: *at,
+                    n: *n,
+                }
+            }),
+            _ => None,
+        }
+    }
+
+    /// For a [`RefEdit::ShiftCells`]: whether 0-based cell (`row`, `col`) is in its band.
+    /// Always true for the other edits.
+    pub fn in_band(&self, row: u32, col: u32) -> bool {
+        match self {
+            RefEdit::ShiftCells { axis, band, .. } => {
+                let v = if *axis == Axis::Row { col } else { row };
+                band[0] <= v && v <= band[1]
+            }
+            _ => true,
+        }
+    }
+
     /// The sheet whose own cells move (insert/delete), if any.
     pub fn edited_sheet(&self) -> Option<&str> {
         match self {
             RefEdit::Insert { sheet, .. }
             | RefEdit::Delete { sheet, .. }
-            | RefEdit::Extend { sheet, .. } => Some(sheet),
+            | RefEdit::Extend { sheet, .. }
+            | RefEdit::ShiftCells { sheet, .. } => Some(sheet),
             _ => None,
         }
     }
@@ -286,6 +342,20 @@ fn delete_area(area: &str, axis: Axis, at: u32, n: u32) -> String {
     }
 }
 
+/// The (low, high) span of an area (`B7`, `A1:C9`, `C:E`, `3:5`) on `axis`; `None` when an
+/// endpoint has no position there (a whole column on the row axis, a whole row on the column
+/// axis) or the text is no area.
+pub fn area_span(area: &str, axis: Axis) -> Option<(u32, u32)> {
+    let parts: Vec<&str> = area.split(':').collect();
+    let pos: Option<Vec<u32>> = match parts.as_slice() {
+        [_] | [_, _] => parts.iter().map(|p| axis_pos(p, axis)).collect(),
+        _ => None,
+    };
+    let pos = pos?;
+    let (lo, hi) = (*pos.iter().min()?, *pos.iter().max()?);
+    Some((lo, hi))
+}
+
 fn shift_cell(c: &mut CellRef, axis: Axis, at: u32, n: u32) {
     match axis {
         Axis::Row if c.row >= at => c.row += n,
@@ -297,6 +367,19 @@ fn shift_cell(c: &mut CellRef, axis: Axis, at: u32, n: u32) {
 /// Apply a structural edit to a range/cell token like `A1`, `$B$2:$F$9`, `A:A`, `3:3`.
 /// `on_sheet` tells whether this token refers to the edited sheet.
 pub fn edit_area(area: &str, edit: &RefEdit, on_sheet: bool) -> String {
+    if let RefEdit::ShiftCells { axis, band, .. } = edit {
+        let other = if *axis == Axis::Row {
+            Axis::Col
+        } else {
+            Axis::Row
+        };
+        return match (on_sheet, area_span(area, other), edit.line()) {
+            (true, Some((lo, hi)), Some(line)) if band[0] <= lo && hi <= band[1] => {
+                edit_area(area, &line, true)
+            }
+            _ => area.to_string(),
+        };
+    }
     if let RefEdit::Delete { axis, at, n, .. } = edit {
         return if on_sheet {
             delete_area(area, *axis, *at, *n)
@@ -403,7 +486,19 @@ pub fn edit_sqref(sqref: &str, edit: &RefEdit, on_sheet: bool) -> String {
 /// otherwise its references follow the edit like any formula's ([`RefEdit::anchored`]).
 pub fn edit_anchored_formula(formula: &str, sqref: &str, edit: &RefEdit, ctx: &str) -> String {
     let anchored = edit.anchored();
-    if let RefEdit::Delete { sheet, axis, at, n } = edit {
+    let deletion = match edit {
+        RefEdit::Delete { sheet, axis, at, n }
+        | RefEdit::ShiftCells {
+            sheet,
+            axis,
+            at,
+            n,
+            delete: true,
+            ..
+        } => Some((sheet, axis, at, n)),
+        _ => None,
+    };
+    if let Some((sheet, axis, at, n)) = deletion {
         if sheet == ctx {
             if let Some((drow, dcol)) = deleted_anchor_shift(sqref, edit, *axis, *at, *n) {
                 let moved = edit_formula(formula, &RefEdit::Translate { drow, dcol }, Some(ctx));
@@ -430,12 +525,14 @@ fn deleted_anchor_shift(
     };
     let a = first(sqref)?;
     let pos = if axis == Axis::Row { a.row } else { a.col };
-    if delete_index(pos, at, n).is_some() {
+    if delete_index(pos, at, n).is_some() || !edit.in_band(a.row, a.col) {
         return None;
     }
     let b = first(&edit_sqref(sqref, edit, true))?;
-    // Back to the position before the deletion: everything at or after `at` moved by -n.
-    let orig = |v: u32, on: bool| if on && v >= at { v + n } else { v };
+    // Back to the position before the deletion: everything at or after `at` moved by -n (in
+    // the band, for a shift of cells).
+    let moved = edit.in_band(b.row, b.col);
+    let orig = |v: u32, on: bool| if on && moved && v >= at { v + n } else { v };
     let (r0, c0) = (
         orig(b.row, axis == Axis::Row),
         orig(b.col, axis == Axis::Col),
@@ -617,7 +714,8 @@ fn emit_qualified(out: &mut String, sheet: &str, area: &str, edit: &RefEdit) {
         }
         RefEdit::Insert { sheet: s, .. }
         | RefEdit::Delete { sheet: s, .. }
-        | RefEdit::Extend { sheet: s, .. } => (sheet.to_string(), s == sheet),
+        | RefEdit::Extend { sheet: s, .. }
+        | RefEdit::ShiftCells { sheet: s, .. } => (sheet.to_string(), s == sheet),
         _ => (sheet.to_string(), false),
     };
     let edited = edit_area(area, edit, on);

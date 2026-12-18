@@ -1,4 +1,4 @@
-//! docx task expectations for template work (TASK-460): fill fields by text replacement
+//! docx task expectations for template work: fill fields by text replacement
 //! keeping run formatting (body, table cells, headers/footers), set (empty) table cells,
 //! delete table rows, replace the whole body of a template with new styled content (headings,
 //! lists, captions, TOC field marked dirty, tables), set headers/footers, keep given text

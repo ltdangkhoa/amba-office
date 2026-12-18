@@ -1,4 +1,4 @@
-//! Tracked changes in the page layout (TASK-859): the revisions of the body as the reader meets
+//! Tracked changes in the page layout: the revisions of the body as the reader meets
 //! them, the author colours, and how marked-up text is drawn.
 //!
 //! With [`super::LayoutOptions::markup`] ("All markup") inserted text is underlined and deleted

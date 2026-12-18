@@ -1,5 +1,5 @@
 //! Stand-ins for charts that are not drawn natively and have no usable picture, SmartArt and
-//! embedded objects (TASK-806): charts in groups and placeholders, title extraction, labels.
+//! embedded objects: charts in groups and placeholders, title extraction, labels.
 
 use crate::verifier::xml;
 

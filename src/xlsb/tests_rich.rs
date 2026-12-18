@@ -212,11 +212,11 @@ fn the_gate_rejects_a_link_left_behind() {
     assert_eq!(r.err().unwrap().code, "gate_bin_rejected");
 }
 
-/// x2t (ONLYOFFICE) reads the moved filter, format and link where the save put them, and
+/// x2t, an independent reader, reads the moved filter, format and link where the save put them, and
 /// as many validations as in the original. Run with `X2T=/path/to/x2t cargo test --
 /// --ignored x2t`.
 #[test]
-#[ignore = "needs ONLYOFFICE x2t (X2T env var)"]
+#[ignore = "needs x2t (X2T env var)"]
 fn x2t_reads_moved_links_filters_formats_and_validations() {
     let x2t = std::env::var("X2T").expect("X2T");
     let dir = std::env::temp_dir().join(format!("bin17-x2t-{}", std::process::id()));
@@ -269,7 +269,7 @@ pub(super) fn noted_book() -> Vec<u8> {
         .wide("");
     s2.tail = vec![hlink_to(1, 1, "rId1"), rec(rt::HLINK, &to_place.0)];
     let rels = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/hyperlink" Target="https://ambadesk.com/" TargetMode="External"/><Relationship Id="rId2" Type="{REL}/comments" Target="../comments1.bin"/></Relationships>"#
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/hyperlink" Target="https://example.org/" TargetMode="External"/><Relationship Id="rId2" Type="{REL}/comments" Target="../comments1.bin"/></Relationships>"#
     );
     book_with(
         s2,
@@ -315,7 +315,7 @@ fn notes_and_links_show_in_the_twin() {
         .collect();
     assert_eq!(links.len(), 2, "{links:?}");
     let text = serde_json::to_string(&links).unwrap();
-    assert!(text.contains("https://ambadesk.com/"), "{text}");
+    assert!(text.contains("https://example.org/"), "{text}");
     assert!(text.contains("'Doanh thu'!A1"), "{text}");
     assert!(text.contains("Đến tổng"), "{text}");
 }

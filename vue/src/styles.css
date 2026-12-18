@@ -1,0 +1,14 @@
+/*
+ * Build entry of dist/amba-office-vue.css (`npm run build:css`): Tailwind 4 theme variables and
+ * the `ao:` utilities the sources use. No preflight or base layer, so a host keeps its own reset;
+ * no cascade layers, so the utilities beat a host's unlayered element rules.
+ */
+@import "tailwindcss/theme.css" prefix(ao);
+@import "./theme.css";
+@import "tailwindcss/utilities.css";
+
+/* Plain :hover, as in Tailwind 3 (v4 wraps it in @media (hover: hover)). */
+@custom-variant hover (&:hover);
+
+@source "./";
+@source not "./**/*.spec.ts";

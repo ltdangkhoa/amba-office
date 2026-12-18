@@ -1,5 +1,5 @@
 //! SmartArt drawn from its stored drawing (`dsp:drawing`), never as a stand-in when the
-//! drawing exists (P-C5).
+//! drawing exists.
 
 use super::fixture::{path_fills, DeckSpec, SlideSpec};
 use super::stand_ins::{boxes, texts};

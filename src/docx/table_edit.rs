@@ -1,4 +1,4 @@
-//! The owner's table edits in the Word page view (W3d of M122): rows and columns inserted and
+//! The owner's table edits in the Word page view: rows and columns inserted and
 //! deleted, cells merged and split, cell shading and borders, and a page break at the caret.
 //!
 //! A table is addressed by its index among the body's tables ([`super::table::tables`]: top

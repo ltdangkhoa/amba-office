@@ -1,4 +1,4 @@
-//! `add_chart` writes caches filled from the stored cells (TASK-808), for every chart kind.
+//! `add_chart` writes caches filled from the stored cells, for every chart kind.
 
 use serde_json::json;
 

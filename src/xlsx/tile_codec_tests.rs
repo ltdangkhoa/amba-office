@@ -132,7 +132,7 @@ fn golden_tile_round_trips() {
     assert_eq!(b2.text.as_deref(), Some("1.234,50"));
     assert_eq!(b2.flags & CELL_ALIGN_MASK, 1);
     assert_eq!(b2.edit, None, "a plain number edits as itself");
-    // TASK-795: the date's editor text is the vi-VN short date, not the serial.
+    // The date's editor text is the vi-VN short date, not the serial.
     let c2 = cell(1, 2);
     assert_eq!(c2.value, DecodedValue::Number(45000.0));
     assert!(c2.flags & CELL_EDIT != 0);
@@ -206,7 +206,7 @@ fn empty_window_and_window_past_the_data() {
     assert!(t.cells.iter().all(|c| c.fill.is_none()));
 }
 
-/// TASK-753: a `*x` fill travels as a UTF-16 position plus the character.
+/// A `*x` fill travels as a UTF-16 position plus the character.
 #[test]
 fn star_fill_carries_position_and_character() {
     let mut wb = Writer::new();
@@ -232,7 +232,7 @@ fn star_fill_carries_position_and_character() {
     assert_eq!(t.cells[1].fill, Some((1, '-')));
 }
 
-/// TASK-752 bench: encode a 200 × 30 tile of the TASK-750 bench workbook.
+/// Bench: encode a 200 × 30 tile of the view reader's bench workbook.
 ///
 /// `cargo test --release -p amba-office tile_bench -- --ignored --nocapture`
 /// Writes the tile to `$TMPDIR/amba-tile-bench.bin` for the TypeScript decode bench.

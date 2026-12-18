@@ -128,10 +128,10 @@ static EN_US: LocaleData = LocaleData {
 // Names as Excel for Windows shows them with the vi-VN system locale (Windows NLS data:
 // `LOCALE_SMONTHNAME*`, `LOCALE_SABBREVMONTHNAME*`, `LOCALE_SDAYNAME*`,
 // `LOCALE_SABBREVDAYNAME*`). January is the traditional "Tháng Giêng", not "Tháng Một"; the
-// other long months count ("Tháng Hai" … "Tháng Mười Hai"). Checked against ONLYOFFICE 10
-// `x2t` at LCID 1066 (TASK-766: all 12 long and short months, the 7 long and short days,
+// other long months count ("Tháng Hai" … "Tháng Mười Hai"). Checked against
+// `x2t` 10 at LCID 1066 (all 12 long and short months, the 7 long and short days,
 // SA/CH), whose vi-VN table follows Windows. The short day names (`CN`, `T2` … `T7`) match
-// ONLYOFFICE but are not confirmed against Excel itself.
+// `x2t` but are not confirmed against Excel itself.
 static VI_VN: LocaleData = LocaleData {
     decimal: ',',
     group: '.',

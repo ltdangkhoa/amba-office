@@ -1,4 +1,4 @@
-//! Word tracked changes (TASK-460, used by the docx oracle and by TASK-417's
+//! Word tracked changes (used by the docx oracle and by
 //! `document_edit { track_changes: true }`): list revision marks and "accept all".
 //!
 //! Accept all, as Word does it: insertions (`w:ins`, `w:moveTo`) are unwrapped, deletions

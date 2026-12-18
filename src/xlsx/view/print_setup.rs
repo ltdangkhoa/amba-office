@@ -1,4 +1,4 @@
-//! A worksheet's print settings as stored in the file (TASK-863): `sheetPr/pageSetUpPr`,
+//! A worksheet's print settings as stored in the file: `sheetPr/pageSetUpPr`,
 //! `printOptions`, `pageMargins`, `pageSetup`, `headerFooter`, `rowBreaks` and `colBreaks`.
 //! Defaults are Excel's for an element or attribute that is missing. The print area and print
 //! titles are defined names of the workbook ([`super::ViewWorkbook::defined_names`]).

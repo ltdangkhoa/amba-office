@@ -1,6 +1,6 @@
-//! Typed op tables for multi-op tools (TASK-548, M108 T3). One table per op vocabulary
+//! Typed op tables for multi-op tools. One table per op vocabulary
 //! generates every model-facing artefact of it: the JSON Schema (the legacy flat field bag
-//! or a closed per-op union), the compact shape hints with an example (the TASK-545
+//! or a closed per-op union), the compact shape hints with an example (the
 //! `OP_SHAPES`), tool-level `input_examples`, the tolerant alias normalizer and the
 //! validation messages.
 
@@ -150,7 +150,7 @@ pub enum OpForm {
     Flat,
     /// Open items plus the shape guide in the array's description (`excel_write` today).
     Guide,
-    /// One object per op (`anyOf`, told apart by `op: {const}`), typed fields, `input_examples` (M108 v2 tools).
+    /// One object per op (`anyOf`, told apart by `op: {const}`), typed fields, `input_examples`.
     Union,
 }
 
@@ -315,7 +315,7 @@ impl OpTable {
     fn op_schema(&self, o: &OpSpec) -> Value {
         let mut props = Map::new();
         // `const`, and neither `type: object` nor `additionalProperties: false` per op
-        // (TASK-572, ≈ 2.2 KB over the three Office tools): the strict lowerings add both.
+        // (≈ 2.2 KB over the three Office tools): the strict lowerings add both.
         props.insert("op".into(), json!({ "const": o.name }));
         let mut required = vec![json!("op")];
         for f in o.fields {
@@ -356,7 +356,7 @@ pub fn variant_is_op(variant: &Value, op: &Value) -> bool {
 }
 
 /// An op variant closed for validation (`type: object`, `additionalProperties: false`): the
-/// offered union leaves both out to stay small (TASK-572), the runtime checks stay exact.
+/// offered union leaves both out to stay small, the runtime checks stay exact.
 pub fn closed_variant(variant: &Value) -> Value {
     let mut v = variant.clone();
     if let Some(o) = v.as_object_mut() {

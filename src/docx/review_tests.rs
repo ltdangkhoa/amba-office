@@ -1,4 +1,4 @@
-//! Accept and reject of tracked changes (TASK-859) on synthetic documents: every kind both
+//! Accept and reject of tracked changes on synthetic documents: every kind both
 //! ways, ids versus all, the gate, and the result read back by the verifier and the layout.
 
 use super::*;

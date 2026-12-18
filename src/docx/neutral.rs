@@ -1,4 +1,4 @@
-//! The bundled neutral Word template (`templates/neutral-doc/`, TASK-461): the default
+//! The bundled neutral Word template (`templates/neutral-doc/`): the default
 //! template of `docx_write` and of new documents when a project names no company Word
 //! template. Its XML parts are embedded at build time and zipped once per process.
 

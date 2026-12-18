@@ -434,6 +434,19 @@ fn intent_one(run: &mut Run, op: &Op) {
             let sheet = run.name(sheet);
             row_heights(run, &sheet, rows.keys().copied().collect());
         }
+        Op::SetDefaultSize {
+            sheet,
+            row_height,
+            col_width,
+        } => {
+            let sheet = run.name(sheet);
+            if row_height.is_some() {
+                run.push(t(K::RowHeight).sheet(&sheet).arg("n", 1_048_576));
+            }
+            if col_width.is_some() {
+                run.push(t(K::ColWidth).sheet(&sheet).arg("n", 16_384));
+            }
+        }
         Op::GrowRowHeight { sheet, rows } => {
             let sheet = run.name(sheet);
             row_heights(run, &sheet, rows.keys().copied().collect());
@@ -457,7 +470,9 @@ fn intent_one(run: &mut Run, op: &Op) {
         | Op::ResolveComment(_)
         | Op::SetHyperlink { .. }
         | Op::DeleteHyperlink { .. }
-        | Op::MoveReferences { .. } => {}
+        | Op::MoveReferences { .. }
+        | Op::InsertCells { .. }
+        | Op::DeleteCells { .. } => {}
         Op::SetPageSetup { sheet, .. } => {
             let sheet = run.name(sheet);
             run.push(t(K::PageSetup).sheet(&sheet));
@@ -608,6 +623,7 @@ fn obj_name(o: Obj) -> &'static str {
         Obj::Comments => "comments",
         Obj::FreezePane => "freezePane",
         Obj::Pivots => "pivots",
+        Obj::AxisFormats => "axisFormats",
     }
 }
 
@@ -701,6 +717,23 @@ fn applied_edit(run: &mut Run, e: &RefEdit) {
         RefEdit::DeleteSheet { name } => {
             run.drop_sheet(name);
             run.push(t(K::DeleteSheet).sheet(name).arg("name", name.clone()));
+        }
+        RefEdit::ShiftCells {
+            sheet,
+            axis,
+            at,
+            n,
+            band,
+            ..
+        } => {
+            // The shifted cells: the range inserted or deleted.
+            let (r0, r1, c0, c1) = match axis {
+                RAxis::Row => (*at, at + n - 1, band[0], band[1]),
+                RAxis::Col => (band[0], band[1], *at, at + n - 1),
+            };
+            let mut tg = t(K::ChangedCells).sheet(sheet);
+            tg.ranges = vec![Rect::new(r0 + 1, c0 + 1, r1 + 1, c1 + 1).a1()];
+            run.push(tg);
         }
         RefEdit::Translate { .. } | RefEdit::Extend { .. } | RefEdit::Move { .. } => {}
     }

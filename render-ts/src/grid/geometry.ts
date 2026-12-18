@@ -1,11 +1,8 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/geometry.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers, the layout type and unit helpers from `sheetLayout.ts`, and `fromLayout`'s
- * `headers` flag.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Geometry of the canvas grid (TASK-753): the whole sheet's rows and columns in CSS pixels,
+ * Geometry of the canvas grid: the whole sheet's rows and columns in CSS pixels,
  * the row and column headers, the frozen pane and the merges, and from them the paint
  * regions, hit-testing, cell boxes for the HTML overlay and scroll-into-view.
  *
@@ -100,11 +97,11 @@ export class SheetGeometry {
   readonly lastCol: number;
   /** A column's stored width in characters (from the layout); `undefined` when not known. */
   readonly colChars: (col: number) => number | undefined;
-  /** Maximum digit width in pixels, the unit of column widths (X2P-F12). */
+  /** Maximum digit width in pixels, the unit of column widths. */
   readonly mdw: number;
   /**
    * Frozen rows and columns of the file that scroll with the content because they would
-   * cover most of the view (TASK-872, `fitFrozen`); their edge is still drawn. 0 otherwise.
+   * cover most of the view (`fitFrozen`); their edge is still drawn. 0 otherwise.
    */
   readonly looseRows: number;
   readonly looseCols: number;
@@ -373,7 +370,7 @@ export class SheetGeometry {
 export const FROZEN_MAX_SHARE = 0.6;
 
 /**
- * The geometry to show in a view of `v` (TASK-872): frozen columns that would take more than
+ * The geometry to show in a view of `v`: frozen columns that would take more than
  * `FROZEN_MAX_SHARE` of the view's width (rows: height) scroll with the content instead, like
  * Google Sheets, so the other columns can always be reached; the freeze line stays drawn at
  * its column and comes back when the view is wide enough. Returns `geo` itself when nothing

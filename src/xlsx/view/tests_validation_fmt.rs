@@ -38,4 +38,22 @@ fn list_items_keep_the_number_format_of_the_source_cells() {
         .unwrap()
         .unwrap();
     assert_eq!(vi.items[1], "1.200,50");
+    // The whole-source check matches a shown text or a written value.
+    let has = |v: &str| wb.validation_list_contains("S", 0, 0, v).unwrap().unwrap();
+    assert!(
+        has("05/01/2026") && has("46027"),
+        "a date by its text or serial"
+    );
+    assert!(
+        has("1,200.50") && has("1200.5"),
+        "a price by its text or value"
+    );
+    assert!(has("25%") && has("0.25") && has("plain") && has("7"));
+    assert!(!has("1200.50") && !has("46028"));
+    let vi_has = |v: &str| {
+        wb.validation_list_contains_in("S", 0, 0, v, crate::numfmt::Locale::ViVn)
+            .unwrap()
+            .unwrap()
+    };
+    assert!(vi_has("1.200,50") && vi_has("1200.5") && !vi_has("1,200.50"));
 }

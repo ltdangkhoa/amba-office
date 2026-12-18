@@ -68,6 +68,7 @@ pub struct CellGraphic {
 
 /// Sections 8 and 9 of a tile.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct TileExtras {
     /// Pattern fills by style.
     pub patterns: Vec<StylePattern>,

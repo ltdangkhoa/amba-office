@@ -16,11 +16,13 @@ pub mod append;
 pub mod apply;
 pub mod auto_filter;
 pub mod autofit;
+pub mod axis_format;
 pub mod cell_diff;
 pub mod cells;
 pub mod cf_graphics;
 mod chart_cache;
 mod chart_xml;
+pub mod clear_sheet;
 pub mod cond_format;
 pub mod drawing_edit;
 pub mod fill;
@@ -59,6 +61,7 @@ pub mod scope;
 pub mod shared;
 pub mod sheet_tabs;
 pub mod sheets;
+pub mod shift_cells;
 pub mod size_patch;
 pub mod sort;
 pub mod sort_apply;
@@ -66,6 +69,7 @@ mod sort_objects;
 mod spill;
 pub mod structure;
 mod structured;
+mod structured_eval;
 pub mod style_table;
 pub mod styles;
 mod table_cols;
@@ -122,7 +126,7 @@ pub struct Workbook {
     /// Spilled cells emptied because their dynamic-array anchor was rewritten: (sheet part,
     /// row, col). The edit's scope declares them (F-spill).
     pub(crate) spill_cleared: BTreeSet<(String, u32, u32)>,
-    /// What column edits through Excel tables changed, for the edit's scope (F-x-fix-table).
+    /// What column edits through Excel tables changed, for the edit's scope.
     pub(crate) table_effects: table_cols::TableEffects,
 }
 
@@ -380,6 +384,8 @@ mod tests;
 mod tests_append;
 #[cfg(test)]
 mod tests_chart_caches;
+#[cfg(test)]
+mod tests_ops_json;
 #[cfg(test)]
 mod tests_set_range;
 #[cfg(test)]

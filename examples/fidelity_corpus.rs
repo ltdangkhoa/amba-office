@@ -1,4 +1,4 @@
-//! Writes the fidelity harness corpus (TASK-754) into a directory: per case the workbook,
+//! Writes the fidelity harness corpus into a directory: per case the workbook,
 //! the canvas grid's inputs exactly as the app's commands return them (sheet layout JSON,
 //! binary tiles from `tile_codec`) and the engine's display text per cell.
 //!

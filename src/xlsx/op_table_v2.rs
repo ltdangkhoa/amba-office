@@ -1,4 +1,4 @@
-//! The `workbook` tool's op vocabulary (TASK-549, M108 T4): one discriminated union for
+//! The `workbook` tool's op vocabulary: one discriminated union for
 //! creating and editing workbooks, offered in the closed union form. Every op lowers to the
 //! engine-A [`Op`] the other workbook tools use, so the verification gate, recalculation and
 //! revisions are shared. Op names from `spreadsheet_edit` / `excel_write` are aliases, and

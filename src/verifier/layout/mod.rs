@@ -1,5 +1,5 @@
 //! Geometric layout checks of a written deck or Word document, without rendering
-//! (ADR-065 option a, promoted from `spikes/render-verify`, TASK-464).
+//! (ADR-065 option a, promoted from `spikes/render-verify`).
 //!
 //! The crate stays font-free: text widths come from a [`Metrics`] the caller injects (the
 //! app measures with its bundled Noto Sans), scaled by a measured per-family width factor

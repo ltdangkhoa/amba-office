@@ -1,4 +1,4 @@
-//! Charts drawn natively on slides (TASK-807): the agent's charts, the preference over a stored
+//! Charts drawn natively on slides: the agent's charts, the preference over a stored
 //! picture, and the stand-in kept for types that are not drawn.
 
 use serde_json::json;
@@ -139,7 +139,7 @@ fn a_native_chart_wins_over_its_stored_picture() {
     let l = &deck.slides[0].list;
     assert!(l.items.iter().any(|i| matches!(i, Item::Image { .. })));
     assert!(fills(l, GREEN).is_empty());
-    // Stock charts are drawn natively too (P-C5).
+    // Stock charts are drawn natively too.
     let deck = deck_for("stockChart");
     let l = &deck.slides[0].list;
     assert!(!l.items.iter().any(|i| matches!(i, Item::Image { .. })));
@@ -169,7 +169,7 @@ fn an_unsupported_chart_without_a_picture_keeps_the_titled_stand_in() {
     assert_eq!(deck.fallbacks.get("chart"), Some(&1));
 }
 
-/// A python-pptx style scatter chart part: markers only, two value axes (TASK-825).
+/// A python-pptx style scatter chart part: markers only, two value axes.
 fn scatter_part() -> String {
     let num = |tag: &str, v: &[f64]| {
         let pts: String = v

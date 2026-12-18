@@ -1,4 +1,4 @@
-//! Lookup functions (TASK-879): `INDEX`, `MATCH`, `VLOOKUP` and `HLOOKUP` over ranges of
+//! Lookup functions: `INDEX`, `MATCH`, `VLOOKUP` and `HLOOKUP` over ranges of
 //! this sheet or another (`INDEX('04_GTGT'!$E$2:$E$13,MATCH($A2,'04_GTGT'!$A$2:$A$13,0))`).
 //! A lookup that finds nothing is Excel's `#N/A`; an index outside the range is `#REF!`.
 //! A cell of the range that waits for a value leaves the formula without one; a cell whose

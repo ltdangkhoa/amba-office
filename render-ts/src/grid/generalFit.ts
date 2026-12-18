@@ -1,9 +1,8 @@
 /*
- * Copy of the AMBA app file `src/components/spreadsheet/canvas/generalFit.ts` at commit 71782aa38.
- * Until the app adopts this package, a fix goes to both files. Changes here: none.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Excel's `General` number text shortened to a cell (X2P-F12), the twin of the crate's
+ * Excel's `General` number text shortened to a cell, the twin of the crate's
  * `numfmt::decimal::general_fit`: the 11-character form when it fits, else fewer decimals
  * (never rounded to zero), else scientific notation with fewer digits, else `null` (the cell
  * shows `#`s). Numbers are taken at 15 significant digits, as Excel does.

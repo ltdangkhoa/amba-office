@@ -1,4 +1,4 @@
-//! Whole-sheet geometry for virtualised viewers (TASK-753).
+//! Whole-sheet geometry for virtualised viewers.
 //!
 //! A canvas grid scrolls the whole sheet, so before it asks for any tile it needs the size
 //! of every row and column: [`sheet_layout`] returns the sheet defaults plus only the rows and
@@ -28,7 +28,7 @@ pub struct AxisRun {
 pub struct SheetLayout {
     /// Last row holding a value, a formula, a visible fill or border, a merge or a frozen
     /// pane edge (0-based); `None` for an empty sheet. Empty cells that only carry a style
-    /// drawing nothing are left out (TASK-872), whatever `<dimension>` says.
+    /// drawing nothing are left out, whatever `<dimension>` says.
     pub last_row: Option<u32>,
     /// Last column likewise, 0-based; `None` for an empty sheet.
     pub last_col: Option<u32>,
@@ -37,7 +37,7 @@ pub struct SheetLayout {
     pub default_row_height: f64,
     /// Stored width (characters, padding included; see [`super::col_width_px`]).
     pub default_col_width: f64,
-    /// The default column in pixels at 100 %, from the crate's column rule (TASK-766), so
+    /// The default column in pixels at 100 %, from the crate's column rule, so
     /// viewers do not convert [`Self::default_col_width`] themselves.
     pub default_col_width_px: u32,
     /// Maximum digit width of the workbook's Normal font in pixels: the unit of column widths
@@ -57,6 +57,60 @@ pub struct SheetLayout {
     pub zoom: Option<u32>,
     /// Every merged range of the sheet, 0-based.
     pub merges: Vec<CellRange>,
+}
+
+/// An Excel table (ListObject) of a sheet as a grid sees it: where it is, which of its rows are
+/// the header and the totals, and its column names. Read with the sheet
+/// ([`super::ViewSheet::tables`]); the layout JSON of `Document::sheet_layout_json` (preview)
+/// carries the sheet's tables as `tables`.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutTable {
+    /// The display name formulas use (`Table1`).
+    pub name: String,
+    /// The whole table, header and totals rows included, 0-based.
+    pub range: CellRange,
+    /// Header rows at the top (0 or 1).
+    pub header_rows: u32,
+    /// Totals rows at the bottom (0 or 1).
+    pub totals_rows: u32,
+    /// The column names, left to right (`tableColumn name`).
+    pub columns: Vec<String>,
+}
+
+impl LayoutTable {
+    /// The table part's XML (`xl/tables/tableN.xml`) read as a [`LayoutTable`]; `None` without
+    /// a name or a valid `ref`.
+    pub fn parse(xml: &[u8]) -> Option<Self> {
+        let doc = crate::verifier::xml::parse(xml).ok()?;
+        let t = &doc.root;
+        let count = |k: &str, d: u32| t.get(k).and_then(|v| v.parse().ok()).unwrap_or(d);
+        let columns = t
+            .child("tableColumns")
+            .map(|c| {
+                c.els()
+                    .filter(|e| e.local() == "tableColumn")
+                    .map(|e| e.get("name").unwrap_or_default().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(Self {
+            name: t.get("displayName").or(t.get("name"))?.to_string(),
+            range: CellRange::parse(t.get("ref")?)?,
+            header_rows: count("headerRowCount", 1).min(1),
+            totals_rows: count("totalsRowCount", 0).min(1),
+            columns,
+        })
+    }
+
+    /// The data rows (no header, no totals); `None` for a table without data rows.
+    pub fn data_range(&self) -> Option<CellRange> {
+        let mut r = self.range;
+        r.first_row += self.header_rows;
+        r.last_row = r.last_row.saturating_sub(self.totals_rows);
+        (r.first_row <= r.last_row).then_some(r)
+    }
 }
 
 fn push_run(runs: &mut Vec<AxisRun>, first: u32, last: u32, size: f64, hidden: bool) {

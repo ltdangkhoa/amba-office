@@ -1,5 +1,5 @@
 //! Insert / delete rows and columns on sheets with conditional formats and data
-//! validations (F-x-fix-struct): ranges shift, shrink, split or drop; formulas follow
+//! validations: ranges shift, shrink, split or drop; formulas follow
 //! the cells they are anchored to, on every sheet; x14 extension copies follow too.
 
 use rust_xlsxwriter::{

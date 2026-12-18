@@ -1,4 +1,4 @@
-//! Synthetic corpus of the fidelity harness (TASK-754, `pnpm run fidelity`): one small
+//! Synthetic corpus of the fidelity harness (`pnpm run fidelity`): one small
 //! workbook per rendering feature, written with `rust_xlsxwriter`, so the harness can render
 //! each file with a reference renderer (print layout to PDF) and with the canvas grid and
 //! compare them cell region by cell region.

@@ -1,4 +1,4 @@
-//! Pictures from the Word page view (W3 of M122): the owner inserts an inline picture at a
+//! Pictures from the Word page view: the owner inserts an inline picture at a
 //! paragraph and character offset, resizes one, or removes one.
 //!
 //! Insert: the picture (`w:drawing/wp:inline`, `pic:pic`, `a:blip r:embed`) always has its own

@@ -1,7 +1,6 @@
-// Copy of the AMBA app spec `src/components/spreadsheet/canvas/geometryParity.spec.ts` at commit 71782aa38, adapted to
-// the package copies (`.js` imports; no formula view, tile client, charts or AMBA marks).
-// TASK-765: the canvas geometry and the crate's `SheetLayout::cell_at` / `SheetGrid::hit` run
-// the same case table (`src-tauri/crates/amba-office/tests/fixtures/sheet_hit_cases.json`), so a
+// Specs run against the package's own modules (`.js` imports; no formula view, tile client, charts or host-computed marks).
+// The canvas geometry and the crate's `SheetLayout::cell_at` / `SheetGrid::hit` run
+// the same case table (the crate's `tests/fixtures/sheet_hit_cases.json`), so a
 // host hit-testing with the crate lands on the cell the canvas grid draws there.
 import fs from "node:fs";
 import path from "node:path";

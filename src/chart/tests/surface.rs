@@ -1,4 +1,4 @@
-//! Tick marks, default series line widths, pies combined with axes and surface charts (P-C6).
+//! Tick marks, default series line widths, pies combined with axes and surface charts.
 
 use super::*;
 use crate::chart::{render, DrawOptions, Kind, TickMark};

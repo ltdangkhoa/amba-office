@@ -1,7 +1,5 @@
 /*
- * Copy of the AMBA app file `src/components/office/display/paintDisplayList.spec.ts` at commit 90d9f32cd.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers and fixture paths relative to this file.
+ * A host may keep its own copy of this module; keep both in step.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -155,7 +153,7 @@ const list = (items: Item[], extra: Partial<DisplayList> = {}): DisplayList => (
 /** Applies the recorded transform to a point. */
 const at = (c: Call, x: number, y: number) => [c.m[0] * x + c.m[2] * y + c.m[4], c.m[1] * x + c.m[3] * y + c.m[5]];
 
-describe("paintDisplayList (TASK-769)", () => {
+describe("paintDisplayList", () => {
   it("replays the v1 golden with balanced state, clips before draws, and the base transform", () => {
     const { main, layers, stats } = paint(golden("display_v1.bin"), { scale: 1.5, dpr: 2, origin: { x: 10, y: 20 } });
     expect(main.depth).toBe(0);
@@ -305,7 +303,7 @@ describe("paintDisplayList (TASK-769)", () => {
     expect(main.of("fillRect")).toHaveLength(0);
   });
 
-  it("draws a shadow alone: the path far away, the offset and blur in device pixels (P-C3)", () => {
+  it("draws a shadow alone: the path far away, the offset and blur in device pixels", () => {
     const path = [
       { op: "moveTo", x: 10, y: 10 },
       { op: "lineTo", x: 50, y: 10 },

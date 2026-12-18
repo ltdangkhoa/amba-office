@@ -1,4 +1,4 @@
-//! Charts the engine writes always carry caches (TASK-808): readers that never open the
+//! Charts the engine writes always carry caches: readers that never open the
 //! embedded workbook (PowerPoint's first paint, viewers, AMBA's slide canvas) draw them.
 
 use serde_json::json;
@@ -70,7 +70,7 @@ fn set_chart_data_keeps_caches_on_new_and_old_series() {
     assert!(n > 0);
 }
 
-/// A stock chart's data can be edited value by value; its series count stays fixed (P-C5).
+/// A stock chart's data can be edited value by value; its series count stays fixed.
 #[test]
 fn set_data_edits_a_stock_chart_but_keeps_its_four_series() {
     let ser = |i: usize| {

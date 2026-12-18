@@ -1,4 +1,4 @@
-//! Per-script fallback to installed faces (TASK-871): CJK characters no bundled face covers
+//! Per-script fallback to installed faces: CJK characters no bundled face covers
 //! take the first loaded face of their script's list, Han picks its variant from the
 //! paragraph and the run's East Asian language, faces whose licence forbids embedding are
 //! skipped, and a library without such faces lays out exactly as before. The "installed"

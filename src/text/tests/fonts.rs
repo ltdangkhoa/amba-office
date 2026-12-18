@@ -191,8 +191,8 @@ fn calibri_and_cambria_resolve_to_real_styles_of_their_twins() {
 #[cfg(feature = "bundled-fonts")]
 #[test]
 fn carlito_has_calibri_advance_widths() {
-    // Advance widths in font units (2048 per em). Compared once against Calibri's own `hmtx`
-    // (TASK-770): 2,109 of the 2,111 code points both fonts map have the same advance (the
+    // Advance widths in font units (2048 per em). Compared once against Calibri's own `hmtx`:
+    // 2,109 of the 2,111 code points both fonts map have the same advance (the
     // two others are "ƒ" and "ɪ"), and the OS/2 win ascent/descent are equal (1950/550).
     let lib = lib();
     let carlito = lib.face(FaceId(2), None).unwrap();
@@ -269,8 +269,8 @@ fn vietnamese_coverage_of_the_twins() {
         spans,
         [("Vi", "Caladea"), ("ệ", "Noto Sans"), ("t Nam", "Caladea")]
     );
-    // The fallback letter does not make the line taller (TASK-820): the line has the run's
-    // own font metrics, as Word and ONLYOFFICE lay out. Caladea: (950 + 222) / 1000 em.
+    // The fallback letter does not make the line taller: the line has the run's
+    // own font metrics, as Word lays out. Caladea: (950 + 222) / 1000 em.
     assert!(
         (l.lines[0].height - 11.0 * 1.172).abs() < 0.01,
         "{}",
@@ -335,7 +335,7 @@ fn office_families_resolve_through_aliases_then_fallback() {
     );
 }
 
-/// Resolution order with system fonts (TASK-784): metric twin, then the installed family,
+/// Resolution order with system fonts: metric twin, then the installed family,
 /// then the class twin, then Noto Sans. "Installed" faces are renamed copies of bundled
 /// faces marked as system faces, so the test does not depend on the machine.
 #[cfg(feature = "bundled-fonts")]
@@ -585,7 +585,7 @@ fn arial_times_and_courier_resolve_to_real_styles_of_liberation() {
 #[test]
 fn liberation_has_the_office_advance_widths() {
     // Advance widths in font units (2048 per em), equal to Arial's, Times New Roman's and
-    // Courier New's (compared with the Office fonts' `hmtx`, TASK-772).
+    // Courier New's (compared with the Office fonts' `hmtx`).
     let lib = lib();
     let adv = |id: u32, c: char| {
         let f = lib.face(FaceId(id), None).unwrap();

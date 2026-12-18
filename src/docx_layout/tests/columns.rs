@@ -337,7 +337,7 @@ fn page_of(d: &PagedDocument, text: &str) -> usize {
 
 #[test]
 fn a_continuous_section_starts_a_new_page_after_a_page_with_footnotes() {
-    // As ONLYOFFICE: the footnotes of the page close it, one column or several.
+    // As the reference renderer: the footnotes of the page close it, one column or several.
     for cols in [1, 2] {
         let d = continuous_after_notes(cols, 0, true);
         assert_eq!(d.pages.len(), 2, "{cols} columns");

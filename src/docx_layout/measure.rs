@@ -100,7 +100,7 @@ pub(crate) struct MPara {
 }
 
 /// The space between two paragraphs: the larger of the first one's space after and the
-/// second one's space before, as Word lays out (ONLYOFFICE agrees; the two do not add up).
+/// second one's space before, as Word lays out (the two do not add up).
 pub(crate) fn para_gap(after: f32, before: f32) -> f32 {
     after.max(before)
 }
@@ -167,7 +167,7 @@ fn shown(text: &str, f: &RunFmt) -> String {
 }
 
 /// How much Word 2013 and later let the spaces of a justified line shrink so that one more
-/// word fits on it (ONLYOFFICE lays out the same).
+/// word fits on it.
 const JUSTIFY_SHRINK: f32 = 0.2;
 
 /// Paragraph properties for the text engine (spacing is handled by the page flow).

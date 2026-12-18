@@ -1,4 +1,4 @@
-//! Owner edits in paragraphs that hold tracked changes (WT1 of M122). The edit is plain (never
+//! Owner edits in paragraphs that hold tracked changes. The edit is plain (never
 //! tracked) and every revision stays as it is, still to be accepted or rejected:
 //!
 //! - A recorded format change (`w:rPrChange`, `w:pPrChange`) stays on its run or paragraph; a

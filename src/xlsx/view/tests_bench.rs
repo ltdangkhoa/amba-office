@@ -1,4 +1,4 @@
-//! First-tile bench of the view reader (TASK-750 target: < 1 s for a ~5 MB workbook, release).
+//! First-tile bench of the view reader (target: < 1 s for a ~5 MB workbook, release).
 //!
 //! `cargo test --release -p amba-office first_tile_bench -- --ignored --nocapture`
 //!

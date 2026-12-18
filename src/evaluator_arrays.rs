@@ -5,7 +5,7 @@
 //! A block keeps the cells of its used rows; the rows below them are empty, so they share
 //! one value (`tail`) that is computed once instead of per row (whole columns stay cheap).
 //!
-//! A one-value function over a range applies to each cell (TASK-879), as Excel does inside
+//! A one-value function over a range applies to each cell, as Excel does inside
 //! `SUMPRODUCT`: `(MID('05_HoaDonRa'!$D$2:$D$61,4,7)=$A2)*'05_HoaDonRa'!$H$2:$H$61`.
 
 use super::super::{compare, FnArg, Parser, Token, Val};

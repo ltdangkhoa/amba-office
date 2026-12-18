@@ -1,4 +1,4 @@
-//! Paragraph split and merge (TASK-824): formatting kept, properties inherited, refusals,
+//! Paragraph split and merge: formatting kept, properties inherited, refusals,
 //! layout order, gate.
 
 use super::*;
@@ -296,7 +296,7 @@ fn a_section_end_splits_with_the_mark_on_the_second_half() {
     assert_eq!(runs(&ps[0]), pairs(&[("b", "AB"), ("", "C")]));
 }
 
-// ─── Multi-column sections (TASK-829) ───
+// ─── Multi-column sections ───
 
 const COL_BREAK: &str = r#"<w:p><w:r><w:t>Before</w:t></w:r><w:r><w:br w:type="column"/></w:r><w:r><w:t>After</w:t></w:r></w:p>"#;
 

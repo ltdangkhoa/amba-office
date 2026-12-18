@@ -1,4 +1,4 @@
-# Dev-only generator of the bundled neutral deck template parts (TASK-461). Run from the repo root:
+# Dev-only generator of the bundled neutral deck template parts. Run from the repo root:
 #   python3 templates/gen_neutral_deck.py templates/neutral-deck  (from the crate directory)
 # The XML parts it writes are the source of truth the app embeds (src/pptx/neutral.rs);
 # never shipped or run by the app.

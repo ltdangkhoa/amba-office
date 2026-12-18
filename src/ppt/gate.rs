@@ -14,8 +14,9 @@
 //!    edited slides with their notes, deleted slides, the document) is present and
 //!    byte-identical.
 //! 4. **Round trip**: the output converted again shows the edited twin's slide order, and per
-//!    slide and notes page the same text with its stated formatting and the same boxes and
-//!    rotations (within a master unit of rounding).
+//!    slide and notes page the same text with its stated formatting, the same boxes and
+//!    rotations (within a master unit of rounding), and on slides the same kind, flips and
+//!    other properties (fill, line, geometry: the shape's XML without its box and text).
 
 use std::collections::BTreeSet;
 
@@ -343,7 +344,8 @@ fn same_text(got: &[Para], want: &[Para]) -> Result<(), String> {
     Ok(())
 }
 
-fn same_shapes(at: &str, got: &[Sh], want: &[Sh], r: &mut BinReport) {
+/// `look`: also the kind, flips and other properties (slides; a notes page is its text).
+fn same_shapes(at: &str, got: &[Sh], want: &[Sh], look: bool, r: &mut BinReport) {
     if got.len() != want.len() {
         return r.fail(format!(
             "round trip: {at} has {} shapes, the edit {}",
@@ -358,6 +360,13 @@ fn same_shapes(at: &str, got: &[Sh], want: &[Sh], r: &mut BinReport) {
             {
                 r.fail(format!("round trip: {at} shape {} box {a:?} ≠ {b:?}", y.id));
             }
+        }
+        if look && (x.kind != y.kind || x.flips != y.flips || x.rest != y.rest) {
+            r.fail(format!(
+                "round trip: {at} shape {} lost properties the edit has (fill, line, \
+                 geometry or flips)",
+                y.id
+            ));
         }
         let empty = |t: &Option<Vec<Para>>| {
             t.as_ref()
@@ -399,11 +408,11 @@ fn round_trip(out: &[u8], edited: &[u8], r: &mut BinReport) {
         ));
     }
     for (k, (g, w)) in got.iter().zip(&want).enumerate() {
-        same_shapes(&format!("slide {}", k + 1), &g.shapes, &w.shapes, r);
+        same_shapes(&format!("slide {}", k + 1), &g.shapes, &w.shapes, true, r);
         let notes = |s: &twin::Slide| s.notes.clone().unwrap_or_default();
         let (gn, wn) = (notes(g), notes(w));
         if !(gn.is_empty() && wn.iter().all(|s| s.text.is_none())) {
-            same_shapes(&format!("notes {}", k + 1), &gn, &wn, r);
+            same_shapes(&format!("notes {}", k + 1), &gn, &wn, false, r);
         }
     }
 }

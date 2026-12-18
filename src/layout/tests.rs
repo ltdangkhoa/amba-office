@@ -1,7 +1,7 @@
 use super::variants::{findings, parts_of, subtract, variants};
 use super::*;
 
-/// The spike's labelled variant set (TASK-415) with the app's metrics: every broken
+/// The spike's labelled variant set with the app's metrics: every broken
 /// variant flagged at the right slide/block, nothing on the near-miss controls.
 #[test]
 fn labelled_variants_precision_and_recall() {

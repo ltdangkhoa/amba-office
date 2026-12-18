@@ -1,4 +1,4 @@
-//! `fill` (TASK-573): one formula filled over a range the way Excel's fill-down and
+//! `fill`: one formula filled over a range the way Excel's fill-down and
 //! fill-right do. The formula is the range's first (top-left) cell's; every other cell gets
 //! it with its relative references moved by the cell's offset, while `$` parts stay fixed.
 //! It lowers to a `set_range` engine op, so recalculation and the verification gate are the

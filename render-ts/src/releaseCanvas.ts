@@ -1,7 +1,5 @@
 /*
- * Copy of the AMBA app file `src/components/office/display/releaseCanvas.ts` at commit 90d9f32cd.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers.
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
  * Frees a canvas's backing store at once (its viewer unmounted). WebKit keeps a removed

@@ -1,4 +1,4 @@
-//! Sorting rows of a range (F-x-sort-filter, stage A): the order, the Vietnamese collation,
+//! Sorting rows of a range (stage A): the order, the Vietnamese collation,
 //! the "my data has headers" guess and the current region around a cell. Pure functions; the
 //! write itself is [`super::sort_apply`].
 //!

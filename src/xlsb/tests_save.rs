@@ -307,9 +307,9 @@ fn a_truncated_sheet_part_is_refused_without_a_panic() {
     assert!(!r.ok && !r.problems.is_empty());
 }
 
-/// x2t (ONLYOFFICE) reads the saved file like the edited twin, cached results included. Run with `X2T=/path/to/x2t cargo test -- --ignored x2t`.
+/// x2t, an independent reader, reads the saved file like the edited twin, cached results included. Run with `X2T=/path/to/x2t cargo test -- --ignored x2t`.
 #[test]
-#[ignore = "needs ONLYOFFICE x2t (X2T env var)"]
+#[ignore = "needs x2t (X2T env var)"]
 fn x2t_reads_the_saved_xlsb_like_the_edited_twin() {
     let x2t = std::env::var("X2T").expect("X2T");
     let dir = std::env::temp_dir().join(format!("bin13-x2t-{}", std::process::id()));
@@ -349,4 +349,19 @@ fn x2t_reads_the_saved_xlsb_like_the_edited_twin() {
         );
     }
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A date format on a number cell saves: calamine reads the cell back as a date, which the
+/// gate counts as the same serial.
+#[test]
+fn a_date_format_on_a_number_saves() {
+    let batch = ops(json!([{
+        "op": "set_format", "sheet": S1, "range": "B2", "style": { "num_format": "dd/mm/yyyy" }
+    }]));
+    let before = value(&reopen(&sample()), S1, 1, 1).0;
+    let out = edit_xlsb_bytes(&sample(), &batch).expect("saved");
+    assert_eq!(value(&reopen(&out.bytes), S1, 1, 1).0, before);
+    let mut cal = Xlsb::new(Cursor::new(out.bytes)).unwrap();
+    let got = cal.worksheet_range(S1).unwrap().get_value((1, 1)).cloned();
+    assert!(matches!(got, Some(Data::DateTime(_))), "{got:?}");
 }

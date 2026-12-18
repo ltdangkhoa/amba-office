@@ -1,4 +1,4 @@
-//! Printing worksheets (TASK-863): pages laid out by the sheet's page setup, painted into
+//! Printing worksheets: pages laid out by the sheet's page setup, painted into
 //! display lists and written as PDF through [`crate::display::pdf`].
 //!
 //! # What is read

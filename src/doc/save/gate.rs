@@ -739,9 +739,12 @@ fn comments_key(order: &[String], xml: &[u8]) -> String {
 
 /// A docx in comparable form: the body blocks with the body's `w:sectPr` last, and each other
 /// part (headers and footers as blocks, numbering as lists, the rest as bytes).
-type Comparable = (Vec<String>, Vec<(String, String)>);
+pub(super) type Comparable = (Vec<String>, Vec<(String, String)>);
 
-fn comparable(docx: &[u8], keep: Option<&BTreeSet<String>>) -> Result<Comparable, String> {
+pub(super) fn comparable(
+    docx: &[u8],
+    keep: Option<&BTreeSet<String>>,
+) -> Result<Comparable, String> {
     let parts = twin::parts(docx)?;
     let xml = parts
         .iter()
@@ -897,7 +900,7 @@ fn rename_media(
 }
 
 /// The ids of the bookmark marks in the body of `docx`.
-fn bookmark_ids(docx: &[u8]) -> BTreeSet<String> {
+pub(super) fn bookmark_ids(docx: &[u8]) -> BTreeSet<String> {
     fn walk(e: &crate::ods::dom::Element, out: &mut BTreeSet<String>) {
         for c in e.elements() {
             if matches!(c.name.as_str(), "w:bookmarkStart" | "w:bookmarkEnd") {

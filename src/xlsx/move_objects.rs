@@ -1,10 +1,10 @@
-//! What moves with the cells of a cut and paste besides references (F-x-cut2), as in Excel:
+//! What moves with the cells of a cut and paste besides references, as in Excel:
 //!
 //! - conditional formats and validations (x14 ones too): their ranges follow the cells, split
 //!   where they only partly overlap the cut, and lose the pasted-over cells; formulas follow
 //!   [`refs::move_objects`] (a moved part keeps pointing at the same cells, a part left behind
 //!   is re-expressed for its new top-left). A move to another sheet leaves a copy there; a
-//!   split on one sheet becomes two objects (F-x-cut3), the moved part a copy anchored on its
+//!   split on one sheet becomes two objects, the moved part a copy anchored on its
 //!   own top-left, its rules ranked right after the originals (priorities renumbered, dxf ids
 //!   shared, x14 rule ids made fresh);
 //! - comments (legacy notes with their VML shape, threaded comments) and hyperlinks anchored

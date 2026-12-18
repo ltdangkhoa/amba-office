@@ -1,5 +1,5 @@
 //! The scripts a PDF draws as `.notdef` (no loaded face covers them), handed to the caller of
-//! an export through a per-thread collector (TASK-871).
+//! an export through a per-thread collector.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;

@@ -1,4 +1,4 @@
-//! Formatting of existing content (TASK-849): `format_paragraphs` merges alignment, spacing,
+//! Formatting of existing content: `format_paragraphs` merges alignment, spacing,
 //! line spacing, indents and keep/page-break flags into each paragraph's `w:pPr`;
 //! `format_runs` merges size, font, bold, italic, underline and colour into every run's
 //! `w:rPr` and into the paragraph marks (`w:pPr/w:rPr`, so empty lines follow). Both take a

@@ -100,6 +100,7 @@ pub struct Fill {
 /// A formatted value.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Formatted {
     /// The rendered text, without fill repetition.
     pub text: String,

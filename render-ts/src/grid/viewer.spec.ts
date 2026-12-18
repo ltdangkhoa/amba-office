@@ -181,15 +181,44 @@ describe("GridViewer (VIEWER-070-TS)", () => {
     expect(calls.some((c) => c.op === "fillRect" && c.fillStyle === "rgba(26, 115, 232, 0.12)")).toBe(true);
   });
 
-  it("Cmd/Ctrl+A selects the used range and copy writes TSV of the shown text", async () => {
+  it("Cmd/Ctrl+A in a table of the layout: its data, then the whole table, then the sheet", async () => {
+    const table = { name: "T", range: { firstRow: 0, firstCol: 0, lastRow: 2, lastCol: 1 }, headerRows: 1, totalsRows: 0 };
+    const { viewer, container } = mount({}, { name: "S", cells: SHEET.cells.slice(0, 6), layout: { tables: [table] } });
+    await settle();
+    viewer.select(1, 1);
+    key(container, "a", { metaKey: true });
+    await settle();
+    expect(viewer.getSelection().range).toBe("A2:B3");
+    key(container, "a", { metaKey: true });
+    await settle();
+    expect(viewer.getSelection().range).toBe("A1:B3");
+    key(container, "a", { metaKey: true });
+    await settle();
+    expect(viewer.getSelection().range).toBe("A1:XFD1048576");
+  });
+
+  it("Cmd/Ctrl+A selects the current region, then the sheet; copy writes TSV of the shown text", async () => {
     const { viewer, container } = mount({}, { name: "S", cells: SHEET.cells.slice(0, 6) });
     await settle();
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { clipboard: { writeText } });
+    viewer.select(1, 1);
     key(container, "a", { metaKey: true });
+    await settle();
     expect(viewer.getSelection().range).toBe("A1:B3");
     key(container, "c", { ctrlKey: true });
     expect(writeText).toHaveBeenCalledWith('Tên\tSố\ntáo\t12\n"lê\tđỏ"\t7');
+    // A second time: the whole sheet; the copy stops at the used range.
+    key(container, "a", { metaKey: true });
+    await settle();
+    expect(viewer.getSelection().range).toBe("A1:XFD1048576");
+    expect(viewer.getSelectionText()).toBe('Tên\tSố\ntáo\t12\n"lê\tđỏ"\t7');
+    // The corner (selectAll) keeps the active cell: an arrow moves from it.
+    viewer.select(1, 1);
+    viewer.selectAll();
+    expect(viewer.getSelection().range).toBe("A1:XFD1048576");
+    key(container, "ArrowRight");
+    expect(viewer.getSelection().range).toBe("C2");
 
     // Without the async clipboard the copy event carries it.
     vi.stubGlobal("navigator", {});

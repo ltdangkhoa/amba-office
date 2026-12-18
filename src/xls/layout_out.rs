@@ -13,6 +13,9 @@
 //!   ([MS-XLS] 2.4.189); the sheet's SELECTION records, which name panes, are dropped so
 //!   Excel selects A1 in the new panes.
 //!
+//! A row the edit grew to an automatic height (`ht` without `customHeight`) is saved with
+//! that height as a custom one, so it shows when the file opens again.
+//!
 //! Row heights are not declared in the edit scope (the OOXML gate does not model them), so
 //! they are found by this comparison; the binary gate compares the saved layout with the
 //! twin's.
@@ -121,10 +124,9 @@ pub(crate) fn read(xml: &[u8]) -> Layout {
         let Some(n) = attr(&r, b"r").and_then(|v| v.parse::<u32>().ok()) else {
             continue;
         };
-        let custom = truthy(attr(&r, b"customHeight"));
-        let height = attr(&r, b"ht")
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|_| custom);
+        // The converters write `ht` only with `customHeight`; an automatic height the edit
+        // grew (a line break typed into a cell) has `ht` alone and is saved as a custom one.
+        let height = attr(&r, b"ht").and_then(|v| v.parse::<f64>().ok());
         let hidden = truthy(attr(&r, b"hidden"));
         if height.is_some() || hidden {
             l.rows.insert(n - 1, Row { height, hidden });

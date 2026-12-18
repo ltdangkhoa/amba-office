@@ -607,11 +607,11 @@ fn damaged_input_returns_errors_without_panicking() {
     assert!(save(b"not a compound file", &twin, &scope).is_err());
 }
 
-/// ONLYOFFICE x2t as an independent reader: it converts the original and the saved `.xls`
+/// x2t as an independent reader: it converts the original and the saved `.xls`
 /// to xlsx; the saved file shows the edited cells, and every other cell reads as x2t read it
 /// in the original. Run with `X2T=/path/to/x2t cargo test -- --ignored x2t`.
 #[test]
-#[ignore = "needs ONLYOFFICE x2t (X2T env var)"]
+#[ignore = "needs x2t (X2T env var)"]
 fn x2t_reads_the_saved_file_like_the_edited_twin() {
     let x2t = std::env::var("X2T").expect("X2T");
     let dir = std::env::temp_dir().join(format!("bin2-x2t-{}", std::process::id()));

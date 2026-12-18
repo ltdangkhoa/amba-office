@@ -1,4 +1,4 @@
-//! Scatter and bubble charts (TASK-825): the model, axis ranges, marker positions, lines and
+//! Scatter and bubble charts: the model, axis ranges, marker positions, lines and
 //! bubble radii.
 
 use super::*;

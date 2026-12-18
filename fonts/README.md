@@ -38,14 +38,14 @@ ship without them; the Office families below then fall back to Noto Sans.
 | `LiberationMono-Regular.ttf`, `-Bold`, `-Italic`, `-BoldItalic` | Liberation Mono | Courier New, Courier | SIL OFL 1.1 (`Liberation-OFL.txt`) | "Liberation" (Red Hat); "Cousine" (Google) |
 
 "Metric-compatible" means the same advance width for every character, so text breaks into
-lines where Office breaks it. Checked once against the Office fonts (TASK-770): Carlito has
+lines where Office breaks it. Checked once against the Office fonts: Carlito has
 Calibri's advance for 2,109 of the 2,111 code points both map ("ƒ" and "ɪ" differ) and the
 same OS/2 win ascent and descent (1950 + 550 per 2048 em); Caladea's advances equal
 Cambria's within the rounding of its 1000-unit em for text (a pangram with digits differs by
 under 0.03 %; some symbols such as "⌡" or "℅" differ).
 
 Liberation was checked the same way against the Arial, Times New Roman and Courier New that
-macOS ships (TASK-772, read-only, nothing copied): all twelve faces have the Office font's
+macOS ships (read-only, nothing copied): all twelve faces have the Office font's
 OS/2 win ascent and descent (Sans 1854 + 434, Serif 1825 + 443, Mono 1705 + 615 per 2048
 em). Of the Latin, Greek, Cyrillic and punctuation code points both map, Liberation Sans
 Regular differs from Arial in 4 of 1,546 ("ɪ", "Ѹ", "ѹ", "₪"), Liberation Serif Regular from
@@ -56,10 +56,10 @@ which Liberation does not aim to match. Every Vietnamese letter has the Office f
 
 ## Source
 
-### Carlito and Caladea (TASK-770)
+### Carlito and Caladea
 
-Copied unmodified from the copies ONLYOFFICE Desktop Editors ships
-(`ONLYOFFICE.app/Contents/Resources/login/fonts/crosextra/` and `.../caladea/`), with the
+Copied unmodified from the copies an open-source office suite redistributes
+(its `fonts/crosextra/` and `fonts/caladea/` directories), with the
 licence files that sit next to them. Nothing was downloaded. Carlito: "Copyright (c)
 2010-2013 by tyPoland Lukasz Dziedzic with Reserved Font Name "Carlito"". Caladea: "Copyright
 (c) 2012 Huerta Tipografia" in the font, "Copyright 2012 The Caladea Project Authors" in the
@@ -78,7 +78,7 @@ d2f6cad33f191e65b68bd74e6d4f7708080a41b32db635866109df3090265d91  caladea-regula
 f47a35ad6cd0efa9914d93f9d03c93e30c55da43674bccfabac73b3c0d522c01  caladea-bolditalic.ttf
 ```
 
-### Liberation (TASK-772)
+### Liberation
 
 From the official release 2.1.5 of <https://github.com/liberationfonts/liberation-fonts>,
 file `liberation-fonts-ttf-2.1.5.tar.gz` (SHA-256
@@ -119,7 +119,7 @@ bd62a0672d0b9b6710b01df434c80ad54fa5f0835207eb7b17b7a761463067bb  LiberationMono
   "Liberation", nor use the names "Arimo", "Tinos" or "Cousine" reserved by Google for the
   digitized data it derives from. The twelve files are shipped whole (about 4.4 MB).
 - Caladea has no Reserved Font Name. This build's `name` table still carries the original
-  2012 Apache 2.0 notice, while the project later moved to the OFL and ONLYOFFICE ships it
+  2012 Apache 2.0 notice, while the project later moved to the OFL and the copy used here ships
   with the OFL text. Both licences allow unmodified redistribution; both texts are included.
 - The app serves the same files to its WebView as `@font-face` under their own family names
   (`src/components/spreadsheet/bundledFonts.css`), which is not a renaming of the fonts.

@@ -1,4 +1,4 @@
-//! AutoFilter criteria other than a value list (F-x-sort-filter follow-ups): custom filters
+//! AutoFilter criteria other than a value list: custom filters
 //! (`<customFilters>`, one or two comparisons joined by And/Or, text wildcards `*` `?` with
 //! `~` as escape), top/bottom N or percent (`<top10>`) and dynamic filters
 //! (`<dynamicFilter>`: date buckets relative to today, quarters and months of any year,

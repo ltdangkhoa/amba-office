@@ -40,7 +40,7 @@ pub fn parse_spill_ranges(xml: &[u8]) -> Vec<SpillRange> {
 }
 
 /// Every array formula of a worksheet part (legacy and dynamic, single cells too): a cut
-/// carries them whole (F-x-cut2).
+/// carries them whole.
 pub fn parse_array_ranges(xml: &[u8]) -> Vec<SpillRange> {
     scan_arrays(xml, false)
 }

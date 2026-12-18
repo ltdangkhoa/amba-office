@@ -1,4 +1,4 @@
-//! Date functions (TASK-651) on Excel's 1900 date system: serial 1 is 1900-01-01 and
+//! Date functions on Excel's 1900 date system: serial 1 is 1900-01-01 and
 //! serial 60 is the 1900-02-29 that never existed (Lotus' leap-year bug, kept by Excel), so
 //! serials from 61 on are one day past the real count. `DATE` normalises month and day
 //! overflow (`DATE(2026,13,1)` = 2027-01-01, `DATE(2026,3,0)` = 2026-02-28).

@@ -1,4 +1,4 @@
-//! Numbered list kinds of the Word page view's numbering picker (WIL1 of M122): "1. 2. 3.",
+//! Numbered list kinds of the Word page view's numbering picker: "1. 2. 3.",
 //! the legal outline "1. / 1.1. / 1.1.1.", "a) b) c)", "i) ii) iii)" and "I. II.". Each kind is
 //! a nine-level `w:abstractNum` written the way Word writes its library lists; a kind reads back
 //! from a definition's first two levels (`numFmt` and `lvlText`), so a document that already

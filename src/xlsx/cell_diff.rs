@@ -1,4 +1,4 @@
-//! Cell-level difference of two versions of a workbook (TASK-741): what an agent's write
+//! Cell-level difference of two versions of a workbook: what an agent's write
 //! changed, so a reader can show it and take it back cell by cell.
 //!
 //! [`cell_diff`] takes the bytes of the workbook before and after; [`cell_diff_workbooks`]

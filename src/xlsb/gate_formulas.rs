@@ -2,6 +2,7 @@
 //! reads the edited cells and formulas as the twin has them.
 
 use super::*;
+use crate::gate_bin::calamine_number;
 
 /// Formula text compared loosely: no `=`, spaces or `$`, upper case, and cell references
 /// left out. calamine (0.26) reads the relative flags of a BIFF12 area as part of its
@@ -119,8 +120,8 @@ pub(super) fn calamine_check(
             };
             let got = range.get_value((row, col));
             let same = match (&cell.value, got) {
-                (Value::Number(v), Some(d)) => d.as_f64() == Some(*v),
-                (Value::DateTime(t), Some(d)) => d.as_f64() == Some(t.serial),
+                (Value::Number(v), Some(d)) => calamine_number(d) == Some(*v),
+                (Value::DateTime(t), Some(d)) => calamine_number(d) == Some(t.serial),
                 (Value::Text(s), Some(d)) => d.get_string() == Some(*s),
                 (Value::Bool(b), Some(Data::Bool(x))) => b == x,
                 (Value::Empty, None | Some(Data::Empty)) => true,

@@ -101,7 +101,7 @@ pub struct RunStyle {
     pub east_asian_lang: Option<String>,
     /// Pair kerning from the font (`kern`). Off by default, as in Word, which kerns a run only
     /// when it has `w:kern`: with kerning on, our lines of Word text came out 0.6 pt narrower
-    /// on average than ONLYOFFICE's and broke in other places (TASK-770 calibration).
+    /// on average than a reference renderer's and broke in other places (text calibration).
     pub kerning: bool,
 }
 

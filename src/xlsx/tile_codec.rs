@@ -1,4 +1,4 @@
-//! Binary tiles of a worksheet for viewers (ADR-092, TASK-752).
+//! Binary tiles of a worksheet for viewers (ADR-092).
 //!
 //! A tile is a rectangular window of a sheet with everything needed to paint it: the
 //! formatted text of each cell, a style table already resolved to RGBA, merges, row heights,
@@ -64,10 +64,10 @@
 //!    - flag bit 4: `u32` text colour from the number format (`[Red]`), overriding the font colour;
 //!    - flag bit 6: a `*x` fill of the number format: `u32` position in the display text in
 //!      UTF-16 code units (where the viewer repeats the character) and `u32` the character's
-//!      code point. The character is not in the display text (added in TASK-753);
+//!      code point. The character is not in the display text;
 //!    - flag bit 7: `str` editor text of a number, what the in-cell editor and the formula
 //!      bar show instead of the raw value (a date in the locale's short date, `12.5%`; see
-//!      `numfmt::NumFormat::edit_text`). Added in TASK-795; without it the editor shows the
+//!      `numfmt::NumFormat::edit_text`). Without it the editor shows the
 //!      raw number.
 //!
 //!    Flags: bits 0–1 alignment of the value when the style says `general` (0 left, 1 right,
@@ -80,7 +80,7 @@
 //! 5. **Rows**: row count × `f32` height in points, then `ceil(row count / 8)` bytes of
 //!    hidden bits (bit `i % 8` of byte `i / 8`, least significant first).
 //! 6. **Columns**: column count × `f32` width in characters, then the hidden bits likewise.
-//! 7. **Computed** (TASK-879, may be absent at the end of a tile): `u32` count, then per cell
+//! 7. **Computed** (may be absent at the end of a tile): `u32` count, then per cell
 //!    `u32` row, `u32` column (sheet coordinates) and `str` note: formula cells whose value
 //!    AMBA computed because the file stored none. The note is empty when the value was
 //!    computed, else why it could not be (the cell then shows `#AMBA?`).
@@ -147,7 +147,7 @@ pub const CELL_COLOR: u8 = 1 << 4;
 pub const CELL_TRUE: u8 = 1 << 5;
 /// Cell flag: a `*x` fill (position and character) follows.
 pub const CELL_FILL: u8 = 1 << 6;
-/// Cell flag: the editor text of a number (`str`) follows (TASK-795).
+/// Cell flag: the editor text of a number (`str`) follows.
 pub const CELL_EDIT: u8 = 1 << 7;
 
 /// Encodes the window `rows` × `cols` of `sheet` (tab index `sheet_index`), with cell text

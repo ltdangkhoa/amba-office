@@ -121,7 +121,7 @@ impl LayoutText {
     }
 
     /// Run-text range of layout characters `[a, b)` (`a <= b`), breaks inside included
-    /// (TASK-862: formatting covers them).
+    /// (formatting covers them).
     pub fn bounds(&self, a: usize, b: usize) -> (usize, usize) {
         let s = self.pos.get(a).copied().unwrap_or(self.run_len);
         (s, self.at(b).max(s))

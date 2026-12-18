@@ -187,6 +187,8 @@ impl<'a> Parser<'a> {
         match tok {
             Token::Number(n) => Some(Val::Num(n)),
             Token::StringLit(s) => Some(Val::Text(s)),
+            // `#REF!` (a deleted reference) and other error literals: the formula's error.
+            Token::Error(kind) => self.excel_error_as(kind, &format!("{kind} in the formula")),
             Token::LParen => {
                 let val = self.parse_expression()?;
                 if let Some(Token::RParen) = self.next_token() {

@@ -1,4 +1,4 @@
-//! Pasting text of two or more lines into a body paragraph in the Word page view (WH-8): the
+//! Pasting text of two or more lines into a body paragraph in the Word page view: the
 //! first line joins the paragraph at the caret, every further line becomes a paragraph of its
 //! own with the caret paragraph's properties (a list item stays in its list), and a selection is
 //! replaced, as in Word. One owner edit, so one undo step.

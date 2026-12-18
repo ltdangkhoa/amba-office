@@ -1,4 +1,4 @@
-//! Charts anchored on a worksheet (TASK-807): the sheet's drawing part, each chart frame's
+//! Charts anchored on a worksheet: the sheet's drawing part, each chart frame's
 //! anchor in cells and pixels, and the chart drawn into a display list by
 //! [`crate::chart`] with the workbook's theme. Series without a cache read the stored cells
 //! of this workbook (never evaluated).

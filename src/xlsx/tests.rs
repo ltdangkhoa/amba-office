@@ -42,7 +42,7 @@ fn set_cells_keeps_formats_and_leaves_other_parts_byte_identical() {
         );
     }
     assert!(gate.parts_identical >= gate.parts_total - 4);
-    // TASK-564: Summary references Data, so its cached totals follow (sheets 3 and 4 do not).
+    // Summary references Data, so its cached totals follow (sheets 3 and 4 do not).
     let summary = part_text(&out.bytes, "xl/worksheets/sheet2.xml");
     assert!(
         summary.contains("<f>SUM(Data!B2:B5)</f><v>102</v>"),

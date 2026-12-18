@@ -1,4 +1,4 @@
-//! pptx part-level patch engine (engine A, TASK-416). [`Deck`] owns the package through the
+//! pptx part-level patch engine (engine A). [`Deck`] owns the package through the
 //! shared OPC part store ([`Parts`]); only the parts an operation changes are re-serialised.
 //!
 //! Submodules: `shapes` (shape tree, selectors, placeholders), `text` (text bodies with

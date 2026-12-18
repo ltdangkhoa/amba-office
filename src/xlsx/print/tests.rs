@@ -1,4 +1,4 @@
-//! Tests of worksheet printing (TASK-863).
+//! Tests of worksheet printing.
 
 use rust_xlsxwriter::{Chart, ChartType, Format, FormatAlign, FormatBorder, Workbook};
 
@@ -474,7 +474,7 @@ fn a_written_page_setup_passes_the_gate_and_prints_as_written() {
 }
 
 #[cfg(feature = "pdf")]
-/// The PDF outline's top-level titles and their page numbers (1-based), in order (TASK-868).
+/// The PDF outline's top-level titles and their page numbers (1-based), in order.
 fn outline_titles(doc: &lopdf::Document) -> Vec<(String, usize)> {
     let pages: Vec<lopdf::ObjectId> = doc.get_pages().values().copied().collect();
     let root = doc

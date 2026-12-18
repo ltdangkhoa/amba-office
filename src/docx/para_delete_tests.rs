@@ -1,4 +1,4 @@
-//! Deleting breaks and ranges across paragraphs (TASK-858): formatting kept, refusals,
+//! Deleting breaks and ranges across paragraphs: formatting kept, refusals,
 //! layout order, gate, exact restore.
 
 use super::*;

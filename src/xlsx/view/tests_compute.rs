@@ -1,4 +1,4 @@
-//! Display values of formulas without a cached value (TASK-879): a synthetic reconciliation
+//! Display values of formulas without a cached value: a synthetic reconciliation
 //! workbook written the way openpyxl writes formulas (`<f>…</f><v/>`, `fullCalcOnLoad`).
 
 use super::tests::raw_book;
@@ -149,7 +149,7 @@ fn uncached_formulas_show_values_computed_by_amba() {
     assert_eq!(b6.value, CellValue::Error(NOT_COMPUTED));
     let why = rec.computed_cell(5, 1).unwrap().note.clone().unwrap();
     assert!(why.contains("LOOKUP"), "{why}");
-    // A lookup that finds nothing is Excel's #N/A, as Excel and OnlyOffice show it.
+    // A lookup that finds nothing is Excel's #N/A, as Excel shows it.
     assert_eq!(rec.cell(6, 2).unwrap().value, CellValue::Error("#N/A"));
 
     // The other sheets of the evaluation got their values too; stored values are untouched.

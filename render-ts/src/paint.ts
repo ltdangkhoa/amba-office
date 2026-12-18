@@ -1,12 +1,10 @@
 /*
- * Copy of the AMBA app file `src/components/office/display/paintDisplayList.ts` at commit 90d9f32cd.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers and a local `rgbaToCss` (from the app's `tileCodec.ts`).
+ * A host may keep its own copy of this module; keep both in step.
  */
 /**
- * Canvas painter of `AMBD` display lists (TASK-769), for Word pages and slides. Replays the
+ * Canvas painter of `AMBD` display lists, for Word pages and slides. Replays the
  * items decoded by `ambd.ts` with the 2D canvas API, following the reference semantics of the
- * crate's raster output (`src-tauri/crates/amba-office/src/display/raster.rs`):
+ * crate's raster output (`src/display/raster.rs`):
  *
  * - Push items map to `save()` + clip/transform and pop to `restore()`; clips intersect.
  * - An opacity group draws into an offscreen layer of the target's pixel size and is
@@ -30,7 +28,7 @@ import { cssFont, type Affine, type DisplayList, type FontRecord, type Item, typ
 import { drawRunText } from "./glyphRun.js";
 
 /**
- * `0xRRGGBBAA` as CSS: `#RRGGBB` when opaque, else `#RRGGBBAA` (copy of the app's
+ * `0xRRGGBBAA` as CSS: `#RRGGBB` when opaque, else `#RRGGBBAA` (the same as
  * `tileCodec.rgbaToCss`).
  */
 export function rgbaToCss(c: number): string {
@@ -96,7 +94,7 @@ const loading = new WeakMap<DisplayList, Promise<void>>();
 
 const defaultDecoder: ImageDecoder = (data, mime) => createImageBitmap(new Blob([data as BlobPart], { type: mime }));
 
-/** Decoded images held for this list (memory readout, TASK-898); 0 until its images load. */
+/** Decoded images held for this list (memory readout); 0 until its images load. */
 export function decodedImageCount(list: DisplayList): number {
   let n = 0;
   for (const img of decoded.get(list)?.values() ?? []) if (img) n++;

@@ -4,7 +4,7 @@
 //! semantic model can be compared); this check is not. It rejects mismatched or missing
 //! end tags, more than one root, text or elements after the root, duplicate attributes,
 //! malformed entity references and invalid UTF-8. rust_xlsxwriter 0.82 producing an
-//! unclosed `<ext>` (TASK-427) is exactly the class of bug this catches.
+//! unclosed `<ext>` is exactly the class of bug this catches.
 
 use quick_xml::events::Event;
 use quick_xml::Reader;

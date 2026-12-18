@@ -1,4 +1,4 @@
-//! Deleting across paragraph marks and breaks in the Word page view (TASK-858, W3c of M122).
+//! Deleting across paragraph marks and breaks in the Word page view.
 //!
 //! [`delete_break`]: a page or column break (`w:br w:type="page|column"`) the layout reads as
 //! no text is removed at its place in the paragraph; a paragraph that held nothing but the

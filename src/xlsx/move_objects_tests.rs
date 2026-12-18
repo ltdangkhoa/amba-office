@@ -1,4 +1,4 @@
-//! What moves with the cells of a cut (F-x-cut2): each test runs the batch the owner's paste
+//! What moves with the cells of a cut: each test runs the batch the owner's paste
 //! sends (`move_references`, the moved cells, the emptied source) through the engine and the
 //! verification gate, which replays the move.
 
@@ -87,7 +87,7 @@ fn conditional_formats_and_validations_split_and_follow() {
     );
     let xml = sheet_xml(&out.bytes, 1);
     // The part left behind is re-anchored on A4; the moved part is its own rule, anchored on
-    // C20 and still reading B1 (F-x-cut3).
+    // C20 and still reading B1.
     assert!(
         xml.contains(r#"<conditionalFormatting sqref="A4:A10">"#),
         "{xml}"

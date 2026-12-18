@@ -1,7 +1,7 @@
 //! Excel 2007+ colours of a BIFF8 workbook: XFExt ([MS-XLS] 2.4.355) gives an XF its real
 //! fill, border and text colours (RGB or theme colour with tint) next to the nearest palette
 //! index in the XF itself, and Theme (2.4.326) holds the workbook theme they refer to. Excel
-//! and ONLYOFFICE draw the XFExt colours, so the xlsx twin carries them.
+//! draws the XFExt colours, so the xlsx twin carries them.
 
 use std::io::{Cursor as IoCursor, Read};
 

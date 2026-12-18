@@ -105,7 +105,7 @@ fn calamine_failures(bytes: &[u8]) -> Result<Vec<(String, String)>, String> {
 
 /// The edited workbook must open in an independent reader (calamine). A sheet calamine
 /// already could not read in the original is a reader limitation, not something the edit
-/// did (TASK-747: calamine 0.26 fails to expand a shared formula whose master holds a
+/// did (calamine 0.26 fails to expand a shared formula whose master holds a
 /// non-ASCII string such as `"TRÙNG"`), so it is a warning and never blocks the write;
 /// only a failure the edit introduced is a problem.
 fn opens_in_calamine(
@@ -204,7 +204,7 @@ fn expected_model(o: Model, a: &Model, scope: &EditScope, changed: &mut Vec<Chan
             }
             Obj::Validations => es.validations = asheet.validations.clone(),
             Obj::Merges => es.merges = asheet.merges.clone(),
-            Obj::ColWidths => es.col_widths = asheet.col_widths.clone(),
+            Obj::ColWidths | Obj::AxisFormats => es.col_widths = asheet.col_widths.clone(),
             Obj::Charts => {
                 es.charts = asheet.charts.clone();
                 es.anchors = asheet.anchors.clone();

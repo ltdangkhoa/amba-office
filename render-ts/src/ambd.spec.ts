@@ -1,7 +1,5 @@
 /*
- * Copy of the AMBA app file `src/components/office/display/ambd.spec.ts` at commit 90d9f32cd.
- * Until the app adopts this package, a fix goes to both files. Changes here: `.js` import
- * specifiers and fixture paths relative to this file.
+ * A host may keep its own copy of this module; keep both in step.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -79,7 +77,7 @@ class Rng {
   }
 }
 
-describe("AMBD decoder (TASK-769)", () => {
+describe("AMBD decoder", () => {
   it("decodes both goldens exactly as the Rust decoder does", () => {
     for (const [bytes, dump] of [[V1, "display_v1.json"], [V2, "display_v2.json"], [V3, "display_v3.json"]] as const) {
       const list = decodeDisplayList(bytes);
