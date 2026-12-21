@@ -72,6 +72,7 @@ export {
   TILE_COLS,
   TILE_ROWS,
   type GridDrawingErrorDetail,
+  type GridDrawingLinkDetail,
   type GridFindOptions,
   type GridFindResult,
   type GridSelectionChangeDetail,
@@ -82,7 +83,21 @@ export {
 } from "./grid/viewer.js";
 export { SheetTabs, type SheetTabsOptions } from "./grid/tabs.js";
 export { cellA1, colLetters, colWidthPx, rangeA1, rowHeightPx, type SheetAxisRun, type SheetLayoutJson, type SheetMerge, type SheetTable } from "./grid/sheetLayout.js";
-export { decodeTile, TILE_MAGIC, TILE_VERSION, type Tile, type TileCell, type TileStyle } from "./grid/tileCodec.js";
+export { checkTileFormat, NO_FORMAT_VERSION, RENDER_VERSION, TILE_FORMAT_VERSION, TileFormatError } from "./grid/formatVersion.js";
+export { decodeTile, TILE_MAGIC, TILE_VERSION, type Tile, type TileCell, type TilePad, type TileStyle } from "./grid/tileCodec.js";
+export { decodeTileSoA, decodeTileSoAData, isTileSoA, TileSoA, tileSoATransfer, type TileCellExtra, type TileSoAData } from "./grid/tileCodec.js";
+export {
+  defaultTileWorkerFactory,
+  runTileJob,
+  TileDecodePool,
+  type TileDecodePoolOptions,
+  type TileDecoder,
+  type TileJobAnswer,
+  type TileJobMessage,
+  type TileWorkerFactory,
+  type TileWorkerLike,
+} from "./grid/tileDecodePool.js";
+export { GRID_MAX_SCROLL_PX, ScrollScale } from "./grid/scrollScale.js";
 export { fitFrozen, SheetGeometry, type CellRect, type Hit, type Merge, type ViewState } from "./grid/geometry.js";
 export { Axis, type PxRun } from "./grid/axis.js";
 export { tileCellSource, type CellRef, type CellSource } from "./grid/cellSource.js";
@@ -96,9 +111,13 @@ export {
   resolveChartFont,
   type GridChart,
   type SheetCellPoint,
+  type SheetChartSeriesSummary,
+  type SheetChartSummary,
   type SheetDrawingFont,
   type SheetDrawingJson,
+  type SheetDrawingLink,
   type SheetDrawingsJson,
+  type SheetLinkPlace,
 } from "./grid/sheetDrawings.js";
 export { cellMatches, findInTiles } from "./grid/gridFind.js";
 export { tsvField } from "./grid/gridSelection.js";
@@ -117,7 +136,11 @@ export {
   MeasureCache,
   OVERFLOW_LIMIT,
   overflowSpan,
+  padExtra,
+  paddedWidth,
   setFontRequester,
+  shiftPads,
+  validPads,
   wrapLines,
   type Measurer,
 } from "./grid/textLayout.js";
@@ -157,14 +180,24 @@ export {
 // ─── Formula editing: function catalogue, name completion and argument hints, references in a draft, point mode and the hint list ───
 export { describeFunction, findFunction, FUNCTION_CATALOG, parseArg, type FnArg, type FnEntry } from "./edit/functionCatalog.js";
 export {
+  applyColumnCompletion,
   applyCompletion,
+  applyTableCompletion,
   argContext,
+  columnCompletionAt,
   completionAt,
   currentArg,
+  escapeColumn,
   matchFunctions,
+  matchNames,
+  matchTableColumns,
+  matchTables,
   signatureParts,
   type ArgContext,
+  type ColumnCompletion,
   type Completion,
+  type HintEntry,
+  type HintTable,
   type SigPart,
 } from "./edit/formulaHints.js";
 export {
@@ -230,6 +263,10 @@ export {
   selectAllRect,
   tableDataRect,
   tableSelectAllRect,
+  tableAxisRect,
+  selectAxis,
+  selectAxisRect,
+  type SelectAxis,
   type SelectAllTable,
   selectKeepingActive,
   selectRect,
@@ -249,6 +286,21 @@ export {
   type SelectionState,
 } from "./edit/selectionModel.js";
 export {
+  createTableEdit,
+  tableAt,
+  tableLastDataRow,
+  tableRowAtTab,
+  tableExpandAt,
+  tableColumnFillAt,
+  tableExpandForBlock,
+  tableMenuAt,
+  type EditTable,
+  type TableMenu,
+  type TableEdit,
+  type TableEditNoticeKey,
+  type TableEditOptions,
+} from "./edit/tableEdit.js";
+export {
   cellCount,
   DEFAULT_STATS,
   plainNumber,
@@ -257,6 +309,7 @@ export {
   statText,
   TILE_STAT_CELLS,
   tileStats,
+  type SpreadsheetRangeStats,
   type SpreadsheetSelectionStats,
   type StatKey,
   type StatsGeometry,
@@ -295,6 +348,7 @@ export {
   type SpreadsheetFillResult,
   type SpreadsheetPasteResult,
   type SpreadsheetPutResult,
+  type TableStyleOptions,
   type SpreadsheetRevertResult,
   type ResizeTransport,
   type SpreadsheetColSize,
@@ -346,12 +400,22 @@ export {
   type SpreadsheetNumberPreview,
   type FindTransport,
   type ReplaceLookIn,
+  type FindLookIn,
   type ReplaceMatches,
   type ReplaceOptions,
   type ReplaceResult,
   type ReplaceTransport,
   type ReplaceWithin,
   type SpreadsheetFindResult,
+  type SpreadsheetFindOptions,
+  type SpreadsheetFindPage,
+  type SpreadsheetWorkbookFindPage,
+  type ChartEditRequest,
+  type ChartEditTransport,
+  type ChartLegendPosition,
+  type ChartTypeName,
+  chartEditOp,
+  type DrawingLinkInput,
   type DrawingPlacement,
   type DrawingTransport,
   type FreezeTransport,
@@ -468,6 +532,7 @@ export {
 export {
   createFillHandle,
   fillDownEnd,
+  fillTableBound,
   FILL_HANDLE_PX,
   fillHandleBox,
   fillPreviewBoxes,
@@ -615,6 +680,8 @@ export {
   filterKey,
   filterTarget,
   isFilterToggleKey,
+  layoutTableFilters,
+  type LayoutFilterTable,
   type ActiveFilter,
   type AutoFilter,
   type AutoFilterKey,
@@ -727,6 +794,7 @@ export {
   type FindAnswer,
   type FindBoxKey,
   type FindKey,
+  type FindPageAnswer,
 } from "./edit/findCells.js";
 export {
   createCellReplace,
@@ -768,6 +836,7 @@ export {
   DRAWING_GRAB_PX,
   DRAWING_MIN_PX,
   drawingAt,
+  drawingLinkAt,
   drawingOrigin,
   handleAt,
   placedAt,
@@ -797,6 +866,23 @@ export {
   type DrawingKeyAction,
   type DrawingNoticeKey,
 } from "./edit/drawingEdit.js";
+export { CHART_TYPE_NAMES, createChartEdit, type ChartEdit, type ChartEditOptions } from "./edit/chartEdit.js";
+export {
+  createDrawingPointer,
+  DEFAULT_DRAWING_SELECTION_STYLE,
+  DRAWING_HANDLE_PX,
+  DRAWING_HANDLES,
+  drawingCursor,
+  handleCursor,
+  handleRects,
+  paintDrawingSelection,
+  viewPointOf,
+  type DrawingLinkDetail,
+  type DrawingPointer,
+  type DrawingPointerEvent,
+  type DrawingPointerOptions,
+  type DrawingSelectionStyle,
+} from "./edit/drawingSelection.js";
 
 // ─── Pivot tables: refresh, create from a selection, the field panel and its moves, host refusals, headless ───
 export { pivotCreateRefusal, pivotEditRefusal, pivotRefusal, pivotRefusalOf, type PivotRefusedKey, type PivotWrite } from "./edit/pivotRefusal.js";

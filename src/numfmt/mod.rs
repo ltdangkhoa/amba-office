@@ -16,8 +16,8 @@
 //! - `General` (Excel's rules: at most 11 characters, scientific notation beyond that).
 //! - Up to four sections (`positive;negative;zero;text`), conditions (`[>100]`, `[<=0]`, …),
 //!   colours (`[Red]`, `[Color10]`), literals (`"text"`, `\x`, and unquoted punctuation),
-//!   `_x` (a space) and `*x` (fill; reported in [`Formatted::fill`], not repeated in the
-//!   text), `@` (the text).
+//!   `_x` (a blank as wide as `x`: a space in the text, reported in [`Formatted::pads`]) and
+//!   `*x` (fill; reported in [`Formatted::fill`], not repeated in the text), `@` (the text).
 //! - Placeholders `0 # ?`, decimals, thousands separators, scaling commas (`#,##0,` and
 //!   `0.0,,`), percent, scientific (`0.00E+00`, engineering `##0.0E+0`) and fractions
 //!   (`# ?/?`, `# ??/16`).
@@ -97,6 +97,18 @@ pub struct Fill {
     pub ch: char,
 }
 
+/// A blank as wide as a character: `_x` (as wide as `x`) or a `?` placeholder without a digit
+/// (as wide as `0`). The text holds a U+0020 at `at`; a viewer that lays text out as Excel
+/// does gives that space the width of `ch` and draws nothing there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pad {
+    /// Char index (Unicode scalar values, not bytes) of the placeholder space in
+    /// [`Formatted::text`].
+    pub at: usize,
+    /// The character whose width the blank takes.
+    pub ch: char,
+}
+
 /// A formatted value.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +122,9 @@ pub struct Formatted {
     pub align: AlignHint,
     /// The section's `*x` fill, if any; `None` means no fill.
     pub fill: Option<Fill>,
+    /// Blanks of `_x` and `?` in text order; empty when the text has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pads: Vec<Pad>,
 }
 
 impl Formatted {
@@ -119,6 +134,17 @@ impl Formatted {
             color: None,
             align,
             fill: None,
+            pads: Vec::new(),
+        }
+    }
+
+    fn from_out(o: render::Out, color: Option<Rgba>, align: AlignHint) -> Formatted {
+        Formatted {
+            text: o.s,
+            color,
+            align,
+            fill: o.fill.map(|(at, ch)| Fill { at, ch }),
+            pads: o.pads.into_iter().map(|(at, ch)| Pad { at, ch }).collect(),
         }
     }
 }
@@ -198,6 +224,7 @@ impl NumFormat {
         if let Some(shown) = self.general_value(n) {
             f.text = decimal::general_fit(shown, opts.locale.data().decimal, fits)
                 .unwrap_or_else(|| hashes_fitting(fits));
+            f.pads.clear();
         }
         f
     }
@@ -217,22 +244,32 @@ impl NumFormat {
         general.then_some(if signed { v } else { v.abs() })
     }
 
-    fn format_text(&self, t: &str) -> Formatted {
+    /// Appends the text [`NumFormat::format`] gives a finite number when
+    /// [`NumFormat::is_general`] (`General` with the locale's decimal separator) to `out`.
+    pub(crate) fn general_text_into(n: f64, opts: &FormatOptions, out: &mut String) {
+        decimal::general_into(n, opts.locale.data().decimal, out);
+    }
+
+    /// The section that renders text, if any (else text shows as it is).
+    fn text_section(&self) -> Option<&Section> {
         let s = &self.sections;
-        let sec = if s.len() >= 4 {
+        if s.len() >= 4 {
             Some(&s[3])
         } else {
             s.last().filter(|x| x.kind == Kind::Text)
-        };
-        match sec {
+        }
+    }
+
+    /// True when [`NumFormat::format`] shows a text value unchanged, with no colour, fill or
+    /// pads: no section renders text.
+    pub(crate) fn shows_text_as_is(&self) -> bool {
+        self.text_section().is_none()
+    }
+
+    fn format_text(&self, t: &str) -> Formatted {
+        match self.text_section() {
             Some(sec) => {
-                let o = render::render_text(sec, t);
-                Formatted {
-                    text: o.s,
-                    color: sec.color,
-                    align: AlignHint::Left,
-                    fill: o.fill.map(|(at, ch)| Fill { at, ch }),
-                }
+                Formatted::from_out(render::render_text(sec, t), sec.color, AlignHint::Left)
             }
             None => Formatted::plain(t, AlignHint::Left),
         }
@@ -300,7 +337,7 @@ impl NumFormat {
             Kind::Empty => render::Out::default(),
             Kind::Text => render::Out {
                 s: decimal::general(shown, loc.decimal),
-                fill: None,
+                ..Default::default()
             },
             Kind::Date => {
                 let sys;
@@ -317,33 +354,21 @@ impl NumFormat {
                 };
                 match date::render_date(sec, v, opts.date1904, loc, names) {
                     Some(o) => o,
-                    None => {
-                        return Formatted {
-                            text: HASHES.into(),
-                            color: None,
-                            align: AlignHint::Right,
-                            fill: None,
-                        }
-                    }
+                    None => return Formatted::plain(HASHES, AlignHint::Right),
                 }
             }
             Kind::Number => {
                 if sec.toks.len() == 1 && sec.toks[0] == parse::Tok::General {
                     render::Out {
                         s: decimal::general(shown, loc.decimal),
-                        fill: None,
+                        ..Default::default()
                     }
                 } else {
                     render::render_number(sec, shown, signed, loc)
                 }
             }
         };
-        Formatted {
-            text: out.s,
-            color: sec.color,
-            align: AlignHint::Right,
-            fill: out.fill.map(|(at, ch)| Fill { at, ch }),
-        }
+        Formatted::from_out(out, sec.color, AlignHint::Right)
     }
 }
 

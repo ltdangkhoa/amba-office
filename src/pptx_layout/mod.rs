@@ -112,6 +112,9 @@ mod theme;
 mod walk;
 mod xform;
 
+/// The relationship id of a `cNvPr`'s `a:hlinkClick` (sheet drawings read it too).
+pub(crate) use text::hlink_rid;
+
 #[cfg(test)]
 mod tests;
 

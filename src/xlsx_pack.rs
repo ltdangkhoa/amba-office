@@ -41,8 +41,28 @@ pub(crate) fn package_with(
     sheets: &[String],
     extras: &Extras,
 ) -> zip::result::ZipResult<Vec<u8>> {
+    package_by(
+        workbook_xml,
+        styles_xml,
+        shared_strings_xml,
+        sheets,
+        extras,
+        zip::CompressionMethod::Deflated,
+    )
+}
+
+/// [`package_with`] with its entries compressed by `method`: an in-memory twin that is read
+/// back at once is stored, which skips the deflate and the inflate.
+pub(crate) fn package_by(
+    workbook_xml: &str,
+    styles_xml: &str,
+    shared_strings_xml: &str,
+    sheets: &[String],
+    extras: &Extras,
+    method: zip::CompressionMethod,
+) -> zip::result::ZipResult<Vec<u8>> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let opts = crate::zip_write::options(zip::CompressionMethod::Deflated);
+    let opts = crate::zip_write::options(method);
     let put = |zip: &mut zip::ZipWriter<_>, name: &str, body: &str| -> zip::result::ZipResult<()> {
         zip.start_file(name, opts)?;
         // In chunks, so a preview's deadline or cancel (`crate::preview`) stops a long part;

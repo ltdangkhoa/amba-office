@@ -2,7 +2,9 @@
 //!
 //! [`Document::open`] takes the bytes of a `.docx`, `.pptx` or `.xlsx` (and, with the default
 //! `legacy` feature, `.doc`, `.ppt`, `.xls` and `.xlsb`), finds the format from the content
-//! ([`sniff`]) and checks the package against [`Limits`] without laying anything out.
+//! ([`sniff`]) and checks the package against [`Limits`] without laying anything out. A
+//! `.csv`, `.tsv` or `.tab` file (known by its name) is read as a one-sheet workbook
+//! ([`crate::delimited::to_xlsx`]).
 //! [`Document::thumbnail`] returns the file's own embedded thumbnail when it is big enough
 //! ([`ThumbSource::Embedded`]), otherwise the first page, slide or printed sheet page drawn
 //! ([`ThumbSource::Rendered`]). [`Document::render_page`] draws any page, slide or printed
@@ -41,6 +43,9 @@
 
 mod display;
 mod drawings;
+mod find;
+mod find_scan;
+mod find_text;
 mod grid;
 mod grid_cache;
 mod grid_prefetch;
@@ -48,9 +53,11 @@ mod grid_read;
 pub(crate) mod guard;
 mod info;
 mod load;
+mod notes;
 mod picture;
 mod render;
 mod sniff;
+mod stats;
 // The synthetic files of `examples/preview` (bench and tests share one generator).
 #[cfg(test)]
 #[path = "../../examples/preview/synth.rs"]
@@ -68,13 +75,25 @@ mod tests_display;
 #[cfg(test)]
 mod tests_drawings;
 #[cfg(test)]
+mod tests_find;
+#[cfg(test)]
+mod tests_find_both;
+#[cfg(test)]
+mod tests_find_read_cancel;
+#[cfg(test)]
+mod tests_find_view;
+#[cfg(test)]
 mod tests_grid;
 #[cfg(test)]
 mod tests_grid_head;
 #[cfg(test)]
+mod tests_notes;
+#[cfg(test)]
 mod tests_page;
 #[cfg(all(test, feature = "bundled-fonts"))]
 mod tests_page_text;
+#[cfg(test)]
+mod tests_prefetch_keep;
 #[cfg(test)]
 mod tests_prefetch_steps;
 #[cfg(test)]
@@ -88,12 +107,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use crate::text::FontLibrary;
-pub use crate::xlsx::view::{AxisRun, CellPoint, CellRange, Frozen, LayoutTable, SheetLayout};
+pub use crate::xlsx::replace::LookIn;
+pub use crate::xlsx::tile_codec::TILE_FORMAT_VERSION;
+pub use crate::xlsx::view::{
+    AxisRun, CellPoint, CellRange, Frozen, LayoutTable, LayoutTableStyleOptions, SheetLayout,
+};
 pub use display::{FontUse, PageDisplay, PageSizes, SheetInfo};
 pub use drawings::{DrawingKind, SheetDrawing, SheetDrawings};
+pub use find::{FindPage, ViewFinder, WorkbookFindPage, WorkbookMatches};
 pub use grid::{FindOptions, GridLayout, SheetMatches};
 pub use grid_prefetch::{
-    LayoutPrefetch, PrefetchQueue, PrefetchedLayouts, PrefetchedSheet, Prioritized,
+    FinishedSheet, LayoutPrefetch, PrefetchQueue, PrefetchedLayouts, PrefetchedSheet, Prioritized,
 };
 pub use grid_read::{LoadedSheet, SheetLoader};
 pub use info::Info;
@@ -120,6 +144,10 @@ pub enum Format {
     Xls,
     /// Excel binary workbook (`.xlsb`).
     Xlsb,
+    /// Comma- or semicolon-separated text (`.csv`): known by its name only.
+    Csv,
+    /// Tab-separated text (`.tsv`, `.tab`): known by its name only.
+    Tsv,
     /// Not one of the above.
     Unknown,
 }
@@ -159,6 +187,9 @@ pub enum Error {
     OutOfRange,
     /// The call's [`Cancel`] token was cancelled.
     Cancelled,
+    /// The options ask for something no call answers (the message says what), for example
+    /// a find with [`LookIn::Both`] and [`FindOptions::for_replace`].
+    InvalidOptions(String),
 }
 
 impl fmt::Display for Error {
@@ -171,6 +202,7 @@ impl fmt::Display for Error {
             Error::Timeout => f.write_str("the preview ran past its deadline"),
             Error::OutOfRange => f.write_str("no page in the requested range"),
             Error::Cancelled => f.write_str("the preview was cancelled"),
+            Error::InvalidOptions(m) => write!(f, "invalid options: {m}"),
         }
     }
 }
@@ -659,7 +691,7 @@ enum Kind {
 fn kind(format: Format) -> Kind {
     match format {
         Format::Pptx | Format::Ppt => Kind::Slides,
-        Format::Xlsx | Format::Xls | Format::Xlsb => Kind::Sheet,
+        Format::Xlsx | Format::Xls | Format::Xlsb | Format::Csv | Format::Tsv => Kind::Sheet,
         _ => Kind::Word,
     }
 }

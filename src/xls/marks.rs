@@ -30,9 +30,6 @@ pub(crate) enum Mark {
     CondFormats,
     /// The data validations (counted).
     Validations,
-    /// The sheet's own default row height (`customHeight`) and default column width
-    /// (`sheetFormatPr`). Checked only against the base (`SIZES`), on sheets both have.
-    DefaultSize,
 }
 
 impl Mark {
@@ -45,7 +42,6 @@ impl Mark {
             Mark::Threads => "a comment thread",
             Mark::CondFormats => "a conditional format",
             Mark::Validations => "a data validation",
-            Mark::DefaultSize => "a default row height or column width",
         }
     }
 }
@@ -69,12 +65,10 @@ pub(crate) const XLSB: &[Mark] = &[
     Mark::Validations,
 ];
 
-/// What neither binary save writes from the twin yet, checked against the base only.
-pub(crate) const SIZES: &[Mark] = &[Mark::DefaultSize];
-
 /// The sheet's own default sizes: `defaultRowHeight` when `customHeight` is on, and
 /// `defaultColWidth`.
-fn default_size(xml: &str) -> String {
+#[cfg(test)]
+pub(crate) fn default_size(xml: &str) -> String {
     let Some(at) = xml.find("<sheetFormatPr") else {
         return String::new();
     };
@@ -129,7 +123,6 @@ fn read(xlsx: &[u8], marks: &[Mark]) -> Result<BTreeMap<String, Vec<String>>, St
             let v = match m {
                 Mark::Hidden => s.hidden.to_string(),
                 Mark::TabColor => tab_color(&xml),
-                Mark::DefaultSize => default_size(&xml),
                 Mark::Links => count(&xml, &["<hyperlink "]).to_string(),
                 Mark::CondFormats => count(&xml, &["<cfRule ", "<x14:cfRule "]).to_string(),
                 Mark::Validations => {
@@ -167,12 +160,8 @@ pub(crate) fn first_change(
     let was_all = read(before, marks)?;
     let empty = read_defaults(marks);
     for (sheet, values) in read(after, marks)? {
-        let new = !was_all.contains_key(&sheet);
         let was = was_all.get(&sheet).unwrap_or(&empty);
-        // A new sheet (added or copied) takes its sizes from where it came.
-        if let Some(k) = (0..marks.len())
-            .find(|&k| values[k] != was[k] && !(new && marks[k] == Mark::DefaultSize))
-        {
+        if let Some(k) = (0..marks.len()).find(|&k| values[k] != was[k]) {
             return Ok(Some((marks[k], sheet)));
         }
     }
@@ -222,7 +211,6 @@ fn read_defaults(marks: &[Mark]) -> Vec<String> {
             Mark::Hidden => "false".into(),
             Mark::Links | Mark::CondFormats | Mark::Validations => "0".into(),
             Mark::TabColor | Mark::Notes | Mark::Threads => String::new(),
-            Mark::DefaultSize => "|".into(),
         })
         .collect()
 }

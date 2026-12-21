@@ -9,8 +9,8 @@ import { releaseDisplayListImages } from "../paint.js";
 import { decodeCharts, loadChartImages, type GridChart, type SheetDrawingJson, type SheetDrawingsJson } from "./sheetDrawings.js";
 
 export interface DrawingHooks {
-  /** The host's `fetchDrawings`; none: no drawings. */
-  fetch?: (signal: AbortSignal) => Promise<SheetDrawingsJson | string>;
+  /** The host's `fetchDrawings`, with the sheet the fetch is for; none: no drawings. */
+  fetch?: (signal: AbortSignal, sheetIndex: number) => Promise<SheetDrawingsJson | string>;
   /** Something to repaint arrived. */
   changed(): void;
   /** A fetch failed, or a drawing did not decode (`drawing` set). */
@@ -52,7 +52,7 @@ export class DrawingStore {
     this.ctrl = ctrl;
     let pending: Promise<SheetDrawingsJson | string>;
     try {
-      pending = fetch(ctrl.signal);
+      pending = fetch(ctrl.signal, sheet ?? 0);
     } catch (e) {
       pending = Promise.reject(e);
     }

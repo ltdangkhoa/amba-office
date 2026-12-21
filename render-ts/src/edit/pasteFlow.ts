@@ -163,6 +163,12 @@ export interface PasteFlowOptions {
   isSameFile: (copy: GridCopy) => boolean;
   /** Reads the system clipboard (the host's permission path); null when refused. */
   readClipboard: () => Promise<ClipboardData | null>;
+  /**
+   * A block was pasted at `area` of the sheet shown: a runner when it grows an Excel table (the
+   * block starts just below or right of one, `tableExpandForBlock`), run after the paste as its
+   * own undo step (Excel's auto-expansion); null or absent: nothing.
+   */
+  tableExpandFor?: (area: CellRect) => (() => unknown) | null;
   /** Timers (default: `setTimeout`, `clearTimeout`). */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -220,7 +226,12 @@ export function createPasteFlow(o: PasteFlowOptions): PasteFlow {
     select();
     o.notify(cutFrom ? "canvas_cut_pasted" : "canvas_pasted", { count: res.cells });
     let revision = res.revisionId;
-    if (!revision) return true;
+    // A block pasted next to a table grows it (Excel's auto-expansion), after the paste's step.
+    const expand = sheet === o.sheetName() ? (o.tableExpandFor?.(area) ?? null) : null;
+    if (!revision) {
+      if (expand) await expand();
+      return true;
+    }
     o.writer.record({
       sheet,
       cells: [],
@@ -239,6 +250,7 @@ export function createPasteFlow(o: PasteFlowOptions): PasteFlow {
         return !!r;
       },
     });
+    if (expand) await expand();
     return true;
   }
 

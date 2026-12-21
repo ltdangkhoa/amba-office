@@ -222,8 +222,16 @@ pub(super) fn read(
                 }
             }
             rt::WS_FMT_INFO => {
-                c.skip(6);
+                // dxGCol (0xFFFFFFFF: not set), cchDefColWidth, miyDefRwHeight, flags.
+                let dx = c.u32();
+                c.skip(2);
                 sheet.default_row_height = Some(c.u16());
+                if c.remaining() >= 2 {
+                    sheet.default_row_custom = c.u16() & 0x01 != 0;
+                }
+                if let Ok(dx) = u16::try_from(dx) {
+                    sheet.standard_width = Some(dx);
+                }
             }
             rt::HLINK => {}
             _ if !known(t) => report.opaque_records += 1,

@@ -5,7 +5,9 @@
  *   range from the anchor; a row or column header selects the whole row or column (to
  *   XFD / 1048576); the corner selects the whole sheet. Cmd/Ctrl+A selects the current region
  *   around the active cell (from the loaded tiles), a second time the whole sheet, as in Excel.
- *   The corner and Cmd/Ctrl+A keep the active cell.
+ *   Ctrl+Space selects the whole columns of the selection, Shift+Space its whole rows (in an
+ *   Excel table: the column's data, then with header and totals, then the sheet column; the
+ *   table row, then the sheet row). The corner, Cmd/Ctrl+A and these keep the active cell.
  * - Arrows move the active cell (shift extends), PageUp/PageDown move by a screenful,
  *   Home goes to column A (Cmd/Ctrl+Home to A1), End to the last used column (Cmd/Ctrl+End to
  *   the last used cell). The active cell is scrolled into view.
@@ -16,7 +18,7 @@
 import type { CellSource } from "./cellSource.js";
 import type { CellRect, Hit, SheetGeometry } from "./geometry.js";
 import type { Cell, SelectionMarks } from "./paintMarks.js";
-import { currentRegion, isWholeSheet, SHEET_RECT, tableSelectAllRect, type SelectAllTable } from "../edit/selectionModel.js";
+import { currentRegion, isWholeSheet, SHEET_RECT, tableAxisRect, tableSelectAllRect, type SelectAllTable, type SelectAxis } from "../edit/selectionModel.js";
 import { SHEET_COLS, SHEET_ROWS } from "../edit/structureEdit.js";
 
 export interface GridSelectionHost {
@@ -34,7 +36,7 @@ export interface GridSelectionHost {
   reveal(row: number, col: number): void;
   /** The selection changed: repaint and fire `selectionchange`. */
   changed(): void;
-  /** The sheet's Excel tables (the layout's `tables`), for Cmd/Ctrl+A's table steps; absent: none. */
+  /** The sheet's Excel tables (the layout's `tables`), for Cmd/Ctrl+A's and Ctrl/Shift+Space's table steps; absent: none. */
   tables?(): readonly SelectAllTable[];
 }
 
@@ -162,6 +164,18 @@ export class GridSelection {
     this.selectAround(at, region);
   }
 
+  /** Ctrl+Space (`col`) / ⇧Space (`row`): the selection's whole columns (rows); in an Excel
+   * table the column's data, then with header and totals, then the sheet column, and the table
+   * row, then the sheet row (Excel's steps). The active cell stays. */
+  selectAxis(axis: SelectAxis): void {
+    const at = this.anchor ?? { row: 0, col: 0 };
+    const now = this.range() ?? { firstRow: at.row, lastRow: at.row, firstCol: at.col, lastCol: at.col };
+    const s = { active: at, anchor: at, extra: [] };
+    const tables = this.host.tables?.() ?? [];
+    const r = (tables.length ? tableAxisRect(s, now, axis, tables) : null) ?? (axis === "col" ? { ...now, firstRow: 0, lastRow: SHEET_ROWS - 1 } : { ...now, firstCol: 0, lastCol: SHEET_COLS - 1 });
+    this.selectAround(at, r);
+  }
+
   clear(): void {
     this.endDrag();
     if (!this.anchor) return;
@@ -246,6 +260,11 @@ export class GridSelection {
     if (mod && key.toLowerCase() === "a") {
       e.preventDefault();
       void this.selectRegion();
+      return;
+    }
+    if (key === " " && ((e.ctrlKey && !e.metaKey && !e.shiftKey) || (e.shiftKey && !mod))) {
+      e.preventDefault();
+      this.selectAxis(e.shiftKey ? "row" : "col");
       return;
     }
     if (mod && key.toLowerCase() === "c") {

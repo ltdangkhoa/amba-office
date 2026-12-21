@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use super::records::{self, put_record, rt, Rd};
 use crate::xls::biff_write::Cached;
-use crate::xls::layout_out::{Change, Col, Row};
+use crate::xls::layout_out::{self as lo, Change, Col, Row};
 use crate::xls::SaveError;
 
 /// What an edited cell becomes.
@@ -261,9 +261,9 @@ pub(super) fn rebuild(data: &[u8], e: &SheetEdit) -> Result<Option<(Vec<u8>, usi
     for (&(row, col), v) in e.edits {
         by_row.entry(row).or_default().push((col, v));
     }
-    let resized: BTreeMap<u32, Option<Row>> =
-        e.change.rows.iter().map(|(&r, v)| (r as u32, *v)).collect();
-    let default_height = default_row_height(data, &recs);
+    let resized: BTreeMap<u32, Option<Row>> = e.change.rows.iter().map(|(&r, v)| (r, *v)).collect();
+    let new_default = e.change.default_height.flatten().map(lo::twips);
+    let default_height = new_default.unwrap_or_else(|| default_row_height(data, &recs));
     let mut out = pre_data(data, &recs, begin, e)?;
     let first_row = blocks.first().map_or(data_end, |b| b.all.start);
     out.extend_from_slice(&data[recs[begin].body.end..first_row]);
@@ -294,10 +294,24 @@ pub(super) fn rebuild(data: &[u8], e: &SheetEdit) -> Result<Option<(Vec<u8>, usi
             recached(i.rt, &data[i.body.clone()], fresh_of(e.fresh, b.row, i.col)).is_some()
         });
         if edits.is_empty() && size.is_none() && !stale {
+            let start = out.len();
             out.extend_from_slice(&data[b.all.clone()]);
+            // A row with an automatic height follows a new default height.
+            let at = start + (b.hdr_body.start - b.all.start);
+            if let (Some(h), Some(hdr)) = (new_default, out.get_mut(at..at + 12)) {
+                if hdr[11] & 0x20 == 0 && hdr[8..10] != h.to_le_bytes() {
+                    hdr[8..10].copy_from_slice(&h.to_le_bytes());
+                    changed = true;
+                }
+            }
             continue;
         }
         let mut hdr = data[b.hdr_body.clone()].to_vec();
+        if let (Some(h), None) = (new_default, size) {
+            if hdr.len() >= 12 && hdr[11] & 0x20 == 0 {
+                hdr[8..10].copy_from_slice(&h.to_le_bytes());
+            }
+        }
         hdr.extend_from_slice(&data[b.head.clone()]);
         let head_len = b.head.len();
         emit_block(
@@ -482,7 +496,8 @@ fn emit_row(
     )
 }
 
-/// Sets the height and the custom-height and hidden flags of a BrtRowHdr body.
+/// Sets the height, the custom-height and hidden flags and the row format (`ixfe` with
+/// `fGhostDirty`) of a BrtRowHdr body.
 fn resize(hdr: &mut [u8], size: Option<&Option<Row>>, default_height: u16) {
     let Some(size) = size else { return };
     if hdr.len() < 12 {
@@ -492,15 +507,22 @@ fn resize(hdr: &mut [u8], size: Option<&Option<Row>>, default_height: u16) {
         Some(Row {
             height: Some(h),
             hidden,
+            ..
         }) => ((h * 20.0).round().clamp(0.0, 8190.0) as u16, true, *hidden),
         Some(Row {
             height: None,
             hidden,
+            ..
         }) => (default_height, false, *hidden),
         None => (default_height, false, false),
     };
+    let style = size.and_then(|r| r.style);
+    hdr[4..8].copy_from_slice(&u32::from(style.unwrap_or(0)).to_le_bytes());
     hdr[8..10].copy_from_slice(&height.to_le_bytes());
-    hdr[11] = (hdr[11] & !0x30) | u8::from(hidden) << 4 | u8::from(custom) << 5;
+    hdr[11] = (hdr[11] & !0x70)
+        | u8::from(hidden) << 4
+        | u8::from(custom) << 5
+        | u8::from(style.is_some()) << 6;
 }
 
 /// The records `recs` of `data` after the cell table (from BrtEndSheetData) with the merged
@@ -594,9 +616,29 @@ fn pre_data(
     let mut view = 0usize;
     let mut cols_written = false;
     let raw = |r: &records::Record| &data[r.header.start..r.body.end];
+    let defaults = e.change.default_height.is_some() || e.change.default_width.is_some();
+    let has_fmt = recs[..=begin].iter().any(|r| r.rt == rt::WS_FMT_INFO);
+    let mut new_fmt = defaults.then(|| {
+        let old = recs[..=begin]
+            .iter()
+            .find(|r| r.rt == rt::WS_FMT_INFO)
+            .map(|r| &data[r.body.clone()]);
+        ws_fmt_info(old, e.change)
+    });
     for r in &recs[..=begin] {
         let body = &data[r.body.clone()];
+        if !has_fmt && matches!(r.rt, rt::BEGIN_COL_INFOS | rt::BEGIN_SHEET_DATA) {
+            if let Some(b) = new_fmt.take() {
+                put_record(&mut out, rt::WS_FMT_INFO, &b);
+            }
+        }
         match r.rt {
+            rt::WS_FMT_INFO if new_fmt.is_some() => {
+                if let Some(b) = new_fmt.take() {
+                    put_record(&mut out, rt::WS_FMT_INFO, &b);
+                }
+                continue;
+            }
             rt::WS_DIM if !e.edits.is_empty() => {
                 let mut c = Rd::new(body);
                 let (mut r1, mut r2, mut c1, mut c2) = (c.u32(), c.u32(), c.u32(), c.u32());
@@ -656,6 +698,42 @@ fn pre_data(
     Ok(out)
 }
 
+/// The BrtWsFmtInfo body ([MS-XLSB] 2.4.823) with the default sizes `change` sets; `old`
+/// is the sheet's own, when it has one.
+fn ws_fmt_info(old: Option<&[u8]>, change: &Change) -> Vec<u8> {
+    let mut b = match old {
+        Some(o) if o.len() >= 12 => o.to_vec(),
+        _ => {
+            let mut b = 0xFFFF_FFFFu32.to_le_bytes().to_vec();
+            b.extend(8u16.to_le_bytes());
+            b.extend(300u16.to_le_bytes());
+            b.extend([0u8; 4]);
+            b
+        }
+    };
+    if let Some(h) = change.default_height {
+        let mut flags = u16::from_le_bytes([b[8], b[9]]);
+        match h {
+            Some(h) => {
+                // fUnsynced: a height the user set; fDyZero off, so it shows.
+                flags = (flags & !0x03) | 0x01;
+                b[6..8].copy_from_slice(&lo::twips(h).to_le_bytes());
+            }
+            None => flags &= !0x01,
+        }
+        b[8..10].copy_from_slice(&flags.to_le_bytes());
+    }
+    if let Some(w) = change.default_width {
+        let (dx, cch) = match w {
+            Some(w) => (u32::from(lo::width_256(w)), lo::base_width(w)),
+            None => (0xFFFF_FFFF, u16::from_le_bytes([b[4], b[5]])),
+        };
+        b[..4].copy_from_slice(&dx.to_le_bytes());
+        b[4..6].copy_from_slice(&cch.to_le_bytes());
+    }
+    b
+}
+
 /// BrtPane for frozen (columns, rows).
 fn pane((x, y): (u16, u16)) -> Vec<u8> {
     let mut b = Vec::with_capacity(29);
@@ -673,26 +751,18 @@ fn pane((x, y): (u16, u16)) -> Vec<u8> {
     b
 }
 
-/// The BrtBeginColInfos block for `cols`. Columns past IV (which the twin's layout does not
-/// carry) keep their original records.
+/// The BrtBeginColInfos block for `cols` (every column of the sheet that has an entry),
+/// keeping each column's original flags.
 fn col_infos(data: &[u8], recs: &[records::Record], cols: &BTreeMap<u16, Col>) -> Vec<u8> {
     let mut flags: BTreeMap<u32, u16> = BTreeMap::new();
-    let mut beyond: Vec<Vec<u8>> = Vec::new();
     for r in recs.iter().filter(|r| r.rt == rt::COL_INFO) {
         let body = &data[r.body.clone()];
         let mut c = Rd::new(body);
         let (first, last) = (c.u32(), c.u32());
         c.skip(8);
         let f = c.u16();
-        for k in first..=last.min(255) {
+        for k in first..=last.min(16_383) {
             flags.insert(k, f);
-        }
-        if last > 255 {
-            let mut b = body.to_vec();
-            if first <= 255 {
-                b[..4].copy_from_slice(&256u32.to_le_bytes());
-            }
-            beyond.push(b);
         }
     }
     let enc = |k: u16, c: &Col| {
@@ -720,9 +790,6 @@ fn col_infos(data: &[u8], recs: &[records::Record], cols: &BTreeMap<u16, Col>) -
             b.extend(v.to_le_bytes());
         }
         b.extend(fl.to_le_bytes());
-        put_record(&mut out, rt::COL_INFO, &b);
-    }
-    for b in beyond {
         put_record(&mut out, rt::COL_INFO, &b);
     }
     put_record(&mut out, rt::END_COL_INFOS, &[]);

@@ -3,15 +3,23 @@
 This guide shows how to use the crate in your own program. Everything here uses only the
 public API, the same API the AMBA desktop app uses.
 
+![amba-office architecture](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/architecture.svg)
+
+**Contents:** [Add the crate](#add-the-crate) · [Runnable examples](#runnable-examples) ·
+[The model](#the-model-edit-gate-save) · [Recipes](#recipes) · [Errors](#errors) · [Limits](#limits) ·
+[Architecture](#architecture) · [Preview in a file browser](#preview-in-a-file-browser) ·
+[Viewer: pages](#viewer-drawing-pages-yourself) · [Viewer: a workbook grid](#viewer-a-workbook-grid) ·
+[Host patterns](#host-patterns) · [Fonts](#fonts) · [Size](#size) · [Features](#features) · [Stability](#stability)
+
 ## Add the crate
 
 ```toml
 [dependencies]
-amba-office = "0.8"
+amba-office = "0.9"
 serde_json = "1" # op batches are JSON values
 ```
 
-## Four examples
+## Runnable examples
 
 Each example is short, needs no input file (except the legacy one) and prints what it did.
 Run them from the crate directory:
@@ -22,10 +30,15 @@ Run them from the crate directory:
 | [`docx_tracked_edit.rs`](../examples/docx_tracked_edit.rs) | Insert a paragraph as a tracked change, check it with the gate, save | `cargo run --example docx_tracked_edit -- [IN.docx] [OUT.docx] [AUTHOR]` |
 | [`to_pdf.rs`](../examples/to_pdf.rs) | Render a `.docx` or `.pptx` to PDF with the bundled fonts | `cargo run --example to_pdf -- [IN.docx\|IN.pptx] [OUT.pdf]` |
 | [`legacy_roundtrip.rs`](../examples/legacy_roundtrip.rs) | Edit an `.xls` or `.doc` and save it back in the same binary format | `cargo run --example legacy_roundtrip -- IN.xls\|IN.doc [OUT]` |
+| [`preview`](../examples/preview/main.rs) | Thumbnail, page count and PDF of a file with timings; `--bench` ([BENCH.md](../BENCH.md)) | `cargo run --example preview -- FILE` |
 
-The test `tests/examples_run.rs` runs all four on every CI run, so they stay correct.
+The test `tests/examples_run.rs` runs the first four on every CI run, so they stay correct.
+
+Run one with `cargo run --example edit_xlsx`.
 
 ## The model: edit, gate, save
+
+![One cell edit, end to end](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/edit-flow.svg)
 
 1. **Edit in memory.** Send an op batch (a JSON array) to the engine of the format:
    `edit::edit_xlsx_bytes`, `edit_docx::edit_docx_bytes` or `edit_pptx::edit_pptx_bytes`.
@@ -50,6 +63,157 @@ by default. To write them under your own name, call `edit_docx::edit_docx_bytes_
 trimming, at most 255 characters and free of control characters (`gate_docx::check_author`).
 The edit's scope records the author, and the gate rejects new revisions by anyone else.
 
+### The core idea: edit → gate → save
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as Your app
+    participant Eng as Engine (xlsx/docx/pptx)
+    participant Gate as Gate
+    App->>Eng: original bytes + JSON op batch
+    Note over Eng: parse only the parts the ops touch,<br/>copy every other zip entry raw
+    Eng-->>App: new bytes + scope (what it declared)
+    App->>Gate: original, new bytes, scope
+    Note over Gate: opens? well-formed? consistent?<br/>any change outside the scope?
+    alt report.ok
+        Gate-->>App: ✅ write the file
+    else problems
+        Gate-->>App: ❌ reject, original untouched
+    end
+```
+
+| | Rule |
+|---|---|
+| 🧱 | **Untouched parts stay byte-identical**: charts, pivots, custom XML, extensions |
+| 📋 | **Every change is declared** in a scope; the gate rejects anything else |
+| ✍️ | **Tracked changes** in docx: "accept all" must equal the untracked edit |
+| 🧯 | **Hostile files are errors, not crashes**: size limits on every zip and compound file |
+
+## Recipes
+
+Short snippets for common jobs (moved here from the README).
+
+### Edit cells and verify
+
+```rust,no_run
+use amba_office::edit::edit_xlsx_bytes;
+use amba_office::gate::verify_xlsx_edit;
+use amba_office::xlsx::ops::parse_ops;
+use serde_json::json;
+
+fn main() -> Result<(), String> {
+    let input = std::fs::read("book.xlsx").map_err(|e| e.to_string())?;
+    let ops = parse_ops(&json!([
+        { "op": "set_cells", "sheet": "Data", "cells": [
+            { "ref": "B2", "value": 12 },
+            { "ref": "D10", "formula": "=SUM(D2:D5)" }
+        ] }
+    ]))?;
+
+    // Apply in memory; cached formula values are recalculated.
+    let edited = edit_xlsx_bytes(&input, &ops)?;
+
+    // Reject anything outside the declared scope before writing.
+    let report = verify_xlsx_edit(&input, &edited.bytes, &edited.scope);
+    if !report.ok {
+        return Err(report.problems.join("\n"));
+    }
+    println!("{} of {} parts byte-identical", report.parts_identical, report.parts_total);
+    std::fs::write("book.xlsx", &edited.bytes).map_err(|e| e.to_string())
+}
+```
+
+### Format a number the way Excel shows it
+
+```rust
+use amba_office::numfmt::{format, FormatOptions, Locale, Value};
+
+let vi = FormatOptions { locale: Locale::ViVn, ..Default::default() };
+assert_eq!(format(Value::Number(1234.5), "#,##0.00", &vi).text, "1.234,50");
+assert_eq!(format(Value::Number(46000.0), "dd/mm/yyyy", &vi).text, "09/12/2025");
+```
+
+<details>
+<summary><b>Read a window of a sheet with its styles</b></summary>
+
+```rust,no_run
+use amba_office::numfmt::Locale;
+use amba_office::xlsx::paint::paint_cell;
+use amba_office::xlsx::view::ViewWorkbook;
+
+fn main() -> Result<(), String> {
+    let book = ViewWorkbook::open("report.xlsx")?;
+    let sheet = book.sheet_at(0)?; // parsed lazily, then cached
+    let styles = book.style_table(Locale::ViVn)?;
+
+    let tile = sheet.tile(0..50, 0..10); // rows 0..50, columns 0..10, 0-based
+    for cell in &tile.cells {
+        let painted = paint_cell(&styles, &sheet, cell);
+        if let Some(f) = &painted.formatted {
+            println!("({}, {}) {:?} bold={}", cell.row, cell.col, f.text, painted.style.font.bold);
+        }
+    }
+    Ok(())
+}
+```
+
+</details>
+
+<details>
+<summary><b>Encode a tile for a canvas viewer</b></summary>
+
+```rust,no_run
+use amba_office::numfmt::Locale;
+use amba_office::xlsx::tile_codec::{decode_tile, encode_tile};
+use amba_office::xlsx::view::ViewWorkbook;
+
+fn main() -> Result<(), String> {
+    let book = ViewWorkbook::open("report.xlsx")?;
+    let sheet = book.sheet_at(0)?;
+    let styles = book.style_table(Locale::EnUs)?;
+
+    let bytes = encode_tile(&sheet, &styles, 0, 0..200, 0..30);
+    let tile = decode_tile(&bytes)?; // viewers decode the same bytes in JavaScript
+    println!("{} cells, {} styles, {} bytes", tile.cells.len(), tile.styles.len(), bytes.len());
+    Ok(())
+}
+```
+
+</details>
+
+<details>
+<summary><b>Lower the zip limits for untrusted input</b></summary>
+
+```rust,no_run
+use amba_office::docx::Document;
+use amba_office::zip_limits::Limits;
+
+let limits = Limits::default()
+    .with_max_part_bytes(32 << 20)
+    .with_max_total_bytes(128 << 20);
+let doc = Document::open_with_limits(std::fs::read("in.docx").unwrap(), &limits);
+```
+
+</details>
+
+### Preview a file (thumbnail, PDF)
+
+```rust,no_run
+use amba_office::preview::{Document, Limits};
+
+let bytes = std::fs::read("deck.pptx").unwrap();
+let limits = Limits::default().with_timeout(std::time::Duration::from_secs(2));
+let mut doc = Document::open(&bytes, Some("deck.pptx"), &limits).unwrap();
+let thumb = doc.thumbnail(256).unwrap(); // RGBA, long side <= 256, Embedded or Rendered
+let pdf = doc.to_pdf(Some(0..10)).unwrap(); // feature `pdf`
+```
+
+Bytes in, pixels out: no paths, threads or panics; see
+[Preview in a file browser](#preview-in-a-file-browser).
+
+These snippets were the README's doc tests (the number-format one also ran); the README's quick start is still compiled as one.
+
 ## Errors
 
 - Edit engines return `Result<_, String>` (`opc::EResult`). The message is plain English and
@@ -71,7 +235,61 @@ with `package_too_large`. For untrusted input, lower the limits and open with
 `ViewWorkbook::from_bytes_with_limits`. Compound files (`.xls`, `.doc`, `.ppt`) have their
 own `cfb::Limits`. Malformed files return errors; the readers are fuzzed (`fuzz/`).
 
+| Check (every zip package) | Default |
+|---|---|
+| Entries | 10,000 |
+| One entry, uncompressed | 256 MB |
+| Whole package, uncompressed | 1 GB |
+| Compression ratio, entries over 1 MB | 200 : 1 |
+
+Sizes are counted while inflating, so a header that understates a size does not help. Over a
+limit, the error starts with `package_too_large`. `open_with_limits` and
+`from_bytes_with_limits` take your own limits.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph L4[Entry points]
+        ED[edit · edit_docx · edit_pptx]
+        GT[gate · gate_docx · gate_pptx · gate_bin]
+        VW[xlsx::view · tile_codec]
+        LY[docx_layout · pptx_layout<br/>xlsx::print · markdown]
+    end
+    subgraph L3[Format engines]
+        XE[xlsx::Workbook<br/>+ recalc]
+        DE[docx::Document]
+        PE[pptx::Deck]
+    end
+    subgraph L2[Shared building blocks]
+        ST[style_table · numfmt · color]
+        TX[text engine]
+        DL[display list<br/>PNG · AMBD · PDF]
+    end
+    subgraph L1[Containers]
+        OPC[opc::Parts<br/>zip, raw copy]
+        BR[xls · doc · ppt · xlsb · ods<br/>bridges]
+        CFB[cfb<br/>compound files]
+    end
+
+    ED --> XE & DE & PE
+    GT --> XE & DE & PE
+    VW --> ST
+    LY --> ST & TX
+    TX --> DL
+    XE & DE & PE --> OPC
+    BR --> CFB
+    BR -. in-memory OOXML .-> OPC
+```
+
+Legacy binary files are bridged into an in-memory OOXML package, go through the same engines
+and gates, and are written back in their own format. Module-by-module design, invariants and
+where tests live: [ARCHITECTURE.md](../ARCHITECTURE.md).
+
 ## Preview in a file browser
+
+<!-- shot: pdf-page -->
+![A page rendered to PDF](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/pdf-page.png)
 
 `preview` turns the bytes of an Office file into a thumbnail (straight RGBA) or a PDF, without
 paths, threads, network, processes, file writes or environment variables, and without panics:
@@ -329,6 +547,27 @@ A viewer that shows a workbook as a scrolling grid of cells (not printed pages) 
 sheet's geometry once, then AMBT tiles (`amba_office::xlsx::tile_codec`) for the rows and
 columns on screen:
 
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W as Webview (GridViewer)
+    participant H as Your host command
+    participant D as preview::Document
+    H->>D: Document::open(bytes, name, limits)
+    W->>H: sheets, fonts, layout
+    H->>D: sheet_names() · sheet_fonts(s) · font_data(f) · sheet_layout_json(s)
+    D-->>W: names, faces, layout JSON (head only on a large sheet)
+    loop every 64 × 32 block in view, ≤ 3 at once
+        W->>H: fetchTile(rows, cols)
+        H->>D: sheet_tile(s, rows, cols)
+        D-->>W: AMBT bytes → decode → paint
+    end
+    Note over W: scrolling away aborts blocks that left the view
+    H->>D: sheet_complete(s) (or a SheetLoader on a worker)
+    H-->>W: grid.updateLayout(exact layout)
+    H->>D: prefetch_layouts() → every tab switch is a cache hit
+```
+
 ```rust,ignore
 use amba_office::numfmt::Locale;
 use amba_office::preview::{Document, FindOptions, Limits};
@@ -383,6 +622,7 @@ let found = doc.sheet_find(0, "total", FindOptions::default())?;
   document's locale, `General` numbers shortened to the column, values a conditional format
   hides left empty), case-insensitive unless `opts.case_sensitive`, containing the query
   unless `opts.whole_cell`. At most `Limits::max_find_results` (default 10,000) cells.
+  See "Find and range stats" below for pages, the whole workbook and stats.
 - Every call honours the limits, the deadline and the cancel token; a call they stop returns
   the error and drops the kept workbook, never a partial tile or match list.
 - `sheet_names()` reads no sheet. `sheets()` plans every visible sheet to count its printed
@@ -450,7 +690,13 @@ match queue.prioritize(clicked) {
   error.
 - `finish_prefetched_sheet(step)` keeps the step's whole sheet (within the cell budget), its
   layout, fonts and drawings, skipping what the document already has, and returns whether it
-  took the layout. `finish_prefetch` does the same per sheet and counts the sheets taken.
+  took the layout. `finish_prefetched_sheet_kept(step)` does the same and returns a
+  `FinishedSheet` with `layout_taken` and `kept` (the whole sheet fits in the budget beside
+  the sheet in use, older kept sheets dropped for it if needed). A sheet not kept still has
+  its exact layout and what its whole read found after the cells (merges, conditional
+  formats, computed values); its tiles read the sheet's first rows down to the tile with
+  those, equal to the whole sheet's tiles. Only a sheet whose conditional formats evaluate
+  formulas is read in full again for its tiles. `finish_prefetch` does the same per sheet and counts the sheets taken.
 - `prioritize(sheet)` (on the prefetch, or on a `PrefetchQueue` from `queue()` while a worker
   owns it) moves a sheet to the front of the queue. On a click, call it first: for `Next` or
   `InFlight` wait for that step's `finish_prefetched_sheet` before `sheet_layout_json(s)`
@@ -480,13 +726,23 @@ let json = doc.sheet_drawings_json(0)?;      // the same, camelCase, `ambd` in b
   layout only).
 - The JSON is `{"sheetIndex", "drawings": [{"id", "name", "kind", "from": {"row", "col",
   "dx", "dy"}, "to", "width", "height", "native", "ambd"}], "fonts": [{"family", "weight",
-  "italic", "syntheticBold", "syntheticItalic"}]}`: the shape `GridViewer`'s `fetchDrawings`
-  resolves to (parsed or as the string). `to` is null for a one-cell or absolute anchor.
+  "italic", "syntheticBold", "syntheticItalic", "face"}]}`: the shape `GridViewer`'s
+  `fetchDrawings(signal, sheetIndex)` resolves to (parsed or as the string). `to` is null for
+  a one-cell or absolute anchor. Answer for the `sheetIndex` the viewer passes, not the sheet
+  the host shows now: a fast tab switch then cannot get another sheet's drawings.
 - Fonts: chart labels and text boxes are laid out with the document's `FontLibrary` in the
   document's locale. `SheetDrawings::fonts` lists their faces as `FontUse`, apart from
   `sheet_fonts` (which stays the cell styles' fonts and never reads drawings); register each
   with `font_data`, under its family, weight and style, as for pages. The JSON's `fonts`
-  names the same faces for a webview that registers them through the host.
+  names the same faces for a webview that registers them through the host: each entry is a
+  serialised `FontUse` (`face` is the face's index in the document's font library, since
+  0.9.0), so a font command deserialises the entry it gets back and answers `font_data`,
+  without calling `sheet_drawings` again:
+
+  ```rust,ignore
+  let font: FontUse = serde_json::from_str(&entry_json)?; // an entry of the JSON's `fonts`
+  let bytes = doc.font_data(&font);
+  ```
 - The answer is kept per sheet: a switch back takes microseconds. `set_locale` with another
   locale drops it (chart number formats and labels follow the locale). `prefetch_layouts`
   fills it too: on the bench's sheet of 11 charts, a picture and a text box, the drawings take
@@ -504,6 +760,16 @@ slower (a layout that takes 190 ms in release took 4.8 s in debug):
 opt-level = 3
 ```
 
+**Pairing and versions.** AMBT tiles and the layout JSON have a wire format version,
+`amba_office::xlsx::tile_codec::TILE_FORMAT_VERSION` (also `preview::TILE_FORMAT_VERSION`),
+bumped with every change a renderer must know about; `sheet_layout_json` carries it as
+`formatVersion` (0.9.0 on). `amba-office-render`'s `GridViewer` compares it with its own and
+throws `TileFormatError` ("expects tile format N, got M: upgrade crate and render together")
+when they differ, so ship the crate and the package from matching releases. The tile
+header's `version` stays 1 (the version is not in tiles: hosts fetch the layout first, and a
+new header field would break older decoders). A host with its own tile decoder checks
+`formatVersion` the same way.
+
 **Grid fonts.** A grid writes each cell style's CSS font as
 `[italic ][bold ]<px>px "<font name>", <stand-ins>, <fallback>`. `sheet_fonts(sheet)` lists
 the distinct fonts the sheet's cell styles name in that form: `family` is the style's font
@@ -515,6 +781,49 @@ bundled fonts), the face page layout uses for it. Register `font_data(font)` und
 finds the layout's face. When the sheet has conditional formats or table styles (which can
 turn bold or italic on per cell) every bold and italic variant of each name is listed.
 
+#### Find and range stats
+
+Find searches the text a tile shows (see `sheet_find` above) on several threads
+(`FindOptions::threads`: 0, the default, is one per core up to 8; 1 stays on the calling
+thread; wasm builds use 1). Text from the shared strings table is matched once per string,
+and the document keeps the workbook's lowercased strings and the last answer, so asking the
+same question again (the next/previous buttons of a find bar) costs nothing. The deadline
+and the cancel token stop a search within a few milliseconds.
+
+```rust,ignore
+use amba_office::preview::{CellRange, FindOptions};
+
+// The first hits fast, then the rest a page at a time.
+let mut page = doc.sheet_find_page(0, "total", FindOptions::default(), (0, 0), 100)?;
+while let Some(from) = page.next {
+    show(&page.cells);
+    page = doc.sheet_find_page(0, "total", FindOptions::default(), from, 1_000)?;
+}
+show(&page.cells);
+
+// Every visible sheet in order: (sheet, row, col), sheet as in `sheets()`.
+let all = doc.workbook_find("total", FindOptions::default())?;
+let first = doc.workbook_find_page("total", FindOptions::default(), (0, 0, 0), 100)?;
+
+// A status bar's stats over the whole sheet, not only the tiles loaded.
+let json = doc.sheet_stats(0, CellRange::parse("B2:B1048576").unwrap())?;
+// {"sum":…,"count":…,"numericCount":…,"average":…|null,"min":…|null,"max":…|null}
+```
+
+- `sheet_find_page(sheet, query, opts, from, limit)` returns at most `limit` matches from
+  cell `from` on and `next`, the next match (pass it as `from`); `None` when no match is left.
+  Pages add up to `sheet_find`'s list in the same order.
+- `workbook_find` / `workbook_find_page` search the visible sheets in order, each as
+  `sheet_find` does. A sheet the document keeps is searched as kept; another is read in full
+  and kept only if it fits the cell budget beside the sheet in use, so a workbook find never
+  pushes out the sheet on screen. A page stops reading sheets once it is full.
+- `sheet_stats(sheet, range)` follows render-ts `tileStats`: hidden (and filtered) rows and
+  hidden columns are left out; `count` counts cells with any value; only cells holding a
+  number are summed (text such as `"12"` is not); `average`, `min` and `max` are `null`
+  without one. render-ts types the JSON as `SpreadsheetRangeStats`.
+- All of them read the whole sheet first (as `sheet_complete`) and honour the deadline and
+  the cancel token.
+
 ### Host patterns
 
 What a host file browser running the viewer settled on:
@@ -524,9 +833,10 @@ What a host file browser running the viewer settled on:
   page's `FontUse` list as JSON, then the AMBD bytes. In the webview `splitFramedPage(buf)`
   (render-ts) returns `{ meta, ambd }`: register the fonts in `meta` that are new, then hand
   `ambd` to `fetchPage`.
-- **Font index table.** `FontUse` keeps its face private, so the host keeps its own table
-  index → `FontUse` per document, sends the index with each font's JSON, and a font command
-  takes the index back and answers `font_data(&table[index])`.
+- **Font handles.** `FontUse` serialises with serde (camelCase, with its `face`) and
+  deserialises back, so a host can send each font's JSON to the webview and take it back in
+  its font command for `font_data`; the `fonts` of `sheet_drawings_json` are already in that
+  form. A host that prefers its own table index → `FontUse` per document still can.
 - **Copy on macOS.** In a webview, ⌘C may be taken by the app's native Edit menu before the
   page sees it. Wire Edit > Copy to `getSelectionText()` of the focused viewer: plain text
   for `PageViewer`, TSV for `GridViewer`.

@@ -9,6 +9,7 @@
  */
 import { cssFont, decodeDisplayList, type DisplayList, type FontRecord } from "../ambd.js";
 import { loadDisplayListImages, paintDisplayList, type PaintOptions } from "../paint.js";
+import type { ChartLegendPosition, ChartTypeName } from "../edit/editTransport.js";
 import type { Region, SheetGeometry } from "./geometry.js";
 import type { Ctx2D } from "./paintCells.js";
 
@@ -18,6 +19,56 @@ export interface SheetCellPoint {
   col: number;
   dx: number;
   dy: number;
+}
+
+/** One series of a chart (the crate's `ChartSeriesSummary`): ranges as the chart part writes them (`'Sheet 1'!$B$2:$B$5`), what `setSeriesRange` takes. */
+export interface SheetChartSeriesSummary {
+  /** The name as shown (a reference's cached text); null without one. */
+  name: string | null;
+  /** The cell the name reads; send it as `name` to keep the link, else send `name`. */
+  nameRef: string | null;
+  /** Categories (a scatter's X values); null for typed-in data. */
+  categories: string | null;
+  /** Values (a scatter's Y values); null for typed-in data. */
+  values: string | null;
+}
+
+/**
+ * What a chart is set to (the crate's `ChartSummary`), each field in the form the chart edit
+ * that sets it takes, so a prompt can be prefilled and a menu can tick the current choice.
+ */
+export interface SheetChartSummary {
+  /** The title shown (an automatic title included); null without one. */
+  title: string | null;
+  /** A `CHART_TYPE_NAMES` entry; `other` for a combo, 3-D, bubble, stock, surface or radar chart; null without a plot. */
+  type: ChartTypeName | "other" | null;
+  /** Null when the chart has no legend. */
+  legend: ChartLegendPosition | null;
+  /** Titles of the category and value axes (the `axis` names `setAxisTitle` takes); null without one. */
+  axisTitles: { category: string | null; value: string | null };
+  /** In plot order: index `i` is the `series` `setSeriesRange` takes. */
+  series: SheetChartSeriesSummary[];
+}
+
+/** Where an internal drawing link points (the crate's `LinkPlace`): a tab name and an A1 cell or range without `$`. */
+export interface SheetLinkPlace {
+  sheet: string;
+  cell: string;
+}
+
+/**
+ * The link of a drawing (the crate's `DrawingLink`, from the object's `a:hlinkClick`): `url`
+ * for an external target (open it after the host's usual confirmation), or `location` for a
+ * place in the workbook (`'TOTAL SUMMARY'!A1`, a defined name), with `place` when the
+ * location is a cell or range reference. The sheet is not checked: a hidden or missing one is
+ * the host's call.
+ */
+export interface SheetDrawingLink {
+  url?: string;
+  /** The target after its `#`, as written. */
+  location?: string;
+  place?: SheetLinkPlace;
+  tooltip?: string;
 }
 
 /** One drawing as `sheet_drawings_json` writes it. */
@@ -33,8 +84,14 @@ export interface SheetDrawingJson {
   height: number;
   /** False for a stand-in box of something the crate does not draw. */
   native: boolean;
+  /** Index of the anchor in the sheet's drawing part (the crate's `SheetChart::anchor`; what a move or delete names). */
+  anchor?: number;
   /** AMBD bytes: base64 (the JSON) or the bytes themselves. */
   ambd: string | ArrayBuffer | Uint8Array;
+  /** A chart's settings (absent on pictures and shapes, and from crates before it). */
+  chart?: SheetChartSummary;
+  /** The object's link; absent without one (and from crates before it). */
+  link?: SheetDrawingLink;
 }
 
 /** A font the drawings use (the crate's `FontUse`): register it before or after painting. */
@@ -44,6 +101,12 @@ export interface SheetDrawingFont {
   italic: boolean;
   syntheticBold?: boolean;
   syntheticItalic?: boolean;
+  /**
+   * The face's index in the document's font library (crate 0.9.0 on). The entry as a whole is
+   * the crate's `FontUse` serialised: send it back as is and the host deserialises it for
+   * `font_data`, with no second `sheet_drawings` call.
+   */
+  face?: number;
 }
 
 /** What `sheet_drawings_json` returns (parsed). */
@@ -60,10 +123,18 @@ export interface GridChart {
   /** `chart`, `picture` or `shape` (text box, line, group…). */
   kind: SheetDrawingJson["kind"];
   from: SheetCellPoint;
+  /** Bottom-right corner of a two-cell anchor, when the crate sent it. */
+  to?: SheetCellPoint | null;
   width: number;
   height: number;
   native: boolean;
+  /** Index of the anchor in the sheet's drawing part; -1 when the answer did not carry it (then it cannot be moved or deleted). */
+  anchor: number;
   list: DisplayList;
+  /** A chart's settings, when the crate sent them. */
+  chart?: SheetChartSummary;
+  /** The object's link, when it has one: a click follows it (`drawinglink`). */
+  link?: SheetDrawingLink;
 }
 
 function bytesOf(b: SheetDrawingJson["ambd"]): Uint8Array {
@@ -81,7 +152,10 @@ export function decodeCharts(drawings: SheetDrawingJson[], onError?: (d: SheetDr
   for (const c of drawings) {
     try {
       const list = decodeDisplayList(bytesOf(c.ambd));
-      out.push({ id: c.id, name: c.name, kind: c.kind ?? "chart", from: c.from, width: c.width, height: c.height, native: c.native, list });
+      const chart: GridChart = { id: c.id, name: c.name, kind: c.kind ?? "chart", from: c.from, to: c.to ?? null, width: c.width, height: c.height, native: c.native, anchor: typeof c.anchor === "number" ? c.anchor : -1, list };
+      if (c.chart) chart.chart = c.chart;
+      if (c.link && (typeof c.link.url === "string" || typeof c.link.location === "string")) chart.link = c.link;
+      out.push(chart);
     } catch (e) {
       onError?.(c, e);
     }

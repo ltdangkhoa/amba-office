@@ -12,6 +12,11 @@ pub(super) type Loaded = (Format, Arc<[u8]>, bool, bool);
 
 /// Sniffs, checks and (for binary files) converts.
 pub(super) fn load(bytes: &[u8], hint: Format, limits: &Limits) -> Result<Loaded, Error> {
+    if matches!(hint, Format::Csv | Format::Tsv) {
+        if let Found::Other = sniff::look(bytes) {
+            return delimited(hint, bytes);
+        }
+    }
     match sniff::look(bytes) {
         Found::EncryptedPackage => Err(Error::Encrypted),
         Found::BrokenZip => Err(Error::Corrupt("the zip package does not read".into())),
@@ -36,6 +41,24 @@ pub(super) fn load(bytes: &[u8], hint: Format, limits: &Limits) -> Result<Loaded
         Found::Other if hint == Format::Unknown => Err(Error::Unsupported(Format::Unknown)),
         Found::Other => Err(Error::Corrupt(format!("not a {hint:?} file"))),
     }
+}
+
+/// A delimited text file as a one-sheet workbook (every field text, as a grid shows it).
+fn delimited(format: Format, bytes: &[u8]) -> Result<Loaded, Error> {
+    let name = if format == Format::Tsv { "tsv" } else { "csv" };
+    let opts = crate::delimited::ViewOptions::named(name);
+    let view = crate::delimited::DelimitedView::open(bytes.to_vec(), &opts);
+    if super::guard::expired() {
+        return Err(Error::Timeout);
+    }
+    let xlsx = crate::delimited::to_xlsx(&view).map_err(|e| {
+        if super::guard::expired() {
+            Error::Timeout
+        } else {
+            Error::Corrupt(e)
+        }
+    })?;
+    Ok((format, Arc::from(xlsx), true, false))
 }
 
 /// A binary file as its OOXML twin (feature `legacy`).

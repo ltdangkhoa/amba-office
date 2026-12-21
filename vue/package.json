@@ -1,6 +1,6 @@
 {
   "name": "amba-office-vue",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Vue 3 UI primitives for amba-office viewers and editors: offline icons, help tips, tooltips, switches, the office format bar, sheet tabs, the find and replace bars, the sort and filter views, the formula bar, small grid controls, the pivot views, cell notes and place history, styled with prefixed Tailwind utilities and themeable CSS variables.",
   "keywords": [
     "vue",

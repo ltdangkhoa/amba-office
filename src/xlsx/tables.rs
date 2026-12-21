@@ -17,7 +17,7 @@ fn esc(s: &str) -> String {
 }
 
 impl Workbook {
-    fn shared_texts(&mut self) -> EResult<Vec<String>> {
+    pub(super) fn shared_texts(&mut self) -> EResult<Vec<String>> {
         if !self.has_part("xl/sharedStrings.xml") {
             return Ok(vec![]);
         }
@@ -30,7 +30,7 @@ impl Workbook {
     }
 
     /// Every table on any sheet: (display name, table id, sheet part, ref).
-    fn all_tables(&mut self) -> EResult<Vec<(String, u32, String, String)>> {
+    pub(super) fn all_tables(&mut self) -> EResult<Vec<(String, u32, String, String)>> {
         let mut out = vec![];
         for s in self.sheets()? {
             if s.part.is_empty() || !self.has_part(&s.part) {
@@ -54,6 +54,25 @@ impl Workbook {
             }
         }
         Ok(out)
+    }
+
+    /// Why rows `r0..=r1`, columns `c0..=c1` of the sheet `part` cannot hold a new table
+    /// because another table is there.
+    pub(super) fn table_overlap(
+        &mut self,
+        part: &str,
+        (r0, c0, r1, c1): (u32, u32, u32, u32),
+    ) -> EResult<Option<String>> {
+        for (n, _, p, r) in self.all_tables()? {
+            if p == part {
+                if let Ok((x, y)) = parse_range(&r) {
+                    if x.row <= r1 && r0 <= y.row && x.col <= c1 && c0 <= y.col {
+                        return Ok(Some(format!("overlaps table '{n}' ({r})")));
+                    }
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Adds a table over `range` (header row first) on the sheet `part`. Returns its name.
@@ -86,14 +105,12 @@ impl Workbook {
                 .find(|n| !existing.iter().any(|t| t.0.eq_ignore_ascii_case(n)))
                 .unwrap_or_default(),
         };
-        for (n, _, p, r) in &existing {
-            if p == part {
-                if let Ok((x, y)) = parse_range(r) {
-                    if x.row <= b.row && a.row <= y.row && x.col <= b.col && a.col <= y.col {
-                        return Err(format!("range '{range}' overlaps table '{n}' ({r})"));
-                    }
-                }
-            }
+        let area = (a.row, a.col, b.row, b.col);
+        if let Some(why) = self.table_overlap(part, area)? {
+            return Err(format!("range '{range}' {why}"));
+        }
+        if let Some(why) = self.table_area_refusal(part, area)? {
+            return Err(format!("range '{range}': {why}"));
         }
         let sst = self.shared_texts()?;
         let mut headers: Vec<String> = vec![];

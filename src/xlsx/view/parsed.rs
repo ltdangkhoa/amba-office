@@ -2,7 +2,7 @@
 //! used. A sheet dropped from the cache is parsed again on its next use; callers still holding
 //! its `Arc` keep their copy.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use super::ViewSheet;
 
@@ -47,6 +47,23 @@ impl ParsedSheets {
     /// The parsed sheet `index`, if kept; marks it as just used.
     pub(super) fn get(&self, index: usize) -> Option<Arc<ViewSheet>> {
         let sheet = self.slots.get(index).and_then(|m| lock(m).clone())?;
+        self.touch(index);
+        Some(sheet)
+    }
+
+    /// The parsed sheet `index`, if kept, without marking it as used.
+    pub(super) fn peek(&self, index: usize) -> Option<Arc<ViewSheet>> {
+        self.slots.get(index).and_then(|m| lock(m).clone())
+    }
+
+    /// [`Self::get`] that does not wait: `None` also while the slot is locked (the sheet is
+    /// being read by another caller).
+    pub(super) fn try_get(&self, index: usize) -> Option<Arc<ViewSheet>> {
+        let sheet = match self.slots.get(index)?.try_lock() {
+            Ok(g) => g.clone(),
+            Err(TryLockError::Poisoned(p)) => p.into_inner().clone(),
+            Err(TryLockError::WouldBlock) => None,
+        }?;
         self.touch(index);
         Some(sheet)
     }

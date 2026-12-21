@@ -168,6 +168,7 @@ pub(crate) fn draw(
         axis: va,
         scale,
         format: tick_format(va, linked),
+        log: None,
     };
     let frac = |v: f64| {
         let t = vax.scale.frac(v) as f32;
@@ -211,7 +212,7 @@ pub(crate) fn draw(
         // Tick marks across the first spoke, "out" towards its labels (the left).
         let t = wheel.angle(0).to_radians();
         let out = (-t.cos(), -t.sin());
-        ticks::value_axis(b, va, &vax.scale, |v| wheel.point(0, frac(v)), out);
+        ticks::value_axis(b, &vax, |v| wheel.point(0, frac(v)), out);
     }
 
     // Series.

@@ -1,7 +1,7 @@
 //! Streams `content.xml`: the style sections are read whole, then every sheet, column, row and
 //! cell is turned into the converter's model. Repeated empty rows and cells are never expanded.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::BufRead;
 
 use chrono::NaiveDate;
@@ -36,13 +36,17 @@ const SKIPPED: &[&str] = &[
     "table:scenario",
 ];
 
+/// Reads `content.xml`; a sheet named in `skip` keeps its name and visibility but none of its
+/// columns, rows or cells (the `.ods` gate proves those sheets by their bytes).
 pub(super) fn read<R: BufRead>(
     reader: &mut Reader<R>,
     styles: StyleSheet,
     report: &mut Report,
+    skip: &BTreeSet<String>,
 ) -> Result<Book, OdsError> {
     let mut w = Walker::new(styles, report);
     let mut buf = Vec::new();
+    let mut skipped = Vec::new();
     loop {
         let event = reader
             .read_event_into(&mut buf)
@@ -59,7 +63,20 @@ pub(super) fn read<R: BufRead>(
                         .map_err(|e| OdsError::Corrupt(e.to_string()))?;
                     w.styles.add(&section);
                 } else {
-                    w.start(&name, &dom::attributes(&e), false);
+                    let attrs = dom::attributes(&e);
+                    let skipped_table = name == "table:table"
+                        && w.skip == 0
+                        && w.cur.is_none()
+                        && attr(&attrs, "table:name").is_some_and(|n| skip.contains(n));
+                    w.start(&name, &attrs, false);
+                    if skipped_table {
+                        let end = e.to_end().into_owned();
+                        reader
+                            .read_to_end_into(end.name(), &mut skipped)
+                            .map_err(|e| OdsError::Corrupt(e.to_string()))?;
+                        skipped.clear();
+                        w.end(&name);
+                    }
                 }
             }
             Event::Empty(e) => w.start(&dom::name_of(&e), &dom::attributes(&e), true),
@@ -194,6 +211,18 @@ impl<'a> Walker<'a> {
                             reference,
                         });
                     }
+                }
+            }
+            // A named range whose cells were deleted (saved as `of:=#REF!`); other named
+            // expressions are not read.
+            "table:named-expression" => {
+                if let (Some(n), Some("of:=#REF!")) =
+                    (attr(attrs, "table:name"), attr(attrs, "table:expression"))
+                {
+                    self.names.push(DefinedName {
+                        name: n.to_string(),
+                        reference: "#REF!".to_string(),
+                    });
                 }
             }
             "table:table" => {
@@ -389,9 +418,10 @@ impl<'a> Walker<'a> {
         let s = self.cur.as_mut().expect("sheet is open");
         let row = s.open_row.as_mut().expect("row is open");
         row.col = row.col.saturating_add(n);
-        if col >= MAX_COLS || (blank && (cell.covered || xf == 0 || n > MAX_STYLED_RUN)) {
+        if col >= MAX_COLS {
             return;
         }
+        // A merge counts even when its anchor is empty.
         let (cs, rs) = (
             repeat(a, "table:number-columns-spanned"),
             repeat(a, "table:number-rows-spanned"),
@@ -400,6 +430,9 @@ impl<'a> Walker<'a> {
             let last_row = srow.saturating_add(rs - 1).min(MAX_ROWS - 1);
             let last_col = col.saturating_add(cs - 1).min(MAX_COLS - 1);
             s.sheet.merges.push((srow, col, last_row, last_col));
+        }
+        if blank && (cell.covered || xf == 0 || n > MAX_STYLED_RUN) {
+            return;
         }
         for k in 0..n.min(MAX_COLS - col) {
             row.cells.push((
@@ -543,7 +576,7 @@ impl<'a> Walker<'a> {
 }
 
 /// An ODF date or date-time as a spreadsheet serial number.
-fn date_serial(value: &str, date1904: bool) -> Option<f64> {
+pub(super) fn date_serial(value: &str, date1904: bool) -> Option<f64> {
     let (date, time) = match value.split_once('T') {
         Some((d, t)) => (d, Some(t)),
         None => (value, None),
@@ -577,7 +610,7 @@ fn date_serial(value: &str, date1904: bool) -> Option<f64> {
 }
 
 /// An ISO 8601 duration (`PT12H30M00S`, `P1DT2H`) as days.
-fn duration_days(value: &str) -> Option<f64> {
+pub(super) fn duration_days(value: &str) -> Option<f64> {
     let (negative, rest) = match value.strip_prefix('-') {
         Some(r) => (true, r),
         None => (false, value),

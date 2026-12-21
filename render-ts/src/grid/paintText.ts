@@ -10,7 +10,8 @@ import { fitCellWidth, innerWidth, neededWidth, textLeft } from "./cellFit.js";
 import { decimalOf, generalFit } from "./generalFit.js";
 import type { Region } from "./geometry.js";
 import type { Ctx2D, PaintOptions, PaintStats } from "./paintCells.js";
-import { CELL_PAD, expandFill, FIT_EPS, fitsWidth, fontFor, fontPx, hashes, INDENT_PX, LINE_HEIGHT, overflowSpan, wrapLines, type MeasureCache } from "./textLayout.js";
+import type { TilePad } from "./tileCodec.js";
+import { CELL_PAD, expandFill, FIT_EPS, fitsWidth, fontFor, fontPx, hashes, INDENT_PX, LINE_HEIGHT, overflowSpan, paddedWidth, shiftPads, validPads, wrapLines, type MeasureCache } from "./textLayout.js";
 
 /** Text of a cell as painted: its display text. */
 export function cellText(ref: CellRef): string {
@@ -52,6 +53,8 @@ export function paintText(
   const s = ref.style;
   let text = cellText(ref);
   if (!text) return;
+  // Blanks of `_x` and `?`: laid out as wide as their characters, drawn as nothing.
+  let pads = validPads(text, ref.cell.pads);
   let font = fontFor(s);
   let size = fontPx(s.fontSize || 11);
   let lineH = size * LINE_HEIGHT;
@@ -74,7 +77,7 @@ export function paintText(
   // aligned towards the region, reaching its edge.
   if (span.lastCol < reg.c0 || span.col > reg.c1) {
     if (ref.cell.value.kind !== "text" || wraps(s) || s.shrink || s.rotation !== 0 || h === "fill") return;
-    const need = neededWidth(measure.width(font, text), indent);
+    const need = neededWidth(paddedWidth(measure, font, text, pads), indent);
     const left = span.lastCol < reg.c0;
     if (left ? h === "right" : h === "left" || h === "justify") return;
     const reach = h === "center" ? (need - fitW) / 2 : need - fitW;
@@ -93,35 +96,42 @@ export function paintText(
   let clipL = x0;
   let clipR = x1 - 1;
   if (wraps(s) && !isNumber) {
+    pads = null;
     lines = wrapLines(measure, font, text, inner);
     if (h === "fill" || h === "justify") h = "left";
   } else {
     // A `General` number takes as many digits as the cell shows, as in Excel.
     if (isNumber && s.general && ref.cell.value.kind === "number") {
-      text = generalFit(ref.cell.value.value, decimalOf(text), (t) => fitsWidth(measure, font, t, inner)) ?? text;
+      const fitted = generalFit(ref.cell.value.value, decimalOf(text), (t) => fitsWidth(measure, font, t, inner)) ?? text;
+      if (fitted !== text) pads = null;
+      text = fitted;
     }
     // `####` is decided on the text without its `*x` fill: the fill is elastic (Excel drops it
     // before it hashes), and expanding it first could overshoot `inner` by float error.
-    let w = measure.width(font, text);
+    let w = paddedWidth(measure, font, text, pads);
     // Shrink to fit: a smaller font instead of overflow or ####, as Excel draws it.
     if (s.shrink && w > inner + FIT_EPS && inner > 0) {
       const shrunk = shrinkFont(s, inner / w);
       font = shrunk.font;
       size = shrunk.size;
       lineH = size * LINE_HEIGHT;
-      w = measure.width(font, text);
+      w = paddedWidth(measure, font, text, pads);
     }
-    const hashed = isNumber && !s.shrink && !fitsWidth(measure, font, text, inner, w);
+    const hashed = isNumber && !s.shrink && !fitsWidth(measure, font, text, inner, w, pads);
     if (hashed) {
       text = hashes(measure, font, inner);
+      pads = null;
     } else if (ref.cell.fill) {
-      text = expandFill(measure, font, text, ref.cell.fill, inner);
+      const plain = text.length;
+      text = expandFill(measure, font, text, ref.cell.fill, inner, pads);
+      if (pads) pads = shiftPads(pads, ref.cell.fill.at, text.length - plain);
     } else if (h === "fill") {
+      pads = null;
       const fw = measure.width(font, text) || 1;
       text = text.repeat(Math.max(1, Math.floor(inner / fw + 1e-9)));
       h = "left";
     }
-    if (!hashed) w = measure.width(font, text);
+    if (!hashed) w = paddedWidth(measure, font, text, pads);
     if (!hashed && w > inner + FIT_EPS && !s.shrink && span.row === span.lastRow && span.col === span.lastCol && ref.cell.value.kind === "text") {
       const align = h === "right" ? "right" : h === "center" ? "center" : "left";
       const sp = overflowSpan({ row: span.row, col: span.col, need: neededWidth(w, indent), align, cols: geo.cols, source: o.source, isMerged: inMerge });
@@ -154,7 +164,7 @@ export function paintText(
   else top = y1 - 1 - blockH - 1;
   if (lines.length > 1 && top < y0 + 1 && v !== "bottom") top = y0 + 1;
 
-  const textW = (lines.length === 1 ? measure.width(font, lines[0]) : 0);
+  const textW = lines.length === 1 ? paddedWidth(measure, font, lines[0], pads) : 0;
   const needsClip = lines.length > 1 || textW > clipR - clipL - 2 * CELL_PAD || blockH > cellH;
   // Set before `save` so a `restore` keeps it.
   if (o.state.font !== font) {
@@ -175,11 +185,31 @@ export function paintText(
     const x = h === "right" ? textLeft("right", x0, clipR, lw, indent) : h === "center" ? textLeft("center", x0, x1 - 1, lw) : textLeft("left", x0, clipR, lw, indent);
     const baseline = top + i * lineH + (lineH - (ascent + descent)) / 2 + ascent;
     ctx.textAlign = "left";
-    for (const [run, dx] of measure.runs(font, line)) ctx.fillText(run, x + dx, baseline);
+    if (pads) drawPadded(ctx, measure, font, line, pads, x, baseline);
+    else for (const [run, dx] of measure.runs(font, line)) ctx.fillText(run, x + dx, baseline);
     decorate(ctx, s, x, baseline, lw, size, x0 + CELL_PAD, x1 - 1 - CELL_PAD);
     stats.texts++;
   }
   if (needsClip) ctx.restore();
+}
+
+/** A line whose pads (sorted placeholder spaces) take their characters' widths: the pieces
+ * between them are drawn with their snapped runs, each pad leaves a gap. */
+function drawPadded(ctx: Ctx2D, measure: MeasureCache, font: string, line: string, pads: readonly TilePad[], x: number, baseline: number) {
+  let from = 0;
+  let dx = 0;
+  const piece = (end: number) => {
+    if (end <= from) return;
+    const seg = line.slice(from, end);
+    for (const [run, rx] of measure.runs(font, seg)) ctx.fillText(run, x + dx + rx, baseline);
+    dx += measure.width(font, seg);
+  };
+  for (const p of pads) {
+    piece(p.at);
+    dx += measure.width(font, p.ch);
+    from = p.at + 1;
+  }
+  piece(line.length);
 }
 
 /** The font of `s` scaled by `k` (< 1), at least 1 pt. */

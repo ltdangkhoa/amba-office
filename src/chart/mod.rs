@@ -45,6 +45,7 @@
 //!   `c:varyColors`.
 //! * **Axes:** category, date (shown as categories) and value axes; automatic scales after
 //!   Excel's rules ([`nice_scale`]) unless `c:min`, `c:max` and `c:majorUnit` are set;
+//!   logarithmic value axes (`c:logBase`: one step per power, minor ticks at the multiples);
 //!   reversed orientation; deleted axes; where axes cross (`c:crosses`, `c:crossesAt`);
 //!   tick label position; number formats (the axis' own or the source's, through
 //!   [`crate::numfmt`]); major gridlines; major and minor tick marks; axis titles. Category
@@ -53,6 +54,12 @@
 //!   when the chart shows an automatic title), overlay; the legend at the right, left, top,
 //!   bottom or top right, overlay, deleted entries; data labels with value, percentage,
 //!   category and series name, their number format and position.
+//! * **Trendlines and error bars:** linear, exponential, logarithmic, polynomial (order 2–6),
+//!   power and moving-average trendlines ([`Fit`]) with `c:forward`, `c:backward`,
+//!   `c:intercept` and the equation and R² labels, on column, bar, line, area (standard
+//!   grouping) and scatter series; error bars of a fixed amount, a percentage, standard
+//!   deviations (around the series' mean), the standard error or custom amounts, plus,
+//!   minus or both, with or without end caps (scatter: X and Y).
 //! * **Layout:** the plot area's manual layout (edge mode, inner or outer), else an automatic
 //!   one. All text goes through [`crate::text`], so the result is the same on every machine.
 //!
@@ -61,7 +68,7 @@
 //! Pie-of-pie charts, the newer chartex types (waterfall, treemap, …), and scatter, bubble,
 //! radar or surface groups combined with other types or on a secondary axis return
 //! [`ChartError::Unsupported`], so a caller keeps its placeholder or the file's stored
-//! picture. Trendlines, error bars, log scales, minor gridlines, date axis
+//! picture. Minor gridlines, date axis
 //! base units, 3D bubbles, axis padding for bubbles that overhang the plot, picture and
 //! pattern fills, shadows and 3D effects are not drawn.
 
@@ -81,6 +88,7 @@ mod stock;
 mod style;
 mod surface;
 mod ticks;
+mod trend;
 mod xy;
 
 #[cfg(test)]
@@ -97,6 +105,7 @@ pub fn needs_source(root: &El) -> bool {
 }
 pub use model::*;
 pub use scale::{nice_scale, nice_unit, Scale};
+pub use trend::Fit;
 
 use crate::color::Rgba;
 use crate::display::{DisplayList, DisplayListBuilder, Rect};

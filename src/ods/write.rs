@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use super::a1;
 use super::model::{Book, Font, Formula, Sheet, Value, Xf};
 use super::styles::Border;
-use crate::xlsx_pack::{esc, package, t_el, NS, REL_NS};
+use crate::xlsx_pack::{esc, package_by, t_el, NS, REL_NS};
 
 /// Excel's default column width in characters is 8.43; LibreOffice's 2.258 cm is this many.
 const DEFAULT_COL_WIDTH: f64 = 11.47;
@@ -21,7 +21,10 @@ const ERRORS: [&str; 8] = [
     "#GETTING_DATA",
 ];
 
-pub(super) fn package_of(book: &Book) -> zip::result::ZipResult<Vec<u8>> {
+pub(super) fn package_of(
+    book: &Book,
+    method: zip::CompressionMethod,
+) -> zip::result::ZipResult<Vec<u8>> {
     let mut strings = Strings::default();
     let sheets: Vec<String> = book
         .sheets
@@ -29,7 +32,14 @@ pub(super) fn package_of(book: &Book) -> zip::result::ZipResult<Vec<u8>> {
         .enumerate()
         .map(|(i, s)| worksheet(s, i == book.active, &mut strings))
         .collect();
-    package(&workbook(book), &styles(book), &strings.xml(), &sheets)
+    package_by(
+        &workbook(book),
+        &styles(book),
+        &strings.xml(),
+        &sheets,
+        &Default::default(),
+        method,
+    )
 }
 
 #[derive(Default)]
@@ -158,7 +168,11 @@ fn intern<T: PartialEq + Clone>(list: &mut Vec<T>, item: &T) -> usize {
 }
 
 fn styles(book: &Book) -> String {
-    let xfs: &[Xf] = &book.xfs.xfs;
+    styles_of(&book.xfs.xfs)
+}
+
+/// `xl/styles.xml` of the cell formats `xfs`.
+pub(super) fn styles_of(xfs: &[Xf]) -> String {
     let mut fonts: Vec<Font> = Vec::new();
     let mut fills: Vec<String> = vec![
         r#"<fill><patternFill patternType="none"/></fill>"#.into(),

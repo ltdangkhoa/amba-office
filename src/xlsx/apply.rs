@@ -26,7 +26,7 @@ fn col_index(letters: &str) -> EResult<u32> {
         .ok_or_else(|| format!("bad column '{letters}'"))
 }
 
-fn row_index(one_based: u32) -> EResult<u32> {
+pub(super) fn row_index(one_based: u32) -> EResult<u32> {
     if one_based == 0 || one_based > 1_048_576 {
         return Err(format!("row {one_based} out of range 1–1048576"));
     }
@@ -594,6 +594,7 @@ impl Workbook {
                     descending: *descending,
                     header: *header,
                 };
+                let in_table = self.table_sort_spec(&part, &spec)?.1.is_some();
                 let (cells, moved) = self.sort_rows(&part, &spec)?;
                 for (row, col) in cells {
                     scope.cell(&name, row, col);
@@ -605,6 +606,10 @@ impl Workbook {
                     Obj::Comments,
                 ] {
                     scope.object(&name, o);
+                }
+                if in_table {
+                    // The table's sort state.
+                    scope.object(&name, Obj::Tables);
                 }
                 Ok(if moved {
                     format!("{name}: sorted {range} by {key}")
@@ -631,6 +636,9 @@ impl Workbook {
                 };
                 if let Some(t) = table {
                     self.set_table_filter(&part, t, r.is_some(), set, clear)?;
+                    // Which hidden rows count as filtered changed: the sheet's SUBTOTAL
+                    // formulas are computed again.
+                    self.touch(&part);
                     scope.object(&name, Obj::Tables);
                 } else {
                     self.set_auto_filter(&part, r, set, clear)?;
@@ -647,14 +655,12 @@ impl Workbook {
                 self.set_rows_hidden(&part, &rows(hide)?, true)?;
                 self.set_rows_hidden(&part, &rows(show)?, false)?;
                 // The filter and hidden rows are not part of the verifier's model.
-                Ok(match range {
-                    Some(a) => format!(
-                        "{name}: filter on {a}, {} row(s) hidden, {} shown",
-                        hide.len(),
-                        show.len()
-                    ),
-                    None => format!("{name}: filter removed, {} row(s) shown", show.len()),
-                })
+                Ok(super::auto_filter::filter_summary(
+                    &name,
+                    range.as_deref(),
+                    hide.len(),
+                    show.len(),
+                ))
             }
             Op::SetFreeze { sheet, rows, cols } => {
                 let name = self.sheet(sheet)?.name;
@@ -891,12 +897,67 @@ impl Workbook {
                 scope.names.insert(key);
                 Ok(format!("deleted defined name {name}"))
             }
-            Op::ResizeTable { table, range } => {
-                let (sheet, old, new) = self.resize_table(table, range)?;
-                scope.object(&sheet, Obj::Tables);
-                scope.pivot_caches = true;
-                Ok(format!("table {table}: {old} → {new}"))
-            }
+            Op::ResizeTable { table, range } => self.resize_table_op(table, range, scope),
+            Op::AddTableRow { table } => self.add_table_row_op(table, scope),
+            Op::ExpandTable { table, cell } => self.expand_table_op(table, cell, scope),
+            Op::FillTableColumn {
+                table,
+                cell,
+                overwrite,
+            } => self.fill_table_column_op(table, cell, *overwrite, scope),
+            Op::InsertTableRows {
+                table,
+                at,
+                count,
+                below,
+            } => self.insert_table_rows_op(table, at, *count, *below, scope),
+            Op::DeleteTableRows { table, range } => self.delete_table_rows_op(table, range, scope),
+            Op::InsertTableColumns {
+                table,
+                at,
+                count,
+                right,
+            } => self.insert_table_columns_op(table, at, *count, *right, scope),
+            Op::DeleteTableColumns {
+                table,
+                range,
+                allow_ref_errors,
+            } => self.delete_table_columns_op(table, range, *allow_ref_errors, scope),
+            Op::SetTableOptions {
+                table,
+                header_row,
+                totals_row,
+                banded_rows,
+                banded_columns,
+                first_column,
+                last_column,
+            } => self.set_table_options_op(
+                table,
+                &super::table_options::TableOptions {
+                    header_row: *header_row,
+                    totals_row: *totals_row,
+                    banded_rows: *banded_rows,
+                    banded_columns: *banded_columns,
+                    first_column: *first_column,
+                    last_column: *last_column,
+                },
+                scope,
+            ),
+            Op::ConvertTableToRange { table } => self.convert_table_to_range_op(table, scope),
+            Op::CreateTable {
+                sheet,
+                range,
+                has_headers,
+                name,
+                style,
+            } => self.create_table_op(
+                sheet,
+                range,
+                *has_headers,
+                name.as_deref(),
+                style.as_deref(),
+                scope,
+            ),
             Op::AddTable {
                 sheet,
                 range,
@@ -960,6 +1021,43 @@ impl Workbook {
                 scope.object(&name, Obj::Charts);
                 Ok(format!("{name}: added {kind} chart at {anchor}"))
             }
+            Op::SetChartTitle {
+                sheet,
+                anchor,
+                text,
+            } => self.set_chart_title_op(sheet, *anchor, text.as_deref(), scope),
+            Op::SetChartType {
+                sheet,
+                anchor,
+                kind,
+            } => self.set_chart_type_op(sheet, *anchor, kind, scope),
+            Op::SetChartSeriesRange {
+                sheet,
+                anchor,
+                series,
+                values,
+                categories,
+                name,
+            } => self.set_chart_series_range_op(
+                sheet,
+                *anchor,
+                *series,
+                values,
+                categories.as_deref(),
+                name.as_deref(),
+                scope,
+            ),
+            Op::SetChartLegend {
+                sheet,
+                anchor,
+                position,
+            } => self.set_chart_legend_op(sheet, *anchor, position.as_deref(), scope),
+            Op::SetAxisTitle {
+                sheet,
+                anchor,
+                axis,
+                text,
+            } => self.set_axis_title_op(sheet, *anchor, axis, text.as_deref(), scope),
         }
     }
 

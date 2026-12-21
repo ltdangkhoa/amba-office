@@ -1,7 +1,7 @@
 //! A read-only grid of a workbook for a viewer that paints cells itself: the geometry of a
 //! visible sheet ([`Document::sheet_layout`]), windows of cells as AMBT tiles
 //! ([`Document::sheet_tile`], format in [`crate::xlsx::tile_codec`]), the fonts its cell styles
-//! name ([`Document::sheet_fonts`]) and find ([`Document::sheet_find`]).
+//! name ([`Document::sheet_fonts`]) and find ([`Document::sheet_find`], `find.rs`).
 //!
 //! The first call on a sheet reads its first rows only (`grid_read.rs`): the first tile and a
 //! partial layout ([`GridLayout::complete`] false) come from that head. A host then calls
@@ -21,21 +21,66 @@ use super::render;
 use super::{guard, Document, Error, FontUse, Limits};
 use crate::numfmt::Locale;
 use crate::text::FontLibrary;
-use crate::xlsx::paint::paint_cell;
+use crate::xlsx::replace::LookIn;
 use crate::xlsx::style_table::StyleTable;
-use crate::xlsx::tile_codec::encode_tile;
-use crate::xlsx::view::{
-    sheet_layout, CellValue, LayoutTable, SheetLayout, ViewSheet, ViewWorkbook,
-};
+use crate::xlsx::tile_codec::{encode_tile, TILE_FORMAT_VERSION};
+use crate::xlsx::view::{sheet_layout, LayoutTable, SheetLayout, ViewSheet, ViewWorkbook};
 
-/// How [`Document::sheet_find`] matches.
+/// How [`Document::sheet_find`] (and every other find of this module) matches.
+///
+/// Serialised in camelCase, every field optional (`{"caseSensitive": true, "lookIn":
+/// "formulas"}`); a missing field keeps its default.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct FindOptions {
-    /// Match letter case exactly. Default off: case-insensitive (Unicode lowercase).
+    /// Match letter case exactly. Default off: case-insensitive (Unicode lowercase; with
+    /// [`FindOptions::for_replace`], each character's single-character lowercase as
+    /// [`crate::xlsx::replace`] folds).
     pub case_sensitive: bool,
-    /// The shown text must equal the query, not only contain it. Default off.
+    /// The text must equal the query, not only contain it. Default off.
     pub whole_cell: bool,
+    /// Threads a find over a large sheet uses, at most 8; 0 (the default): one per core.
+    /// 1 searches on the calling thread only, as every find does on wasm.
+    pub threads: usize,
+    /// Which text of a cell is matched. [`LookIn::Values`] (the default): the shown text of
+    /// every cell. [`LookIn::Formulas`]: a formula cell matches on its formula as the formula
+    /// bar shows it, with its leading `=` (`=SUM(A1:A3)`, never its result); any other cell
+    /// on its shown text, as with values. [`LookIn::Both`]: a cell matches when its shown
+    /// text matches or, for a formula cell, when `=` and its formula matches; a cell that
+    /// matches both ways is listed once, so one search answers what a values search and a
+    /// formulas search answer together (their union, row-major). JSON `"values"` /
+    /// `"formulas"` / `"both"`. With [`FindOptions::for_replace`], `Both` is refused with
+    /// [`Error::InvalidOptions`]: a replace rewrites one text per cell.
+    pub look_in: LookIn,
+    /// Match what Find & Replace ([`crate::xlsx::replace::scan`] with the same case, whole
+    /// cell and look-in choices) would touch: the cell's stored input, not its shown text.
+    /// Default off. With it a cell matches when the text below contains (equals) the query:
+    ///
+    /// - a formula cell: `=` and its formula with [`LookIn::Formulas`]; never with
+    ///   [`LookIn::Values`];
+    /// - text: the text as stored, whatever its number format shows;
+    /// - a number: with [`LookIn::Formulas`] the text the cell editor shows
+    ///   ([`StyleTable::edit_text`], else its plain decimal form); with [`LookIn::Values`] its
+    ///   shown text (a value a conditional format hides never matches);
+    /// - a boolean: `TRUE` / `FALSE`;
+    /// - an error, an empty cell or a run of styled blanks: never.
+    ///
+    /// Case folding is per character ([`FindOptions::case_sensitive`]), as replace folds,
+    /// so the cells listed are exactly those a replace of the query would list.
+    pub for_replace: bool,
+}
+
+impl Default for FindOptions {
+    fn default() -> FindOptions {
+        FindOptions {
+            case_sensitive: false,
+            whole_cell: false,
+            threads: 0,
+            look_in: LookIn::Values,
+            for_replace: false,
+        }
+    }
 }
 
 impl FindOptions {
@@ -48,6 +93,24 @@ impl FindOptions {
     /// Sets [`FindOptions::whole_cell`].
     pub fn with_whole_cell(mut self, on: bool) -> FindOptions {
         self.whole_cell = on;
+        self
+    }
+
+    /// Sets [`FindOptions::threads`].
+    pub fn with_threads(mut self, n: usize) -> FindOptions {
+        self.threads = n;
+        self
+    }
+
+    /// Sets [`FindOptions::look_in`].
+    pub fn with_look_in(mut self, look_in: LookIn) -> FindOptions {
+        self.look_in = look_in;
+        self
+    }
+
+    /// Sets [`FindOptions::for_replace`].
+    pub fn with_for_replace(mut self, on: bool) -> FindOptions {
+        self.for_replace = on;
         self
     }
 }
@@ -85,6 +148,7 @@ pub struct GridLayout {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LayoutJson<'a> {
+    format_version: u32,
     sheet_names: Vec<String>,
     sheet_index: u32,
     date1904: bool,
@@ -104,6 +168,7 @@ pub(super) fn kept_layout(
 ) -> Result<KeptLayout, Error> {
     let grid = grid_layout(view, read);
     let json = LayoutJson {
+        format_version: TILE_FORMAT_VERSION,
         complete: grid.complete,
         rows_read: grid.rows_read,
         sheet_names: render::visible_sheets(book)
@@ -116,7 +181,11 @@ pub(super) fn kept_layout(
         layout: &grid.layout,
     };
     let json = serde_json::to_string(&json).map_err(|e| Error::Corrupt(e.to_string()))?;
-    Ok(KeptLayout { grid, json })
+    let tail = match read {
+        Read::Whole => view.tail().map(Arc::new),
+        Read::Head(_) => None,
+    };
+    Ok(KeptLayout { grid, json, tail })
 }
 
 pub(super) fn grid_layout(view: &ViewSheet, read: Read) -> GridLayout {
@@ -163,7 +232,9 @@ impl Document {
         Ok(self.layout_entry(sheet, Need::Any)?.grid.clone())
     }
 
-    /// [`Document::sheet_layout`] as JSON (camelCase), with `sheetNames` (the visible sheets,
+    /// [`Document::sheet_layout`] as JSON (camelCase), with `formatVersion`
+    /// ([`crate::xlsx::tile_codec::TILE_FORMAT_VERSION`], which a renderer checks against its
+    /// own before it decodes a tile), `sheetNames` (the visible sheets,
     /// as [`Document::sheets`] lists them), `sheetIndex` (`sheet`), `date1904`, `complete`, `tables`
     /// ([`GridLayout::tables`]) and `rowsRead` (null when complete) beside the layout's own fields: the object a canvas
     /// grid takes as its sheet layout, ready to hand to a webview as is.
@@ -209,6 +280,14 @@ impl Document {
     /// conditional formats and hyperlinks; formulas without a cached value show nothing.
     /// Ask for the tiles again after [`Document::sheet_complete`].
     ///
+    /// Once the exact layout is out, a tile equals the whole sheet's. A sheet whose cells are
+    /// no longer kept (a prefetched sheet past the document's cell budget,
+    /// [`super::FinishedSheet::kept`] false, or one dropped since) keeps what its whole read
+    /// found after the cells (merges, conditional formats with their range statistics,
+    /// hyperlinks, computed formula values), and its tiles come from its first rows with
+    /// those: no whole read. A sheet whose conditional formats evaluate formulas, or whose
+    /// tail would be too large, is read in full again for its tiles.
+    ///
     /// The workbook, its parsed sheets and its resolved styles (one table per locale) are
     /// kept, so the next tile only encodes. Honours the limits, the deadline and the
     /// [`super::Cancel`] token (checked before and after encoding; a call they stop returns
@@ -221,10 +300,12 @@ impl Document {
         cols: Range<u32>,
     ) -> Result<Vec<u8>, Error> {
         let index = u32::try_from(sheet).unwrap_or(u32::MAX);
-        // Once the exact layout is out, tiles come from the whole sheet only.
+        // A kept whole sheet serves the tile. Once the exact layout is out, a head serves it
+        // only with the whole read's tail (merges, conditional formats, computed values), so
+        // the tile is the whole sheet's; a sheet without one is read in full.
         let need = match self.grid.layout(sheet) {
-            Some(_) => Need::Whole,
-            None => Need::Rows(rows.end),
+            Some(kept) if kept.tail.is_none() => Need::Whole,
+            _ => Need::Rows(rows.end),
         };
         self.with_sheet(sheet, need, |_, view, _, table| {
             let table = table()?;
@@ -285,7 +366,9 @@ impl Document {
     /// Reads the whole sheet first if only its head is read (as [`Document::sheet_complete`]),
     /// then searches the kept sheet (no re-read); honours the deadline and the
     /// [`super::Cancel`] token between cells. [`Error::OutOfRange`] past the last visible sheet,
-    /// [`Error::Unsupported`] for a file that is not a workbook.
+    /// [`Error::Unsupported`] for a file that is not a workbook. A large sheet is searched on
+    /// several threads ([`FindOptions::threads`]); [`Document::sheet_find_page`] returns the
+    /// matches a page at a time.
     pub fn sheet_find(
         &mut self,
         sheet: usize,
@@ -293,9 +376,10 @@ impl Document {
         opts: FindOptions,
     ) -> Result<SheetMatches, Error> {
         let max = self.limits.max_find_results;
-        self.with_sheet(sheet, Need::Whole, |_, view, _, table| {
-            let table = table()?;
-            find_in(view, &table, query, opts, max)
+        let page = self.sheet_find_page(sheet, query, opts, (0, 0), max)?;
+        Ok(SheetMatches {
+            cells: page.cells,
+            truncated: page.next.is_some(),
         })
     }
 }
@@ -355,53 +439,6 @@ pub(super) fn fonts_of_sheet(
             })
         })
         .collect())
-}
-
-/// The matches of `query` in `view` (see [`Document::sheet_find`]).
-fn find_in(
-    view: &ViewSheet,
-    table: &StyleTable,
-    query: &str,
-    opts: FindOptions,
-    max: usize,
-) -> Result<SheetMatches, Error> {
-    let mut out = SheetMatches::default();
-    if query.is_empty() {
-        return Ok(out);
-    }
-    let fold = |s: &str| {
-        if opts.case_sensitive {
-            s.to_string()
-        } else {
-            s.to_lowercase()
-        }
-    };
-    let query = fold(query);
-    for (i, cell) in view.cells_in(0..u32::MAX, 0..u32::MAX).enumerate() {
-        if guard::expired_every(i, 1024) {
-            return Err(Error::Timeout);
-        }
-        if cell.value == CellValue::Empty {
-            continue;
-        }
-        let painted = paint_cell(table, view, &cell);
-        let Some(shown) = painted.formatted.as_ref().map(|f| fold(&f.text)) else {
-            continue;
-        };
-        let hit = if opts.whole_cell {
-            shown == query
-        } else {
-            shown.contains(&query)
-        };
-        if hit {
-            if out.cells.len() >= max {
-                out.truncated = true;
-                break;
-            }
-            out.cells.push((cell.row, cell.col));
-        }
-    }
-    Ok(out)
 }
 
 impl Limits {

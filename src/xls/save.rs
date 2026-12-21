@@ -280,13 +280,6 @@ pub(crate) fn save_with_base(
         "xls_edit_unsupported",
         ".xls",
     )?;
-    super::marks::refuse_changes(
-        base,
-        edited_xlsx,
-        super::marks::SIZES,
-        "xls_edit_unsupported",
-        ".xls",
-    )?;
     let stream = workbook(original)?;
     let book = globals::read(&stream)?;
     let names: Vec<String> = book.sheets.iter().map(|s| s.name.clone()).collect();
@@ -296,7 +289,8 @@ pub(crate) fn save_with_base(
     let mut strings = Strings::new(&book);
     let mut edits: HashMap<usize, Edits> = HashMap::new();
     let mut report = SaveReport::default();
-    let styles = new_styles(&book, &twin, edited_xlsx, scope)?;
+    let layout = layout_changes(&book, &twin, base, edited_xlsx, scope)?;
+    let styles = new_styles(&book, &twin, edited_xlsx, scope, &layout)?;
     let xf_count = book.xfs.len().max(1) + styles.xfs.len();
     report.styles_added = styles.xfs.len();
     for (sheet_name, cells) in &scope.cells {
@@ -345,31 +339,6 @@ pub(crate) fn save_with_base(
     for (name, cells) in recache::fresh(&twin) {
         if let Some(i) = names.iter().position(|n| *n == name) {
             fresh.insert(i, cells);
-        }
-    }
-    let mut layout: HashMap<usize, Change> = HashMap::new();
-    for (i, entry) in twin.sheets().iter().enumerate() {
-        if book
-            .sheets
-            .get(i)
-            .is_none_or(|s| s.kind != SheetKind::Worksheet)
-        {
-            continue;
-        }
-        let part = entry.part.as_deref();
-        let change = lo::diff(&lo::of_sheet(base, part), &lo::of_sheet(edited_xlsx, part))
-            .map_err(|why| SaveError::new("xls_edit_unsupported", why))?;
-        let mut change = change;
-        if scope.objects.contains(&(entry.name.clone(), Obj::Merges)) {
-            let after = lo::merges_of(&twin, &entry.name);
-            let base_book = Workbook::from_bytes(base.to_vec())
-                .map_err(|e| SaveError::new("xls_corrupt", e.to_string()))?;
-            if lo::merges_of(&base_book, &entry.name) != after {
-                change.merges = Some(after);
-            }
-        }
-        if !change.is_empty() {
-            layout.insert(i, change);
         }
     }
     let new_stream = rebuild(
@@ -430,15 +399,64 @@ fn save_structure(
     Ok(saved)
 }
 
-/// The twin's cell formats past the original XF count that edited cells use (and those
-/// between, so the indexes stay the same), as records to append.
+/// What changed in each worksheet's layout (column and row sizes and formats, default
+/// sizes, frozen panes, merged ranges), by sheet index.
+fn layout_changes(
+    book: &Book,
+    twin: &Workbook,
+    base: &[u8],
+    edited_xlsx: &[u8],
+    scope: &EditScope,
+) -> Result<HashMap<usize, Change>, SaveError> {
+    let mut layout: HashMap<usize, Change> = HashMap::new();
+    for (i, entry) in twin.sheets().iter().enumerate() {
+        if book
+            .sheets
+            .get(i)
+            .is_none_or(|s| s.kind != SheetKind::Worksheet)
+        {
+            continue;
+        }
+        let part = entry.part.as_deref();
+        let mut change = lo::diff(
+            &lo::of_sheet(base, part),
+            &lo::of_sheet(edited_xlsx, part),
+            lo::Grid::Xls,
+        )
+        .map_err(|why| SaveError::new("xls_edit_unsupported", why))?;
+        if scope.objects.contains(&(entry.name.clone(), Obj::Merges)) {
+            let after = lo::merges_of(twin, &entry.name);
+            let base_book = Workbook::from_bytes(base.to_vec())
+                .map_err(|e| SaveError::new("xls_corrupt", e.to_string()))?;
+            if lo::merges_of(&base_book, &entry.name) != after {
+                change.merges = Some(after);
+            }
+        }
+        if !change.is_empty() {
+            layout.insert(i, change);
+        }
+    }
+    Ok(layout)
+}
+
+/// The twin's cell formats past the original XF count that edited cells and changed column
+/// and row formats use (and those between, so the indexes stay the same), as records to
+/// append.
 fn new_styles(
     book: &Book,
     twin: &Workbook,
     edited_xlsx: &[u8],
     scope: &EditScope,
+    layout: &HashMap<usize, Change>,
 ) -> Result<NewStyles, SaveError> {
     let mut upto = 0usize;
+    for change in layout.values() {
+        let cols = change.cols.iter().flat_map(|c| c.values().map(|c| c.style));
+        let rows = change.rows.values().filter_map(|r| r.and_then(|r| r.style));
+        if let Some(m) = cols.chain(rows).map(|s| s as usize + 1).max() {
+            upto = upto.max(m);
+        }
+    }
     for (name, cells) in &scope.cells {
         let Ok(sheet) = twin.sheet(name, Formulas::Cached) else {
             continue;
@@ -463,6 +481,7 @@ fn refuse_out_of_scope(scope: &EditScope) -> Result<(), SaveError> {
         matches!(
             o,
             Obj::ColWidths
+                | Obj::AxisFormats
                 | Obj::FreezePane
                 | Obj::Merges
                 | Obj::CondFormats
@@ -909,11 +928,25 @@ pub(super) fn rebuild_sheet(
             e.bytes = recache::recached(&e.bytes, cached);
         }
     }
-    let default_height = recs
+    let old_default = recs
         .iter()
-        .find(|r| r.id == 0x0225 && r.depth == 1 && r.end - r.start >= 8)
+        .find(|r| r.id == lo::DEFAULTROWHEIGHT && r.depth == 1 && r.end - r.start >= 8)
         .map_or(0x00FF, |r| u16_at(r.body(stream), 2));
+    let new_default = sizes.default_height.flatten().map(lo::twips);
+    let default_height = new_default.unwrap_or(old_default);
+    if let Some(h) = new_default {
+        // Rows with an automatic height follow the new default.
+        for raw in rows.values_mut() {
+            *raw = lo::row_to_default(raw, h);
+        }
+    }
     for (&row, &size) in &sizes.rows {
+        let row = u16::try_from(row).map_err(|_| {
+            SaveError::new(
+                "xls_edit_unsupported",
+                "a row past 65536, beyond the Excel 97-2003 grid",
+            )
+        })?;
         let raw = match rows.get(&row) {
             Some(raw) => raw.clone(),
             None => {
@@ -975,28 +1008,80 @@ pub(super) fn rebuild_sheet(
             .collect();
         lo::colinfos(cols, &lo::col_flags(&bodies))
     });
+    // Default sizes: records to write in place, or before the first record that follows
+    // them when the sheet has none.
+    let mut new_row_default = sizes.default_height.map(|h| {
+        let old = recs
+            .iter()
+            .find(|r| r.id == lo::DEFAULTROWHEIGHT && r.depth == 1)
+            .map(|r| r.body(stream));
+        lo::default_row_height(old, h)
+    });
+    let width = sizes.default_width;
+    let mut new_defcol = width
+        .flatten()
+        .map(|w| bw::rec(DEFCOLWIDTH, &lo::base_width(w).to_le_bytes()));
+    let mut new_std = width.map(|w| {
+        w.map(|w| bw::rec(lo::STANDARDWIDTH, &lo::width_256(w).to_le_bytes()))
+            .unwrap_or_default()
+    });
+    let has = |id: u16| recs[1..first].iter().any(|r| r.id == id && r.depth == 1);
     for r in &recs[1..first] {
         let bytes = &stream[r.start..r.end];
+        if r.depth == 1 {
+            // Missing records go in the order of [MS-XLS] 2.1.7.20.5: DEFAULTROWHEIGHT
+            // before WSBOOL, DEFCOLWIDTH before COLINFO, STANDARDWIDTH before DIMENSIONS.
+            let before_row_default = matches!(
+                r.id,
+                0x0081 | DEFCOLWIDTH | lo::COLINFO | lo::STANDARDWIDTH | bw::DIMENSIONS
+            );
+            if before_row_default && !has(lo::DEFAULTROWHEIGHT) {
+                body.extend(new_row_default.take().unwrap_or_default());
+            }
+            let before_defcol = matches!(r.id, lo::COLINFO | lo::STANDARDWIDTH | bw::DIMENSIONS);
+            if before_defcol && !has(DEFCOLWIDTH) {
+                if let Some(rec) = new_defcol.take() {
+                    ib_xf = Some((start + body.len()) as u32);
+                    body.extend(rec);
+                }
+            }
+        }
         match (r.id, r.depth) {
+            (lo::DEFAULTROWHEIGHT, 1) if new_row_default.is_some() => {
+                body.extend(new_row_default.take().unwrap_or_default());
+            }
+            (lo::STANDARDWIDTH, 1) if width.is_some() => {
+                body.extend(new_std.take().unwrap_or_default());
+            }
             (lo::COLINFO, 1) if sizes.cols.is_some() => {
                 body.extend(new_cols.take().unwrap_or_default());
             }
-            (bw::DIMENSIONS, 1) if new_cols.is_some() => {
+            (bw::DIMENSIONS, 1) => {
                 body.extend(new_cols.take().unwrap_or_default());
+                body.extend(new_std.take().unwrap_or_default());
                 body.extend(bw::dimensions(range));
             }
             (bw::INDEX, 1) => {
                 index_slot = Some((body.len(), u32_at(r.body(stream), 12)));
                 body.extend(vec![0; 20 + 4 * blocks]);
             }
-            (bw::DIMENSIONS, 1) => body.extend(bw::dimensions(range)),
             (DEFCOLWIDTH, 1) => {
                 ib_xf = Some((start + body.len()) as u32);
-                body.extend_from_slice(bytes);
+                match new_defcol.take() {
+                    Some(rec) => body.extend(rec),
+                    None => body.extend_from_slice(bytes),
+                }
             }
             _ => body.extend_from_slice(bytes),
         }
     }
+    // A sheet with none of the records they precede gets them before its cell table.
+    body.extend(new_row_default.take().unwrap_or_default());
+    if let Some(rec) = new_defcol.take() {
+        ib_xf = Some((start + body.len()) as u32);
+        body.extend(rec);
+    }
+    body.extend(new_std.take().unwrap_or_default());
     let mut dbcells = Vec::new();
     for rows_in in groups.values() {
         let block_start = body.len();
@@ -1037,6 +1122,9 @@ pub(super) fn rebuild_sheet(
     let mut after_window = false;
     for r in displaced.iter().chain(&recs[last + 1..]) {
         let bytes = &stream[r.start..r.end];
+        if width.is_some() && r.id == lo::STANDARDWIDTH && r.depth == 1 {
+            continue; // written before DIMENSIONS
+        }
         if sizes.merges.is_some() && r.depth == 1 {
             if r.id == MERGEDCELLS {
                 body.extend(merges.take().unwrap_or_default());

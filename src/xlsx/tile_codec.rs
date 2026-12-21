@@ -85,11 +85,21 @@
 //!    AMBA computed because the file stored none. The note is empty when the value was
 //!    computed, else why it could not be (the cell then shows `#AMBA?`).
 //!
-//! 8–9. **Patterns** and **cell graphics** (X2P-F3, optional, after section 7): see
-//!    [`crate::xlsx::tile_extras`].
+//! 8–10. **Patterns**, **cell graphics** (X2P-F3) and **cell pads** (0.9.0), optional,
+//!    after section 7: see [`crate::xlsx::tile_extras`].
 //!
 //! A reader must reject a different magic or a higher version. Version 1 tiles hold at most
 //! 65 535 rows and 65 535 columns ([`MAX_TILE_ROWS`], [`MAX_TILE_COLS`]).
+//!
+//! # Pairing with a renderer: [`TILE_FORMAT_VERSION`]
+//!
+//! The header's `version` stays `1`: a renderer that knows version 1 must keep reading the
+//! tiles of every crate release, and the optional sections 7–10 were added without changing
+//! it. What a renderer may rely on beyond that (which optional sections and flag bits exist,
+//! the layout JSON's fields) is [`TILE_FORMAT_VERSION`], which the sheet layout JSON carries
+//! as `formatVersion` ([`crate::preview::Document::sheet_layout_json`]). Hosts fetch the
+//! layout before any tile, so a renderer checks it there; the tile header has no spare field
+//! for it, and writing it into one would break the decoders of older renderers.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -108,6 +118,14 @@ use crate::xlsx::view::{CellRange, CellValue, ViewSheet};
 pub const MAGIC: [u8; 4] = *b"AMBT";
 /// The format version this module writes and reads.
 pub const VERSION: u16 = 1;
+/// The version of the tile and sheet layout wire format as a whole, which a renderer checks
+/// against its own (the layout JSON's `formatVersion`; see the module docs). Unlike
+/// [`VERSION`], which stays 1, this one moves with every change of what the crate writes into
+/// tiles or the layout JSON that a renderer reads: a new section, flag bit or style byte, a
+/// new or changed layout field. **Bump it in the same change**, and the renderer's
+/// `TILE_FORMAT_VERSION` (`render-ts/src/grid/formatVersion.ts`) with it, so a crate and a
+/// renderer that do not match fail with a clear message instead of misreading a tile.
+pub const TILE_FORMAT_VERSION: u32 = 1;
 /// Size of the header in bytes.
 pub const HEADER_LEN: usize = 44;
 /// Size of one style record in bytes.
@@ -281,6 +299,9 @@ pub fn encode_tile(
         }
         if let Some(e) = &edit {
             cells.extend_from_slice(&strings.id(e).to_le_bytes());
+        }
+        if let Some(f) = p.formatted.as_ref().filter(|_| kind != KIND_EMPTY) {
+            extras.add_pads(cell.row, cell.col, &f.text, &f.pads);
         }
         if let Some(k) = cell
             .formula
@@ -629,6 +650,9 @@ impl<'a> Rd<'a> {
     #[cfg(test)]
     pub(super) fn new(b: &'a [u8]) -> Self {
         Rd { b, at: 0 }
+    }
+    pub(super) fn remaining(&self) -> usize {
+        self.b.len().saturating_sub(self.at)
     }
     pub(super) fn u8(&mut self) -> Result<u8, String> {
         Ok(self.take(1)?[0])

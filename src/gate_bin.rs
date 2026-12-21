@@ -8,7 +8,8 @@
 //!    and each INDEX offset points at a DBCELL.
 //! 3. **Ledger**: XFCRC and XFExt are unchanged, or all dropped when XFs were appended; the
 //!    records the save does not own (everything but the cell tables, SST,
-//!    EXTSST, BOUNDSHEET, INDEX, DIMENSIONS and RecalcId) appear in the output byte-identical and in
+//!    EXTSST, BOUNDSHEET, INDEX, DIMENSIONS, RecalcId and a sheet's DEFAULTROWHEIGHT,
+//!    DEFCOLWIDTH and STANDARDWIDTH) appear in the output byte-identical and in
 //!    the same order, per substream: the globals and each sheet under its final name. A
 //!    structural save also owns MERGEDCELLS, NAME, EXTERNSHEET, SUPBOOK and WINDOW1 (checked
 //!    by the round trip instead); a deleted sheet's records leave with it, and a new sheet
@@ -17,8 +18,9 @@
 //!    chart ranges and OBJ formulas are masked too, and checked by `gate_bin_refs`.
 //! 4. **Round trip**: the output converted again ([`crate::xls::convert`]) shows the same
 //!    cells as the edited twin: values, formulas, formula cached results and styles, on
-//!    every sheet; column widths, row heights and frozen panes too, since the save owns
-//!    COLINFO, ROW, WINDOW2, PANE and SELECTION. Merged ranges and defined names match too,
+//!    every sheet; column widths and formats, row heights and formats, default sizes and
+//!    frozen panes too, since the save owns COLINFO, ROW, DEFAULTROWHEIGHT, DEFCOLWIDTH,
+//!    STANDARDWIDTH, WINDOW2, PANE and SELECTION. Merged ranges and defined names match too,
 //!    and so do the sheet states the save does not write (`xls::marks`: visibility, tab
 //!    colour, hyperlinks, notes, threads, conditional formats and validations).
 //!    Pivot tables (SxView, DConRef) are owned by a structural save and checked by
@@ -359,6 +361,7 @@ fn opaque(s: &[u8], structural: bool, merges: bool) -> Result<Ledger, xls::XlsEr
                             | 0x0041
                             | 0x001D
                     )
+                    || (!key.is_empty() && matches!(x.id, 0x0225 | 0x0055 | 0x0099))
                     || (merges && x.id == 0x00E5)
                     || (structural && matches!(x.id, 0x0018 | 0x0017 | 0x01AE | 0x003D))
                     || (structural && gate_bin_refs::owns(&x, x.body(s)))
@@ -449,10 +452,10 @@ fn round_trip(
             xls::layout_of_sheet(&converted, a.sheets()[index].part.as_deref()),
             xls::layout_of_sheet(edited_xlsx, part),
         );
-        match xls::layout_diff(&la, &lb) {
+        match xls::layout_diff(&la, &lb, xls::layout_out::Grid::Xls) {
             Ok(c) if c.is_empty() => {}
             Ok(c) => r.fail(format!(
-                "round trip: {name} column widths, row heights or frozen panes differ: {c:?}"
+                "round trip: {name} column widths or formats, row heights or formats, default sizes or frozen panes differ: {c:?}"
             )),
             Err(why) => r.fail(format!("round trip: {name}: {why}")),
         }

@@ -529,7 +529,11 @@ fn worksheet(
     if let Some(w) = sheet.standard_width {
         let _ = write!(s, r#" defaultColWidth="{}""#, w as f64 / 256.0);
     }
-    let _ = write!(s, r#" defaultRowHeight="{height}"/>"#);
+    let _ = write!(s, r#" defaultRowHeight="{height}""#);
+    if sheet.default_row_custom {
+        s.push_str(r#" customHeight="1""#);
+    }
+    s.push_str("/>");
     if !sheet.cols.is_empty() {
         s.push_str("<cols>");
         for c in &sheet.cols {

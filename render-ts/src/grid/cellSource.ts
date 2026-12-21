@@ -4,8 +4,9 @@
 /**
  * Cell lookup over decoded tiles for the canvas grid. A tile's cells are
  * row-major; a per-tile row index gives a cell or a row segment by binary search.
+ * Struct-of-arrays tiles are searched in their typed arrays; only the cells returned are built.
  */
-import type { Tile, TileCell, TileStyle } from "./tileCodec.js";
+import { isTileSoA, type Tile, type TileCell, type TileSoA, type TileStyle } from "./tileCodec.js";
 
 export interface CellRef {
   cell: TileCell;
@@ -46,15 +47,31 @@ export const DEFAULT_STYLE: TileStyle = {
   ],
 };
 
+/** Cells of a decoded tile by index: `decodeTile`'s array or a struct-of-arrays tile. */
+interface TileCells {
+  readonly count: number;
+  row(i: number): number;
+  col(i: number): number;
+  cell(i: number): TileCell;
+}
+
+const cellsOf = (t: Tile | TileSoA): TileCells =>
+  isTileSoA(t)
+    ? { count: t.cellCount, row: (i) => t.data.cellRow[i], col: (i) => t.data.cellCol[i], cell: (i) => t.cell(i) }
+    : { count: t.cells.length, row: (i) => t.cells[i].row, col: (i) => t.cells[i].col, cell: (i) => t.cells[i] };
+
 class TileIndex {
-  /** Index in `tile.cells` of the first cell of each tile row (`rowCount + 1` entries). */
+  /** Index of the first cell of each tile row (`rowCount + 1` entries). */
   private readonly rowStart: Int32Array;
-  constructor(readonly tile: Tile) {
+  private readonly cells: TileCells;
+  constructor(readonly tile: Tile | TileSoA) {
     const n = tile.rowCount;
+    const cells = cellsOf(tile);
+    this.cells = cells;
     this.rowStart = new Int32Array(n + 1);
     let i = 0;
     for (let r = 0; r <= n; r++) {
-      while (i < tile.cells.length && tile.cells[i].row - tile.row0 < r) i++;
+      while (i < cells.count && cells.row(i) - tile.row0 < r) i++;
       this.rowStart[r] = i;
     }
   }
@@ -69,7 +86,7 @@ class TileIndex {
     let hi = this.rowStart[r + 1];
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (this.tile.cells[mid].col < col) lo = mid + 1;
+      if (this.cells.col(mid) < col) lo = mid + 1;
       else hi = mid;
     }
     return lo;
@@ -79,8 +96,7 @@ class TileIndex {
     const r = row - this.tile.row0;
     if (r < 0 || r >= this.tile.rowCount) return null;
     const i = this.lower(r, col);
-    const c = this.tile.cells[i];
-    return i < this.rowStart[r + 1] && c.col === col ? this.ref(c) : null;
+    return i < this.rowStart[r + 1] && this.cells.col(i) === col ? this.ref(this.cells.cell(i)) : null;
   }
 
   forRow(row: number, c0: number, c1: number, fn: (ref: CellRef) => void) {
@@ -88,15 +104,14 @@ class TileIndex {
     if (r < 0 || r >= this.tile.rowCount) return;
     const end = this.rowStart[r + 1];
     for (let i = this.lower(r, c0); i < end; i++) {
-      const c = this.tile.cells[i];
-      if (c.col > c1) break;
-      fn(this.ref(c));
+      if (this.cells.col(i) > c1) break;
+      fn(this.ref(this.cells.cell(i)));
     }
   }
 }
 
-const indexes = new WeakMap<Tile, TileIndex>();
-function indexOf(t: Tile): TileIndex {
+const indexes = new WeakMap<Tile | TileSoA, TileIndex>();
+function indexOf(t: Tile | TileSoA): TileIndex {
   let ix = indexes.get(t);
   if (!ix) {
     ix = new TileIndex(t);
@@ -105,8 +120,11 @@ function indexOf(t: Tile): TileIndex {
   return ix;
 }
 
-/** A cell source over `tileAt` (the tile client's cache), with tiles `tileCols` wide. */
-export function tileCellSource(tileAt: (row: number, col: number) => Tile | undefined, tileCols: number): CellSource {
+/**
+ * A cell source over `tileAt` (the tile client's cache), with tiles `tileCols` wide. Tiles may
+ * be `decodeTile`'s or struct-of-arrays (`decodeTileSoA`, built only for the cells asked).
+ */
+export function tileCellSource(tileAt: (row: number, col: number) => Tile | TileSoA | undefined, tileCols: number): CellSource {
   return {
     loaded: (row, col) => tileAt(row, col) !== undefined,
     cellAt(row, col) {

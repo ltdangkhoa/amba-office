@@ -121,6 +121,29 @@ fn the_json_carries_base64_ambd_and_a_sheet_without_drawings_has_none() {
     );
 }
 
+#[test]
+fn a_json_font_entry_is_a_handle_for_font_data() {
+    let mut doc = open(&synth::xlsx_drawings(1));
+    let structs = doc.sheet_drawings(0).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(&doc.sheet_drawings_json(0).unwrap()).unwrap();
+    let entries = json["fonts"].as_array().unwrap();
+    assert_eq!(entries.len(), structs.fonts.len());
+    for (entry, font) in entries.iter().zip(&structs.fonts) {
+        assert!(entry["face"].is_u64(), "{entry}");
+        let back: FontUse = serde_json::from_value(entry.clone()).expect("entry deserialises");
+        assert_eq!(&back, font);
+        assert_eq!(doc.font_data(&back), doc.font_data(font));
+        // Without `face` the entry still resolves by name.
+        let mut bare = entry.clone();
+        bare.as_object_mut().unwrap().remove("face");
+        let bare: FontUse = serde_json::from_value(bare).expect("entry without face");
+        assert!(doc.font_data(&bare).is_some() || doc.font_data(font).is_none());
+    }
+    #[cfg(feature = "fallback-fonts")]
+    assert!(!entries.is_empty());
+}
+
 fn amba_office_docx() -> Vec<u8> {
     crate::docx::neutral::template_bytes().unwrap()
 }
@@ -169,4 +192,69 @@ fn drawings_honour_cancel_and_deadline_cold_and_kept() {
     // A kept answer still answers a stopped call with its error.
     doc.set_cancel(Some(&token));
     assert_eq!(doc.sheet_drawings(0), Err(Error::Cancelled));
+}
+
+#[test]
+fn a_chart_carries_its_anchor_and_summary_and_others_have_none() {
+    let mut doc = open(&synth::xlsx_drawings(1));
+    let structs = doc.sheet_drawings(0).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(&doc.sheet_drawings_json(0).unwrap()).unwrap();
+    for (j, d) in json["drawings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(&structs.drawings)
+    {
+        assert_eq!(j["anchor"], d.anchor);
+        if d.kind == DrawingKind::Chart {
+            let summary = d.chart.as_ref().expect("a chart has its summary");
+            assert_eq!(j["chart"], serde_json::to_value(summary).unwrap());
+            assert!(j["chart"]["series"].is_array() && j["chart"]["axisTitles"].is_object());
+            assert!(j["chart"].get("type").is_some() && j["chart"].get("legend").is_some());
+        } else {
+            assert!(d.chart.is_none() && j.get("chart").is_none(), "{j}");
+        }
+    }
+    let anchors: std::collections::HashSet<u32> =
+        structs.drawings.iter().map(|d| d.anchor).collect();
+    assert_eq!(
+        anchors.len(),
+        structs.drawings.len(),
+        "anchors are distinct"
+    );
+}
+
+#[test]
+fn a_linked_shape_carries_its_link_in_the_model_and_the_json() {
+    let mut doc = open(&crate::xlsx::view::tests_shape_links::shape_link_book());
+    let got = doc.sheet_drawings(0).unwrap();
+    let button = got.drawings.iter().find(|d| d.anchor == 1).expect("button");
+    let link = button.link.as_ref().expect("link");
+    assert_eq!(link.location.as_deref(), Some("'TOTAL SUMMARY'!A1"));
+    let place = link.place.as_ref().expect("place");
+    assert_eq!(
+        (place.sheet.as_str(), place.cell.as_str()),
+        ("TOTAL SUMMARY", "A1")
+    );
+    assert!(
+        got.drawings.iter().any(|d| d.link.is_none()),
+        "plain ones have none"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&doc.sheet_drawings_json(0).unwrap()).unwrap();
+    let drawings = json["drawings"].as_array().unwrap();
+    let by_anchor = |a: u64| drawings.iter().find(|d| d["anchor"] == a).unwrap();
+    assert_eq!(
+        by_anchor(1)["link"],
+        serde_json::json!({
+            "location": "'TOTAL SUMMARY'!A1",
+            "place": { "sheet": "TOTAL SUMMARY", "cell": "A1" }
+        })
+    );
+    assert_eq!(
+        by_anchor(2)["link"],
+        serde_json::json!({ "url": "https://example.com/report", "tooltip": "Open the report site" })
+    );
+    assert!(by_anchor(0).get("link").is_none(), "no key without a link");
 }

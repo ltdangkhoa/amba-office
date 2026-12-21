@@ -19,6 +19,17 @@ pub(crate) struct LabelJob {
 }
 
 impl LabelJob {
+    /// A label at `(x, y)`, above it or below it.
+    pub(crate) fn at(text: String, style: TextStyle, (x, y): (f32, f32), above: bool) -> LabelJob {
+        LabelJob {
+            text,
+            style,
+            x,
+            y,
+            place: if above { Place::Above } else { Place::Below },
+        }
+    }
+
     /// The data labels of point `i` (value `v`) of a series at `(x, y)`, placed by the
     /// labels' `c:dLblPos` (`t`, `b`, `l`, `ctr`; right of the point otherwise, or
     /// centred on it when `centred`); `None` when the series shows no labels.
@@ -108,6 +119,59 @@ pub(crate) fn group(
         Kind::Area => areas(b, geo, va, g, base, jobs),
         Kind::Stock { .. } => super::stock::draw(b, geo, va, g, blanks, jobs),
         _ => {}
+    }
+}
+
+/// Trendlines and error bars of the series of a column, bar, line or area group with
+/// standard grouping (Excel offers neither on stacked groups), drawn over the series.
+pub(crate) fn extras(
+    b: &mut DisplayListBuilder,
+    geo: &Geo,
+    va: &ValAxis<'_>,
+    g: &PlotGroup,
+    jobs: &mut Vec<LabelJob>,
+) {
+    if g.grouping != Grouping::Standard
+        || !matches!(g.kind, Kind::Bar { .. } | Kind::Line | Kind::Area)
+    {
+        return;
+    }
+    for (j, s) in g.series.iter().enumerate() {
+        if s.trendlines.is_empty() && s.error_bars.is_empty() {
+            continue;
+        }
+        let shift = match g.kind {
+            Kind::Bar { gap, overlap, .. } => {
+                bar_centre_shift(geo, g.series.len(), gap, overlap, j)
+            }
+            _ => 0.0,
+        };
+        let map =
+            |x: f64, v: f64| geo.point(geo.cat_pos((x - 1.0) as f32) + shift, geo.val_pos(va, v));
+        let pts: Vec<(usize, f64, f64)> = s
+            .values
+            .iter()
+            .take(geo.n)
+            .enumerate()
+            .filter_map(|(i, v)| v.map(|v| (i, i as f64 + 1.0, v)))
+            .collect();
+        let xy: Vec<(f64, f64)> = pts.iter().map(|p| (p.1, p.2)).collect();
+        super::trend::trendlines(b, s, &xy, &map, jobs);
+        super::trend::error_bars(b, s, &pts, &map);
+    }
+}
+
+/// Where the centre of bar `j` of a cluster of `k` sits from its category's position.
+fn bar_centre_shift(geo: &Geo, k: usize, gap: f32, overlap: f32, j: usize) -> f32 {
+    let k = k.max(1) as f32;
+    let o = overlap / 100.0;
+    let bar_w = geo.slot() / (k - (k - 1.0) * o + gap / 100.0);
+    let cluster = bar_w * (k - (k - 1.0) * o);
+    let off = j as f32 * bar_w * (1.0 - o);
+    if geo.horizontal != geo.cat_rev {
+        cluster / 2.0 - off - bar_w / 2.0
+    } else {
+        -cluster / 2.0 + off + bar_w / 2.0
     }
 }
 

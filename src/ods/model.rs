@@ -147,7 +147,7 @@ impl XfTable {
         self.add(xf)
     }
 
-    fn build(&self, p: &Props, fallback: Option<&str>, styles: &StyleSheet) -> Xf {
+    pub(super) fn build(&self, p: &Props, fallback: Option<&str>, styles: &StyleSheet) -> Xf {
         let (name, size) = &self.default_font;
         let border = |i: usize| p.borders[i].clone().unwrap_or_default();
         Xf {

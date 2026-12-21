@@ -38,8 +38,8 @@ pub(crate) enum Unit {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Tok {
     Lit(String),
-    /// `_x`: blank space as wide as `x` (rendered as one space).
-    Skip,
+    /// `_x`: blank space as wide as `x` (rendered as one space, reported as a pad).
+    Skip(char),
     /// `*x`: repeat `x` to fill the cell.
     Fill(char),
     Digit(Ph),
@@ -207,7 +207,7 @@ pub(crate) fn parse_section(src: &str) -> Section {
                 continue;
             }
             '_' => {
-                toks.push(Tok::Skip);
+                toks.push(Tok::Skip(chars.get(i + 1).copied().unwrap_or(' ')));
                 i += 2;
                 continue;
             }

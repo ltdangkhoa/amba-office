@@ -105,3 +105,27 @@ fn pdf_shadow_is_stacked_translucent_copies() {
     // The hard (blur 0) even-odd shadow is one fill.
     assert!(content.contains("f*\n"), "{content}");
 }
+
+/// The raster blur is a Gaussian of σ = blur / 2, as a canvas's `shadowBlur = blur`: across a
+/// straight edge the shadow's alpha is half at the edge, about 16 % one σ out and about 2 %
+/// two σ out (1 − Φ(1), 1 − Φ(2)).
+#[test]
+fn raster_shadow_fades_as_a_gaussian_of_half_the_blur() {
+    let mut b = DisplayListBuilder::new(200.0, 200.0);
+    let r = Rect::new(20.0, 20.0, 100.0, 160.0);
+    b.shadow(
+        Path::rect(r),
+        FillRule::NonZero,
+        (0.0, 0.0),
+        20.0,
+        Rgba(0x0000_00FF),
+    );
+    let p = render_pixmap(&b.finish(), &lib(), 1.0).unwrap();
+    // The right edge is x = 120, σ = 10 px; pixel x covers [x, x + 1).
+    let a = |x: u32| f32::from(alpha_at(&p, x, 100)) / 255.0;
+    let edge = (a(119) + a(120)) / 2.0;
+    assert!((edge - 0.5).abs() < 0.06, "edge {edge}");
+    assert!((a(130) - 0.159).abs() < 0.05, "one sigma {}", a(130));
+    assert!((a(140) - 0.023).abs() < 0.025, "two sigma {}", a(140));
+    assert!(a(100) > 0.95, "inside {}", a(100));
+}

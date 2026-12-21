@@ -99,6 +99,26 @@ impl Scope {
     }
 }
 
+/// A scope without the current deadline and cancel token (the XML depth cap stays), for
+/// work whose result is kept and so must not stop half way, inside a call that may stop
+/// (a sheet's layout after its cells were read). Dropping it restores the outer scope as it
+/// was.
+pub(crate) fn unguarded() -> Scope {
+    let prev = STATE.with(|s| s.get());
+    let prev_cancel = CANCEL.with(|c| c.replace(None));
+    STATE.with(|s| {
+        s.set(State {
+            deadline: None,
+            max_xml_depth: prev.max_xml_depth,
+            timed_out: false,
+            cancelled: false,
+            too_deep: false,
+            has_cancel: false,
+        })
+    });
+    Scope { prev, prev_cancel }
+}
+
 impl Drop for Scope {
     fn drop(&mut self) {
         let prev_cancel = self.prev_cancel.take();
@@ -146,6 +166,15 @@ pub(crate) fn expired_every(step: usize, every: usize) -> bool {
 /// The XML depth cap of the current scope; `None` outside a scope.
 pub(crate) fn max_xml_depth() -> Option<usize> {
     STATE.with(|s| s.get().max_xml_depth)
+}
+
+/// The current scope's deadline, cancel flag and depth cap, to open the same scope on a
+/// worker thread ([`Scope::enter`]); `None` outside a scope.
+pub(crate) fn current() -> Option<(Option<Instant>, Option<Arc<AtomicBool>>, usize)> {
+    let st = STATE.with(|s| s.get());
+    let depth = st.max_xml_depth?;
+    let cancel = CANCEL.with(|c| c.borrow().clone());
+    Some((st.deadline, cancel, depth))
 }
 
 /// Whether a preview scope is open on this thread.

@@ -437,7 +437,9 @@ pub enum Op {
     /// Sorts the rows of a range by one column (the owner's sort in the
     /// viewer, not in the agents' op table). Whole rows of the range move with their values,
     /// formulas (relative references follow the new row) and formats; see
-    /// [`super::sort_apply`].
+    /// [`super::sort_apply`]. A range with an Excel table's columns inside the table sorts
+    /// only the table's data rows (never its header or totals row) and writes the table's
+    /// sort state.
     SortRange {
         /// Target sheet.
         sheet: String,
@@ -702,8 +704,11 @@ pub enum Op {
         #[serde(default)]
         sheet: Option<String>,
     },
-    /// Grows or shrinks an Excel table's rows; the header row and columns stay fixed, and
-    /// pivot caches built on it follow.
+    /// Excel's Resize Table: the new range keeps the table's header row (its first row) and
+    /// must overlap the old range; it may not overlap another table, merged cells or a pivot
+    /// table. Columns may change too: a new column is named by its header cell (or `ColumnN`),
+    /// a dropped column's structured references become `#REF!`. Pivot caches built on the
+    /// table follow.
     ResizeTable {
         /// Table name (any sheet).
         table: String,
@@ -711,12 +716,153 @@ pub enum Op {
         #[serde(rename = "ref", alias = "range")]
         range: String,
     },
+    /// Adds one data row at the end of an Excel table, as Tab on the table's last cell does
+    /// in Excel (the owner's grid; not in the agents' op table): the table takes the empty
+    /// row below it, else the cells from its end down (the totals row with them) move down
+    /// one row in the table's columns. The new row takes the formats of the row above and the
+    /// formulas of the calculated columns.
+    AddTableRow {
+        /// Table name (any sheet).
+        table: String,
+    },
+    /// Grows an Excel table by a value typed just below it or just right of it (Excel's
+    /// "Include new rows and columns in table"; the owner's grid, not in the agents' op table):
+    /// `cell` in the row below the table and in its columns adds that row (refused with a
+    /// totals row); in the column right of it and in its rows, that column (its header the
+    /// typed header text, else the first free `ColumnN`). `cell` must hold a value.
+    ExpandTable {
+        /// Table name (any sheet).
+        table: String,
+        /// The typed cell, A1 on the table's sheet; or a pasted block (A1 range) starting just
+        /// below or just right of the table, which adds all its rows or columns.
+        cell: String,
+    },
+    /// Fills a table column with the formula typed into one of its data cells and makes it a
+    /// calculated column (`calculatedColumnFormula`), as Excel does when a formula is typed
+    /// into an empty table column (the owner's grid; not in the agents' op table). Refused
+    /// when other data cells of the column hold values, unless `overwrite` (Excel's
+    /// "Overwrite all cells in this column with this formula").
+    FillTableColumn {
+        /// Table name (any sheet).
+        table: String,
+        /// The cell holding the typed formula, A1 on the table's sheet.
+        cell: String,
+        /// Overwrite the values in the column's other data cells.
+        #[serde(default)]
+        overwrite: bool,
+    },
+    /// Excel's "Insert Table Rows Above / Below": `count` rows (default 1) inserted in the
+    /// table only, the cells of its columns from there down moving down (the owner's grid; not
+    /// in the agents' op table). New rows take the formats and calculated formulas.
+    InsertTableRows {
+        /// Table name (any sheet).
+        table: String,
+        /// A cell of the row to insert at, A1 on the table's sheet.
+        at: String,
+        /// Rows to insert (default 1).
+        #[serde(default)]
+        count: Option<u32>,
+        /// Insert under the row of `at` instead of above it.
+        #[serde(default)]
+        below: bool,
+    },
+    /// Excel's "Delete Table Rows": the data rows `range` covers, the cells below in the
+    /// table's columns moving up (the owner's grid). Every data row leaves one empty row.
+    DeleteTableRows {
+        /// Table name (any sheet).
+        table: String,
+        /// A1 range on the table's sheet; its rows count.
+        range: String,
+    },
+    /// Excel's "Insert Table Columns to the Left / Right": `count` columns (default 1) named
+    /// `ColumnN`, the cells of the table's rows moving right (the owner's grid).
+    InsertTableColumns {
+        /// Table name (any sheet).
+        table: String,
+        /// A cell of the column to insert at, A1 on the table's sheet.
+        at: String,
+        /// Columns to insert (default 1).
+        #[serde(default)]
+        count: Option<u32>,
+        /// Insert right of the column of `at` instead of left of it.
+        #[serde(default)]
+        right: bool,
+    },
+    /// Excel's "Delete Table Columns": the table columns `range` covers, the cells right of
+    /// them in the table's rows moving left (the owner's grid). Structured references to a
+    /// deleted column become `#REF!` (refused unless `allow_ref_errors`).
+    DeleteTableColumns {
+        /// Table name (any sheet).
+        table: String,
+        /// A1 range on the table's sheet; its columns count.
+        range: String,
+        /// Accept formulas that become `#REF!`.
+        #[serde(default)]
+        allow_ref_errors: bool,
+    },
+    /// Excel's Table Style Options (the owner's grid; not in the agents' op table): the
+    /// totals row on or off, banded rows and columns, first and last column. An option left
+    /// out keeps its state. Turning the totals row on adds a row under the data (moving the
+    /// cells below down when that row is taken) with "Total" first and `SUBTOTAL(109,…)` of
+    /// a number column last, or the totals the columns had before; off clears its contents.
+    /// The header row off clears its cells (the column names stay in the table); on writes
+    /// the names back in the row above the data, moving the table down when that row is taken.
+    SetTableOptions {
+        /// Table name (any sheet).
+        table: String,
+        /// Show the header row (`headerRowCount`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        header_row: Option<bool>,
+        /// Show the totals row.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        totals_row: Option<bool>,
+        /// Banded rows (`showRowStripes`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        banded_rows: Option<bool>,
+        /// Banded columns (`showColumnStripes`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        banded_columns: Option<bool>,
+        /// First column emphasis (`showFirstColumn`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        first_column: Option<bool>,
+        /// Last column emphasis (`showLastColumn`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        last_column: Option<bool>,
+    },
     /// A new Excel table over a block whose first row holds the headers.
     AddTable {
         /// Target sheet.
         sheet: String,
         /// A1 range: header row plus at least one data row; must not overlap a table.
         range: String,
+        /// Table name; default the first free `TableN`.
+        #[serde(default)]
+        name: Option<String>,
+        /// Table style name; default `TableStyleMedium2`.
+        #[serde(default)]
+        style: Option<String>,
+    },
+    /// Excel's Convert to Range (the owner's grid; not in the agents' op table): the table goes,
+    /// its cells keep their values and formats, and structured references to it become the
+    /// absolute A1 references they read (`Sales[Qty]` → `$B$2:$B$4`, `[@Qty]` → `$B2`).
+    ConvertTableToRange {
+        /// Table name (any sheet).
+        table: String,
+    },
+    /// Excel's Insert ▸ Table (Ctrl+T) over a selection (the owner's grid; not in the agents'
+    /// op table). With `has_headers` (default) the first row holds the headers: empty ones
+    /// become `ColumnN`, repeated ones get a number, and the cells are written to match; a
+    /// one-row selection takes the empty row below. Without, a `Column1…` header row is
+    /// inserted above the selection (its cells move down). Refused over another table,
+    /// merged cells or a pivot table.
+    CreateTable {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range of the selection.
+        range: String,
+        /// "My table has headers" (default on).
+        #[serde(default = "yes")]
+        has_headers: bool,
         /// Table name; default the first free `TableN`.
         #[serde(default)]
         name: Option<String>,
@@ -754,6 +900,71 @@ pub enum Op {
         size: Option<(u32, u32)>,
         /// 1–32 data series.
         series: Vec<SeriesSpec>,
+    },
+    /// The title of a chart on a sheet (the owner's chart tools). The chart is the
+    /// `anchor`-th object of the sheet's drawing (`SheetChart::anchor`); `text` null removes
+    /// the title. Refused for `.xls` and `.xlsb`.
+    SetChartTitle {
+        /// Sheet the chart is on.
+        sheet: String,
+        /// Index of the chart's anchor in the sheet's drawing part.
+        anchor: u32,
+        /// The new title; null for none.
+        #[serde(default)]
+        text: Option<String>,
+    },
+    /// The type of a chart on a sheet: every series in one plot group of `type`
+    /// (`column`, `bar`, `line`, `area` each also `_stacked` or `_percent`, `pie`,
+    /// `doughnut`, `scatter`), with the axes it needs.
+    SetChartType {
+        /// Sheet the chart is on.
+        sheet: String,
+        /// Index of the chart's anchor in the sheet's drawing part.
+        anchor: u32,
+        /// The new type (JSON `type`).
+        #[serde(rename = "type")]
+        kind: String,
+    },
+    /// The ranges one series of a chart reads (A1, sheet-qualified or on the chart's sheet);
+    /// the caches are filled from the stored cells.
+    SetChartSeriesRange {
+        /// Sheet the chart is on.
+        sheet: String,
+        /// Index of the chart's anchor in the sheet's drawing part.
+        anchor: u32,
+        /// The series, 0-based in plot order.
+        series: u32,
+        /// Values (scatter: Y values).
+        values: String,
+        /// Categories (scatter: X values); left out keeps them.
+        #[serde(default)]
+        categories: Option<String>,
+        /// Series name: a cell reference (`Data!$B$1`) or text; left out keeps it.
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// A chart's legend: `position` `right`, `left`, `top`, `bottom` or `top_right`
+    /// (or `r`, `l`, `t`, `b`, `tr`); null removes it.
+    SetChartLegend {
+        /// Sheet the chart is on.
+        sheet: String,
+        /// Index of the chart's anchor in the sheet's drawing part.
+        anchor: u32,
+        /// Where the legend goes; null for none.
+        #[serde(default)]
+        position: Option<String>,
+    },
+    /// The title of a chart's `category` (X) or `value` (Y) axis; `text` null removes it.
+    SetAxisTitle {
+        /// Sheet the chart is on.
+        sheet: String,
+        /// Index of the chart's anchor in the sheet's drawing part.
+        anchor: u32,
+        /// `category` or `value`.
+        axis: String,
+        /// The new title; null for none.
+        #[serde(default)]
+        text: Option<String>,
     },
 }
 

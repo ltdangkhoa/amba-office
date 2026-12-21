@@ -91,15 +91,45 @@ export class Axis {
     return this.nextVisible(lo);
   }
 
+  /**
+   * The first index ≥ `i` with a size, or -1. Skips a hidden run (or a hidden default gap
+   * between runs) at once: O(runs passed × log runs), not O(hidden indexes).
+   */
+  private visibleFrom(i: number): number {
+    let j = Math.max(0, i);
+    while (j < this.count) {
+      const k = this.runBefore(j);
+      const inRun = k >= 0 && this.runs[k].last >= j;
+      if ((inRun ? this.runs[k].size : this.defaultSize) > 0) return j;
+      // Hidden up to the end of the run, or (hidden default) up to the next run; a later run
+      // starting inside this one (overlapping runs) decides from its first index.
+      const next = k + 1 < this.runs.length ? this.runs[k + 1].first : this.count;
+      j = inRun ? Math.min(this.runs[k].last + 1, next) : next;
+    }
+    return -1;
+  }
+
+  /** The last index ≤ `i` with a size, or -1 (as {@link visibleFrom}, backwards). */
+  private visibleTo(i: number): number {
+    let j = Math.min(i, this.count - 1);
+    while (j >= 0) {
+      const k = this.runBefore(j);
+      const inRun = k >= 0 && this.runs[k].last >= j;
+      if ((inRun ? this.runs[k].size : this.defaultSize) > 0) return j;
+      // A run that starts inside another (overlapping runs) is checked on the way down.
+      j = inRun ? this.runs[k].first - 1 : k >= 0 ? this.runs[k].last : -1;
+    }
+    return -1;
+  }
+
   /** `i` or the next index with a size, else the previous one. */
   nextVisible(i: number): number {
-    for (let j = Math.max(0, i); j < this.count; j++) if (this.size(j) > 0) return j;
-    return this.prevVisible(Math.min(i, this.count - 1));
+    const j = this.visibleFrom(i);
+    return j >= 0 ? j : this.prevVisible(Math.min(i, this.count - 1));
   }
 
   prevVisible(i: number): number {
-    for (let j = Math.min(i, this.count - 1); j >= 0; j--) if (this.size(j) > 0) return j;
-    return 0;
+    return Math.max(0, this.visibleTo(i));
   }
 
   /** The visible index `steps` away from `i` (negative = backwards), clamped. */
@@ -107,9 +137,9 @@ export class Axis {
     let j = i;
     const dir = Math.sign(steps);
     for (let n = Math.abs(steps); n > 0; n--) {
-      let k = j + dir;
-      while (k >= 0 && k < this.count && this.size(k) <= 0) k += dir;
-      if (k < 0 || k >= this.count) break;
+      const from = j + dir;
+      const k = from < 0 || from >= this.count ? -1 : dir > 0 ? this.visibleFrom(from) : this.visibleTo(from);
+      if (k < 0) break;
       j = k;
     }
     return j;

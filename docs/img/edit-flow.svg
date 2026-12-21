@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 330" width="920" height="330" role="img" aria-labelledby="t">
+  <title id="t">One cell edit: UI, EditTransport, host command, crate edit, gate, save, refreshed tiles</title>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0f172a; }
+    .h { font-size: 14px; font-weight: 600; }
+    .c { font-size: 12px; fill: #334155; }
+    .m { font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #334155; }
+    .n { font-size: 12px; font-weight: 700; fill: #ffffff; }
+    .l { font-size: 11px; fill: #475569; }
+    .ar { stroke: #475569; stroke-width: 1.6; fill: none; marker-end: url(#a); }
+    .no { stroke: #dc2626; stroke-width: 1.6; fill: none; marker-end: url(#r); stroke-dasharray: 5 4; }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+  </defs>
+  <rect x="1" y="1" width="918" height="328" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text class="h" x="20" y="30">One cell edit, end to end</text>
+  <rect x="20" y="46" width="180" height="64" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="1.5"/>
+  <circle cx="38" cy="66" r="10" fill="#f97316"/>
+  <text class="n" x="38" y="70" text-anchor="middle">1</text>
+  <text class="h" x="56" y="71">Type in a cell</text>
+  <text class="m" x="34" y="95">B2 = 12</text>
+  <rect x="253" y="46" width="180" height="64" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+  <circle cx="271" cy="66" r="10" fill="#10b981"/>
+  <text class="n" x="271" y="70" text-anchor="middle">2</text>
+  <text class="h" x="289" y="71">EditTransport</text>
+  <text class="m" x="267" y="95">writeCells(…)</text>
+  <rect x="486" y="46" width="180" height="64" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <circle cx="504" cy="66" r="10" fill="#64748b"/>
+  <text class="n" x="504" y="70" text-anchor="middle">3</text>
+  <text class="h" x="522" y="71">Host command</text>
+  <text class="m" x="500" y="95">your IPC handler</text>
+  <rect x="719" y="46" width="180" height="64" rx="10" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
+  <circle cx="737" cy="66" r="10" fill="#6366f1"/>
+  <text class="n" x="737" y="70" text-anchor="middle">4</text>
+  <text class="h" x="755" y="71">Crate edit</text>
+  <text class="m" x="733" y="95">edit_xlsx_bytes</text>
+  <rect x="719" y="176" width="180" height="64" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <circle cx="737" cy="196" r="10" fill="#16a34a"/>
+  <text class="n" x="737" y="200" text-anchor="middle">5</text>
+  <text class="h" x="755" y="201">Gate</text>
+  <text class="m" x="733" y="225">verify_xlsx_edit</text>
+  <rect x="486" y="176" width="180" height="64" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <circle cx="504" cy="196" r="10" fill="#64748b"/>
+  <text class="n" x="504" y="200" text-anchor="middle">6</text>
+  <text class="h" x="522" y="201">Save</text>
+  <text class="m" x="500" y="225">report.ok → write</text>
+  <rect x="253" y="176" width="180" height="64" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+  <circle cx="271" cy="196" r="10" fill="#10b981"/>
+  <text class="n" x="271" y="200" text-anchor="middle">7</text>
+  <text class="h" x="289" y="201">Reload</text>
+  <text class="m" x="267" y="225">layout + tiles</text>
+  <rect x="20" y="176" width="180" height="64" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="1.5"/>
+  <circle cx="38" cy="196" r="10" fill="#f97316"/>
+  <text class="n" x="38" y="200" text-anchor="middle">8</text>
+  <text class="h" x="56" y="201">Grid repaints</text>
+  <text class="m" x="34" y="225">new fileVersion</text>
+  <line class="ar" x1="200" y1="78" x2="251" y2="78"/>
+  <line class="ar" x1="433" y1="78" x2="484" y2="78"/>
+  <line class="ar" x1="666" y1="78" x2="717" y2="78"/>
+  <line class="ar" x1="719" y1="208" x2="668" y2="208"/>
+  <line class="ar" x1="486" y1="208" x2="435" y2="208"/>
+  <line class="ar" x1="253" y1="208" x2="202" y2="208"/>
+  <line class="ar" x1="809" y1="110" x2="809" y2="174"/>
+  <text class="l" x="692.5" y="70" text-anchor="middle">op batch</text>
+  <text class="l" x="801" y="146" text-anchor="end">new bytes + scope</text>
+  <text class="l" x="692.5" y="200" text-anchor="middle">ok</text>
+  <path class="no" d="M809,240 L809,276 L668,276"/>
+  <text class="c" x="660" y="280" text-anchor="end" style="fill:#dc2626">problems → nothing written, the file stays as it was</text>
+  <text class="l" x="817" y="262" style="fill:#dc2626">not ok</text>
+  <rect x="20" y="306" width="12" height="12" rx="3" fill="#fff7ed" stroke="#f97316"/>
+  <text class="l" x="38" y="316">your UI / amba-office-vue</text>
+  <rect x="215" y="306" width="12" height="12" rx="3" fill="#ecfdf5" stroke="#10b981"/>
+  <text class="l" x="233" y="316">amba-office-render</text>
+  <rect x="366" y="306" width="12" height="12" rx="3" fill="#f1f5f9" stroke="#64748b"/>
+  <text class="l" x="384" y="316">your host</text>
+  <rect x="461" y="306" width="12" height="12" rx="3" fill="#eef2ff" stroke="#6366f1"/>
+  <text class="l" x="479" y="316">amba-office</text>
+</svg>

@@ -71,7 +71,8 @@
 //!
 //! # More
 //!
-//! The README has quick-start examples and a feature matrix per format; `ARCHITECTURE.md`
+//! The README has a quick start; `docs/INTEGRATING.md` has the recipes and `docs/FEATURES.md`
+//! the feature matrix per format; `ARCHITECTURE.md`
 //! explains the design and its invariants for contributors; `docs/POLICY.md` covers
 //! versioning and the supported Rust version. All three ship in the crate's directory and its
 //! repository, <https://github.com/ltdangkhoa/amba-office>.
@@ -79,10 +80,12 @@
 //! The crate has no dependency on any UI framework or application.
 //!
 //! Licensed under either of Apache License 2.0 or MIT, at your option.
-// The README's examples are compiled (and the runnable ones run) as doc tests.
+// The README's and the integration guide's examples are compiled (and the runnable ones run)
+// as doc tests.
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 #![cfg_attr(doctest, doc = include_str!("../README.md"))]
+#![cfg_attr(doctest, doc = include_str!("../docs/INTEGRATING.md"))]
 
 // Test files kept outside the crate; defines `host_corpus!`, so it comes first.
 #[cfg(any(test, feature = "test-support"))]
@@ -95,6 +98,7 @@ pub mod cfb;
 pub mod chart;
 pub mod color;
 pub mod core_props;
+pub mod delimited;
 pub mod display;
 mod dml_color;
 #[cfg(feature = "legacy")]
@@ -119,7 +123,9 @@ mod gate_bin_drawing;
 mod gate_bin_pivots;
 #[cfg(feature = "legacy")]
 mod gate_bin_refs;
+pub mod gate_cells;
 pub mod gate_docx;
+pub mod gate_filter;
 mod gate_held;
 pub mod gate_pptx;
 pub mod gate_sizes;

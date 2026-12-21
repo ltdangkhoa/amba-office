@@ -31,7 +31,16 @@ pub enum LookIn {
     Formulas,
     /// What the cell shows; formula cells are not replaced.
     Values,
+    /// Find only ([`crate::preview::FindOptions::look_in`]): a cell matches when its shown
+    /// text or, for a formula cell, `=` and its formula matches; each cell counts once.
+    /// JSON `"both"`. A replace has no single text to rewrite for it: [`scan`] refuses it,
+    /// and so does a find with [`crate::preview::FindOptions::for_replace`].
+    Both,
 }
+
+/// Why [`scan`] (and a find for replace) refuses [`LookIn::Both`].
+pub const BOTH_NOT_FOR_REPLACE: &str =
+    "lookIn \"both\" is for find only: a replace needs one text per cell (\"values\" or \"formulas\")";
 
 /// Where to look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -105,7 +114,7 @@ impl Scan {
 }
 
 /// Lowercase of `c` when it is one char, so folding keeps every offset.
-fn fold(c: char) -> char {
+pub(crate) fn fold(c: char) -> char {
     let mut l = c.to_lowercase();
     match (l.next(), l.next()) {
         (Some(a), None) => a,
@@ -188,7 +197,7 @@ fn candidate(
                     .unwrap_or_else(|| format!("{n}")),
                 Kind::Typed,
             )),
-            LookIn::Values => paint_cell(table, sheet, cell)
+            LookIn::Values | LookIn::Both => paint_cell(table, sheet, cell)
                 .formatted
                 .map(|f| (f.text, Kind::Typed)),
         },
@@ -235,6 +244,9 @@ pub fn scan(
     limit: usize,
 ) -> Result<Scan, String> {
     let mut out = Scan::default();
+    if o.look_in == LookIn::Both {
+        return Err(BOTH_NOT_FOR_REPLACE.to_string());
+    }
     if find.is_empty() {
         return Ok(out);
     }

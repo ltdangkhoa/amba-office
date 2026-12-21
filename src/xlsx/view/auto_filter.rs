@@ -62,18 +62,23 @@ pub fn parse_auto_filter(xml: &[u8]) -> Option<AutoFilter> {
 }
 
 impl ViewWorkbook {
-    /// The AutoFilter of `sheet`, if it has one.
+    /// The AutoFilter of `sheet`, if it has one: the one the sheet's parse read (the sheet
+    /// is parsed and kept on first use, as [`ViewWorkbook::sheet`] does). The worksheet XML is
+    /// never held whole for it, so a sheet past the per-part size cap (a template of styled
+    /// blanks out to the last column) still has its filter.
     pub fn auto_filter(&self, sheet: &str) -> EResult<Option<AutoFilter>> {
         let index = self
             .sheet_index(sheet)
             .ok_or_else(|| format!("no sheet named '{sheet}'"))?;
-        let Some(part) = self.sheets.get(index).and_then(|s| s.part.as_ref()) else {
+        if self
+            .sheets
+            .get(index)
+            .and_then(|s| s.part.as_ref())
+            .is_none()
+        {
             return Ok(None);
-        };
-        let mut archive = self.archive.clone();
-        Ok(super::read_part(&mut archive, part)?
-            .as_deref()
-            .and_then(parse_auto_filter))
+        }
+        Ok(self.loaded_sheet(index)?.auto_filter().cloned())
     }
 
     /// The Excel tables of `sheet`, in relationship order.

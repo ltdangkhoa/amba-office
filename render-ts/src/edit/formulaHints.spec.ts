@@ -36,7 +36,7 @@ describe("completionAt", () => {
 describe("matchFunctions", () => {
   it("lists prefix matches first, then names that contain the text", () => {
     const names = matchFunctions("SU", FUNCTION_CATALOG).map((f) => f.name);
-    expect(names.slice(0, 4)).toEqual(["SUM", "SUMIF", "SUMIFS", "SUMPRODUCT"]);
+    expect(names.slice(0, 5)).toEqual(["SUBTOTAL", "SUM", "SUMIF", "SUMIFS", "SUMPRODUCT"]);
     expect(matchFunctions("LOOKUP", FUNCTION_CATALOG).map((f) => f.name)).toEqual(["HLOOKUP", "VLOOKUP", "XLOOKUP"]);
     expect(matchFunctions("XLO", FUNCTION_CATALOG)[0].name).toBe("XLOOKUP");
     expect(matchFunctions("", FUNCTION_CATALOG)).toEqual([]);

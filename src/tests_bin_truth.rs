@@ -45,6 +45,8 @@ enum Probe {
     Elems(&'static str, &'static str),
     /// The number of parts whose name starts with the prefix.
     Parts(&'static str),
+    /// Each worksheet's own default row height and column width (`sheetFormatPr`).
+    Sizes,
 }
 
 const WS: &str = "xl/worksheets/sheet";
@@ -141,7 +143,7 @@ const ROWS: &[Row] = &[
           probes: &[Probe::Tags(WS, "row")], xls: Saved, xlsb: Saved },
     Row { op: "set_default_size",
           batch: r#"[{"op":"set_default_size","sheet":"{S2}","row_height":30,"col_width":20}]"#,
-          probes: &[Probe::Tags(WS, "sheetFormatPr")], xls: Refused(X_EDIT), xlsb: Refused(B_EDIT) },
+          probes: &[Probe::Sizes, Probe::Tags(WS, "row")], xls: Saved, xlsb: Saved },
     Row { op: "sort_range",
           batch: r#"[{"op":"set_cells","sheet":"{S2}","cells":[{"ref":"C1","value":9},{"ref":"C2","value":3},{"ref":"C3","value":5}]},{"op":"sort_range","sheet":"{S2}","range":"C1:C3","key":"C"}]"#,
           probes: CELLS, xls: Saved, xlsb: Refused(B_EDIT) },
@@ -205,8 +207,38 @@ const ROWS: &[Row] = &[
     Row { op: "resize_table",
           batch: r#"[{"op":"resize_table","table":"Bang1","ref":"A1:B5"}]"#,
           probes: &[Probe::Tags("xl/tables/", "table")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "add_table_row",
+          batch: r#"[{"op":"add_table_row","table":"Bang1"}]"#,
+          probes: &[Probe::Tags("xl/tables/", "table")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "expand_table",
+          batch: r#"[{"op":"expand_table","table":"Bang1","cell":"A5"}]"#,
+          probes: &[Probe::Tags("xl/tables/", "table")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "fill_table_column",
+          batch: r#"[{"op":"fill_table_column","table":"Bang1","cell":"B2"}]"#,
+          probes: &[Probe::Tags("xl/tables/", "table")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "insert_table_rows",
+          batch: r#"[{"op":"insert_table_rows","table":"Bang1","at":"A2"}]"#,
+          probes: &[Probe::Tags("xl/tables/", "table")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "delete_table_rows",
+          batch: r#"[{"op":"delete_table_rows","table":"Bang1","range":"A2"}]"#,
+          probes: &[Probe::Tags("xl/tables/", "table")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "insert_table_columns",
+          batch: r#"[{"op":"insert_table_columns","table":"Bang1","at":"A2"}]"#,
+          probes: &[Probe::Tags("xl/tables/", "table")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "delete_table_columns",
+          batch: r#"[{"op":"delete_table_columns","table":"Bang1","range":"A2"}]"#,
+          probes: &[Probe::Tags("xl/tables/", "table")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "set_table_options",
+          batch: r#"[{"op":"set_table_options","table":"Bang1","banded_rows":false}]"#,
+          probes: &[Probe::Tags("xl/tables/", "table")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
     Row { op: "add_table",
           batch: r#"[{"op":"set_cells","sheet":"{S2}","cells":[{"ref":"E1","value":"Tên"},{"ref":"E2","value":1}]},{"op":"add_table","sheet":"{S2}","range":"E1:E2"}]"#,
+          probes: &[Probe::Parts("xl/tables/")], xls: Refused(X_EDIT), xlsb: Refused(B_EDIT) },
+    Row { op: "convert_table_to_range",
+          batch: r#"[{"op":"convert_table_to_range","table":"Bang1"}]"#,
+          probes: &[Probe::Parts("xl/tables/")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "create_table",
+          batch: r#"[{"op":"set_cells","sheet":"{S2}","cells":[{"ref":"E1","value":"Tên"},{"ref":"E2","value":1}]},{"op":"create_table","sheet":"{S2}","range":"E1:E2"}]"#,
           probes: &[Probe::Parts("xl/tables/")], xls: Refused(X_EDIT), xlsb: Refused(B_EDIT) },
     Row { op: "refresh_pivot",
           batch: r#"[{"op":"refresh_pivot"}]"#,
@@ -217,6 +249,21 @@ const ROWS: &[Row] = &[
     Row { op: "add_chart",
           batch: r#"[{"op":"add_chart","sheet":"{S2}","anchor":"H2","series":[{"values":"{S2Q}!$A$1:$A$2"}]}]"#,
           probes: &[Probe::Parts("xl/charts/")], xls: Refused(X_EDIT), xlsb: Refused(B_EDIT) },
+    Row { op: "set_chart_title",
+          batch: r#"[{"op":"set_chart_title","sheet":"{S2}","anchor":0,"text":"Doanh thu"}]"#,
+          probes: &[Probe::Parts("xl/charts/")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "set_chart_type",
+          batch: r#"[{"op":"set_chart_type","sheet":"{S2}","anchor":0,"type":"line"}]"#,
+          probes: &[Probe::Parts("xl/charts/")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "set_chart_series_range",
+          batch: r#"[{"op":"set_chart_series_range","sheet":"{S2}","anchor":0,"series":0,"values":"A1:A2"}]"#,
+          probes: &[Probe::Parts("xl/charts/")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "set_chart_legend",
+          batch: r#"[{"op":"set_chart_legend","sheet":"{S2}","anchor":0,"position":"bottom"}]"#,
+          probes: &[Probe::Parts("xl/charts/")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
+    Row { op: "set_axis_title",
+          batch: r#"[{"op":"set_axis_title","sheet":"{S2}","anchor":0,"axis":"value","text":"Số"}]"#,
+          probes: &[Probe::Parts("xl/charts/")], xls: Refused(X_FAIL), xlsb: Refused(B_FAIL) },
 ];
 
 /// Every op of the xlsx vocabulary, so a new op cannot miss the table.
@@ -264,10 +311,25 @@ const OP_NAMES: &[&str] = &[
     "set_defined_name",
     "delete_defined_name",
     "resize_table",
+    "add_table_row",
+    "expand_table",
+    "fill_table_column",
+    "insert_table_rows",
+    "delete_table_rows",
+    "insert_table_columns",
+    "delete_table_columns",
+    "set_table_options",
     "add_table",
+    "convert_table_to_range",
+    "create_table",
     "refresh_pivot",
     "create_pivot",
     "add_chart",
+    "set_chart_title",
+    "set_chart_type",
+    "set_chart_series_range",
+    "set_chart_legend",
+    "set_axis_title",
 ];
 
 /// The `op` tag of `op`, as serde writes it (kept in step with [`Op`] by the match: a new
@@ -317,10 +379,25 @@ fn tag(op: &Op) -> &'static str {
         Op::SetDefinedName { .. } => "set_defined_name",
         Op::DeleteDefinedName { .. } => "delete_defined_name",
         Op::ResizeTable { .. } => "resize_table",
+        Op::AddTableRow { .. } => "add_table_row",
+        Op::ExpandTable { .. } => "expand_table",
+        Op::FillTableColumn { .. } => "fill_table_column",
+        Op::InsertTableRows { .. } => "insert_table_rows",
+        Op::DeleteTableRows { .. } => "delete_table_rows",
+        Op::InsertTableColumns { .. } => "insert_table_columns",
+        Op::DeleteTableColumns { .. } => "delete_table_columns",
+        Op::SetTableOptions { .. } => "set_table_options",
         Op::AddTable { .. } => "add_table",
+        Op::CreateTable { .. } => "create_table",
+        Op::ConvertTableToRange { .. } => "convert_table_to_range",
         Op::RefreshPivot { .. } => "refresh_pivot",
         Op::CreatePivot(_) => "create_pivot",
         Op::AddChart { .. } => "add_chart",
+        Op::SetChartTitle { .. } => "set_chart_title",
+        Op::SetChartType { .. } => "set_chart_type",
+        Op::SetChartSeriesRange { .. } => "set_chart_series_range",
+        Op::SetChartLegend { .. } => "set_chart_legend",
+        Op::SetAxisTitle { .. } => "set_axis_title",
     }
 }
 
@@ -455,6 +532,11 @@ fn probe(twin: &[u8], p: Probe) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         Probe::Parts(prefix) => texts(prefix).len().to_string(),
+        Probe::Sizes => texts(WS)
+            .iter()
+            .map(|(k, x)| format!("{k}: {}", crate::xls::marks::default_size(x)))
+            .collect::<Vec<_>>()
+            .join("\n"),
     }
 }
 
@@ -554,34 +636,162 @@ fn xlsb_ops_are_saved_or_refused_never_dropped() {
     check(Fmt::Xlsb);
 }
 
-/// Whole-column, whole-row and whole-sheet formats are column and row styles, which the
-/// binary savers do not write yet: refused with the edit code, never saved without them.
+/// The column and row layout (sizes, formats, default sizes) of every sheet of `twin`.
+fn layouts(twin: &[u8]) -> Vec<crate::xls::layout_out::Layout> {
+    let wb = Workbook::from_bytes(twin.to_vec()).expect("twin");
+    wb.sheets()
+        .iter()
+        .map(|e| crate::xls::layout_out::of_sheet(twin, e.part.as_deref()))
+        .collect()
+}
+
+/// Runs `batch` on the fixture of `fmt` and checks the saved file against the twin: the
+/// same cells and formats, and the same column and row sizes and formats and default sizes
+/// (inside the format's grid). Returns the base, edited and reopened layouts of sheet
+/// `sheet`.
+fn saved_like_the_twin(fmt: Fmt, batch: &str, sheet: usize) -> [crate::xls::layout_out::Layout; 3] {
+    use crate::xls::layout_out::{diff, Grid};
+    let input = fixture(fmt);
+    let ops = parse(&fill(fmt, batch)).unwrap();
+    let res = match fmt {
+        Fmt::Xls => edit_xls_bytes(&input, &ops),
+        Fmt::Xlsb => edit_xlsb_bytes(&input, &ops),
+    };
+    let out = res.unwrap_or_else(|e| panic!("{fmt:?} {batch}: {e}"));
+    let back = convert(fmt, &out.bytes);
+    assert_eq!(
+        probe(&back, Probe::Styled),
+        probe(&out.twin.bytes, Probe::Styled),
+        "{fmt:?} {batch}: cells"
+    );
+    let grid = match fmt {
+        Fmt::Xls => Grid::Xls,
+        Fmt::Xlsb => Grid::Xlsb,
+    };
+    let (edited, reopened) = (layouts(&out.twin.bytes), layouts(&back));
+    for (e, r) in edited.iter().zip(&reopened) {
+        let c = diff(e, r, grid).unwrap_or_else(|why| panic!("{fmt:?} {batch}: {why}"));
+        assert!(c.is_empty(), "{fmt:?} {batch}: layout differs: {c:?}");
+    }
+    let base = layouts(&convert(fmt, &input));
+    assert_ne!(
+        base[sheet], edited[sheet],
+        "{fmt:?} {batch}: no change to check"
+    );
+    [
+        base[sheet].clone(),
+        edited[sheet].clone(),
+        reopened[sheet].clone(),
+    ]
+}
+
+/// Whole-column, whole-row and whole-sheet formats are column and row styles (COLINFO and
+/// ROW `ixfe` in `.xls`, BrtColInfo and BrtRowHdr in `.xlsb`): saved, and reopened with the
+/// same formats as the twin, so an empty cell of a styled column shows its column's format.
 #[test]
-fn whole_axis_formats_are_refused_in_binary_books() {
+fn whole_axis_formats_are_saved_in_binary_books() {
     let batches = [
-        r#"[{"op":"set_format","sheet":"{S1}","range":"B:B","style":{"bold":true}}]"#,
-        r#"[{"op":"set_format","sheet":"{S1}","range":"A2:XFD2","style":{"italic":true}}]"#,
-        r#"[{"op":"set_format","sheet":"{S1}","range":"A1:XFD1048576","style":{"fill":"FFFF00"}}]"#,
-        r#"[{"op":"set_cell_xf","sheet":"{S1}","cells":[{"ref":"C:C","xf":{XF}}]}]"#,
-        r#"[{"op":"copy_format","sheet":"{S1}","from":"{N}","to":"D:D"}]"#,
+        (
+            r#"[{"op":"set_format","sheet":"{S1}","range":"B:B","style":{"bold":true}}]"#,
+            0,
+            Some(1),
+            None,
+        ),
+        (
+            r#"[{"op":"set_format","sheet":"{S1}","range":"A40:XFD40","style":{"italic":true}}]"#,
+            0,
+            None,
+            Some(39),
+        ),
+        (
+            r#"[{"op":"set_format","sheet":"{S2}","range":"A1:XFD1048576","style":{"fill":"FFFF00"}}]"#,
+            1,
+            Some(200),
+            None,
+        ),
+        (
+            r#"[{"op":"set_cell_xf","sheet":"{S1}","cells":[{"ref":"F:F","xf":{XF}}]}]"#,
+            0,
+            Some(5),
+            None,
+        ),
+        (
+            r#"[{"op":"copy_format","sheet":"{S1}","from":"{N}","to":"D:D"}]"#,
+            0,
+            Some(3),
+            None,
+        ),
     ];
     for fmt in [Fmt::Xls, Fmt::Xlsb] {
-        let input = fixture(fmt);
-        for b in batches {
-            let ops = parse(&fill(fmt, b)).unwrap();
-            let res = match fmt {
-                Fmt::Xls => edit_xls_bytes(&input, &ops),
-                Fmt::Xlsb => edit_xlsb_bytes(&input, &ops),
-            };
-            let e = res.err().unwrap_or_else(|| panic!("{fmt:?} {b}: saved"));
-            let want = match fmt {
-                Fmt::Xls => X_EDIT,
-                Fmt::Xlsb => B_EDIT,
-            };
-            assert_eq!(e.code, want, "{fmt:?} {b}: {}", e.reason);
-            assert!(e.reason.contains("AxisFormats"), "{}", e.reason);
+        for (b, sheet, col, row) in batches {
+            let [base, edited, reopened] = saved_like_the_twin(fmt, b, sheet);
+            if let Some(k) = col {
+                let style = |l: &crate::xls::layout_out::Layout| l.cols.get(&k).map(|c| c.style);
+                assert_ne!(style(&edited), style(&base), "{fmt:?} {b}: column {k}");
+                assert_eq!(style(&reopened), style(&edited), "{fmt:?} {b}: column {k}");
+            }
+            if let Some(r) = row {
+                let style =
+                    |l: &crate::xls::layout_out::Layout| l.rows.get(&r).and_then(|x| x.style);
+                assert!(
+                    style(&edited).is_some(),
+                    "{fmt:?} {b}: row {r} has no format"
+                );
+                assert_eq!(style(&reopened), style(&edited), "{fmt:?} {b}: row {r}");
+            }
         }
     }
+}
+
+/// The sheet's default row height and column width (Excel's "Standard Width" and resizing
+/// every row) are saved: DEFAULTROWHEIGHT, DEFCOLWIDTH and STANDARDWIDTH in `.xls`,
+/// BrtWsFmtInfo in `.xlsb`; rows with an automatic height follow the new default.
+#[test]
+fn default_sizes_are_saved_in_binary_books() {
+    let batches = [
+        (
+            r#"[{"op":"set_default_size","sheet":"{S1}","row_height":27.75}]"#,
+            Some(27.75),
+            None,
+        ),
+        (
+            r#"[{"op":"set_default_size","sheet":"{S1}","col_width":17.5}]"#,
+            None,
+            Some(17.5),
+        ),
+        (
+            r#"[{"op":"set_default_size","sheet":"{S1}","row_height":9,"col_width":4.25}]"#,
+            Some(9.0),
+            Some(4.25),
+        ),
+    ];
+    for fmt in [Fmt::Xls, Fmt::Xlsb] {
+        for (b, height, width) in batches {
+            let [_, edited, reopened] = saved_like_the_twin(fmt, b, 0);
+            if let Some(h) = height {
+                assert_eq!(edited.default_height, Some(h), "{fmt:?} {b}");
+                assert_eq!(reopened.default_height, Some(h), "{fmt:?} {b}");
+            }
+            if let Some(w) = width {
+                assert_eq!(edited.default_width, Some(w), "{fmt:?} {b}");
+                assert_eq!(reopened.default_width, Some(w), "{fmt:?} {b}");
+            }
+        }
+    }
+}
+
+/// A whole-column format past IV cannot be held by `.xls`: refused with a reason, never
+/// saved without it. `.xlsb` holds the whole grid.
+#[test]
+fn whole_columns_past_iv_are_refused_in_xls_only() {
+    let batch = r#"[{"op":"set_format","sheet":"{S1}","range":"IX:IX","style":{"bold":true}}]"#;
+    let e = edit_xls_bytes(&fixture(Fmt::Xls), &parse(&fill(Fmt::Xls, batch)).unwrap())
+        .err()
+        .expect("saved past IV");
+    assert_eq!(e.code, X_EDIT, "{}", e.reason);
+    assert!(e.reason.contains("past IV"), "{}", e.reason);
+    let [_, edited, reopened] = saved_like_the_twin(Fmt::Xlsb, batch, 0);
+    assert_eq!(reopened.cols.get(&257), edited.cols.get(&257));
 }
 
 /// Deleting every row of a sheet empties it (one edit, not a million row deletions): the

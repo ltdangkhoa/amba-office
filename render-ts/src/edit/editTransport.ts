@@ -11,6 +11,17 @@ import type { SheetCellPoint } from "../grid/sheetDrawings.js";
 import type { PasteStyle, SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
 
 /** One cell to write: its typed input, 0-based like tiles. */
+/** The Table Style Options a `setTableOptions` changes; an option left out keeps its state. */
+export interface TableStyleOptions {
+  /** The header row: off clears its cells (the names stay in the table); on writes them back above the data. */
+  headerRow?: boolean;
+  totalsRow?: boolean;
+  bandedRows?: boolean;
+  bandedColumns?: boolean;
+  firstColumn?: boolean;
+  lastColumn?: boolean;
+}
+
 export interface SpreadsheetCellInput {
   row: number;
   col: number;
@@ -402,6 +413,48 @@ export interface SpreadsheetFindResult {
 
 /** Which text of a cell a replace query is matched against (Excel's "Look in"). */
 export type ReplaceLookIn = "formulas" | "values";
+
+/**
+ * Which text of a cell a find matches: a replace's choices, or `"both"` (find only): a cell
+ * matches when its shown text or, for a formula cell, `=` and its formula matches, listed
+ * once. `"both"` with `forReplace` is refused (`InvalidOptions`): a replace rewrites one text.
+ */
+export type FindLookIn = ReplaceLookIn | "both";
+
+/**
+ * The crate's `FindOptions` as JSON (every field optional, camelCase): what a find matches.
+ * `lookIn` `"values"` (the default) matches each cell's shown text; `"formulas"` matches a
+ * formula cell on its formula with the leading `=`, any other cell on its shown text;
+ * `"both"` matches either (one search instead of a values and a formulas one, each cell once).
+ * `forReplace` matches what Find & Replace with the same options would change: the stored
+ * input (text as stored, numbers as the editor shows them with `"formulas"`, formula cells
+ * only with `"formulas"`), folded per character as replace folds.
+ */
+export interface SpreadsheetFindOptions {
+  caseSensitive?: boolean;
+  wholeCell?: boolean;
+  /** Worker threads for a large sheet (0: one per core, 1: the calling thread only). */
+  threads?: number;
+  lookIn?: FindLookIn;
+  /** Not with `lookIn: "both"` (the host's find refuses the pair). */
+  forReplace?: boolean;
+}
+
+/** A page of the crate's `sheet_find_page`: the matches from the cursor on, and the next match. */
+export interface SpreadsheetFindPage {
+  /** `[row, col, row, col, …]`, 0-based, row-major. */
+  cells: number[];
+  /** The next match `[row, col]`: pass it back for the next page. null after the last match. */
+  next: [number, number] | null;
+}
+
+/** A page of the crate's `workbook_find_page`. */
+export interface SpreadsheetWorkbookFindPage {
+  /** `[sheet, row, col, …]`, sheet by sheet, row-major. */
+  cells: number[];
+  /** The next match `[sheet, row, col]`, or null after the last one. */
+  next: [number, number, number] | null;
+}
 /** Which sheets a replace visits. */
 export type ReplaceWithin = "sheet" | "workbook";
 
@@ -442,6 +495,42 @@ export interface DrawingPlacement {
   y: number;
   width: number;
   height: number;
+}
+
+/**
+ * The link a drawing's link edit writes (`set_drawing_link`): exactly one of `url` (an
+ * external address) or `location` (`'Sheet 2'!A1` or a defined name, no leading `#`), and an
+ * optional `tooltip`. `null` removes the link.
+ */
+export type DrawingLinkInput =
+  | { url: string; location?: undefined; tooltip?: string }
+  | { location: string; url?: undefined; tooltip?: string };
+
+/** The chart types `set_chart_type` writes. */
+export type ChartTypeName =
+  | "column" | "column_stacked" | "column_percent"
+  | "bar" | "bar_stacked" | "bar_percent"
+  | "line" | "line_stacked" | "line_percent"
+  | "area" | "area_stacked" | "area_percent"
+  | "pie" | "doughnut" | "scatter";
+
+/** Where `set_chart_legend` puts the legend. */
+export type ChartLegendPosition = "right" | "left" | "top" | "bottom" | "top_right";
+
+/**
+ * One edit of a chart already on a sheet, as the crate's op of the same name takes it (less
+ * `sheet` and `anchor`): `chartEditOp` gives the whole op.
+ */
+export type ChartEditRequest =
+  | { op: "set_chart_title"; text: string | null }
+  | { op: "set_chart_type"; type: ChartTypeName }
+  | { op: "set_chart_series_range"; series: number; values: string; categories?: string; name?: string }
+  | { op: "set_chart_legend"; position: ChartLegendPosition | null }
+  | { op: "set_axis_title"; axis: "category" | "value"; text: string | null };
+
+/** The crate op (JSON object) of `edit` on the chart at index `anchor` of `sheet`'s drawing. */
+export function chartEditOp(sheet: string, anchor: number, edit: ChartEditRequest): Record<string, unknown> {
+  return { ...edit, sheet, anchor };
 }
 
 /** A 0-based inclusive block of a sheet (a pivot's source); the same shape as `SheetRange`. */
@@ -650,7 +739,7 @@ export interface SheetDeletePreview {
  * sort (`planSort`, `sort`), the AutoFilter (`readFilters`, `readFilterValues`, `filter`),
  * list validation (`readValidationList`), the cell format (`readCellFormat`, `format`,
  * `previewNumberFormat`), find and replace (`find`, `replaceFind`, `replace`), freeze panes
- * (`freeze`), drawing edits (`moveDrawing`, `deleteDrawing`), pivot tables (`listPivots`,
+ * (`freeze`), drawing edits (`moveDrawing`, `deleteDrawing`, `setDrawingLink`), pivot tables (`listPivots`,
  * `refreshPivot`, `createPivot`, `pivotPanel`, `editPivot`), the spill guard (`readSpills`),
  * the number check (`numberCheck`, `acceptRecalculated`) and the workbook tidy (`tidyInfo`,
  * `tidy`), which take a transport that has them.
@@ -702,6 +791,61 @@ export interface EditTransport {
    * (`shiftRefusalKey`).
    */
   shiftCells?(sheet: string, range: SheetRange, shift: CellShift, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * Adds one data row at the end of the Excel table `table` (op `add_table_row`; Tab on the
+   * table's last cell, `tableEdit`): the empty row below joins it, else the cells from its end
+   * down move down one row in its columns (the totals row with them).
+   */
+  addTableRow?(sheet: string, table: string, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * Grows the Excel table `table` by the value just typed at (`row`, `col`), the row below it
+   * or the column right of it (op `expand_table`; Excel's "Include new rows and columns in
+   * table", `tableEdit`).
+   */
+  expandTable?(sheet: string, table: string, row: number, col: number, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * Grows the Excel table `table` by the block just pasted at `range`, starting in the row below
+   * it or the column right of it: all its rows or columns join the table (op `expand_table` with
+   * an A1 range; Excel's auto-expansion on paste, `tableEdit`).
+   */
+  expandTableRange?(sheet: string, table: string, range: SheetRange, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * Fills the column of the Excel table `table` with the formula just typed at (`row`, `col`), a
+   * data cell, and makes it a calculated column (op `fill_table_column`, Excel's calculated
+   * column autofill). Refused when other cells of the column hold values, unless `overwrite`.
+   */
+  fillTableColumn?(sheet: string, table: string, row: number, col: number, overwrite: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /** Excel's "Insert Table Rows Above / Below" (op `insert_table_rows`) at the row of (`row`, `col`). */
+  insertTableRows?(sheet: string, table: string, row: number, col: number, count: number, below: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /** Excel's "Delete Table Rows" (op `delete_table_rows`): the data rows of `range`. */
+  deleteTableRows?(sheet: string, table: string, range: SheetRange, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /** Excel's "Insert Table Columns to the Left / Right" (op `insert_table_columns`) at the column of (`row`, `col`). */
+  insertTableColumns?(sheet: string, table: string, row: number, col: number, count: number, right: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /** Excel's "Delete Table Columns" (op `delete_table_columns`): the table columns of `range`. */
+  deleteTableColumns?(sheet: string, table: string, range: SheetRange, allowRefErrors: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * Excel's Table Style Options on the Excel table `table` (op `set_table_options`): the totals
+   * row on (a row under the data: "Total" and `SUBTOTAL(109,…)` of a number column last, or the
+   * totals the columns had) or off, the header row on or off, banded rows / columns, first /
+   * last column. An option left out keeps its state.
+   */
+  setTableOptions?(sheet: string, table: string, options: TableStyleOptions, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * Excel's Insert ▸ Table (Ctrl+T) over `range` (op `create_table`): with `hasHeaders` its first
+   * row names the columns (empty ones `ColumnN`, repeats numbered), otherwise a `Column1…` header
+   * row is inserted above it. Refused over another table, merged cells or a pivot table.
+   */
+  createTable?(sheet: string, range: SheetRange, hasHeaders: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * Excel's Convert to Range on the Excel table `table` (op `convert_table_to_range`): the table
+   * goes, its cells and formats stay, structured references become absolute A1 references.
+   */
+  convertTableToRange?(sheet: string, table: string, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * Excel's Resize Table on the Excel table `table` (op `resize_table`): `range` keeps the
+   * table's header row and overlaps it; columns may change. Refused over another table.
+   */
+  resizeTable?(sheet: string, table: string, range: SheetRange, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /** Reads the notes and hyperlinks of `sheet` (reads only). */
   readNotes?(sheet: string): Promise<SpreadsheetSheetNotes>;
   /** Changes the note or the link of one cell of `sheet`. */
@@ -755,8 +899,20 @@ export interface EditTransport {
   freeze?(sheet: string, rows: number, cols: number, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /** Moves or resizes the drawing at index `anchor` of the sheet's drawing part to `to`. */
   moveDrawing?(sheet: string, anchor: number, to: DrawingPlacement, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * Sets, replaces or (with `null`) removes the link of the shape, picture, connector or group
+   * at index `anchor` of the sheet's drawing part as one owner edit: the host runs
+   * `xlsx::drawing_link_edit::set_drawing_link`. Charts are refused.
+   */
+  setDrawingLink?(sheet: string, anchor: number, link: DrawingLinkInput | null, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /** Deletes the drawing at index `anchor` of the sheet's drawing part (a picture, shape or chart). */
   deleteDrawing?(sheet: string, anchor: number, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * Edits the chart at index `anchor` of the sheet's drawing part (its title, type, a series'
+   * ranges, its legend or an axis title) as one owner edit: the host runs `chartEditOp(sheet,
+   * anchor, edit)`. `.xls` and `.xlsb` refuse it.
+   */
+  editChart?(sheet: string, anchor: number, edit: ChartEditRequest, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /** Lists the pivots of the file, where each sits and whether it can be refreshed (reads only). */
   listPivots?(): Promise<PivotList>;
   /** Refreshes the pivot `name` of `sheet`, or every pivot of `sheet` (`name` null; `sheet` "" for the workbook). */
@@ -811,6 +967,8 @@ export type ReplaceTransport = Required<Pick<EditTransport, "replaceFind" | "rep
 
 /** A transport with the freeze write (freeze panes'). */
 export type FreezeTransport = Required<Pick<EditTransport, "freeze" | "revertOwnerEdit">>;
+/** A transport with the chart edits (chart edits'). */
+export type ChartEditTransport = Required<Pick<EditTransport, "editChart" | "revertOwnerEdit">>;
 /** A transport with the drawing move and delete (drawing edits'). */
 export type DrawingTransport = Required<Pick<EditTransport, "moveDrawing" | "deleteDrawing" | "revertOwnerEdit">>;
 

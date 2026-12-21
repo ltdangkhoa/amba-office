@@ -3,15 +3,82 @@
 Every feature with its status, the module that implements it and the tests that cover it.
 The overview is in the [README](../README.md).
 
+**Contents:** [At a glance](#at-a-glance) · [Formats](#formats) · [Where it fits](#where-it-fits) ·
+[Stability](#stability) · [xlsx](#xlsx) · [docx](#docx) · [pptx](#pptx) · [Shared](#shared) ·
+[Activity port v1](#activity-port-v1) · [Roadmap](#roadmap)
+
+## At a glance
+
+```mermaid
+flowchart LR
+    subgraph IN[Files]
+        direction TB
+        X[xlsx · xlsm]
+        D[docx]
+        P[pptx]
+        L[xls · doc · ppt<br/>xlsb · ods]
+    end
+
+    subgraph CORE[amba-office]
+        direction TB
+        E[✏️ Edit<br/>op batch → bytes]
+        G[🛡️ Gate<br/>verify vs scope]
+        V[👁️ View<br/>stream · style · format]
+        R[🖨️ Render<br/>text · pages · slides]
+    end
+
+    subgraph OUT[Outputs]
+        direction TB
+        S[💾 same format, saved]
+        T[🧩 tiles for a canvas grid]
+        PNG[🖼️ PNG]
+        AM[🎨 AMBD display list]
+        PDF[📄 PDF with real text]
+    end
+
+    IN --> E --> G --> S
+    IN --> V --> T
+    IN --> R --> PNG & AM & PDF
+```
+
+## Formats
+
+| Format | Read | Edit + gate | Save back | Render | Stability |
+|---|:-:|:-:|:-:|:-:|---|
+| **xlsx** · xlsm | ✅ | ✅ | ✅ | ✅ print to PDF | stable · PDF preview |
+| **docx** | ✅ | ✅ tracked or not | ✅ | 🚧 pages | stable · layout experimental |
+| **pptx** | ✅ | ✅ incl. charts | ✅ | 🚧 slides | stable · layout experimental |
+| xls (BIFF8) | ✅ | ✅ | ✅ as xls | via xlsx | preview |
+| doc (Word 97) | ✅ | ✅ | ✅ as doc | via docx | preview |
+| ppt | ✅ | 🚧 | 🚧 as ppt | via pptx | experimental |
+| xlsb | ✅ | 🚧 | 🚧 as xlsb | via xlsx | experimental |
+| ods | ✅ | 🚧 | 🚧 as ods | via xlsx | experimental |
+| csv · tsv | ✅ | ✅ | ✅ as csv | via xlsx | preview |
+| Markdown · text | ✅ | — | → docx | ✅ PDF | preview |
+
+✅ works and is tested · 🚧 partial · — not supported.
+Every row, with the module and the tests behind it: the sections below.
+
+## Where it fits
+
+| Crate | Best at | Not built for |
+|---|---|---|
+| [`calamine`](https://crates.io/crates/calamine) | fast reading of values and formulas | writing |
+| [`rust_xlsxwriter`](https://crates.io/crates/rust_xlsxwriter) | writing new, richly formatted xlsx | changing an existing file |
+| [`umya-spreadsheet`](https://crates.io/crates/umya-spreadsheet) | read, modify, write through a full object model | keeping parts outside its model byte for byte |
+| **amba-office** | small, verified edits to existing xlsx/docx/pptx; viewers that look like Office | bulk data extraction (use `calamine`) |
+
+This is our reading of those projects' docs; corrections are welcome.
+
 ## Stability
 
 | Label | Meaning | Areas |
 |---|---|---|
 | **stable** | Use it on real files; changes follow the semver policy | xlsx read, streaming view, number formats, styles and tiles; gated in-place edits of xlsx, docx and pptx |
 | **preview** | Works on common files, known gaps listed in the CHANGELOG; the API may still move | legacy `.xls` and `.doc` (read, edit, save), PDF output |
-| **experimental** | Works on the test set; expect gaps and API changes | legacy `.ppt`, `.xlsb` (read, edit, save), `.ods` (read only); recalculation, docx/pptx page layout and rendering |
+| **experimental** | Works on the test set; expect gaps and API changes | legacy `.ppt`, `.xlsb` and `.ods` (read, edit, save); recalculation, docx/pptx page layout and rendering |
 
-Not supported: CSV import or export, flat XML `fods`, creating new encryption (password-protected
+Not supported: flat XML `fods`, creating new encryption (password-protected
 `.xls`, `.doc` and `.ppt` are read and re-encrypted on save, never newly encrypted).
 
 ## Legend
@@ -43,7 +110,7 @@ The **Tests** column links the unit tests that cover each row (run them with
 | OpenDocument `ods` converted to an in-memory xlsx: values, data-style number formats, styles, layout, merges, named ranges, freeze panes, OpenFormula translated to A1 (the rest kept as cached values and reported) | ✅ | [`ods`](../src/ods/mod.rs) | [`tests.rs`](../src/ods/tests.rs); example [`ods_diff`](../examples/ods_diff.rs) |
 | Legacy `xls` saved back as BIFF8 behind a gate (cells, formats, structure, charts, shapes, pictures, pivots); password-protected files read and re-encrypted (preview) | ✅ | [`xls`](../src/xls/mod.rs), [`gate_bin`](../src/gate_bin.rs) | [`tests.rs`](../src/xls/tests.rs), [`tests_pivots.rs`](../src/xls/tests_pivots.rs) |
 | `xlsb` converted to an in-memory xlsx and saved back (experimental) | 🚧 | [`xlsb`](../src/xlsb/mod.rs) | [`tests.rs`](../src/xlsb/tests.rs), [`tests_structure.rs`](../src/xlsb/tests_structure.rs), [`tests_objects.rs`](../src/xlsb/tests_objects.rs) |
-| Flat XML `fods`; writing `.ods` | ❌ | not read; `.ods` is a read format | — |
+| Flat XML `fods` | ❌ | not read | — |
 
 ## docx
 
@@ -88,3 +155,30 @@ kind, version? }, phase: intent | applied | external_change, seq, at, targets, r
 Types only, no IO. The JSON Schema is [`schema/activity-event.v1.json`](../schema/activity-event.v1.json); a test keeps it in step with
 the types. A new optional field stays v1; changing or removing a field is v2. `source.id` is opaque
 and `source.label` is display text only: never use either for a permission check.
+
+## Roadmap
+
+```mermaid
+timeline
+    0.1–0.5 : standalone repository, crates.io
+            : typed errors, edit-op JSON schema
+            : CI on Linux, macOS, Windows
+    0.6 : page viewer (preview API, AMBD display lists)
+        : amba-office-render, a TypeScript canvas viewer
+    0.7 : read-only spreadsheet grid viewer
+        : fast first tile, per-sheet caches, prefetch
+        : charts, pictures and shapes on the grid
+    0.8 : Excel's Insert / Delete Cells with shift
+        : Excel parity of list validation
+        : headless editing building blocks in amba-office-render
+        : first npm releases of amba-office-render and amba-office-vue
+    0.9 : large sheets: styled blanks, fast edit, find and filter
+        : CSV, TSV and OpenDocument spreadsheets (.ods)
+        : drawing hyperlinks
+        : AutoFilter fixes
+    Next : xls and doc to stable
+         : ppt and xlsb edit and save
+         : docx and pptx layout fidelity
+```
+
+Changes: [CHANGELOG.md](../CHANGELOG.md) · versioning and MSRV: [POLICY.md](POLICY.md).

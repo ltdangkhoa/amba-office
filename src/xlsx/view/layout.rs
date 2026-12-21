@@ -77,6 +77,31 @@ pub struct LayoutTable {
     pub totals_rows: u32,
     /// The column names, left to right (`tableColumn name`).
     pub columns: Vec<String>,
+    /// The table shows its filter buttons on its header row (it has an `autoFilter`).
+    pub auto_filter: bool,
+    /// The sheet columns (0-based) whose filter has a criterion (a funnel button); JSON
+    /// `filteredCols`, left out when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filtered_cols: Vec<u32>,
+    /// The Table Style Options of its `tableStyleInfo`; JSON `styleOptions`, left out when the
+    /// table has no `tableStyleInfo`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style_options: Option<LayoutTableStyleOptions>,
+}
+
+/// The Table Style Options of a [`LayoutTable`] (its `tableStyleInfo` flags).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutTableStyleOptions {
+    /// Banded rows (`showRowStripes`).
+    pub banded_rows: bool,
+    /// Banded columns (`showColumnStripes`).
+    pub banded_columns: bool,
+    /// First column (`showFirstColumn`).
+    pub first_column: bool,
+    /// Last column (`showLastColumn`).
+    pub last_column: bool,
 }
 
 impl LayoutTable {
@@ -95,12 +120,43 @@ impl LayoutTable {
                     .collect()
             })
             .unwrap_or_default();
+        let range = CellRange::parse(t.get("ref")?)?;
+        let header_rows = count("headerRowCount", 1).min(1);
+        let filter = t.child("autoFilter").filter(|_| header_rows > 0);
+        let filtered_cols = filter
+            .map(|af| {
+                let first = af
+                    .get("ref")
+                    .and_then(CellRange::parse)
+                    .map_or(range.first_col, |r| r.first_col);
+                let mut cols: Vec<u32> = af
+                    .els()
+                    .filter(|e| e.local() == "filterColumn" && e.els().next().is_some())
+                    .filter_map(|e| e.get("colId")?.parse::<u32>().ok())
+                    .map(|id| first + id)
+                    .collect();
+                cols.sort_unstable();
+                cols.dedup();
+                cols
+            })
+            .unwrap_or_default();
         Some(Self {
             name: t.get("displayName").or(t.get("name"))?.to_string(),
-            range: CellRange::parse(t.get("ref")?)?,
-            header_rows: count("headerRowCount", 1).min(1),
+            range,
+            header_rows,
             totals_rows: count("totalsRowCount", 0).min(1),
             columns,
+            auto_filter: filter.is_some(),
+            filtered_cols,
+            style_options: t.child("tableStyleInfo").map(|si| {
+                let on = |k: &str| matches!(si.get(k), Some("1") | Some("true"));
+                LayoutTableStyleOptions {
+                    banded_rows: on("showRowStripes"),
+                    banded_columns: on("showColumnStripes"),
+                    first_column: on("showFirstColumn"),
+                    last_column: on("showLastColumn"),
+                }
+            }),
         })
     }
 

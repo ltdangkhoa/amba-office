@@ -66,6 +66,8 @@ pub(super) fn from_name(name: &str) -> Format {
         "doc" | "dot" => Format::Doc,
         "ppt" | "pot" | "pps" => Format::Ppt,
         "xls" | "xlt" => Format::Xls,
+        "csv" => Format::Csv,
+        "tsv" | "tab" => Format::Tsv,
         _ => Format::Unknown,
     }
 }

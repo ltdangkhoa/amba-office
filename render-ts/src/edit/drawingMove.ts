@@ -11,7 +11,7 @@
  */
 import type { Axis } from "../grid/axis.js";
 import type { Region, ViewState } from "../grid/geometry.js";
-import type { SheetCellPoint } from "../grid/sheetDrawings.js";
+import type { SheetCellPoint, SheetDrawingLink } from "../grid/sheetDrawings.js";
 import type { DrawingPlacement } from "./editTransport.js";
 
 /** The parts of an axis the drawing geometry reads. */
@@ -43,6 +43,8 @@ export interface DrawingObject extends DrawingBox {
   name: string;
   /** `chart`, `picture` or `shape`. */
   kind?: string;
+  /** The object's link (`sheet_drawings_json`'s `link`): a plain click follows it instead of selecting. */
+  link?: SheetDrawingLink | null;
 }
 
 /** A box in sheet pixels from A1's top-left corner. */
@@ -86,6 +88,21 @@ export function drawingAt<C extends DrawingBox>(geo: DrawingGeometry, view: View
     return null;
   }
   return null;
+}
+
+/**
+ * The link under view point (x, y): the topmost drawing there (as `drawingAt`) when it has a
+ * link, with that link; null over a drawing without one (even above a linked one) or none.
+ */
+export function drawingLinkAt<C extends DrawingBox & { link?: SheetDrawingLink | null }>(
+  geo: DrawingGeometry,
+  view: ViewState,
+  charts: readonly C[],
+  x: number,
+  y: number,
+): { drawing: C; link: SheetDrawingLink } | null {
+  const c = drawingAt(geo, view, charts, x, y);
+  return c?.link ? { drawing: c, link: c.link } : null;
 }
 
 /** The drawing's box in sheet pixels at the current column widths and row heights. */

@@ -154,6 +154,12 @@ pub struct SheetGrid {
     /// rows and columns of its range. The cells of the range other than the anchor hold the
     /// values as plain numbers and texts, so formulas that read them need nothing special.
     pub spills: HashMap<(usize, usize), (usize, usize)>,
+    /// Hidden rows (1-based) of this sheet, which `SUBTOTAL(101…111, …)` skips.
+    pub hidden_rows: HashSet<usize>,
+    /// Rows (1-based) a filter hides: hidden rows inside the data rows of a sheet AutoFilter
+    /// or a table filter with at least one filtered column (Excel counts every hidden row of
+    /// a filtered range as filtered). Every `SUBTOTAL` skips them, 1–11 as well as 101–111.
+    pub filtered_rows: HashSet<usize>,
     budget: EvalBudget,
 }
 

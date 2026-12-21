@@ -83,6 +83,7 @@ export const FUNCTION_CATALOG: FnEntry[] = [
   { name: "SORT", args: ["array", "[sort_index]", "[sort_order]", "[by_col]"], en: "Sorts a range; the result spills", vi: "Sắp xếp một vùng; kết quả tràn sang các ô bên cạnh" },
   { name: "SORTBY", args: ["array", "by_array1", "[sort_order1]", "by_array2…", "sort_order2…"], en: "Sorts a range by the values of another range; the result spills", vi: "Sắp xếp một vùng theo giá trị của vùng khác; kết quả tràn sang các ô bên cạnh" },
   { name: "SQRT", args: ["number"], en: "Square root", vi: "Căn bậc hai" },
+  { name: "SUBTOTAL", args: ["function_num", "ref1", "ref2…"], en: "A total (1–11, e.g. 9 = SUM) of ranges, ignoring other subtotals and filtered rows; 101–111 also ignore hidden rows", vi: "Tổng con (1–11, vd 9 = SUM) của các vùng, bỏ qua tổng con khác và hàng bị lọc; 101–111 bỏ qua cả hàng ẩn" },
   { name: "SUM", args: ["number1", "number2…"], en: "Adds the numbers and ranges", vi: "Cộng các số và vùng" },
   { name: "SUMIF", args: ["range", "criteria", "[sum_range]"], en: "Adds cells that meet a condition", vi: "Cộng các ô thỏa một điều kiện" },
   { name: "SUMIFS", args: ["sum_range", "criteria_range1", "criteria1", "criteria_range2…", "criteria2…"], en: "Adds cells that meet several conditions", vi: "Cộng các ô thỏa nhiều điều kiện" },

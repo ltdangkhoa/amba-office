@@ -56,6 +56,9 @@ pub struct Sheet {
     pub frozen: Option<(u16, u16)>,
     pub show_grid: bool,
     pub default_row_height: Option<u16>,
+    /// The default row height was set by the user (DEFAULTROWHEIGHT / BrtWsFmtInfo
+    /// `fUnsynced`): `customHeight` on `sheetFormatPr`.
+    pub default_row_custom: bool,
     /// DEFCOLWIDTH: the default column in characters, padding excluded (`baseColWidth`).
     pub default_col_width: Option<u16>,
     /// STANDARDWIDTH: the default column in 1/256 characters, padding included
@@ -81,6 +84,7 @@ impl Default for Sheet {
             frozen: None,
             show_grid: true,
             default_row_height: None,
+            default_row_custom: false,
             default_col_width: None,
             standard_width: None,
             drawing: Vec::new(),
@@ -324,7 +328,7 @@ pub fn read(
             0x0055 => sheet.default_col_width = Some(c.u16()),
             0x0099 => sheet.standard_width = Some(c.u16()),
             0x0225 => {
-                c.skip(2);
+                sheet.default_row_custom = c.u16() & 0x01 != 0;
                 sheet.default_row_height = Some(c.u16());
             }
             0x00E5 => {

@@ -13,7 +13,22 @@
  * model when the session opened or closed, the caret moved or the match list changed.
  */
 import { describeFunction, findFunction, FUNCTION_CATALOG, type FnEntry } from "./functionCatalog.js";
-import { applyCompletion, argContext, completionAt, matchFunctions, signatureParts, type Completion, type SigPart } from "./formulaHints.js";
+import {
+  applyColumnCompletion,
+  applyCompletion,
+  applyTableCompletion,
+  argContext,
+  columnCompletionAt,
+  completionAt,
+  matchFunctions,
+  matchNames,
+  matchTableColumns,
+  signatureParts,
+  type Completion,
+  type HintEntry,
+  type HintTable,
+  type SigPart,
+} from "./formulaHints.js";
 import { isFormulaDraft, type FormulaSession } from "./formulaPoint.js";
 import type { CellEditorKey } from "./cellEditor.js";
 
@@ -77,6 +92,11 @@ export interface FormulaHintListOptions {
   placeCaret: (caret: number) => void;
   /** The functions offered (default: the whole catalogue). */
   catalog?: readonly FnEntry[];
+  /**
+   * The workbook's Excel tables (the layout's): their names are offered with the functions
+   * (choosing one inserts `Name[`), and inside `Name[` its columns (choosing one inserts `Col]`).
+   */
+  tables?: () => readonly HintTable[] | null | undefined;
 }
 
 export interface FormulaHintList {
@@ -87,7 +107,8 @@ export interface FormulaHintList {
   formula(): boolean;
   /** The completion at the caret, the matches and whether the list is shown, from the current state. */
   completion(): Completion | null;
-  matches(): FnEntry[];
+  /** Functions, and with `tables` table names or (inside `Name[`) columns (`HintEntry.kind`). */
+  matches(): HintEntry[];
   open(): boolean;
   /** Reads the caret and the anchor from the focused field. */
   syncCaret(): void;
@@ -117,7 +138,18 @@ export function createFormulaHintList(o: FormulaHintListOptions): FormulaHintLis
 
   const formula = () => isFormulaDraft(!!ed.editing(), ed.draft());
   const completion = () => hintCompletion(formula(), ed.draft(), s.caret);
-  const matches = () => hintMatches(completion(), catalog);
+  const tables = () => o.tables?.() ?? [];
+  const columnCompletion = () => (formula() ? columnCompletionAt(ed.draft(), s.caret) : null);
+  const matches = (): HintEntry[] => {
+    const cc = columnCompletion();
+    if (cc) {
+      const t = tables().find((x) => x.name.toUpperCase() === cc.table.toUpperCase());
+      return t ? matchTableColumns(cc.prefix, t) : [];
+    }
+    const c = completion();
+    if (!c || !o.tables) return hintMatches(c, catalog);
+    return matchNames(c.prefix, catalog, tables());
+  };
   const open = () => hintListOpen(matches(), s.dismissed, ed.draft());
 
   function syncCaret() {
@@ -126,10 +158,11 @@ export function createFormulaHintList(o: FormulaHintListOptions): FormulaHintLis
   }
 
   function accept(i: number = s.index): boolean {
-    const c = completion();
     const f = matches()[i];
-    if (!c || !f) return false;
-    const out = applyCompletion(ed.draft(), c, f.name);
+    const cc = f?.kind === "column" ? columnCompletion() : null;
+    const c = cc ? null : completion();
+    if (!f || (!c && !cc)) return false;
+    const out = cc ? applyColumnCompletion(ed.draft(), cc, f.name) : f.kind === "table" ? applyTableCompletion(ed.draft(), c!, f.name) : applyCompletion(ed.draft(), c!, f.name);
     ed.setDraft(out.draft);
     set({ caret: out.caret });
     o.placeCaret(out.caret);

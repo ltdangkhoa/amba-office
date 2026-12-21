@@ -36,8 +36,16 @@ pub struct PageDisplay {
 /// [`FontUse::family`], with `weight` [`FontUse::weight`] and style `italic` when
 /// [`FontUse::italic`] is set, `normal` otherwise. Two runs that a painter names alike share
 /// one `FontUse`.
+///
+/// It serialises with serde as camelCase JSON, `{"family", "weight", "italic",
+/// "syntheticBold", "syntheticItalic", "face"}`, the shape of the `fonts` entries of
+/// [`Document::sheet_drawings_json`]; such an entry deserialises back into the `FontUse`, so a
+/// host that only kept the JSON passes it to [`Document::font_data`] as is. `face` is the
+/// face's index in the document's font library; without it (or with one that names another
+/// face) `font_data` finds the face by family, weight and style.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FontUse {
     /// The CSS family name.
     pub family: String,
@@ -52,7 +60,14 @@ pub struct FontUse {
     /// that registers them as `normal` instead lets the browser synthesise the slant.
     pub synthetic_italic: bool,
     /// The face the layout used, in the document's font library.
+    #[serde(default = "no_face")]
     pub(super) face: FaceId,
+}
+
+/// The `face` of a deserialised [`FontUse`] that has none: no face, so
+/// [`Document::font_data`] finds one by name.
+fn no_face() -> FaceId {
+    FaceId(u32::MAX)
 }
 
 /// The page sizes of a document, known before any page is laid out: what

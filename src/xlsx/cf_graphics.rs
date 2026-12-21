@@ -216,6 +216,16 @@ impl RangeStats {
         s
     }
 
+    /// How many numbers the range holds.
+    pub(crate) fn nums_len(&self) -> usize {
+        self.nums.len()
+    }
+
+    /// Estimated bytes of the value counts.
+    pub(crate) fn counts_bytes(&self) -> usize {
+        self.counts.keys().map(|k| k.len() + 40).sum()
+    }
+
     fn min(&self) -> Option<f64> {
         self.nums.first().copied()
     }

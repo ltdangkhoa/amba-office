@@ -51,13 +51,27 @@ describe("registerFonts", () => {
     );
     expect(r).toEqual({ added: 2, skipped: 0, failed: [] });
     expect(faces.map((f) => [f.family, f.weight, f.style, f.status])).toEqual([
-      ['"Noto Sans"', "400", "normal", "loaded"],
-      ['"Noto Sans"', "700", "italic", "loaded"],
+      ["Noto Sans", "400", "normal", "loaded"],
+      ["Noto Sans", "700", "italic", "loaded"],
     ]);
     expect(faces[0].source).toBe(data);
-    // The family string is exactly the one in the canvas font shorthand.
+    // The face is registered bare; the canvas font shorthand quotes the same name.
     const rec: FontRecord = { family: "Noto Sans", weight: 700, italic: true, syntheticBold: false, syntheticItalic: false, face: 0, wght: null };
-    expect(cssFont(rec, 12)).toBe(`italic 700 12px ${faces[1].family}`);
+    expect(cssFont(rec, 12)).toBe(`italic 700 12px ${quoteFamily(faces[1].family)}`);
+  });
+
+  it("falls back to the quoted family when the browser refuses the bare name", async () => {
+    class Picky extends FakeFace {
+      constructor(family: string, source: unknown, desc?: { weight?: string; style?: string }) {
+        if (/^\d/.test(family)) throw new DOMException("bad family", "SyntaxError");
+        super(family, source, desc);
+      }
+    }
+    vi.stubGlobal("FontFace", Picky);
+    const { faces, target } = fakeSet();
+    const r = await registerFonts([{ family: "3 of 9", weight: 400, italic: false, data: bytes() }], target);
+    expect(r.added).toBe(1);
+    expect(faces.map((f) => f.family)).toEqual(['"3 of 9"']);
   });
 
   it("skips faces already registered, by anyone, and duplicates within one call", async () => {
@@ -89,7 +103,7 @@ describe("registerFonts", () => {
     );
     expect(r.added).toBe(1);
     expect(r.failed).toMatchObject([{ family: "Bad", weight: 400, italic: false }]);
-    expect(faces.map((f) => f.family)).toEqual(['"Good"']);
+    expect(faces.map((f) => f.family)).toEqual(["Good"]);
     // A refused face can be registered again later.
     expect((await registerFonts([{ family: "Bad", weight: 400, italic: false, data: bytes() }], target)).added).toBe(1);
   });

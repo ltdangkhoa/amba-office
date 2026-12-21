@@ -196,7 +196,8 @@ pub enum SummaryKey {
     /// A table added or resized (xlsx), or added to a slide (pptx). Args: `action` (`add`,
     /// `resize`), `name` (xlsx), `rows` (pptx).
     Table,
-    /// A chart added. Args: `type` (`column`, `bar`, …), `title`.
+    /// A chart added, or edited (xlsx). Args: `type` (`column`, `bar`, …), `title`; an edit
+    /// adds `action` (`title`, `type`, `series`, `legend`, `axis_title`) and `anchor`.
     Chart,
     /// Cells that changed (applied). Args: `n` (cells).
     ChangedCells,

@@ -547,6 +547,88 @@ fn intent_one(run: &mut Run, op: &Op) {
             tg.ranges = ranges::normalize_list(range);
             run.push(tg);
         }
+        Op::AddTableRow { table } => {
+            run.push(
+                t(K::Table)
+                    .arg("action", "add_row")
+                    .arg("name", table.clone()),
+            );
+        }
+        Op::ExpandTable { table, cell } => {
+            let mut tg = t(K::Table)
+                .arg("action", "expand")
+                .arg("name", table.clone());
+            tg.ranges = ranges::normalize_list(cell);
+            run.push(tg);
+        }
+        Op::FillTableColumn { table, cell, .. } => {
+            let mut tg = t(K::Table)
+                .arg("action", "calculated_column")
+                .arg("name", table.clone());
+            tg.ranges = ranges::normalize_list(cell);
+            run.push(tg);
+        }
+        Op::InsertTableRows {
+            table,
+            at,
+            count,
+            below,
+        } => {
+            let mut tg = t(K::Table)
+                .arg(
+                    "action",
+                    if *below {
+                        "insert_rows_below"
+                    } else {
+                        "insert_rows_above"
+                    },
+                )
+                .arg("name", table.clone())
+                .arg("n", count.unwrap_or(1));
+            tg.ranges = ranges::normalize_list(at);
+            run.push(tg);
+        }
+        Op::DeleteTableRows { table, range } => {
+            let mut tg = t(K::Table)
+                .arg("action", "delete_rows")
+                .arg("name", table.clone());
+            tg.ranges = ranges::normalize_list(range);
+            run.push(tg);
+        }
+        Op::InsertTableColumns {
+            table,
+            at,
+            count,
+            right,
+        } => {
+            let mut tg = t(K::Table)
+                .arg(
+                    "action",
+                    if *right {
+                        "insert_columns_right"
+                    } else {
+                        "insert_columns_left"
+                    },
+                )
+                .arg("name", table.clone())
+                .arg("n", count.unwrap_or(1));
+            tg.ranges = ranges::normalize_list(at);
+            run.push(tg);
+        }
+        Op::DeleteTableColumns { table, range, .. } => {
+            let mut tg = t(K::Table)
+                .arg("action", "delete_columns")
+                .arg("name", table.clone());
+            tg.ranges = ranges::normalize_list(range);
+            run.push(tg);
+        }
+        Op::SetTableOptions { table, .. } => {
+            run.push(
+                t(K::Table)
+                    .arg("action", "options")
+                    .arg("name", table.clone()),
+            );
+        }
         Op::RefreshPivot { sheet, name } => {
             let mut tg = t(K::Table).arg("action", "refresh_pivot");
             if let Some(s) = sheet {
@@ -568,6 +650,24 @@ fn intent_one(run: &mut Run, op: &Op) {
             let tg = t(K::Table)
                 .arg("action", "edit_pivot")
                 .arg("name", e.name.clone().unwrap_or_default());
+            run.push(tg);
+        }
+        Op::ConvertTableToRange { table } => {
+            run.push(
+                t(K::Table)
+                    .arg("action", "convert_to_range")
+                    .arg("name", table.clone()),
+            );
+        }
+        Op::CreateTable {
+            sheet, range, name, ..
+        } => {
+            let sheet = run.name(sheet);
+            let mut tg = t(K::Table).sheet(&sheet).arg("action", "create");
+            if let Some(n) = name {
+                tg = tg.arg("name", n.clone());
+            }
+            tg.ranges = ranges::normalize_list(range);
             run.push(tg);
         }
         Op::AddTable {
@@ -602,7 +702,47 @@ fn intent_one(run: &mut Run, op: &Op) {
             }
             run.push(tg);
         }
+        Op::SetChartTitle {
+            sheet,
+            anchor,
+            text,
+        } => {
+            let tg = chart_edit(run, sheet, *anchor, "title");
+            run.push(match text {
+                Some(x) => tg.arg("title", super::clip(x)),
+                None => tg,
+            });
+        }
+        Op::SetChartType {
+            sheet,
+            anchor,
+            kind,
+        } => {
+            let tg = chart_edit(run, sheet, *anchor, "type").arg("type", kind.clone());
+            run.push(tg);
+        }
+        Op::SetChartSeriesRange { sheet, anchor, .. } => {
+            let tg = chart_edit(run, sheet, *anchor, "series");
+            run.push(tg);
+        }
+        Op::SetChartLegend { sheet, anchor, .. } => {
+            let tg = chart_edit(run, sheet, *anchor, "legend");
+            run.push(tg);
+        }
+        Op::SetAxisTitle { sheet, anchor, .. } => {
+            let tg = chart_edit(run, sheet, *anchor, "axis_title");
+            run.push(tg);
+        }
     }
+}
+
+/// The target of an edit of the chart at `anchor` of `sheet`'s drawing.
+fn chart_edit(run: &mut Run, sheet: &str, anchor: u32, action: &str) -> Target {
+    let sheet = run.name(sheet);
+    t(K::Chart)
+        .sheet(&sheet)
+        .arg("action", action)
+        .arg("anchor", anchor)
 }
 
 fn row_heights(run: &mut Run, sheet: &str, rows: Vec<u32>) {

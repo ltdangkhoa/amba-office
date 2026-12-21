@@ -30,6 +30,9 @@ mod spill_wrap;
 #[path = "evaluator_spill_lift.rs"]
 mod spill_lift;
 
+#[path = "evaluator_subtotal.rs"]
+mod subtotal;
+
 use super::{
     parse_cell_ref, parse_col_ref, split_sheet_prefix, CellEntry, Parser, Token, Val,
     MAX_RANGE_CELLS,
@@ -240,6 +243,13 @@ impl Parser<'_> {
                 )
             }
             "ROWS" | "COLUMNS" => Some(self.rows_cols(name)),
+            "SUBTOTAL" => match self.criteria_args() {
+                Some(args) => Some(self.subtotal(&args)),
+                None => {
+                    self.note("SUBTOTAL: arguments not understood");
+                    return Some(None);
+                }
+            },
             _ => return None,
         };
         // A malformed argument list leaves the formula without a value.

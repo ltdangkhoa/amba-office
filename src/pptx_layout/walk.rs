@@ -12,7 +12,7 @@ use std::rc::Rc;
 use crate::verifier::xml::El;
 
 use super::charts::{chart_root, choice_has_native_chart, native_chart};
-use super::effects::outer_shadow;
+use super::effects::{outer_shadow, solid_3d};
 use super::fill::{
     fill_el, paint_arrow, paint_fill, read_fill, src_rect, style_fill, Fill, LineSpec,
 };
@@ -450,17 +450,25 @@ impl<'p, 'c> Walker<'p, 'c> {
             Fill::Picture { rid, .. } => Self::image(self.pkg, &mut self.b, &part, rid),
             _ => None,
         };
+        let filled: Vec<&Path> = geom
+            .paths
+            .iter()
+            .filter(|g| g.fill)
+            .map(|g| &g.path)
+            .collect();
+        let solid = solid_3d(&sp_prs, &colors);
+        let grow = solid.as_ref().map_or(0.0, |s| s.grow(map.scale()));
         if let Some(sh) = outer_shadow(&sp_prs, style, &colors).filter(|_| fill != Fill::None) {
-            let paths: Vec<&Path> = geom
-                .paths
-                .iter()
-                .filter(|g| g.fill)
-                .map(|g| &g.path)
-                .collect();
-            sh.paint(&mut self.b, &paths, r, self.ctm, map.scale());
+            sh.paint(&mut self.b, &filled, r, self.ctm, map.scale(), grow);
+        }
+        if let Some(s) = &solid {
+            s.paint_contour(&mut self.b, &filled, map.scale());
         }
         for gp in geom.paths.iter().filter(|g| g.fill) {
             paint_fill(&mut self.b, &gp.path, r, &fill, img);
+        }
+        if let Some(s) = solid.as_ref().filter(|_| fill != Fill::None) {
+            s.paint_bevel(&mut self.b, &filled, r, map.scale());
         }
         if let Some((st, color)) = &stroke {
             for gp in geom.paths.iter().filter(|g| g.stroke) {
@@ -522,7 +530,7 @@ impl<'p, 'c> Walker<'p, 'c> {
             .unwrap_or_else(|| Path::rect(r));
         let sp_pr: Vec<&El> = e.child("spPr").into_iter().collect();
         if let Some(sh) = outer_shadow(&sp_pr, e.child("style"), &self.colors) {
-            sh.paint(&mut self.b, &[&clip], r, self.ctm, map.scale());
+            sh.paint(&mut self.b, &[&clip], r, self.ctm, map.scale(), 0.0);
         }
         if let Some(a) = alpha {
             self.b.push_opacity(a);

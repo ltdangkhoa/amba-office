@@ -2,8 +2,9 @@
 // its notice, the ▾ buttons, the popover (values, ticks, OK, rule, clear, sort), refusals, the
 // key, the menu entry and the undo steps.
 import { describe, expect, it } from "vitest";
-import type { Box, CellRect, ViewState } from "../grid/geometry.js";
-import { activeFilters, createAutoFilter, filterButtons, filterChecks, filterCount, filterKey, filterTarget, isFilterToggleKey, type AutoFilterOptions, type FilterGeometry } from "./autoFilter.js";
+import { SheetGeometry, type Box, type CellRect, type ViewState } from "../grid/geometry.js";
+import type { SheetLayoutJson } from "../grid/sheetLayout.js";
+import { activeFilters, createAutoFilter, filterButtons, filterChecks, filterCount, filterKey, filterTarget, isFilterToggleKey, layoutTableFilters, type AutoFilterOptions, type FilterGeometry } from "./autoFilter.js";
 import { createEditHistory } from "./editHistory.js";
 import type { AutoFilterTransport, FilterAction, FilterColumn, FilterValues, SheetFiltersState } from "./editTransport.js";
 import type { SortSpec } from "./sortRange.js";
@@ -132,6 +133,37 @@ describe("AutoFilter rules (pure)", () => {
       { col: 4, box: { left: 40, top: 100, width: 10, height: 10 }, filtered: false, table: "T", key: "T:4" },
     ]);
     expect(filterButtons(null, view, filters)).toEqual([]);
+  });
+
+  it("a filter range out to XEY over a layout that ends at column AM: buttons on the columns in view only", () => {
+    // 900 rows, data in A..AM, styled blanks to XEY: the layout's extent ends at the data.
+    const layout: SheetLayoutJson = { lastRow: 899, lastCol: 38, defaultRowHeight: 15, defaultColWidth: 9.140625, defaultColWidthPx: 64, rowsHiddenByDefault: false, rows: [{ first: 0, last: 0, size: 52.5, hidden: false }], cols: [], frozen: { rows: 1, cols: 1 }, showGridLines: true, merges: [] };
+    const real = SheetGeometry.fromLayout(layout);
+    let lookups = 0;
+    const geo: FilterGeometry = {
+      boxes: (r, v) => (lookups++, real.boxes(r, v)),
+      regions: (v) => real.regions(v),
+    };
+    const view: ViewState = { scrollLeft: 0, scrollTop: 0, width: 800, height: 400 };
+    const filters = activeFilters({ sheet: { range: rect(0, 0, 899, 16_378), columns: [col(6, { values: ["Kho A"] })] }, tables: [] });
+    const buttons = filterButtons(geo, view, filters);
+    // A (frozen) and B.. up to the right edge: 64 px columns in 800 px less the row header.
+    const inView = real.regions(view).flatMap((r) => [r.c0, r.c1]);
+    expect(buttons.length).toBeGreaterThan(8);
+    expect(buttons.map((b) => b.col)).toEqual([...Array(buttons.length).keys()]);
+    expect(buttons.at(-1)!.col).toBe(Math.max(...inView));
+    expect(lookups).toBe(buttons.length);
+    expect(buttons.filter((b) => b.filtered).map((b) => b.col)).toEqual([6]);
+    expect(buttons[6].key).toBe(":6");
+    // Scrolled to the right end of the grid: the last columns of the extent, never past it.
+    const far = { ...view, scrollLeft: real.contentWidth };
+    const end = filterButtons(geo, far, filters);
+    expect(end.length).toBeGreaterThan(0);
+    expect(end.every((b) => b.col === 0 || b.col < real.cols.count)).toBe(true);
+    // Without regions, every column of the range is looked up (the old cost).
+    lookups = 0;
+    expect(filterButtons({ boxes: geo.boxes }, view, filters)).toEqual(buttons);
+    expect(lookups).toBe(16_379);
   });
 
   it("ticks the values that pass (trimmed, any case), everything for no filter, another criterion or a rule", () => {
@@ -375,5 +407,53 @@ describe("createAutoFilter", () => {
     expect(calls.writes[0][1]).toEqual({ kind: "off" });
     g.editable = false;
     expect(a.menu()).toEqual([]);
+  });
+});
+
+describe("filter buttons of the layout's tables", () => {
+  // Sales B2:D6 with a totals row 6, its filter on, column C filtered; Plain F2:G4 without buttons.
+  const sales = { name: "Sales", range: rect(1, 1, 5, 3), headerRows: 1, totalsRows: 1, autoFilter: true, filteredCols: [2, 40] };
+  const plain = { name: "Plain", range: rect(1, 5, 3, 6), headerRows: 1, totalsRows: 0 };
+  const bare = { name: "Bare", range: rect(8, 0, 9, 1), headerRows: 0, totalsRows: 0, autoFilter: true };
+
+  it("lists the tables with autoFilter: header and data rows, filtered columns as funnels", () => {
+    expect(layoutTableFilters([sales, plain, bare])).toEqual([{ range: rect(1, 1, 4, 3), columns: [{ col: 2, values: [], blank: false, other: true }], table: "Sales" }]);
+    expect(layoutTableFilters(null)).toEqual([]);
+  });
+
+  it("shows them until the filters are read, then the read ones; the popover reads first", async () => {
+    const t = setup({ tables: () => [sales, plain] });
+    // Before any read: the layout's buttons.
+    expect(t.a.filters()).toEqual(layoutTableFilters([sales]));
+    const geo: FilterGeometry = { boxes: (r) => [{ left: r.firstCol * 10, top: r.firstRow * 10, width: 10, height: 10 }] };
+    const view = {} as ViewState;
+    const buttons = filterButtons(geo, view, t.a.filters());
+    expect(buttons.map((b) => [b.col, b.filtered, b.table])).toEqual([
+      [1, false, "Sales"],
+      [2, true, "Sales"],
+      [3, false, "Sales"],
+    ]);
+    // The file's filters: the popover opens on them (a read first), with the table's range.
+    const own = { name: "Sales", range: rect(1, 1, 5, 3), headerRows: 1, totalsRows: 1, filter: { range: rect(1, 1, 4, 3), columns: [col(2, { values: ["An"] })] } };
+    t.f.filters = { sheet: null, tables: [own] };
+    await t.a.openFor(buttons[1]);
+    await tick();
+    expect(t.calls.reads).toEqual(["S"]);
+    expect(t.calls.values).toEqual([["S", 2, "en", "Sales"]]);
+    const p = t.a.state().popover!;
+    expect(p.range).toEqual(rect(1, 1, 4, 3));
+    expect(p.table).toBe("Sales");
+    expect(p.checked).toEqual(["An"]);
+    // Read: the file's filters replace the layout's.
+    expect(t.a.filters()).toEqual([{ ...own.filter, table: "Sales" }]);
+  });
+
+  it("no layout buttons in a file that cannot be edited", async () => {
+    const t = setup({ tables: () => [sales] });
+    t.g.editable = false;
+    expect(t.a.filters()).toEqual([]);
+    await t.a.openFor(button(2, "Sales"));
+    expect(t.calls.reads).toEqual([]);
+    expect(t.a.state().popover).toBeNull();
   });
 });

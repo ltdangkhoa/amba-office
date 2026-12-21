@@ -98,6 +98,11 @@ fn sheet_layout_is_the_view_layout_of_the_visible_sheet() {
     let json: serde_json::Value = serde_json::from_str(&doc.sheet_layout_json(1).unwrap()).unwrap();
     assert_eq!(json["sheetNames"], serde_json::json!(["Data", "Third"]));
     assert_eq!(json["sheetIndex"], 1);
+    assert_eq!(
+        json["formatVersion"],
+        crate::xlsx::tile_codec::TILE_FORMAT_VERSION
+    );
+    assert_eq!(super::TILE_FORMAT_VERSION, 1);
     assert_eq!(json["date1904"], false);
     assert_eq!(json["complete"], true);
     assert!(json["rowsRead"].is_null());
@@ -450,8 +455,16 @@ fn layout_lists_the_sheet_tables() {
             "headerRows": 1,
             "totalsRows": 0,
             "columns": ["Item", "Qty", "Unit price"],
+            "autoFilter": true,
+            "styleOptions": {
+                "bandedRows": true,
+                "bandedColumns": false,
+                "firstColumn": false,
+                "lastColumn": false,
+            },
         })
     );
+    assert!(sales.auto_filter && sales.filtered_cols.is_empty());
     assert_eq!(json["tables"][1]["name"], "Costs");
     assert_eq!(json["tables"][1]["totalsRows"], 1);
     assert_eq!(json["tables"][1]["range"]["lastRow"], 6);
@@ -482,4 +495,31 @@ fn layout_table_reads_header_less_tables_and_names() {
     // A table of a header and a totals row only has no data rows.
     let t = LayoutTable::parse(br#"<table name="x" ref="A1:B2" totalsRowCount="1"/>"#).unwrap();
     assert_eq!(t.data_range(), None);
+    assert!(!t.auto_filter);
+}
+
+#[test]
+fn layout_table_reads_its_filter_buttons_and_filtered_columns() {
+    use crate::xlsx::view::LayoutTable;
+    // Filter on C2:E9 (the table without its totals row); column D (colId 1) filters by
+    // values, E (colId 2) has an empty filterColumn (buttons only), so only D is filtered.
+    let xml = br#"<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="T" ref="C2:E10" totalsRowCount="1"><autoFilter ref="C2:E9"><filterColumn colId="1"><filters><filter val="x"/></filters></filterColumn><filterColumn colId="2" hiddenButton="1"/></autoFilter><tableColumns count="3"><tableColumn id="1" name="A"/><tableColumn id="2" name="B"/><tableColumn id="3" name="C"/></tableColumns></table>"#;
+    let t = LayoutTable::parse(xml).unwrap();
+    assert!(t.auto_filter);
+    assert_eq!(t.filtered_cols, [3]);
+    let json = serde_json::to_value(&t).unwrap();
+    assert_eq!(json["autoFilter"], true);
+    assert_eq!(json["filteredCols"], serde_json::json!([3]));
+    // Without an autoFilter (buttons turned off) or without a header row: no buttons.
+    let off = LayoutTable::parse(br#"<table name="T" ref="A1:B4"/>"#).unwrap();
+    assert!(!off.auto_filter);
+    assert!(serde_json::to_value(&off)
+        .unwrap()
+        .get("filteredCols")
+        .is_none());
+    let bare = LayoutTable::parse(
+        br#"<table name="T" ref="A1:B4" headerRowCount="0"><autoFilter ref="A1:B4"/></table>"#,
+    )
+    .unwrap();
+    assert!(!bare.auto_filter);
 }

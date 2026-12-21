@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * An AutoFilter in a spreadsheet grid's overlay: a ▾ button at the right edge of each header
- * cell of the filter (a funnel on a filtered column) and the open column's popover, placed under
+ * An AutoFilter in a spreadsheet grid's overlay: a ▾ button, a square about a default row high,
+ * at the bottom-right corner of each header cell of the filter (a funnel on a filtered column) and the open column's popover, placed under
  * its button and kept inside the visible grid. The buttons take no focus (mousedown is
  * cancelled); the popover takes it while open. The filter itself is the host's (`filter`).
  */
@@ -26,18 +26,32 @@ const emit = defineEmits<{
 const { t } = useOfficeI18n();
 const WIDTH = 248;
 
+/**
+ * The button's side in view pixels: about the default row's height (20 px for 15 pt) less its
+ * borders, as Excel and other spreadsheet apps draw it; a shorter cell gets a smaller one. The boxes are in
+ * the grid's view pixels, so the host's zoom scales the button with the grid.
+ */
+const BUTTON = 16;
+
+/** The button of header cell `b`: a square at the cell's bottom-right corner, whatever the row's height. */
+function buttonRect(b: FilterBox): FilterBox {
+  const size = Math.max(10, Math.min(BUTTON, b.height - 2, b.width - 2));
+  return { left: b.left + b.width - size - 1, top: b.top + b.height - size - 1, width: size, height: size };
+}
+
 function buttonStyle(b: FilterBox) {
-  const size = Math.max(12, Math.min(18, b.height - 2));
-  return { left: `${b.left + b.width - size - 1}px`, top: `${b.top + 1}px`, width: `${size}px`, height: `${Math.max(10, b.height - 2)}px` };
+  const r = buttonRect(b);
+  return { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` };
 }
 
 const pop = computed(() => props.filter.popover.value);
+// Under the button, its right edge on the button's.
 const popStyle = computed(() => {
   const p = pop.value;
   if (!p) return {};
-  const b = props.filter.buttons.value.find((x) => x.key === p.key)?.box ?? p.box;
-  const left = Math.max(0, Math.min(b.left + b.width - WIDTH, props.viewWidth - WIDTH));
-  return { left: `${left}px`, top: `${Math.min(b.top + b.height + 1, Math.max(0, props.viewHeight - 120))}px` };
+  const b = buttonRect(props.filter.buttons.value.find((x) => x.key === p.key)?.box ?? p.box);
+  const left = Math.max(0, Math.min(b.left + b.width + 1 - WIDTH, props.viewWidth - WIDTH));
+  return { left: `${left}px`, top: `${Math.min(b.top + b.height + 2, Math.max(0, props.viewHeight - 120))}px` };
 });
 
 function close() {

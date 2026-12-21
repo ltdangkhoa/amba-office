@@ -26,6 +26,18 @@ export interface SpreadsheetSelectionStats {
   partial: boolean;
 }
 
+/** Stats of one range over the whole sheet as the crate's `Document::sheet_stats` returns them
+ * (JSON), with `tileStats`'s rules: hidden rows and columns left out, `count` of the cells with a
+ * value, numbers only in the others; `average`, `min` and `max` are null without a number. */
+export interface SpreadsheetRangeStats {
+  sum: number;
+  count: number;
+  numericCount: number;
+  average: number | null;
+  min: number | null;
+  max: number | null;
+}
+
 /** The part of the sheet's geometry the tile walk reads (a `SheetGeometry` fits). */
 export type StatsGeometry = Pick<SelectionGeometry, "lastRow" | "lastCol" | "rows" | "cols">;
 

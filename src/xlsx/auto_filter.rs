@@ -20,7 +20,7 @@ use super::sort::Rect;
 use super::{el_index, insert_ordered, EResult, Workbook};
 
 /// Children of a worksheet that come after `autoFilter` (schema order).
-const AFTER_FILTER: &[&str] = &[
+pub(crate) const AFTER_FILTER: &[&str] = &[
     "sortState",
     "dataConsolidate",
     "customSheetViews",
@@ -152,6 +152,14 @@ pub fn read_auto_filter(root: &El) -> Option<AutoFilter> {
     filter_of(root.child("autoFilter")?)
 }
 
+/// The summary line of a filter op on sheet `name` (`range` `None`: the filter removed).
+pub(crate) fn filter_summary(name: &str, range: Option<&str>, hide: usize, show: usize) -> String {
+    match range {
+        Some(a) => format!("{name}: filter on {a}, {hide} row(s) hidden, {show} shown"),
+        None => format!("{name}: filter removed, {show} row(s) shown"),
+    }
+}
+
 /// The hidden sheet-local name Excel keeps over a sheet's filter range.
 pub const FILTER_DATABASE: &str = "_xlnm._FilterDatabase";
 
@@ -161,7 +169,13 @@ const TABLE_AFTER_FILTER: &[&str] = &["sortState", "tableColumns", "tableStyleIn
 /// Writes the `<autoFilter>` child of `root` (a worksheet or a table) over `range`: the value
 /// filters of `set` replace those columns' criteria, the columns in `clear` lose theirs, and
 /// other columns keep what they have. `before` lists the children it must precede.
-fn write_filter(root: &mut El, range: Rect, set: &[FilterColumn], clear: &[u32], before: &[&str]) {
+pub(crate) fn write_filter(
+    root: &mut El,
+    range: Rect,
+    set: &[FilterColumn],
+    clear: &[u32],
+    before: &[&str],
+) {
     if root.child("autoFilter").is_none() {
         insert_ordered(root, El::new("autoFilter"), before);
     }
@@ -240,6 +254,36 @@ impl Workbook {
         }
     }
 
+    /// Refuses a sheet filter over `range` on worksheet `part` whose `set` columns fall
+    /// outside it, or that overlaps an Excel table (which has its own filter). Reads only
+    /// the sheet's relationships and table parts, never the sheet.
+    pub(crate) fn check_sheet_filter(
+        &mut self,
+        part: &str,
+        range: Rect,
+        set: &[FilterColumn],
+    ) -> EResult<()> {
+        for c in set {
+            if !(range.first_col..=range.last_col).contains(&c.col) {
+                return Err(format!("the filtered column is outside {}", range.to_a1()));
+            }
+        }
+        for rel in self
+            .rels_of(part)?
+            .into_iter()
+            .filter(|x| x.kind == "table")
+        {
+            let t = self.doc(&rel.target)?.root.get("ref").and_then(Rect::parse);
+            if t.is_some_and(|t| t.intersects(&range)) {
+                return Err(format!(
+                    "filter refused [table]: {} overlaps an Excel table, which has its own filter",
+                    range.to_a1()
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Writes the filter of worksheet `part`: `None` removes it; otherwise the range is set,
     /// the value filters of `set` replace those columns' criteria, the columns in `clear` lose
     /// theirs, and other columns keep what they have.
@@ -258,25 +302,7 @@ impl Workbook {
             self.touch(part);
             return Ok(());
         };
-        for c in set {
-            if !(range.first_col..=range.last_col).contains(&c.col) {
-                return Err(format!("the filtered column is outside {}", range.to_a1()));
-            }
-        }
-        // An Excel table has its own filter; a sheet filter may not overlap it.
-        for rel in self
-            .rels_of(part)?
-            .into_iter()
-            .filter(|x| x.kind == "table")
-        {
-            let t = self.doc(&rel.target)?.root.get("ref").and_then(Rect::parse);
-            if t.is_some_and(|t| t.intersects(&range)) {
-                return Err(format!(
-                    "filter refused [table]: {} overlaps an Excel table, which has its own filter",
-                    range.to_a1()
-                ));
-            }
-        }
+        self.check_sheet_filter(part, range, set)?;
         let d = self.doc(part)?;
         let mut before = AFTER_FILTER.to_vec();
         before.extend_from_slice(AFTER_CF);

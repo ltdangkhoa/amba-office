@@ -383,6 +383,46 @@ fn fill_position() {
     );
 }
 
+/// `(char index, width char)` of each pad.
+fn pads(f: &Formatted) -> Vec<(usize, char)> {
+    f.pads.iter().map(|p| (p.at, p.ch)).collect()
+}
+
+#[test]
+fn pads_of_accounting_sections() {
+    const A: &str = r#"_(* #,##0_);_(* \(#,##0\);_(* "-"??_);_(@_)"#;
+    let f = run(A, N(100197.6), E);
+    assert_eq!(f.text, " 100,198 ");
+    assert_eq!(pads(&f), [(0, '('), (8, ')')]);
+    let f = run(A, N(-1234.0), E);
+    assert_eq!(f.text, " (1,234)");
+    assert_eq!(pads(&f), [(0, '(')]);
+    // The zero section: `"-"??_)` is a dash, two digit-wide blanks and a `)`-wide blank.
+    let f = run(A, N(0.0), E);
+    assert_eq!(f.text, " -   ");
+    assert_eq!(pads(&f), [(0, '('), (2, '0'), (3, '0'), (4, ')')]);
+    let f = run(A, T("abc"), E);
+    assert_eq!(
+        (f.text.as_str(), pads(&f)),
+        (" abc ", vec![(0, '('), (4, ')')])
+    );
+    // Blank `?` decimals and a `_x` with a non-ASCII width char; no pads without either.
+    let f = run("0.0??", N(1.5), E);
+    assert_eq!(
+        (f.text.as_str(), pads(&f)),
+        ("1.5  ", vec![(3, '0'), (4, '0')])
+    );
+    let f = run("\"đ\"0_€", N(7.0), E);
+    assert_eq!((f.text.as_str(), pads(&f)), ("đ7 ", vec![(2, '€')]));
+    assert!(run("#,##0.00", N(1.5), E).pads.is_empty());
+    assert!(run("General", N(1.5), E).pads.is_empty());
+    // Serialised only when present.
+    let json = serde_json::to_string(&run("0", N(1.0), E)).unwrap();
+    assert!(!json.contains("pads"), "{json}");
+    let back: Formatted = serde_json::from_str(&serde_json::to_string(&f).unwrap()).unwrap();
+    assert_eq!(back, f);
+}
+
 #[test]
 fn date1904() {
     let o = FormatOptions {

@@ -26,6 +26,8 @@ export interface EncCell {
   amba?: string;
   /** A data bar or icon (section 9). */
   graphic?: TileGraphic;
+  /** Blanks of `_x` and `?` (section 10). */
+  pads?: Array<{ at: number; ch: string }>;
 }
 
 export interface EncTile {
@@ -201,7 +203,8 @@ export function encodeTile(t: EncTile): ArrayBuffer {
   w.bits(t.colCount, (i) => t.colHidden?.(t.col0 + i) ?? false);
   const patterns = styles.flatMap((s, i) => (s.pattern ? [{ i, p: s.pattern }] : []));
   const graphics = cells.filter((c) => c.graphic);
-  const extras = patterns.length > 0 || graphics.length > 0;
+  const padded = cells.filter((c) => c.pads?.length);
+  const extras = patterns.length > 0 || graphics.length > 0 || padded.length > 0;
   if (computed.length || extras) {
     w.u32(computed.length);
     for (const v of computed.flat()) w.u32(v);
@@ -229,6 +232,18 @@ export function encodeTile(t: EncTile): ArrayBuffer {
         w.u32(g.set);
         w.u32(g.index);
         w.u32(0);
+      }
+    }
+  }
+  if (padded.length) {
+    w.u32(padded.length);
+    for (const c of padded) {
+      w.u32(c.row);
+      w.u32(c.col);
+      w.u8(c.pads!.length);
+      for (const p of c.pads!) {
+        w.u32(p.at);
+        w.u32(p.ch.codePointAt(0) ?? 32);
       }
     }
   }

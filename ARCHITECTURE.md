@@ -407,6 +407,7 @@ byte-identical and in order, and the output converted again equals the edited tw
 | [`ppt`](src/ppt/mod.rs) | PowerPoint 97 ↔ pptx twin; save and gate (experimental) |
 | [`xlsb`](src/xlsb/mod.rs) | BIFF12 in a zip ↔ xlsx twin; save and gate (experimental) |
 | [`ods`](src/ods/mod.rs) | OpenDocument → xlsx twin, read only |
+| [`delimited`](src/delimited/mod.rs) | CSV/TSV: decode, grid view with text tiles, find and stats, edits saved by splicing, typed values, xlsx both ways |
 | [`offcrypto`](src/offcrypto/mod.rs) | read and re-encrypt password-protected files; never adds new encryption |
 
 <details>

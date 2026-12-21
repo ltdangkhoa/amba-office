@@ -1,7 +1,8 @@
 /** Options, event details and limits of {@link GridViewer} (`viewer.ts`). */
 import type { Palette } from "./paintCells.js";
 import type { SheetLayoutJson } from "./sheetLayout.js";
-import type { SheetDrawingJson, SheetDrawingsJson } from "./sheetDrawings.js";
+import type { GridChart, SheetDrawingJson, SheetDrawingLink, SheetDrawingsJson } from "./sheetDrawings.js";
+import type { TileWorkerLike } from "./tileDecodePool.js";
 
 /** Rows `[start, end)` or columns `[start, end)`, 0-based, like the crate's `Range<u32>`. */
 export type Span = [number, number];
@@ -10,6 +11,12 @@ export interface GridFindOptions {
   caseSensitive?: boolean;
   /** The whole shown text must equal the query, not just contain it. */
   wholeCell?: boolean;
+  /**
+   * `"formulas"`: a formula cell matches on its formula (`=SUM(A1:A3)`), as the crate's
+   * `FindOptions.lookIn`; `"both"`: the shown text or the formula, each cell once. Passed to
+   * `findCells`. The search of the loaded tiles (no `findCells`) always matches shown text.
+   */
+  lookIn?: "values" | "formulas" | "both";
 }
 
 export interface GridViewerOptions {
@@ -34,11 +41,43 @@ export interface GridViewerOptions {
    * The charts, pictures and shapes of the sheet shown (`sheet_drawings_json`, parsed or as
    * the JSON string). Called once per sheet when its layout is complete (the constructor's,
    * `reset`'s or `updateLayout`'s), never for a partial layout; the answer is kept per
-   * `sheetIndex`. Abort when `signal` fires (the sheet was switched away). Register the
-   * answer's `fonts` (`registerFonts` with the crate's `font_data`); the viewer repaints when
-   * they load. Without it no drawing is painted.
+   * `sheetIndex`. `sheetIndex` is the `sheetIndex` of the layout the call is for (0 when the
+   * layout has none), fixed when the viewer calls: fetch that sheet's drawings, not the one
+   * the host shows now, so a fast sheet switch cannot answer with another sheet's. A host
+   * written for the one-argument form keeps working. Abort when `signal` fires (the sheet
+   * was switched away). Register the answer's `fonts` (`registerFonts` with the crate's
+   * `font_data`; each entry is the crate's `FontUse`); the viewer repaints when they load.
+   * Without it no drawing is painted.
    */
-  fetchDrawings?(signal: AbortSignal): Promise<SheetDrawingsJson | string>;
+  fetchDrawings?(signal: AbortSignal, sheetIndex: number): Promise<SheetDrawingsJson | string>;
+  /**
+   * Non-fatal notices, at most once per viewer each: today only a layout without
+   * `formatVersion` (a crate older than this renderer's tile format check). Default: silent.
+   */
+  onWarning?(message: string): void;
+  /**
+   * Decode tiles in a module worker (`tileWorker.js` of this package) into struct-of-arrays
+   * tiles, so a frame never waits on a decode. Default true where `Worker` exists. false:
+   * decode on the main thread. A function: creates the worker itself (a host that bundles or
+   * serves `tileWorker.js` its own way); it must answer as `tileWorker.ts` does. The worker
+   * needs `worker-src 'self'` in the CSP; if it cannot be created, fails to load or errors,
+   * the viewer decodes on the main thread from then on (`tileDecoding()` says which).
+   */
+  tileWorker?: boolean | (() => Worker | TileWorkerLike);
+  /** Decode workers, default 1 (`tileWorker`). */
+  tileWorkers?: number;
+  /**
+   * Follow drawing links (default true): over a drawing with a `link` the cursor is a pointer,
+   * and a click without Ctrl/⌘ fires `drawinglink` (`{ link, drawing }`) instead of selecting
+   * the cells under it; Ctrl/⌘ + click selects cells as before. false: drawings are inert.
+   */
+  drawingLinks?: boolean;
+}
+
+/** A click on a linked drawing (`drawinglink`): the host follows `link`. */
+export interface GridDrawingLinkDetail {
+  link: SheetDrawingLink;
+  drawing: GridChart;
 }
 
 export interface GridSelectionChangeDetail {

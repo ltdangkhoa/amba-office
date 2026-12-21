@@ -7,7 +7,7 @@
  * toggling series and copy. Pressing or releasing the key mid-drag re-previews at once, and the
  * tooltip names the mode where toggling changes the result. A double-click fills down as far as
  * the data of the column beside the selection goes (left, else right; `fillDownEnd`), within the
- * sheet's used range. The fill is one undo
+ * sheet's used range, and inside an Excel table its last data row (`fillTableBound`). The fill is one undo
  * step: undo reverts the fill's revision (or, without one, writes the old cells back), redo
  * writes the filled cells again.
  *
@@ -21,6 +21,7 @@ import type { Box, CellRect, Hit, ViewState } from "../grid/geometry.js";
 import type { FillTransport, RawCell, SheetRange } from "./editTransport.js";
 import type { CellRef } from "../grid/cellSource.js";
 import type { EditWriter } from "./pasteFlow.js";
+import { tableAt, tableLastDataRow, type EditTable } from "./tableEdit.js";
 
 /** Size of the handle square in pixels. */
 export const FILL_HANDLE_PX = 7;
@@ -42,6 +43,18 @@ export async function fillDownEnd(src: CellRect, colCount: number, lastRow: numb
     return r;
   }
   return -1;
+}
+
+/**
+ * The last row a double-click fill may reach from `src` (Excel): a source inside one table's
+ * data rows fills no further than the table's last data row (never into its totals row or below
+ * the table); elsewhere `bound`.
+ */
+export function fillTableBound(tables: readonly EditTable[] | null | undefined, src: CellRect, bound: number): number {
+  const t = tableAt(tables, src.firstRow, src.firstCol);
+  if (!t || src.lastCol > t.range.lastCol || src.lastRow > t.range.lastRow) return bound;
+  const last = tableLastDataRow(t);
+  return last >= src.firstRow ? Math.min(bound, last) : bound;
 }
 
 /** One axis of the sheet, as the fill handle uses it (an `Axis` fits). */
@@ -151,6 +164,8 @@ export interface FillHandleOptions {
    * Default: the geometry's last row.
    */
   lastUsedRow?: () => number;
+  /** The sheet's Excel tables (the layout's): a double-click inside one stops at its last data row. */
+  tables?: () => readonly EditTable[] | null | undefined;
   /** Selects the filled range. */
   selectRect: (r: CellRect) => void;
 }
@@ -302,7 +317,7 @@ export function createFillHandle(o: FillHandleOptions): FillHandle {
       const c = await o.cellLoaded(row, col);
       return !!c && c.cell.value.kind !== "empty";
     };
-    const bound = Math.min(geo.rows.count - 1, o.lastUsedRow?.() ?? geo.rows.count - 1);
+    const bound = fillTableBound(o.tables?.(), src, Math.min(geo.rows.count - 1, o.lastUsedRow?.() ?? geo.rows.count - 1));
     const last = await fillDownEnd(src, geo.cols.count, bound, has);
     if (last <= src.lastRow) return false;
     return fill(src, { ...src, lastRow: last }, e.ctrlKey || e.altKey);

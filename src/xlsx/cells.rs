@@ -326,6 +326,23 @@ impl Workbook {
                 }
             }
         }
+        // `[@Qty]` is stored as Excel stores it, with the table holding the cell.
+        let mut tables = vec![];
+        if items
+            .iter()
+            .any(|(_, _, v, _)| matches!(v, CellValue::Formula(f) if f.contains('@')))
+        {
+            for rel in self
+                .rels_of(part)?
+                .into_iter()
+                .filter(|r| r.kind == "table")
+            {
+                if self.has_part(&rel.target) {
+                    let d = self.doc(&rel.target)?;
+                    tables.extend(super::structured_eval::TableRefs::parse("", &d.root));
+                }
+            }
+        }
         let targets: Vec<(u32, u32)> = items.iter().map(|(r, c, _, _)| (*r, *c)).collect();
         for (r, c) in shared::prepare_overwrite(self.doc(part)?, &targets)? {
             self.spill_cleared.insert((part.to_string(), r, c));
@@ -364,9 +381,19 @@ impl Workbook {
                         .push(Node::El(El::new("v").with_text(&texts[t].to_string())));
                 }
                 // Excel needs `_xlfn.` on newer functions (`XLOOKUP`), or it shows #NAME?.
-                CellValue::Formula(f) => c.children.push(Node::El(El::new("f").with_text(
-                    &super::future_fns::with_future_prefixes(f.trim().trim_start_matches('=')),
-                ))),
+                CellValue::Formula(f) => {
+                    let here = tables
+                        .iter()
+                        .find(|t| t.contains(*row, *col))
+                        .and_then(|t| t.names.first());
+                    let f = super::structured_text::this_row_file(
+                        f.trim().trim_start_matches('='),
+                        here.map(String::as_str),
+                    );
+                    c.children.push(Node::El(
+                        El::new("f").with_text(&super::future_fns::with_future_prefixes(&f)),
+                    ))
+                }
                 CellValue::Blank => {}
             }
             sort_cell_attrs(c);

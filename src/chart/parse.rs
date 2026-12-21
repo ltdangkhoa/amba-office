@@ -489,6 +489,16 @@ impl Ctx<'_> {
             .then(|| self.marker(s, fill, defaults.markers, auto_symbol))
             .flatten();
         let labels = self.labels(s.child("dLbls").or(group_labels), &format);
+        let trendlines = s
+            .els()
+            .filter(|e| e.local() == "trendline")
+            .filter_map(|t| self.trendline(t, fill))
+            .collect();
+        let error_bars = s
+            .els()
+            .filter(|e| e.local() == "errBars")
+            .filter_map(|e| self.error_bars(e, xy))
+            .collect();
         Series {
             name,
             categories,
@@ -502,7 +512,90 @@ impl Ctx<'_> {
             point_fills,
             labels,
             smooth: flag(s, "smooth").unwrap_or(defaults.smooth),
+            trendlines,
+            error_bars,
         }
+    }
+
+    /// A `c:trendline`: Office's default line is the series colour, 1.5 pt, dotted.
+    fn trendline(&self, t: &El, color: Rgba) -> Option<Trendline> {
+        let order = num(t, "order").map_or(2, |v| v.clamp(2.0, 6.0) as u8);
+        let period = num(t, "period").map_or(2, |v| v.clamp(2.0, 255.0) as u8);
+        let kind = match val(t, "trendlineType").unwrap_or("linear") {
+            "exp" => TrendKind::Exponential,
+            "log" => TrendKind::Logarithmic,
+            "poly" => TrendKind::Polynomial(order),
+            "power" => TrendKind::Power,
+            "movingAvg" => TrendKind::MovingAverage(period),
+            _ => TrendKind::Linear,
+        };
+        let default = Some(Line {
+            width: 1.5,
+            color,
+            dash: vec![1.0, 1.0],
+        });
+        let line = self.paint.line(t.child("spPr"), 1.5).unwrap_or(default);
+        let ext = |k: &str| {
+            num(t, k)
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .unwrap_or(0.0)
+        };
+        Some(Trendline {
+            kind,
+            name: t.child("name").map(|n| n.text()).filter(|n| !n.is_empty()),
+            line,
+            forward: ext("forward"),
+            backward: ext("backward"),
+            intercept: num(t, "intercept").filter(|v| v.is_finite()),
+            show_equation: flag(t, "dispEq").unwrap_or(false),
+            show_r2: flag(t, "dispRSqr").unwrap_or(false),
+            label_style: self.paint.text(
+                t.child("trendlineLbl").and_then(|l| l.child("txPr")),
+                &self.base,
+            ),
+        })
+    }
+
+    /// A `c:errBars`; Office's default line is 0.75 pt dark grey.
+    fn error_bars(&self, e: &El, xy: bool) -> Option<ErrorBars> {
+        let dir = match val(e, "errDir") {
+            Some("x") if xy => ErrorDir::X,
+            Some("x") => return None,
+            _ => ErrorDir::Y,
+        };
+        let ends = match val(e, "errBarType") {
+            Some("plus") => ErrorEnds::Plus,
+            Some("minus") => ErrorEnds::Minus,
+            _ => ErrorEnds::Both,
+        };
+        let v = num(e, "val").filter(|v| v.is_finite());
+        let amount = match val(e, "errValType").unwrap_or("fixedVal") {
+            "percentage" => ErrorAmount::Percent(v.unwrap_or(5.0)),
+            "stdDev" => ErrorAmount::StdDev(v.unwrap_or(1.0)),
+            "stdErr" => ErrorAmount::StdErr,
+            "cust" => ErrorAmount::Custom {
+                plus: values(&points(e.child("plus"), self.data).0),
+                minus: values(&points(e.child("minus"), self.data).0),
+            },
+            _ => ErrorAmount::Fixed(v.unwrap_or(1.0)),
+        };
+        let default = Line {
+            width: 0.75,
+            color: Rgba::rgb(0x40, 0x40, 0x40),
+            dash: Vec::new(),
+        };
+        let line = match self.paint.line(e.child("spPr"), 0.75) {
+            Some(None) => return None,
+            Some(Some(l)) => l,
+            None => default,
+        };
+        Some(ErrorBars {
+            dir,
+            ends,
+            amount,
+            no_end_cap: flag(e, "noEndCap").unwrap_or(false),
+            line,
+        })
     }
 
     fn marker(
@@ -678,6 +771,10 @@ impl Ctx<'_> {
                 .child("title")
                 .and_then(|t| self.title(t, self.base.size, || "Axis Title".to_string())),
             major_ticks: tick_mark(a, "majorTickMark"),
+            log_base: (kind == AxisKind::Value)
+                .then(|| sn("logBase"))
+                .flatten()
+                .filter(|b| (2.0..=1000.0).contains(b)),
             minor_ticks: tick_mark(a, "minorTickMark"),
         }
     }

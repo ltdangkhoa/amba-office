@@ -15,7 +15,7 @@ use super::drawings::KeptDrawings;
 use super::render::Planned;
 use super::{Error, FontUse, GridLayout};
 use crate::numfmt::Locale;
-use crate::xlsx::view::ViewSheet;
+use crate::xlsx::view::{SheetTail, ViewSheet};
 
 /// Cells of whole sheets a document keeps for its grid, all sheets together; past it the
 /// least recently used sheets are dropped (and read again when shown again). The sheet in
@@ -26,23 +26,52 @@ pub(super) const MAX_KEPT_CELLS: usize = 8_000_000;
 pub(super) struct KeptLayout {
     pub grid: GridLayout,
     pub json: String,
+    /// The tail of the whole read the layout comes from ([`SheetTail`]): a head of the sheet
+    /// gets it, so its tiles equal the whole sheet's once the whole sheet is no longer kept.
+    /// `None` when its conditional formats evaluate formulas or it is too large (16 MB):
+    /// then tiles read the whole sheet.
+    pub tail: Option<Arc<SheetTail>>,
 }
 
 /// The per-sheet caches of one document. Whole sheets are keyed by tab index (the workbook's
 /// own numbering), layouts, fonts and page counts by visible sheet index (the API's).
-#[derive(Default)]
 pub(super) struct GridCache {
     /// Whole sheets by tab index, least recently used first.
     sheets: Vec<(usize, Arc<ViewSheet>)>,
+    /// The cell budget of `sheets`: [`MAX_KEPT_CELLS`], lower in tests.
+    max_cells: usize,
     layouts: HashMap<usize, Arc<KeptLayout>>,
     fonts: HashMap<usize, Arc<Vec<FontUse>>>,
     /// Print plans by visible sheet; a sheet that cannot be planned keeps its error.
     plans: HashMap<usize, Result<Planned, Error>>,
     /// Drawings by visible sheet, each in the locale it was drawn in.
     drawings: HashMap<usize, Arc<KeptDrawings>>,
+    /// What find keeps between calls (`find.rs`).
+    pub find: super::find::FindMemo,
+}
+
+impl Default for GridCache {
+    fn default() -> Self {
+        GridCache {
+            sheets: Vec::new(),
+            max_cells: MAX_KEPT_CELLS,
+            layouts: HashMap::new(),
+            fonts: HashMap::new(),
+            plans: HashMap::new(),
+            drawings: HashMap::new(),
+            find: super::find::FindMemo::default(),
+        }
+    }
 }
 
 impl GridCache {
+    /// Sets the cell budget of the whole sheets kept (tests: a small one stands in for a
+    /// workbook of many millions of cells).
+    #[cfg(test)]
+    pub fn set_max_cells(&mut self, cells: usize) {
+        self.max_cells = cells;
+    }
+
     /// The whole read of tab `tab`, if kept; marks it as just used.
     pub fn sheet(&mut self, tab: usize) -> Option<Arc<ViewSheet>> {
         let i = self.sheets.iter().position(|(t, _)| *t == tab)?;
@@ -57,24 +86,41 @@ impl GridCache {
     pub fn keep_sheet(&mut self, tab: usize, sheet: Arc<ViewSheet>) {
         self.sheets.retain(|(t, _)| *t != tab);
         self.sheets.push((tab, sheet));
-        let mut cells: usize = self.sheets.iter().map(|(_, s)| s.cell_count()).sum();
-        while cells > MAX_KEPT_CELLS && self.sheets.len() > 1 {
+        let mut cells: usize = self.sheets.iter().map(|(_, s)| s.held_cell_count()).sum();
+        while cells > self.max_cells && self.sheets.len() > 1 {
             let (_, dropped) = self.sheets.remove(0);
-            cells -= dropped.cell_count();
+            cells -= dropped.held_cell_count();
         }
     }
 
     /// Keeps the whole read of tab `tab` as the least recently used, unless it is kept
-    /// already or would take the cells kept over [`MAX_KEPT_CELLS`] (a prefetched sheet
-    /// never drops one in use).
-    pub fn offer_sheet(&mut self, tab: usize, sheet: Arc<ViewSheet>) {
-        if self.sheets.iter().any(|(t, _)| *t == tab) {
-            return;
+    /// already; returns whether it is kept. Past [`MAX_KEPT_CELLS`] it drops the least
+    /// recently used others first, never the most recent (the sheet in use): a prefetched
+    /// sheet that does not fit beside that one is not kept.
+    pub fn offer_sheet(&mut self, tab: usize, sheet: Arc<ViewSheet>) -> bool {
+        if self.has_sheet(tab) {
+            return true;
         }
-        let cells: usize = self.sheets.iter().map(|(_, s)| s.cell_count()).sum();
-        if cells.saturating_add(sheet.cell_count()) <= MAX_KEPT_CELLS {
-            self.sheets.insert(0, (tab, sheet));
+        let add = sheet.held_cell_count();
+        let newest = self.sheets.last().map_or(0, |(_, s)| s.held_cell_count());
+        if newest.saturating_add(add) > self.max_cells {
+            return false;
         }
+        let mut cells: usize = self.sheets.iter().map(|(_, s)| s.held_cell_count()).sum();
+        while cells.saturating_add(add) > self.max_cells && self.sheets.len() > 1 {
+            let (_, dropped) = self.sheets.remove(0);
+            cells -= dropped.held_cell_count();
+        }
+        self.sheets.insert(0, (tab, sheet));
+        true
+    }
+
+    /// The whole read of tab `tab`, if kept, without marking it as used.
+    pub fn peek_sheet(&self, tab: usize) -> Option<Arc<ViewSheet>> {
+        self.sheets
+            .iter()
+            .find(|(t, _)| *t == tab)
+            .map(|(_, s)| s.clone())
     }
 
     /// Whether the whole read of tab `tab` is kept (does not mark it as used).

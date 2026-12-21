@@ -148,7 +148,7 @@ pub(crate) fn render_date(
             Tok::Percent => o.s.push('%'),
             Tok::Point => o.s.push('.'),
             Tok::At | Tok::General | Tok::Digit(_) | Tok::Exp { .. } => {}
-            Tok::Lit(_) | Tok::Skip | Tok::Fill(_) => {}
+            Tok::Lit(_) | Tok::Skip(_) | Tok::Fill(_) => {}
         }
     }
     Some(o)

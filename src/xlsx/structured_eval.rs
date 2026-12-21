@@ -1,10 +1,14 @@
-//! Structured references read as cell references for the recalculation: `[@Qty]`,
-//! `[[#This Row],[Qty]]` and `Table1[[#This Row],Qty]` become the cell of that column in the
-//! formula's row; `Table1[Qty]`, `[Qty]`, `Table1[[#Data],[A]:[B]]` and `Table1[]` the
-//! column's (or table's) data rows. The evaluator then computes calculated columns and the
-//! formulas that sum a table. Forms it cannot place (`#All`, `#Headers`, `#Totals`, an
-//! unknown column, `[@Qty]` outside the data rows) are left as they are, so the formula
-//! keeps its cached value as before.
+//! Structured references read as cell references for the recalculation and for the values
+//! the viewer computes: `[@Qty]`, `[[#This Row],[Qty]]` and `Table1[[#This Row],Qty]` become
+//! the cell of that column in the formula's row; `Table1[Qty]`, `[Qty]`,
+//! `Table1[[#Data],[A]:[B]]` and `Table1[]` the column's (or table's) data rows;
+//! `#Headers`, `#Totals`, `#All` and the pairs `#Headers,#Data` / `#Data,#Totals` their rows.
+//! Unqualified forms belong to the table holding the formula's cell; table and column names
+//! match without regard to case, with `'` escapes (`'[`, `']`, `'#`, `''`) in column names.
+//! Ranges come from the table parts as they are when the formulas are evaluated, so a table
+//! grown by `add_table_row` or `expand_table` is read at its new size. Forms it cannot place
+//! (an unknown column, `[@Qty]` outside the data rows, a table without a totals row asked
+//! for `#Totals`) are left as they are, so the formula keeps its cached value as before.
 
 use super::cell_name;
 
@@ -57,13 +61,26 @@ impl TableRefs {
         })
     }
 
+    /// A table as the viewer reads it ([`super::view::LayoutTable`]) on `sheet`.
+    pub fn from_layout(sheet: &str, t: &super::view::LayoutTable) -> Self {
+        let r = &t.range;
+        Self {
+            sheet: sheet.to_string(),
+            names: vec![t.name.clone()],
+            range: [r.first_row, r.first_col, r.last_row, r.last_col],
+            header_rows: t.header_rows.min(1),
+            totals_rows: t.totals_rows.min(1),
+            columns: t.columns.iter().map(|c| c.to_lowercase()).collect(),
+        }
+    }
+
     fn data_rows(&self) -> Option<(u32, u32)> {
         let first = self.range[0] + self.header_rows;
         let last = self.range[2].checked_sub(self.totals_rows)?;
         (first <= last).then_some((first, last))
     }
 
-    fn contains(&self, row: u32, col: u32) -> bool {
+    pub(super) fn contains(&self, row: u32, col: u32) -> bool {
         (self.range[0]..=self.range[2]).contains(&row)
             && (self.range[1]..=self.range[3]).contains(&col)
     }
@@ -108,16 +125,25 @@ fn unescape(s: &str) -> String {
     out
 }
 
-/// What a bracket group selects: this row or the data rows, and its column names
-/// (lower-cased; one, two for a `:` span, none for the whole width). `None` for a form this
-/// does not place.
-fn read_group(group: &str) -> Option<(bool, Vec<String>)> {
+/// The row areas a bracket group names: `#Headers`, `#Data`, `#Totals`, `#All`, `#This Row`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Areas {
+    headers: bool,
+    data: bool,
+    totals: bool,
+    all: bool,
+    this_row: bool,
+}
+
+/// What a bracket group selects: its row areas and its column names (lower-cased; one, two
+/// for a `:` span, none for the whole width). `None` for a form this does not place.
+fn read_group(group: &str) -> Option<(Areas, Vec<String>)> {
     let chars: Vec<char> = group.chars().collect();
     let inner: String = chars.get(1..chars.len().checked_sub(1)?)?.iter().collect();
     let mut inner = inner.trim().to_string();
-    let mut this_row = false;
+    let mut areas = Areas::default();
     if let Some(rest) = inner.strip_prefix('@') {
-        this_row = true;
+        areas.this_row = true;
         inner = rest.trim().to_string();
     }
     let inner: Vec<char> = inner.chars().collect();
@@ -165,12 +191,17 @@ fn read_group(group: &str) -> Option<(bool, Vec<String>)> {
     }
     let mut cols = vec![];
     for item in items {
+        // `'#` escapes a column name starting with `#`; a bare `#` starts a special item.
         if let Some(special) = item.strip_prefix('#') {
-            match special.to_lowercase().as_str() {
-                "this row" => this_row = true,
-                "data" => {}
+            let flag = match special.trim().to_lowercase().as_str() {
+                "this row" => &mut areas.this_row,
+                "data" => &mut areas.data,
+                "headers" => &mut areas.headers,
+                "totals" => &mut areas.totals,
+                "all" => &mut areas.all,
                 _ => return None,
-            }
+            };
+            *flag = true;
         } else {
             cols.push(unescape(&item).to_lowercase());
         }
@@ -179,7 +210,38 @@ fn read_group(group: &str) -> Option<(bool, Vec<String>)> {
     if cols.len() > 2 || (cols.len() == 2) != (spans == 1) || spans > 1 {
         return None;
     }
-    Some((this_row, cols))
+    Some((areas, cols))
+}
+
+/// The rows (first, last; 0-based) `areas` of `table` select from `row`. Excel allows
+/// `#This Row` alone, `#All` alone, and `#Headers`/`#Data`/`#Totals` alone or as the
+/// adjacent pairs `#Headers,#Data` and `#Data,#Totals`.
+fn area_rows(table: &TableRefs, areas: Areas, row: u32) -> Option<(u32, u32)> {
+    let [top, _, bottom, _] = table.range;
+    let header = (table.header_rows > 0).then_some(top);
+    let totals = (table.totals_rows > 0).then_some(bottom);
+    let data = table.data_rows();
+    let Areas {
+        headers,
+        data: d,
+        totals: t,
+        all,
+        this_row,
+    } = areas;
+    let single = |x: Option<u32>| x.map(|r| (r, r));
+    match (this_row, all, headers, d, t) {
+        (true, false, false, false, false) => {
+            let (d0, d1) = data?;
+            (d0..=d1).contains(&row).then_some((row, row))
+        }
+        (false, true, false, false, false) => Some((top, bottom)),
+        (false, false, false, _, false) => data,
+        (false, false, true, false, false) => single(header),
+        (false, false, false, false, true) => single(totals),
+        (false, false, true, true, false) => Some((header?, data?.1)),
+        (false, false, false, true, true) => Some((data?.0, totals?)),
+        _ => None,
+    }
 }
 
 fn quote_sheet(name: &str) -> String {
@@ -187,8 +249,9 @@ fn quote_sheet(name: &str) -> String {
 }
 
 /// The cells `group` of `table` selects from cell (`row`, `col`) of `sheet`, as A1 text.
-fn place(table: &TableRefs, group: &str, sheet: &str, row: u32) -> Option<String> {
-    let (this_row, cols) = read_group(group)?;
+/// With `abs`, as absolute references (`$B$2:$B$5`; `$B5` for a this-row form).
+fn place(table: &TableRefs, group: &str, sheet: &str, row: u32, abs: bool) -> Option<String> {
+    let (areas, cols) = read_group(group)?;
     let index = |c: &String| table.columns.iter().position(|x| x == c);
     let (c0, c1) = match cols.as_slice() {
         [] => (0, table.columns.len().checked_sub(1)?),
@@ -199,23 +262,26 @@ fn place(table: &TableRefs, group: &str, sheet: &str, row: u32) -> Option<String
         }
         _ => return None,
     };
-    let (d0, d1) = table.data_rows()?;
-    let (r0, r1) = if this_row {
-        if !(d0..=d1).contains(&row) {
-            return None;
-        }
-        (row, row)
-    } else {
-        (d0, d1)
-    };
+    let (r0, r1) = area_rows(table, areas, row)?;
     let col_at = |i: usize| table.range[1] + i as u32;
     let prefix = if table.sheet.eq_ignore_ascii_case(sheet) {
         String::new()
+    } else if abs {
+        format!("{}!", crate::verifier::refs::quote_sheet(&table.sheet))
     } else {
         quote_sheet(&table.sheet)
     };
-    let a = cell_name(r0, col_at(c0));
-    let b = cell_name(r1, col_at(c1));
+    let name = |r: u32, c: u32| {
+        let n = cell_name(r, c);
+        if !abs {
+            return n;
+        }
+        let k = n.find(|ch: char| ch.is_ascii_digit()).unwrap_or(n.len());
+        let row_mark = if areas.this_row { "" } else { "$" };
+        format!("${}{row_mark}{}", &n[..k], &n[k..])
+    };
+    let a = name(r0, col_at(c0));
+    let b = name(r1, col_at(c1));
     Some(if a == b {
         format!("{prefix}{a}")
     } else {
@@ -226,6 +292,29 @@ fn place(table: &TableRefs, group: &str, sheet: &str, row: u32) -> Option<String
 /// `formula` of cell (`row`, `col`) on `sheet` with the structured references it can place
 /// written as cell references (see the module docs). Text without `[` comes back as is.
 pub fn resolve(formula: &str, sheet: &str, row: u32, col: u32, tables: &[TableRefs]) -> String {
+    resolve_with(formula, sheet, row, col, tables, false)
+}
+
+/// [`resolve`] writing absolute references (`$B$2:$B$5`, a this-row form `$B5`), as Excel's
+/// Convert to Range does.
+pub fn resolve_absolute(
+    formula: &str,
+    sheet: &str,
+    row: u32,
+    col: u32,
+    tables: &[TableRefs],
+) -> String {
+    resolve_with(formula, sheet, row, col, tables, true)
+}
+
+fn resolve_with(
+    formula: &str,
+    sheet: &str,
+    row: u32,
+    col: u32,
+    tables: &[TableRefs],
+    abs: bool,
+) -> String {
     if !formula.contains('[') || tables.is_empty() {
         return formula.to_string();
     }
@@ -267,7 +356,7 @@ pub fn resolve(formula: &str, sheet: &str, row: u32, col: u32, tables: &[TableRe
                 let table = tables
                     .iter()
                     .find(|t| t.names.iter().any(|n| n.eq_ignore_ascii_case(&name)));
-                match table.and_then(|t| place(t, &group, sheet, row)) {
+                match table.and_then(|t| place(t, &group, sheet, row, abs)) {
                     Some(a1) => out.push_str(&a1),
                     None => {
                         out.push_str(&name);
@@ -288,7 +377,7 @@ pub fn resolve(formula: &str, sheet: &str, row: u32, col: u32, tables: &[TableRe
             let external = after.is_some_and(|a| ident_char(*a) || *a == '!' || *a == '\'');
             match here
                 .filter(|_| !external)
-                .and_then(|t| place(t, &group, sheet, row))
+                .and_then(|t| place(t, &group, sheet, row, abs))
             {
                 Some(a1) => out.push_str(&a1),
                 None => out.push_str(&group),
@@ -336,12 +425,8 @@ mod tests {
         assert_eq!(at("#REF!*[[#This Row],[Unit price]]", 1), "#REF!*C2");
         // Outside the data rows (the totals row): left as is.
         assert_eq!(at("[@Qty]", 4), "[@Qty]");
-        // An unknown column, `#Totals`, `#All`, `#Headers`: left as is.
-        assert_eq!(at("[@Nope]+Sales[#Totals]", 2), "[@Nope]+Sales[#Totals]");
-        assert_eq!(
-            at("SUM(Sales[[#All],[Qty]])", 2),
-            "SUM(Sales[[#All],[Qty]])"
-        );
+        // An unknown column: left as is.
+        assert_eq!(at("[@Nope]+1", 2), "[@Nope]+1");
         // Text and external books are not references.
         assert_eq!(at("\"[@Qty]\"&[1]Sheet1!A1", 2), "\"[@Qty]\"&[1]Sheet1!A1");
     }
@@ -374,5 +459,57 @@ mod tests {
         );
         // An unqualified group outside every table stays.
         assert_eq!(resolve("[@Qty]", "Ledger", 9, 9, &t), "[@Qty]");
+    }
+
+    #[test]
+    fn row_areas_become_their_rows() {
+        let t = [sales()];
+        let at = |f: &str| resolve(f, "Ledger", 9, 9, &t);
+        // Header row 1 (0), data rows 2..=4, totals row 5.
+        assert_eq!(at("Sales[#Totals]"), "A5:D5");
+        assert_eq!(at("Sales[[#Totals],[Qty]]"), "B5");
+        assert_eq!(at("SUM(Sales[[#All],[Qty]])"), "SUM(B1:B5)");
+        assert_eq!(at("Sales[#All]"), "A1:D5");
+        assert_eq!(at("Sales[[#Headers],[Product]]"), "A1");
+        assert_eq!(at("Sales[[#Headers],[#Data],[Qty]]"), "B1:B4");
+        assert_eq!(at("Sales[[#Data],[#Totals],[Qty]]"), "B2:B5");
+        assert_eq!(at("Sales[[#Data],[Qty]]"), "B2:B4");
+        // Pairs Excel refuses stay as they are.
+        assert_eq!(
+            at("Sales[[#Headers],[#Totals]]"),
+            "Sales[[#Headers],[#Totals]]"
+        );
+        // No totals row: `#Totals` is not placed.
+        let mut bare = sales();
+        bare.totals_rows = 0;
+        assert_eq!(
+            resolve("Sales[#Totals]", "Ledger", 9, 9, &[bare]),
+            "Sales[#Totals]"
+        );
+    }
+
+    #[test]
+    fn vietnamese_and_escaped_column_names() {
+        // `Bảng` on S!B2:E8: header 2, data 3..=7, totals 8.
+        let t = [TableRefs {
+            sheet: "S".into(),
+            names: vec!["Bảng".into()],
+            range: [1, 1, 7, 4],
+            header_rows: 1,
+            totals_rows: 1,
+            columns: vec!["số".into(), "giá trị".into(), "a[1]".into(), "#mã".into()],
+        }];
+        let at = |f: &str, row: u32, col: u32| resolve(f, "S", row, col, &t);
+        assert_eq!(at("SUBTOTAL(109,[Giá trị])", 7, 2), "SUBTOTAL(109,C3:C7)");
+        assert_eq!(
+            at("SUBTOTAL(109,bảng[GIÁ TRỊ])", 7, 2),
+            "SUBTOTAL(109,C3:C7)"
+        );
+        assert_eq!(at("[@Số]*2", 3, 2), "B4*2");
+        assert_eq!(at("[[#This Row],Số]*2", 3, 2), "B4*2");
+        assert_eq!(at("Bảng[@[Giá trị]]", 4, 2), "C5");
+        assert_eq!(at("Bảng[[#This Row],[Giá trị]]", 4, 2), "C5");
+        assert_eq!(at("[@[a'[1']]]+[@['#mã]]", 2, 4), "D3+E3");
+        assert_eq!(at("SUM(Bảng[[#Data],[Số]])", 0, 0), "SUM(B3:B7)");
     }
 }

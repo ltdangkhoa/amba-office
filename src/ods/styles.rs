@@ -187,6 +187,31 @@ impl StyleSheet {
             .is_some_and(|d| d.hidden)
     }
 
+    /// The names of the cell styles (named and automatic).
+    pub fn cell_style_names(&self) -> Vec<String> {
+        self.cells.keys().cloned().collect()
+    }
+
+    /// The names of the number data styles.
+    pub fn data_style_names(&self) -> Vec<String> {
+        self.data.keys().cloned().collect()
+    }
+
+    /// Whether a style of `family` (`table-cell`, `table-column`, `table-row`, `table`) or a
+    /// data style has this name.
+    pub fn has_name(&self, name: &str) -> bool {
+        self.cells.contains_key(name)
+            || self.columns.contains_key(name)
+            || self.rows.contains_key(name)
+            || self.tables.contains_key(name)
+            || self.data.contains_key(name)
+    }
+
+    /// The xlsx number format code of a data style, `General` included.
+    pub fn data_style_code(&self, name: &str) -> Option<String> {
+        self.data_code(name, 0)
+    }
+
     /// The xlsx number format code of a data style, `None` for General.
     pub fn number_format(&self, name: &str) -> Option<String> {
         let code = self.data_code(name, 0)?;

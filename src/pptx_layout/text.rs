@@ -17,7 +17,8 @@
 use crate::verifier::xml::El;
 
 use super::style::{
-    autonum_label, Anchor, Autofit, BodyProps, Bullet, Levels, ParaProps, RunProps, Spacing,
+    autonum_label, Anchor, Autofit, BodyProps, Bullet, Levels, Overflow, ParaProps, RunProps,
+    Spacing,
 };
 use super::theme::Colors;
 use crate::color::Rgba;
@@ -437,6 +438,10 @@ impl<'a, 'c> TextCtx<'a, 'c> {
         if let Some(t) = transform {
             b.push_transform(t);
         }
+        let clip = overflow_clip(body, inner, &laid, y0, height);
+        if let Some(c) = clip {
+            b.push_clip_rect(c);
+        }
         let mut y = y0;
         for (i, (l, p)) in laid.iter().zip(&prepared).enumerate() {
             b.paragraph(l, x0, y);
@@ -453,12 +458,64 @@ impl<'a, 'c> TextCtx<'a, 'c> {
             collect_lines(&mut out.lines, i, l, p.label_bytes, x0, y);
             y += l.height;
         }
+        if clip.is_some() {
+            b.pop();
+        }
         if transform.is_some() {
             b.pop();
         }
         out.transform = transform;
         Ok(out)
     }
+}
+
+/// How far text may paint, from `a:bodyPr`'s overflow attributes: `None` when it may
+/// overflow both ways (the default). A clipped axis is cut at the inset box `inner`; the
+/// other axis is left open. `vertOverflow="ellipsis"` cuts below the last line that fits
+/// whole when the text (starting at `y0`, `height` tall) is taller than the box; no
+/// ellipsis glyph is drawn.
+fn overflow_clip(
+    body: &BodyProps,
+    inner: Rect,
+    laid: &[crate::text::LaidParagraph],
+    y0: f32,
+    height: f32,
+) -> Option<Rect> {
+    const OPEN: f32 = 1.0e6;
+    let (mut x, mut w) = (inner.x - OPEN, inner.w + 2.0 * OPEN);
+    let (mut y, mut h) = (inner.y - OPEN, inner.h + 2.0 * OPEN);
+    let mut cut = false;
+    if matches!(
+        body.horz_overflow,
+        Some(Overflow::Clip | Overflow::Ellipsis)
+    ) {
+        (x, w) = (inner.x, inner.w);
+        cut = true;
+    }
+    match body.vert_overflow {
+        Some(Overflow::Clip) => {
+            (y, h) = (inner.y, inner.h);
+            cut = true;
+        }
+        Some(Overflow::Ellipsis) if height > inner.h + 0.5 => {
+            // Keep the lines whose bottom is inside the box.
+            let mut bottom = inner.y;
+            let mut top = y0;
+            for l in laid {
+                for line in &l.lines {
+                    let b = top + line.y_top + line.height;
+                    if line.y_top + top >= inner.y - 0.5 && b <= inner.bottom() + 0.5 {
+                        bottom = bottom.max(b);
+                    }
+                }
+                top += l.height;
+            }
+            (y, h) = (inner.y, (bottom - inner.y).max(0.0));
+            cut = true;
+        }
+        _ => {}
+    }
+    cut.then(|| Rect::new(x, y, w, h))
 }
 
 /// The lines of a laid paragraph whose box starts at (`x`, `y`), bullet label excluded.

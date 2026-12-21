@@ -65,8 +65,11 @@ pub(super) fn shadow_pixmap(
 }
 
 /// Radius of each of three box passes that together approximate a Gaussian of `sigma`.
+///
+/// A box of width `w = 2r + 1` has variance `(w² − 1) / 12 = r(r + 1) / 3`; three passes add up
+/// to `r(r + 1)`, so `σ² = r(r + 1)` and `r = (√(4σ² + 1) − 1) / 2`.
 fn box_radius(sigma: f32) -> usize {
-    (((4.0 * sigma * sigma / 3.0 + 1.0).sqrt() - 1.0) / 2.0).round() as usize
+    (((4.0 * sigma * sigma + 1.0).sqrt() - 1.0) / 2.0).round() as usize
 }
 
 /// One box blur pass of radius `r` over rows (`horizontal`) or columns, edges treated as 0.

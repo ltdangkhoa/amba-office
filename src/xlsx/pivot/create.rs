@@ -226,14 +226,18 @@ pub(super) struct ValueField {
 type Block = (u32, u32, u32, u32);
 
 impl Workbook {
-    /// Source of a create: `Sheet!A1:D9` or a table / defined name.
+    /// Source of a create: `Sheet!A1:D9` or a table / defined name. A range that is exactly
+    /// an Excel table's header and data rows becomes the table's name, as Excel's
+    /// Insert ▸ PivotTable from a table does: the cache then follows the table as it grows.
     fn create_source(&mut self, src: &str) -> EResult<(Source, String, String)> {
         let source = match src.rsplit_once('!') {
             Some((s, r)) => {
                 let s = s.trim_matches('\'').replace("''", "'");
-                Source::Range {
-                    sheet: self.sheet(&s)?.name,
-                    range: r.replace('$', ""),
+                let sheet = self.sheet(&s)?.name;
+                let range = r.replace('$', "");
+                match self.table_of_block(&sheet, &range)? {
+                    Some(name) => Source::Name(name),
+                    None => Source::Range { sheet, range },
                 }
             }
             None if parse_range(src).is_ok() => {
@@ -246,6 +250,37 @@ impl Workbook {
         };
         let (sheet, range) = self.source_block(&source)?;
         Ok((source, sheet, range))
+    }
+
+    /// The Excel table on `sheet` whose header and data rows (no totals row) are `range`.
+    fn table_of_block(&mut self, sheet: &str, range: &str) -> EResult<Option<String>> {
+        let Ok(want) = parse_range(range) else {
+            return Ok(None);
+        };
+        let part = self.sheet_part(sheet)?;
+        for rel in self
+            .rels_of(&part)?
+            .into_iter()
+            .filter(|r| r.kind == "table")
+        {
+            let t = &self.doc(&rel.target)?.root;
+            let count =
+                |k: &str, def: u32| t.get(k).and_then(|v| v.parse::<u32>().ok()).unwrap_or(def);
+            if count("headerRowCount", 1) == 0 {
+                continue;
+            }
+            let Ok((a, mut b)) = parse_range(t.get("ref").unwrap_or("")) else {
+                continue;
+            };
+            b.row = b.row.saturating_sub(count("totalsRowCount", 0)).max(a.row);
+            if (a.row, a.col, b.row, b.col) == (want.0.row, want.0.col, want.1.row, want.1.col) {
+                let name = t.get("displayName").or(t.get("name")).unwrap_or("");
+                if !name.is_empty() {
+                    return Ok(Some(name.to_string()));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Per source column: whether every number under the header is date-formatted.

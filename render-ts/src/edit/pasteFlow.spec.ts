@@ -511,3 +511,27 @@ describe("readClipboardApi", () => {
     expect(await readClipboardApi({})).toBeNull();
   });
 });
+
+describe("a paste next to a table grows it", () => {
+  it("runs the table expansion after the paste as its own undo step", async () => {
+    const grown: CellRect[] = [];
+    let t!: ReturnType<typeof setup>;
+    t = setup({
+      tableExpandFor: (area) =>
+        area.firstRow === 2
+          ? async () => {
+              grown.push(area);
+              t.history.record({ sheet: "KQKD", cells: [], replay: async () => true });
+            }
+          : null,
+    });
+    await t.flow.paste(false, { html: null, text: "a\tb\nc\td" });
+    expect(t.transport.pastes).toHaveLength(1);
+    expect(grown).toEqual([rect(2, 1, 3, 2)]);
+    expect(t.history.state().undoStack).toHaveLength(2);
+    // Elsewhere: a plain paste.
+    t.select(rect(9, 1));
+    await t.flow.paste(false, { html: null, text: "x" });
+    expect(grown).toHaveLength(1);
+  });
+});

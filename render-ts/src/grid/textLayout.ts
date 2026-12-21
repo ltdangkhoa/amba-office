@@ -9,7 +9,7 @@
  * chain, a measurement cache, word wrap, `*x` fills, `####` for numbers that do not fit and
  * Excel's overflow rule. Padding and pixel-snapped glyph advances: `cellFit.ts`.
  */
-import type { TileStyle } from "./tileCodec.js";
+import type { TilePad, TileStyle } from "./tileCodec.js";
 import type { Axis } from "./axis.js";
 import { snappedRuns, snappedWidth } from "./cellFit.js";
 import { hasValue, type CellSource } from "./cellSource.js";
@@ -96,13 +96,51 @@ export interface Measurer {
 export const FIT_EPS = 1e-6;
 
 /**
+ * What the `_x` and `?` blanks of a text add to its plain width: each placeholder space is
+ * laid out as wide as its pad's character. Widths of the grid's measurer are sums of glyph
+ * advances, so `m.width(font, text) + padExtra(…)` is the text's width as Excel lays it out.
+ * `excel` measures with `m.excelWidth` (0 when the measurer has none). 0 without pads.
+ */
+export function padExtra(m: Measurer, font: string, pads: readonly TilePad[] | null | undefined, excel = false): number {
+  if (!pads || pads.length === 0) return 0;
+  const w = excel ? m.excelWidth?.bind(m) : m.width.bind(m);
+  if (!w) return 0;
+  const space = w(font, " ");
+  let extra = 0;
+  for (const p of pads) extra += w(font, p.ch) - space;
+  return extra;
+}
+
+/** Width of `text` with its pads laid out (`padExtra`). */
+export function paddedWidth(m: Measurer, font: string, text: string, pads?: readonly TilePad[] | null): number {
+  return m.width(font, text) + padExtra(m, font, pads);
+}
+
+/**
+ * The pads of `text` that sit on a U+0020 placeholder, in order (`null` when none): a stale
+ * or out-of-range pad is dropped instead of widening the wrong character.
+ */
+export function validPads(text: string, pads: readonly TilePad[] | null | undefined): TilePad[] | null {
+  if (!pads || pads.length === 0) return null;
+  const out: TilePad[] = [];
+  let last = -1;
+  for (const p of pads) if (p.at > last && text.charCodeAt(p.at) === 32) out.push(p), (last = p.at);
+  return out.length ? out : null;
+}
+
+/** `pads` after `inserted` UTF-16 units were inserted at `at` (a `*x` fill expanded there). */
+export function shiftPads(pads: readonly TilePad[], at: number, inserted: number): TilePad[] {
+  return pads.map((p) => (p.at >= at ? { at: p.at + inserted, ch: p.ch } : p));
+}
+
+/**
  * Whether `text` fits in `max` pixels by Excel's rule: its width at the screen's precision or,
  * when the measurer has one, its Excel width (whole pixels), whichever is smaller. `w` is
- * `m.width(font, text)` when the caller has it.
+ * the text's width with its `pads` (`paddedWidth`) when the caller has it.
  */
-export function fitsWidth(m: Measurer, font: string, text: string, max: number, w = m.width(font, text)): boolean {
-  if (w <= max + FIT_EPS) return true;
-  return m.excelWidth !== undefined && m.excelWidth(font, text) <= max + FIT_EPS;
+export function fitsWidth(m: Measurer, font: string, text: string, max: number, w?: number, pads?: readonly TilePad[] | null): boolean {
+  if ((w ?? paddedWidth(m, font, text, pads)) <= max + FIT_EPS) return true;
+  return m.excelWidth !== undefined && m.excelWidth(font, text) + padExtra(m, font, pads, true) <= max + FIT_EPS;
 }
 
 /**
@@ -257,15 +295,19 @@ export function hashes(m: Measurer, font: string, max: number): string {
   return "#".repeat(Math.max(1, Math.floor(max / w)));
 }
 
-/** A `*x` fill: `ch` repeated at `at` until the text is `max` wide. */
-export function expandFill(m: Measurer, font: string, text: string, fill: { at: number; ch: string }, max: number): string {
+/**
+ * A `*x` fill: `ch` repeated at `at` until the text is `max` wide. With `pads`, the text's
+ * blanks count at their characters' widths (shift them with `shiftPads` afterwards).
+ */
+export function expandFill(m: Measurer, font: string, text: string, fill: { at: number; ch: string }, max: number, pads?: readonly TilePad[] | null): string {
   const before = text.slice(0, fill.at);
   const after = text.slice(fill.at);
   const w = m.width(font, fill.ch) || 1;
+  const extra = padExtra(m, font, pads);
   // `+ 1e-9`: an exact quotient stays whole; the loop drops a character a snapped sum
   // would push past `max` by float error.
-  let n = Math.max(0, Math.floor((max - m.width(font, before + after)) / w + 1e-9));
-  while (n > 0 && m.width(font, before + fill.ch.repeat(n) + after) > max + FIT_EPS) n--;
+  let n = Math.max(0, Math.floor((max - m.width(font, before + after) - extra) / w + 1e-9));
+  while (n > 0 && m.width(font, before + fill.ch.repeat(n) + after) + extra > max + FIT_EPS) n--;
   return before + fill.ch.repeat(n) + after;
 }
 

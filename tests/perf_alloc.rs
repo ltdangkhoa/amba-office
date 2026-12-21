@@ -450,12 +450,12 @@ fn xlsx_cases(rows: u32, edit: bool, out: &mut Vec<Sample>) {
         &format!("{tag} breakdown (estimate)"),
         current(),
         format!(
-            "package {} MB; sst {} strings, >= {} KB; cells {} x 32 B = {} MB; row metas {} x {} B x 2",
+            "package {} MB; sst {} strings, >= {} KB; cells {} x ~12 B = {} MB (compact store); row metas {} x {} B x 2",
             mb(file_len as f64),
             sst.len(),
             (sst_text + 4 * sst.len()) / 1024,
             sheet.cell_count(),
-            mb((sheet.cell_count() * 32) as f64),
+            mb((sheet.cell_count() * 12) as f64),
             sheet.row_metas().len(),
             std::mem::size_of::<(u32, RowMeta)>(),
         ),
@@ -575,17 +575,17 @@ const CEILINGS: &[Ceiling] = &[
 /// feature, not on the platform.
 #[cfg(feature = "bundled-fonts")]
 const FONT_CEILINGS: &[Ceiling] = &[
-    ceiling("xlsx 20k sheet_at(0)", 11_800_000, 430_000), // 9_420_563 B, 343_824
+    ceiling("xlsx 20k sheet_at(0)", 4_350_000, 230_000), // 3_476_460 B, 183_884 (P2 store)
     ceiling("xlsx 20k style_table + 1st tile", 364_000, 57_700), // 290_925 B, 46_129
-    ceiling("xlsx 20k 10 tiles", 393_000, 579_000),       // 313_962 B, 462_442
+    ceiling("xlsx 20k 10 tiles", 393_000, 579_000),      // 313_962 B, 462_442
     ceiling("docx 330 paras layout_docx", 17_400_000, 586_000), // 13_874_420 B, 468_342
     ceiling("render_pdf (small docx)", 1_030_000, 89_300), // 820_935 B, 71_418
 ];
 #[cfg(not(feature = "bundled-fonts"))]
 const FONT_CEILINGS: &[Ceiling] = &[
-    ceiling("xlsx 20k sheet_at(0)", 11_800_000, 426_000), // 9_420_563 B, 340_346
+    ceiling("xlsx 20k sheet_at(0)", 4_350_000, 426_000), // 3_476_460 B (P2 store), 340_346
     ceiling("xlsx 20k style_table + 1st tile", 364_000, 50_700), // 290_925 B, 40_557
-    ceiling("xlsx 20k 10 tiles", 393_000, 509_000),       // 313_962 B, 406_470
+    ceiling("xlsx 20k 10 tiles", 393_000, 509_000),      // 313_962 B, 406_470
     ceiling("docx 330 paras layout_docx", 19_700_000, 1_220_000), // 15_719_869 B, 971_474
     ceiling("render_pdf (small docx)", 3_860_000, 161_000), // 3_083_956 B, 128_510
 ];

@@ -610,10 +610,11 @@ fn round_trip(out: &[u8], edited_xlsx: &[u8], scope: &EditScope, r: &mut BinRepo
         let layout = lo::diff(
             &lo::of_sheet(edited_xlsx, entry.as_deref()),
             &lo::of_sheet(&converted, entry_back.as_deref()),
+            lo::Grid::Xlsb,
         );
         if !matches!(layout, Ok(ref c) if c.is_empty()) {
             r.fail(format!(
-                "round trip: column widths, row heights or panes of {name} differ"
+                "round trip: column widths or formats, row heights or formats, default sizes or panes of {name} differ"
             ));
         }
         if lo::merges_of(&twin, name) != lo::merges_of(&back, name) {

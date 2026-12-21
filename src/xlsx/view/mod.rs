@@ -20,19 +20,27 @@
 //! Coordinates are 0-based (`row`, `col`) unless a name says otherwise.
 
 mod auto_filter;
+mod chart_summary;
 mod charts;
 mod compute;
+mod drawing_link;
 mod head;
 mod hit;
 mod layout;
+mod notes;
 mod parsed;
 mod print_setup;
 mod range;
+mod refresh;
 mod sheet;
 mod source;
 mod spill_ranges;
 mod validation;
 mod xml;
+
+// A sheet filter's rows on the parsed sheet, and the view after a filter splice.
+pub mod filter_plan;
+mod filter_refresh;
 
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
@@ -50,15 +58,31 @@ mod tests_autosize;
 #[cfg(test)]
 mod tests_bench;
 #[cfg(test)]
+mod tests_blanks;
+#[cfg(test)]
+mod tests_cells_hook;
+#[cfg(test)]
+mod tests_cells_patch;
+#[cfg(test)]
 mod tests_charts;
 #[cfg(test)]
 mod tests_compute;
 #[cfg(test)]
+mod tests_drawing_clamp;
+#[cfg(test)]
 pub(crate) mod tests_drawings;
+#[cfg(test)]
+mod tests_filter_blanks;
 #[cfg(test)]
 mod tests_hit;
 #[cfg(test)]
 mod tests_memory;
+#[cfg(test)]
+pub(crate) mod tests_shape_links;
+#[cfg(test)]
+mod tests_shape_overflow;
+#[cfg(test)]
+mod tests_shape_shadow;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -68,18 +92,23 @@ use quick_xml::events::Event;
 use zip::ZipArchive;
 
 pub use auto_filter::{parse_auto_filter, SheetTable};
+pub use chart_summary::{ChartAxisTitles, ChartSeriesSummary, ChartSummary, OTHER_CHART_TYPE};
 pub(crate) use charts::BookCells;
 pub use charts::{CellPoint, SheetChart, WorkbookTheme, MAX_SHEET_CHARTS};
 pub use compute::{ComputedCell, ComputedValue, MAX_COMPUTE_CELLS, NOT_COMPUTED};
+pub use drawing_link::{DrawingLink, LinkPlace};
+pub use head::{HeadLayout, SheetHead, HEAD_MIN_CELLS};
 pub use hit::{row_height_px, SheetGrid, SheetHit, HEADER_HEIGHT};
-pub use layout::{sheet_layout, AxisRun, LayoutTable, SheetLayout};
+pub use layout::{sheet_layout, AxisRun, LayoutTable, LayoutTableStyleOptions, SheetLayout};
 pub use parsed::MAX_PARSED_SHEETS;
 pub use print_setup::{DefinedName, HeaderFooter, Margins, Orientation, PageOrder, PageSetup};
+pub use refresh::SheetRefresh;
 pub use sheet::{
     col_width_px, line_height_pt, max_digit_width, text_width_px, width_from_base_col_width,
     CellRange, ColSpan, Frozen, Hyperlink, RowMeta, Tile, TileCell, ViewSheet, DEFAULT_COL_WIDTH,
     DEFAULT_ROW_HEIGHT, MAX_DIGIT_WIDTH_PX,
 };
+pub(crate) use sheet::{ScanCell, SheetTail};
 pub use spill_ranges::{parse_spill_ranges, SpillRange};
 pub use validation::{parse_list_rules, ErrorStyle, ListRule, ValidationList, MAX_LIST_ITEMS};
 pub use xml::SharedStrings;
@@ -390,8 +419,28 @@ impl ViewWorkbook {
         Ok(sheet)
     }
 
+    /// [`ViewWorkbook::sheet_at`] for a caller inside a preview scope (`crate::preview`) whose
+    /// cancel token or deadline may stop it: reading a sheet that is not parsed yet stops
+    /// between rows (every 256) once the scope trips, and fails without keeping anything of
+    /// the sheet. Once its cells are read, the sheet's layout and computed values are made
+    /// outside the scope, so the sheet kept is always whole.
+    pub(crate) fn sheet_at_stoppable(&self, index: usize) -> EResult<Arc<ViewSheet>> {
+        let sheet = self.loaded_sheet_with(index, true)?;
+        if sheet.uncached > 0 && sheet.computed.get().is_none() {
+            let _whole = crate::preview::guard::unguarded();
+            self.compute_values(index);
+        }
+        Ok(sheet)
+    }
+
     /// The parsed sheet at `index`, without computing anything.
     fn loaded_sheet(&self, index: usize) -> EResult<Arc<ViewSheet>> {
+        self.loaded_sheet_with(index, false)
+    }
+
+    /// [`Self::loaded_sheet`]; with `whole_layout`, the layout after the cells are read runs
+    /// outside the caller's preview scope.
+    fn loaded_sheet_with(&self, index: usize, whole_layout: bool) -> EResult<Arc<ViewSheet>> {
         let entry = self
             .sheets
             .get(index)
@@ -407,9 +456,13 @@ impl ViewWorkbook {
             (Some(part), SheetKind::Worksheet) => {
                 let mut archive = self.archive.clone();
                 let mut parsed = match open_entry(&mut archive, part)? {
-                    Some(r) => ViewSheet::parse_capped(r, self.sst.clone(), self.max_cells)?,
+                    Some(r) => {
+                        let size = r.get_ref().size();
+                        ViewSheet::parse_capped(r, self.sst.clone(), self.max_cells, size)?
+                    }
                     None => ViewSheet::empty(self.sst.clone()),
                 };
+                let _whole = whole_layout.then(crate::preview::guard::unguarded);
                 self.lay_out(&mut archive, part, &mut parsed);
                 parsed
             }
@@ -530,6 +583,43 @@ impl ViewWorkbook {
             max_cells: self.max_cells,
         })
     }
+
+    /// The view after a cell edit spliced into sheet `index` and written to the file at
+    /// `path` ([`crate::xlsx::cell_patch::edit_cells_fast`]). Such an edit changes only
+    /// that sheet's cells and appends to the shared strings and the cell styles, so every
+    /// other parsed sheet is kept as it is (the indexes it holds stay valid); the shared
+    /// strings, formats and workbook part are read again, the edited sheet is parsed from
+    /// the new file on first use, and the caches built from cell values (style tables,
+    /// list validations) start over. When the sheet list changed, the whole view is read
+    /// again.
+    pub fn with_sheet_cells_at(&self, path: impl AsRef<Path>, index: usize) -> EResult<Self> {
+        Ok(self.reopened(path.as_ref(), index)?.0)
+    }
+
+    /// [`ViewWorkbook::with_sheet_cells_at`], and whether the other parsed sheets were kept
+    /// (false: the sheet list changed and the view was read again whole).
+    fn reopened(&self, path: &Path, index: usize) -> EResult<(Self, bool)> {
+        if index >= self.sheets.len() {
+            return Err(format!("no sheet at index {index}"));
+        }
+        let mut fresh = Self::open(path)?;
+        fresh.max_cells = self.max_cells;
+        let same_sheets = fresh.sheets.len() == self.sheets.len()
+            && fresh
+                .sheets
+                .iter()
+                .zip(&self.sheets)
+                .all(|(a, b)| a.name == b.name && a.part == b.part);
+        if !same_sheets {
+            return Ok((fresh, false));
+        }
+        let loaded = self.loaded.snapshot();
+        if let Some(mut slot) = loaded.slot(index) {
+            *slot = None;
+        }
+        fresh.loaded = loaded;
+        Ok((fresh, true))
+    }
 }
 
 // ─── Package helpers ───
@@ -636,6 +726,38 @@ fn read_rels(archive: &mut Archive, rels_part: &str) -> EResult<Vec<Rel>> {
         buf.clear();
     }
     Ok(out)
+}
+
+/// The hyperlink relationships of a part, external or not: id, target as written, external.
+fn read_link_rels(archive: &mut Archive, rels_part: &str) -> Vec<drawing_link::LinkRel> {
+    let Ok(Some(bytes)) = read_part(archive, rels_part) else {
+        return Vec::new();
+    };
+    let mut reader = xml_reader(&bytes[..]);
+    let mut buf = Vec::new();
+    let mut out = Vec::new();
+    while let Ok(ev) = reader.read_event_into(&mut buf) {
+        match ev {
+            Event::Start(e) | Event::Empty(e)
+                if e.local_name().as_ref().as_bytes() == b"Relationship" =>
+            {
+                let link = attr(&e, b"Type").is_some_and(|t| t.ends_with("/hyperlink"));
+                if let (true, Some(id), Some(target)) = (link, attr(&e, b"Id"), attr(&e, b"Target"))
+                {
+                    let external = attr(&e, b"TargetMode").as_deref() == Some("External");
+                    out.push(drawing_link::LinkRel {
+                        id,
+                        target,
+                        external,
+                    });
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    out
 }
 
 /// The external relationships (`TargetMode="External"`) of a part: id and target as written.

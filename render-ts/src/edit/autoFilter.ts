@@ -7,7 +7,8 @@
  * are hidden through the sheet's hidden rows.
  *
  * - Ctrl+Shift+L / ⌘⇧L and the right-click entry toggle the filter: in an Excel table its own
- *   filter buttons, elsewhere the sheet's filter. A sheet shows the buttons of every filter it has.
+ *   filter buttons, elsewhere the sheet's filter. A sheet shows the buttons of every filter it has;
+ *   until they are read, the tables of the layout (option `tables`) with `autoFilter` show theirs.
  * - Each header cell of a filter has a ▾ button (`filterButtons`; a funnel on a filtered column)
  *   that opens the column's popover: sort A→Z / Z→A over the filter range (through the sort's
  *   `run`), the checklist of the column's shown values with blanks, or a rule (custom, top 10,
@@ -92,6 +93,33 @@ export function filterTarget(s: SheetFiltersState | null, active: { row: number;
   return { filter: s?.sheet ?? null };
 }
 
+/** A table of the layout as its filter buttons need it (a `SheetTable` fits). */
+export interface LayoutFilterTable {
+  name: string;
+  range: CellRect;
+  headerRows: number;
+  totalsRows: number;
+  autoFilter?: boolean;
+  filteredCols?: number[];
+}
+
+/**
+ * The filters of the layout's tables that show their buttons (`autoFilter`, a header row): the
+ * table's header and data rows (no totals row), its filtered columns as funnels. The buttons
+ * show before (or without) a read of the sheet's filters; the popover reads the real ones.
+ */
+export function layoutTableFilters(tables: readonly LayoutFilterTable[] | null | undefined): ActiveFilter[] {
+  const out: ActiveFilter[] = [];
+  for (const t of tables ?? []) {
+    if (!t.autoFilter || t.headerRows < 1) continue;
+    const lastRow = Math.max(t.range.firstRow, t.range.lastRow - Math.max(0, t.totalsRows));
+    const range = { firstRow: t.range.firstRow, lastRow, firstCol: t.range.firstCol, lastCol: t.range.lastCol };
+    const columns = (t.filteredCols ?? []).filter((c) => c >= range.firstCol && c <= range.lastCol).map((c) => ({ col: c, values: [], blank: false, other: true }));
+    out.push({ range, columns, table: t.name });
+  }
+  return out;
+}
+
 /** How many filters of the sheet are on. */
 export function filterCount(s: SheetFiltersState): number {
   return (s.sheet ? 1 : 0) + s.tables.filter((x) => x.filter).length;
@@ -100,6 +128,26 @@ export function filterCount(s: SheetFiltersState): number {
 /** The geometry the buttons need (a `SheetGeometry` fits). */
 export interface FilterGeometry {
   boxes(rect: CellRect, v: ViewState): Box[];
+  /**
+   * The paint regions in view, each with its first and last column (`c0`, `c1`). The buttons
+   * are looked for in those columns only, so a filter range out to the last column (XFD)
+   * costs the columns on screen, not 16 384 box lookups. Absent: every column of the range.
+   */
+  regions?(v: ViewState): ReadonlyArray<{ c0: number; c1: number }>;
+}
+
+/** The columns of `first..=last` in view: the union of the regions' column spans, ascending. */
+function columnsInView(geo: FilterGeometry, view: ViewState, first: number, last: number): number[] {
+  if (!geo.regions) {
+    const out: number[] = [];
+    for (let c = first; c <= last; c++) out.push(c);
+    return out;
+  }
+  const cols = new Set<number>();
+  for (const r of geo.regions(view)) {
+    for (let c = Math.max(first, r.c0); c <= Math.min(last, r.c1); c++) cols.add(c);
+  }
+  return [...cols].sort((a, b) => a - b);
 }
 
 /** The ▾ buttons on screen: one per header cell of every filter wider than 4 px. */
@@ -107,7 +155,7 @@ export function filterButtons(geo: FilterGeometry | null, view: ViewState, filte
   if (!geo) return [];
   const out: FilterButton[] = [];
   for (const s of filters) {
-    for (let col = s.range.firstCol; col <= s.range.lastCol; col++) {
+    for (const col of columnsInView(geo, view, s.range.firstCol, s.range.lastCol)) {
       const b = geo.boxes({ firstRow: s.range.firstRow, lastRow: s.range.firstRow, firstCol: col, lastCol: col }, view)[0];
       if (b && b.width > 4) out.push({ col, box: b, filtered: s.columns.some((c) => c.col === col), table: s.table, key: filterKey(s.table, col) });
     }
@@ -189,6 +237,12 @@ export interface AutoFilterOptions {
   saving: () => boolean;
   /** `warn`: the notice is a refusal or a failure. */
   notify: (key: AutoFilterNoticeKey, params?: Record<string, string | number>, warn?: boolean) => void;
+  /**
+   * The layout's tables (`SheetLayoutJson.tables`): while the sheet's filters are not read yet
+   * (or their read failed) in an editable file, the tables with `autoFilter` show their buttons
+   * from it (`layoutTableFilters`). Absent: buttons only after a read.
+   */
+  tables?: () => readonly LayoutFilterTable[] | null | undefined;
 }
 
 export interface AutoFilter {
@@ -235,7 +289,7 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
 
   const hasFile = () => o.hasFile?.() ?? true;
   const canEdit = () => o.editable() && !o.readOnly() && !o.editing() && !o.saving();
-  const filters = () => activeFilters(s.sheetFilters);
+  const filters = () => (s.sheetFilters ? activeFilters(s.sheetFilters) : o.editable() ? layoutTableFilters(o.tables?.()) : []);
   const target = () => filterTarget(s.sheetFilters, o.active());
 
   /** The sheet's filters as the file has them now; null when they cannot be read. */
@@ -323,13 +377,18 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
   }
 
   async function openFor(b: Pick<FilterButton, "col" | "key" | "table" | "box">) {
-    const f = filters().find((x) => x.table === b.table);
-    const sheet = o.sheetName();
-    const col = b.col;
     if (s.popover?.key === b.key) {
       set({ popover: null });
       return;
     }
+    // A button of the layout's tables: the popover works on the filters as the file has them.
+    if (!s.sheetFilters) {
+      if (!o.editable()) return;
+      await refresh();
+    }
+    const f = filters().find((x) => x.table === b.table);
+    const sheet = o.sheetName();
+    const col = b.col;
     if (!f || !hasFile() || !sheet) return;
     const own = f.columns.find((c) => c.col === col);
     set({ popover: { col, key: b.key, table: b.table, range: f.range, box: b.box, values: null, checked: [], blankChecked: true, other: !!own?.other, filtered: !!own, column: own ?? null } });

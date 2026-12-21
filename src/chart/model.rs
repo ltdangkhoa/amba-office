@@ -240,6 +240,109 @@ pub struct Series {
     pub labels: Option<DataLabels>,
     /// A smoothed line (`c:smooth`).
     pub smooth: bool,
+    /// Trendlines (`c:trendline`).
+    pub trendlines: Vec<Trendline>,
+    /// Error bars (`c:errBars`; a scatter series may have one set per direction).
+    pub error_bars: Vec<ErrorBars>,
+}
+
+/// The fit of a trendline (`c:trendlineType`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
+pub enum TrendKind {
+    /// `y = a·x + b`.
+    Linear,
+    /// `y = c·e^(b·x)` (positive values only).
+    Exponential,
+    /// `y = c·ln(x) + b` (positive x only).
+    Logarithmic,
+    /// A polynomial of order 2 to 6 (`c:order`).
+    Polynomial(u8),
+    /// `y = c·x^b` (positive x and y only).
+    Power,
+    /// The average of the last `period` points (`c:period`, 2 or more).
+    MovingAverage(u8),
+}
+
+/// A series' trendline.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct Trendline {
+    /// The fit.
+    pub kind: TrendKind,
+    /// Its name (`c:name`), shown in the legend by Excel; `None` for the automatic one.
+    pub name: Option<String>,
+    /// Its line; `None` when it is not drawn (`a:noFill`).
+    pub line: Option<Line>,
+    /// How far it extends past the last x (`c:forward`), in x units (categories count 1).
+    pub forward: f64,
+    /// How far it extends before the first x (`c:backward`).
+    pub backward: f64,
+    /// A fixed value at x = 0 (`c:intercept`; linear, exponential and polynomial fits).
+    pub intercept: Option<f64>,
+    /// Show the equation (`c:dispEq`).
+    pub show_equation: bool,
+    /// Show R² (`c:dispRSqr`).
+    pub show_r2: bool,
+    /// Style of the equation and R² label (`c:trendlineLbl/c:txPr`).
+    pub label_style: TextStyle,
+}
+
+/// Which way error bars run (`c:errDir`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum ErrorDir {
+    /// Along the value (y) axis.
+    Y,
+    /// Along the x axis of a scatter chart.
+    X,
+}
+
+/// Which ends error bars show (`c:errBarType`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum ErrorEnds {
+    /// Plus and minus.
+    Both,
+    /// Plus only.
+    Plus,
+    /// Minus only.
+    Minus,
+}
+
+/// How long error bars are (`c:errValType` with `c:val`, or `c:plus` / `c:minus`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
+pub enum ErrorAmount {
+    /// The same amount at every point.
+    Fixed(f64),
+    /// A percentage of each point's value.
+    Percent(f64),
+    /// A multiple of the series' standard deviation, drawn around the series' mean.
+    StdDev(f64),
+    /// The standard error of the series at every point.
+    StdErr,
+    /// Per-point amounts (missing ones draw nothing).
+    Custom {
+        /// Amounts above (`c:plus`).
+        plus: Vec<Option<f64>>,
+        /// Amounts below (`c:minus`).
+        minus: Vec<Option<f64>>,
+    },
+}
+
+/// A series' error bars.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct ErrorBars {
+    /// Direction.
+    pub dir: ErrorDir,
+    /// Ends shown.
+    pub ends: ErrorEnds,
+    /// Length.
+    pub amount: ErrorAmount,
+    /// No caps at the ends (`c:noEndCap`).
+    pub no_end_cap: bool,
+    /// Their line.
+    pub line: Line,
 }
 
 impl Series {
@@ -429,6 +532,9 @@ pub struct Axis {
     /// Minor tick marks (`c:minorTickMark`; `cross` when the element is missing), five per
     /// major interval on value axes.
     pub minor_ticks: TickMark,
+    /// Logarithmic scale base (`c:scaling/c:logBase`, 2 to 1000) of a value axis; `None` for
+    /// a linear one.
+    pub log_base: Option<f64>,
 }
 
 /// Where tick marks sit across an axis line (`c:majorTickMark`, `c:minorTickMark`).

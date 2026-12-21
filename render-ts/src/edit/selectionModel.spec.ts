@@ -19,6 +19,8 @@ import {
   selectionRanges,
   selectAll,
   selectAllRect,
+  selectAxis,
+  selectAxisRect,
   selectKeepingActive,
   selectRect,
   selectSheet,
@@ -624,5 +626,67 @@ describe("clamping whole ranges to the used range", () => {
     expect(clampToUsed(rect(300, 0, 310, 9), used)).toEqual(rect(300, 0, 310, 9));
     expect(clampToUsed(rect(300, 0, SHEET_ROWS - 1, 1), used)).toBeNull();
     expect(clampToUsed(SHEET_RECT, { lastRow: -1, lastCol: -1 })).toBeNull();
+  });
+});
+
+describe("Ctrl+Space / ⇧Space (Excel)", () => {
+  // Sales B2:D6: header row 2, data 3..6, no totals. Costs F2:G8: header 2, data 3..7, totals 8.
+  const sales: SheetTable = { name: "Sales", range: rect(1, 1, 5, 3), headerRows: 1, totalsRows: 0 };
+  const costs: SheetTable = { name: "Costs", range: rect(1, 5, 7, 6), headerRows: 1, totalsRows: 1 };
+  const tables = [sales, costs];
+  const geo = new SheetGeometry({ rows: new Axis(100, 20), cols: new Axis(30, 64), merges: [], lastRow: 20, lastCol: 10 });
+  const at = (row: number, col: number) => selectCell(geo, initialSelection(), row, col);
+  const steps = (s: SelectionState, axis: "col" | "row", n: number, t: readonly SheetTable[] | null = tables) => {
+    const out: string[] = [];
+    for (let i = 0; i < n; i++) {
+      s = selectAxis(geo, s, axis, t);
+      out.push(rangesA1([selectionRange(geo, s)]));
+    }
+    return { out, s };
+  };
+
+  it("the keys", () => {
+    const s = at(3, 2);
+    expect(selectionKeyAction({ key: " ", ctrlKey: true }, geo, s, () => 10)).toEqual({ kind: "selectAxis", axis: "col" });
+    expect(selectionKeyAction({ key: " ", shiftKey: true }, geo, s, () => 10)).toEqual({ kind: "selectAxis", axis: "row" });
+    // ⌘Space (the system's) and Ctrl+⇧Space are not these keys; a plain space is the editor's.
+    expect(selectionKeyAction({ key: " ", metaKey: true }, geo, s, () => 10)).toBeNull();
+    expect(selectionKeyAction({ key: " ", ctrlKey: true, shiftKey: true }, geo, s, () => 10)).toBeNull();
+    expect(selectionKeyAction({ key: " " }, geo, s, () => 10)).toBeNull();
+  });
+
+  it("Ctrl+Space in a table: the column's data, then with header and totals, then the sheet column", () => {
+    const { out, s } = steps(at(4, 6), "col", 4);
+    expect(out).toEqual(["G3:G7", "G2:G8", "G1:G1048576", "G1:G1048576"]);
+    // The active cell stays.
+    expect(s.active).toEqual({ row: 4, col: 6 });
+    // Without totals the header step still adds the header row.
+    expect(steps(at(3, 2), "col", 3).out).toEqual(["C3:C6", "C2:C6", "C1:C1048576"]);
+  });
+
+  it("Ctrl+Space with several table columns selected, and from the header row", () => {
+    const s = selectCell(geo, at(3, 1), 4, 2, true);
+    expect(steps(s, "col", 2).out).toEqual(["B3:C6", "B2:C6"]);
+    expect(steps(at(1, 3), "col", 1).out).toEqual(["D3:D6"]);
+  });
+
+  it("⇧Space in a table: the table row, then the sheet row", () => {
+    const { out, s } = steps(at(4, 2), "row", 3);
+    expect(out).toEqual(["B5:D5", "A5:XFD5", "A5:XFD5"]);
+    expect(s.active).toEqual({ row: 4, col: 2 });
+    // The totals row is a table row too.
+    expect(steps(at(7, 5), "row", 1).out).toEqual(["F8:G8"]);
+  });
+
+  it("outside tables: the whole columns or rows of the selection", () => {
+    expect(steps(at(12, 8), "col", 1).out).toEqual(["I1:I1048576"]);
+    expect(steps(at(12, 8), "row", 1).out).toEqual(["A13:XFD13"]);
+    const range = selectCell(geo, at(10, 8), 12, 9, true);
+    expect(rangesA1([selectAxisRect(geo, range, "col", tables)])).toBe("I1:J1048576");
+    // A selection reaching outside the table: the sheet's steps.
+    const across = selectCell(geo, at(3, 2), 3, 4, true);
+    expect(rangesA1([selectAxisRect(geo, across, "col", tables)])).toBe("C1:E1048576");
+    // No tables given: the sheet's steps everywhere.
+    expect(steps(at(3, 2), "col", 1, null).out).toEqual(["C1:C1048576"]);
   });
 });

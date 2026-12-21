@@ -46,10 +46,11 @@ describe("AutoFilterLayer", () => {
       ["1", "1", undefined],
       ["27", "0", "Sales"],
     ]);
-    expect(btns[0].attributes("style")).toContain("left: 101px");
-    expect(btns[0].attributes("style")).toContain("top: 21px");
-    expect(btns[0].attributes("style")).toContain("width: 18px");
-    expect(btns[0].attributes("style")).toContain("height: 18px");
+    // A 16 px square at the cell's bottom-right corner (cell 40..120 × 20..40).
+    expect(btns[0].attributes("style")).toContain("left: 103px");
+    expect(btns[0].attributes("style")).toContain("top: 23px");
+    expect(btns[0].attributes("style")).toContain("width: 16px");
+    expect(btns[0].attributes("style")).toContain("height: 16px");
     expect(btns[0].classes()).toContain("ff-btn");
     expect(btns[0].classes()).not.toContain("filtered");
     expect(btns[1].classes()).toContain("filtered");
@@ -90,6 +91,36 @@ describe("AutoFilterLayer", () => {
     expect(s).toContain("left: 52px");
     expect(s).toContain("top: 0px");
     low.unmount();
+  });
+
+  it("a tall header row keeps a default-row-sized square at the bottom-right, the popover under it; a short row a smaller one", async () => {
+    // A header row of 52.5 pt (70 px) and one of 9 pt (12 px).
+    const tall = { left: 40, top: 20, width: 80, height: 70 };
+    const short = { left: 120, top: 20, width: 80, height: 12 };
+    const { p, popover } = port();
+    p.buttons = ref<FilterButton[]>([
+      { col: 0, box: tall, filtered: true, key: ":0" },
+      { col: 1, box: short, filtered: false, key: ":1" },
+    ]);
+    const w = mountLayer(p);
+    const [a, b] = w.findAll('[data-testid="canvas-filter-btn"]');
+    const sa = a.attributes("style");
+    expect(sa).toContain("left: 103px");
+    expect(sa).toContain("top: 73px");
+    expect(sa).toContain("width: 16px");
+    expect(sa).toContain("height: 16px");
+    const sb = b.attributes("style");
+    expect(sb).toContain("left: 189px");
+    expect(sb).toContain("top: 21px");
+    expect(sb).toContain("width: 10px");
+    expect(sb).toContain("height: 10px");
+    await a.trigger("click");
+    // Under the button (73 + 16), right edge on the cell's.
+    const s = w.get('[data-testid="canvas-filter-popover"]').attributes("style");
+    expect(s).toContain("top: 91px");
+    expect(s).toContain("left: 0px");
+    popover.value = null;
+    w.unmount();
   });
 
   it("runs the popover's actions through the port and emits done", async () => {

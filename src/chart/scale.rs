@@ -37,6 +37,44 @@ impl Scale {
     }
 }
 
+/// The scale of a logarithmic axis, in exponents of `base`: from the power at or below the
+/// smallest positive value `lo` to the power at or above `hi`, one major step per power, as
+/// Excel draws it. Fixed ends are values (taken to their exponents); a fixed major unit is a
+/// factor (`100` on a base-10 axis steps two powers).
+pub(crate) fn log_scale(
+    lo: f64,
+    hi: f64,
+    base: f64,
+    fixed_min: Option<f64>,
+    fixed_max: Option<f64>,
+    fixed_major: Option<f64>,
+) -> Scale {
+    let e = |v: f64| v.ln() / base.ln();
+    let (lo, hi) = if lo.is_finite() && hi.is_finite() && lo > 0.0 && hi >= lo {
+        (lo, hi)
+    } else {
+        (1.0, base)
+    };
+    let mut min = fixed_min
+        .filter(|m| *m > 0.0)
+        .map(e)
+        .unwrap_or_else(|| (e(lo) + 1e-9).floor());
+    let mut max = fixed_max
+        .filter(|m| *m > 0.0)
+        .map(e)
+        .unwrap_or_else(|| (e(hi) - 1e-9).ceil());
+    min = clean(min);
+    max = clean(max);
+    if max <= min {
+        max = min + 1.0;
+    }
+    let major = fixed_major
+        .filter(|u| *u > 1.0 && u.is_finite())
+        .map(|u| e(u).round().max(1.0))
+        .unwrap_or(1.0);
+    Scale { min, max, major }
+}
+
 /// Rounds away binary noise (`0.30000000000000004` → `0.3`).
 pub(crate) fn clean(v: f64) -> f64 {
     if v == 0.0 || !v.is_finite() {

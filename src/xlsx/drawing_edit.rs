@@ -106,7 +106,7 @@ fn set_xfrm(object: &mut El, p: &Placement) {
 }
 
 /// The index among `root`'s children of its `anchor`-th element, if that is an anchor.
-fn anchor_at(root: &El, sheet: &str, anchor: u32) -> EResult<usize> {
+pub(super) fn anchor_at(root: &El, sheet: &str, anchor: u32) -> EResult<usize> {
     let at = root
         .children
         .iter()
@@ -124,7 +124,7 @@ fn anchor_at(root: &El, sheet: &str, anchor: u32) -> EResult<usize> {
 }
 
 /// The path of `sheet`'s drawing part.
-fn drawing_part(wb: &mut Workbook, sheet: &str) -> EResult<String> {
+pub(super) fn drawing_part(wb: &mut Workbook, sheet: &str) -> EResult<String> {
     let part = wb.sheet_part(sheet)?;
     wb.rels_of(&part)?
         .into_iter()

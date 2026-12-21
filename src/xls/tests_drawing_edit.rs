@@ -182,3 +182,21 @@ fn a_tampered_save_is_refused() {
     .expect("refused");
     assert_eq!(e.code, "gate_bin_rejected", "{}", e.reason);
 }
+
+#[test]
+fn chart_edit_ops_on_a_biff_chart_are_refused_not_dropped() {
+    let book = column_chart_book();
+    for op in [
+        r#"{"op":"set_chart_title","sheet":"Biểu đồ","anchor":0,"text":"Doanh thu"}"#,
+        r#"{"op":"set_chart_type","sheet":"Biểu đồ","anchor":0,"type":"line"}"#,
+        r#"{"op":"set_chart_legend","sheet":"Biểu đồ","anchor":0,"position":"top"}"#,
+        r#"{"op":"set_axis_title","sheet":"Biểu đồ","anchor":0,"axis":"value","text":"Số"}"#,
+    ] {
+        let ops = crate::xlsx::ops::parse_ops(&serde_json::from_str(&format!("[{op}]")).unwrap())
+            .unwrap();
+        let e = crate::edit::edit_xls_bytes(&book, &ops)
+            .err()
+            .unwrap_or_else(|| panic!("{op} was saved"));
+        assert!(e.code.starts_with("xls_"), "{op}: {} {}", e.code, e.reason);
+    }
+}

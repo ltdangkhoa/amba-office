@@ -10,8 +10,8 @@ use std::ops::Range;
 use crate::numfmt::AlignHint;
 use crate::xlsx::style_table::CellStyle;
 use crate::xlsx::tile_codec::{
-    push_bits, style_record, Strings, FLAG_GRIDLINES, HEADER_LEN, KIND_TEXT, MAGIC, MAX_TILE_COLS,
-    MAX_TILE_ROWS, VERSION,
+    push_bits, style_record, Strings, CELL_TRUE, FLAG_GRIDLINES, HEADER_LEN, KIND_BOOL,
+    KIND_NUMBER, KIND_TEXT, MAGIC, MAX_TILE_COLS, MAX_TILE_ROWS, VERSION,
 };
 
 /// One non-empty cell of a text grid, 0-based sheet coordinates.
@@ -37,11 +37,40 @@ pub struct TextGridSize<'a> {
     pub col_width: &'a dyn Fn(u32) -> f64,
 }
 
+/// The value a text grid cell carries beside its shown text ([`encode_typed_text_tile`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TextValue {
+    /// The text itself (what [`encode_text_tile`] writes for every cell).
+    Text,
+    /// A number (a typed field: numbers, percentages as fractions, dates as serials).
+    Number(f64),
+    /// A boolean.
+    Bool(bool),
+}
+
 /// Encodes the window `rows` × `cols` of a text grid. `cells` must be in row-major order and
 /// inside the window; others are skipped. Windows larger than [`MAX_TILE_ROWS`] ×
 /// [`MAX_TILE_COLS`] are cut.
 pub fn encode_text_tile(
     cells: impl IntoIterator<Item = TextCell>,
+    size: &TextGridSize<'_>,
+    rows: Range<u32>,
+    cols: Range<u32>,
+) -> Vec<u8> {
+    encode_typed_text_tile(
+        cells.into_iter().map(|c| (c, TextValue::Text)),
+        size,
+        rows,
+        cols,
+    )
+}
+
+/// [`encode_text_tile`] with a value per cell: a [`TextValue::Number`] or
+/// [`TextValue::Bool`] cell is a number or boolean cell of the tile whose shown text is still
+/// [`TextCell::text`], so a viewer sums and sorts it as a value and shows the field as written.
+pub fn encode_typed_text_tile(
+    cells: impl IntoIterator<Item = (TextCell, TextValue)>,
     size: &TextGridSize<'_>,
     rows: Range<u32>,
     cols: Range<u32>,
@@ -61,12 +90,12 @@ pub fn encode_text_tile(
     let mut body = Vec::with_capacity(16 * 1024);
     let mut count = 0u32;
     let mut prev_row = rows.start;
-    for c in cells {
+    for (c, value) in cells {
         if !rows.contains(&c.row) || !cols.contains(&c.col) || c.row < prev_row || c.text.is_empty()
         {
             continue;
         }
-        let flags: u8 = match c.align {
+        let mut flags: u8 = match c.align {
             AlignHint::Left => 0,
             AlignHint::Right => 1,
             AlignHint::Center => 2,
@@ -74,10 +103,28 @@ pub fn encode_text_tile(
         let id = strings.id(&c.text);
         body.extend_from_slice(&((c.row - prev_row) as u16).to_le_bytes());
         body.extend_from_slice(&((c.col - cols.start) as u16).to_le_bytes());
-        body.push(KIND_TEXT);
-        body.push(flags);
-        body.extend_from_slice(&0u16.to_le_bytes());
-        body.extend_from_slice(&id.to_le_bytes()); // value
+        match value {
+            TextValue::Number(n) => {
+                body.push(KIND_NUMBER);
+                body.push(flags);
+                body.extend_from_slice(&0u16.to_le_bytes());
+                body.extend_from_slice(&n.to_le_bytes());
+            }
+            TextValue::Bool(b) => {
+                if b {
+                    flags |= CELL_TRUE;
+                }
+                body.push(KIND_BOOL);
+                body.push(flags);
+                body.extend_from_slice(&0u16.to_le_bytes());
+            }
+            TextValue::Text => {
+                body.push(KIND_TEXT);
+                body.push(flags);
+                body.extend_from_slice(&0u16.to_le_bytes());
+                body.extend_from_slice(&id.to_le_bytes()); // value
+            }
+        }
         body.extend_from_slice(&id.to_le_bytes()); // display text
         prev_row = c.row;
         count += 1;

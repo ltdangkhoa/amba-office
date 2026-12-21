@@ -365,3 +365,60 @@ fn a_date_format_on_a_number_saves() {
     let got = cal.worksheet_range(S1).unwrap().get_value((1, 1)).cloned();
     assert!(matches!(got, Some(Data::DateTime(_))), "{got:?}");
 }
+
+/// The records of a worksheet part: (record type, body).
+fn sheet_records(bytes: &[u8], name: &str) -> Vec<(u16, Vec<u8>)> {
+    let data = part(bytes, name);
+    super::records::all(&data)
+        .unwrap()
+        .into_iter()
+        .map(|r| (r.rt, data[r.body].to_vec()))
+        .collect()
+}
+
+/// Whole-column and whole-row formats and default sizes are written as Excel writes them:
+/// BrtColInfo `ixfe`, BrtRowHdr `ixfe` with `fGhostDirty`, and BrtWsFmtInfo with `dxGCol`,
+/// `miyDefRwHeight` and `fUnsynced`; the reopened twin shows them all.
+#[test]
+fn axis_formats_and_default_sizes_save_as_xlsb_records() {
+    let book = sample();
+    let saved = edit_xlsb_bytes(
+        &book,
+        &ops(json!([
+            { "op": "set_format", "sheet": S2, "range": "E:E", "style": { "bold": true } },
+            { "op": "set_format", "sheet": S2, "range": "9:9", "style": { "italic": true } },
+            { "op": "set_default_size", "sheet": S2, "row_height": 18.75, "col_width": 11 }
+        ])),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let recs = sheet_records(&saved.bytes, "xl/worksheets/sheet2.bin");
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let col = recs
+        .iter()
+        .find(|(t, b)| *t == rt::COL_INFO && u32_at(b, 0) <= 4 && u32_at(b, 4) >= 4)
+        .expect("a BrtColInfo for E");
+    let row = recs
+        .iter()
+        .find(|(t, b)| *t == rt::ROW_HDR && u32_at(b, 0) == 8)
+        .expect("a BrtRowHdr for row 9");
+    assert_ne!(row.1[11] & 0x40, 0, "fGhostDirty");
+    let fmt = recs
+        .iter()
+        .find(|(t, _)| *t == rt::WS_FMT_INFO)
+        .expect("BrtWsFmtInfo");
+    assert_eq!(u32_at(&fmt.1, 0), 11 * 256, "dxGCol");
+    assert_eq!(
+        u16::from_le_bytes([fmt.1[6], fmt.1[7]]),
+        375,
+        "miyDefRwHeight"
+    );
+    assert_eq!(fmt.1[8] & 0x03, 0x01, "fUnsynced");
+    let conv = super::convert(&saved.bytes).unwrap();
+    let wb = Workbook::from_bytes(conv.xlsx.clone()).unwrap();
+    let parts: Vec<_> = wb.sheets().iter().map(|e| e.part.clone()).collect();
+    let l = crate::xls::layout_out::of_sheet(&conv.xlsx, parts[1].as_deref());
+    assert_eq!(l.cols[&4].style as u32, u32_at(&col.1, 12));
+    assert_eq!(l.rows[&8].style.map(u32::from), Some(u32_at(&row.1, 4)));
+    assert_eq!(l.default_height, Some(18.75));
+    assert_eq!(l.default_width, Some(11.0));
+}

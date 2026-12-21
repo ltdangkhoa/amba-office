@@ -14,6 +14,7 @@ import {
   type CellFindOptions,
   type FindAnswer,
   type FindBoxKey,
+  type FindPageAnswer,
 } from "./findCells.js";
 
 function deferred<T>() {
@@ -245,5 +246,141 @@ describe("createCellFind", () => {
     expect(t.find.handleKey(key("Escape"))).toBe(true);
     expect(t.find.state().shown).toBe(false);
     expect(t.focusGrid).toHaveBeenCalled();
+  });
+});
+
+/** A host that answers `all` in pages of `size`, the cursor being the next match `[row, col]`. */
+function pager(all: Array<{ row: number; col: number }>, size: number) {
+  const signals: AbortSignal[] = [];
+  const searchPage = vi.fn(async (_q: string, from: unknown, signal: AbortSignal): Promise<FindPageAnswer> => {
+    signals.push(signal);
+    const at = from as [number, number] | null;
+    const start = at === null ? 0 : all.findIndex((c) => c.row === at[0] && c.col === at[1]);
+    const n = all[start + size];
+    return { cells: all.slice(start, start + size), next: n ? [n.row, n.col] : null };
+  });
+  return { searchPage, signals };
+}
+
+const column = (n: number) => Array.from({ length: n }, (_, row) => ({ row, col: 0 }));
+
+describe("createCellFind over a paged host search", () => {
+  it("shows the first page at once, reads N+ until the last page, and next fetches past the loaded hits", async () => {
+    const p = pager(column(7), 3);
+    const t = setup(async () => ({ cells: [], truncated: false }), { searchPage: p.searchPage });
+    t.find.setQuery("x");
+    await settle();
+    expect(p.searchPage).toHaveBeenCalledTimes(1);
+    expect(p.searchPage).toHaveBeenLastCalledWith("x", null, expect.any(AbortSignal));
+    expect(t.find.matches()).toHaveLength(3);
+    expect(t.find.total()).toBe("3+");
+    await t.find.next();
+    expect(t.go).toHaveBeenLastCalledWith({ row: 1, col: 0 });
+    await t.find.next();
+    expect(t.go).toHaveBeenLastCalledWith({ row: 2, col: 0 });
+    expect(p.searchPage).toHaveBeenCalledTimes(1);
+    // On the last hit loaded: the next page comes first.
+    await t.find.next();
+    expect(p.searchPage).toHaveBeenCalledTimes(2);
+    expect(p.searchPage).toHaveBeenLastCalledWith("x", [3, 0], expect.any(AbortSignal));
+    expect(t.go).toHaveBeenLastCalledWith({ row: 3, col: 0 });
+    expect(t.find.total()).toBe("6+");
+    // The active cell moved past every loaded hit: pages until one lies after it.
+    t.setActive({ row: 6, col: 0 });
+    t.find.setIndex(-1);
+    await t.find.next();
+    expect(t.find.total()).toBe("7");
+    expect(t.find.state().truncated).toBe(false);
+    expect(t.go).toHaveBeenLastCalledWith({ row: 0, col: 0 });
+    expect(await t.find.more()).toBe(false);
+    expect(p.searchPage).toHaveBeenCalledTimes(3);
+  });
+
+  it("previous from the first hit wraps to the sheet's last match, loading every page", async () => {
+    const p = pager(column(8), 3);
+    const t = setup(async () => ({ cells: [], truncated: false }), { searchPage: p.searchPage });
+    t.find.setQuery("x");
+    await t.find.prev();
+    expect(t.go).toHaveBeenLastCalledWith({ row: 7, col: 0 });
+    expect(t.find.total()).toBe("8");
+    expect(t.find.state().index).toBe(7);
+    // more() pages on demand too.
+    t.find.setQuery("y");
+    await settle();
+    expect(t.find.total()).toBe("3+");
+    expect(await t.find.more()).toBe(true);
+    expect(t.find.matches()).toHaveLength(6);
+  });
+
+  it("a new query, another scope and close abort the page in flight; its late answer is dropped", async () => {
+    const pages: Array<ReturnType<typeof deferred<FindPageAnswer>>> = [];
+    const signals: AbortSignal[] = [];
+    const searchPage = vi.fn((_q: string, _from: unknown, signal: AbortSignal) => {
+      signals.push(signal);
+      const d = deferred<FindPageAnswer>();
+      pages.push(d);
+      return d.promise;
+    });
+    const t = setup(async () => ({ cells: [], truncated: false }), { searchPage });
+    t.find.setQuery("d");
+    t.find.setQuery("do");
+    await settle();
+    expect(searchPage.mock.calls.map((c) => c[0])).toEqual(["d", "do"]);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+    pages[0].resolve({ cells: [{ row: 9, col: 9 }], next: null });
+    pages[1].resolve({ cells: [{ row: 1, col: 1 }], next: [2, 2] });
+    await settle();
+    expect(t.find.matches()).toEqual([{ row: 1, col: 1 }]);
+    expect(t.find.total()).toBe("1+");
+    // A later page in flight is aborted by a scope change, then by close.
+    void t.find.more();
+    await settle();
+    expect(signals).toHaveLength(3);
+    t.setScope("S2\u0000v1");
+    t.find.rescope();
+    await settle();
+    expect(signals[2].aborted).toBe(true);
+    expect(signals).toHaveLength(4);
+    pages[2].resolve({ cells: [{ row: 2, col: 2 }], next: null });
+    await settle();
+    expect(t.find.matches()).toEqual([{ row: 1, col: 1 }]);
+    t.find.close();
+    expect(signals[3].aborted).toBe(true);
+    pages[3].resolve({ cells: [{ row: 5, col: 5 }], next: null });
+    await settle();
+    expect(t.find.matches()).toEqual([]);
+  });
+
+  it("a failed first page finds nothing; a failed later page keeps the hits loaded as N+", async () => {
+    const searchPage = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("gone"))
+      .mockResolvedValueOnce({ cells: [{ row: 0, col: 0 }], next: [4, 0] })
+      .mockRejectedValueOnce(new Error("gone"));
+    const t = setup(async () => ({ cells: [], truncated: false }), { searchPage });
+    t.find.setQuery("a");
+    await settle();
+    expect(t.find.matches()).toEqual([]);
+    expect(t.find.total()).toBe("0");
+    t.find.setQuery("b");
+    await settle();
+    expect(t.find.total()).toBe("1+");
+    t.setActive({ row: 3, col: 0 });
+    await t.find.next();
+    expect(searchPage).toHaveBeenCalledTimes(3);
+    expect(t.find.total()).toBe("1+");
+    expect(t.go).toHaveBeenLastCalledWith({ row: 0, col: 0 });
+    expect(await t.find.more()).toBe(false);
+  });
+
+  it("the one-shot host is untouched: more() fetches nothing", async () => {
+    const search = vi.fn(async () => ({ cells: [{ row: 1, col: 1 }], truncated: true }));
+    const t = setup(search);
+    t.find.setQuery("x");
+    await settle();
+    expect(t.find.total()).toBe("1+");
+    expect(await t.find.more()).toBe(false);
+    expect(search).toHaveBeenCalledTimes(1);
   });
 });

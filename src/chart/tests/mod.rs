@@ -2,6 +2,7 @@
 
 mod defaults;
 mod draw;
+mod log_axis;
 mod parse;
 mod python_pptx;
 mod radar;
@@ -9,6 +10,7 @@ mod samples;
 mod scale;
 mod stock;
 mod surface;
+mod trend;
 mod xy;
 
 use super::{parse_xml, Chart, ChartError, OfficeTheme};

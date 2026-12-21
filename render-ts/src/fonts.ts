@@ -6,8 +6,8 @@
  * writes), and `italic` its style. Any other face falls back to a browser font and the pen
  * inside a run drifts (see `glyphRun.ts`).
  *
- * The bytes go straight into `new FontFace(family, ArrayBuffer)`: no `data:` or `blob:` URL, so
- * a strict CSP (`font-src 'self'`) is enough.
+ * The bytes go straight into `new FontFace(family, ArrayBuffer)` under the bare family name:
+ * no `data:` or `blob:` URL, so a strict CSP (`font-src 'self'`) is enough.
  */
 
 /** One face to register: the font file bytes (TTF/OTF/WOFF/WOFF2) and the CSS identity. */
@@ -94,12 +94,20 @@ export async function registerFonts(faces: readonly FontFaceData[], target: Font
     const fail = (error: unknown) => {
       result.failed.push({ family: f.family, weight: f.weight, italic: f.italic, error });
     };
+    // The bare name: some Chromium builds keep the quotes of `new FontFace('"Cambria"', …)` as
+    // part of the family, so the canvas font (which quotes it) never matches. A name the
+    // browser refuses bare is tried quoted.
+    const desc = { weight: d.weight, style: d.italic ? "italic" : "normal" };
     let face: FontFace;
     try {
-      face = new FontFace(quoteFamily(f.family), f.data, { weight: d.weight, style: d.italic ? "italic" : "normal" });
-    } catch (e) {
-      fail(e);
-      continue;
+      face = new FontFace(bareFamily(f.family), f.data, desc);
+    } catch {
+      try {
+        face = new FontFace(quoteFamily(f.family), f.data, desc);
+      } catch (e) {
+        fail(e);
+        continue;
+      }
     }
     target.add(face);
     loads.push(

@@ -4,11 +4,17 @@ use super::decimal::{general, Dec};
 use super::locale::LocaleData;
 use super::parse::{Ph, Section, Tok};
 
-/// Output under construction: the text and where a `*x` fill goes.
+/// Stands in for a blank `?` placeholder inside digit cells until [`Out::push_cell`] writes
+/// it as a space and records a digit-wide pad. Digit cells never hold user text.
+const Q_BLANK: char = '\u{F8FF}';
+
+/// Output under construction: the text, where a `*x` fill goes and the pads (`_x` and blank
+/// `?`: char index of their U+0020 placeholder in `s` and the character whose width it takes).
 #[derive(Default)]
 pub(crate) struct Out {
     pub s: String,
     pub fill: Option<(usize, char)>,
+    pub pads: Vec<(usize, char)>,
 }
 
 impl Out {
@@ -16,7 +22,7 @@ impl Out {
     pub fn common(&mut self, t: &Tok) -> bool {
         match t {
             Tok::Lit(l) => self.s.push_str(l),
-            Tok::Skip => self.s.push(' '),
+            Tok::Skip(c) => self.pad(*c),
             Tok::Fill(c) => {
                 if self.fill.is_none() {
                     self.fill = Some((self.s.len(), *c));
@@ -25,6 +31,23 @@ impl Out {
             _ => return false,
         }
         true
+    }
+
+    /// A blank as wide as `ch`: a U+0020 placeholder and its pad.
+    fn pad(&mut self, ch: char) {
+        self.pads.push((self.s.chars().count(), ch));
+        self.s.push(' ');
+    }
+
+    /// Appends a digit cell; a blank `?` becomes a digit-wide pad.
+    fn push_cell(&mut self, cell: &str) {
+        for c in cell.chars() {
+            if c == Q_BLANK {
+                self.pad('0');
+            } else {
+                self.s.push(c);
+            }
+        }
     }
 }
 
@@ -92,7 +115,7 @@ fn fill_int(int_ph: &[Ph], digits: &str, group: Option<char>) -> Vec<String> {
                         }
                     }
                 }
-                Ph::Q => cell.push(' '),
+                Ph::Q => cell.push(Q_BLANK),
                 Ph::Hash => {}
             }
         } else {
@@ -120,7 +143,7 @@ fn fill_frac(frac_ph: &[Ph], digits: &str) -> Vec<String> {
             break;
         }
         out[i] = if *ph == Ph::Q {
-            " ".into()
+            Q_BLANK.into()
         } else {
             String::new()
         };
@@ -207,11 +230,11 @@ fn plain(toks: &[Tok], x: f64, loc: &LocaleData, o: &mut Out) {
         }
         match t {
             Tok::Digit(_) if i < int_end => {
-                o.s.push_str(&int_cells[ii]);
+                o.push_cell(&int_cells[ii]);
                 ii += 1;
             }
             Tok::Digit(_) => {
-                o.s.push_str(&frac_cells[fi]);
+                o.push_cell(&frac_cells[fi]);
                 fi += 1;
             }
             Tok::Point if Some(i) == point => {
@@ -303,15 +326,15 @@ fn scientific(toks: &[Tok], e_at: usize, x: f64, loc: &LocaleData, o: &mut Out) 
         }
         match t {
             Tok::Digit(_) if i < int_end => {
-                o.s.push_str(&int_cells[ii]);
+                o.push_cell(&int_cells[ii]);
                 ii += 1;
             }
             Tok::Digit(_) if i < e_at => {
-                o.s.push_str(&frac_cells[fi]);
+                o.push_cell(&frac_cells[fi]);
                 fi += 1;
             }
             Tok::Digit(_) => {
-                o.s.push_str(&exp_cells[ei]);
+                o.push_cell(&exp_cells[ei]);
                 ei += 1;
             }
             Tok::Point if Some(i) == point => o.s.push(loc.decimal),
@@ -464,7 +487,7 @@ fn fraction(toks: &[Tok], slash: usize, x: f64, loc: &LocaleData, o: &mut Out) {
         let pad = den_ph.len().saturating_sub(den_str.len());
         for p in &den_ph[den_ph.len() - pad..] {
             match p {
-                Ph::Q => s.push(' '),
+                Ph::Q => s.push(Q_BLANK),
                 Ph::Zero => s.insert(0, '0'),
                 Ph::Hash => {}
             }
@@ -490,7 +513,7 @@ fn fraction(toks: &[Tok], slash: usize, x: f64, loc: &LocaleData, o: &mut Out) {
                 if blank {
                     o.s.push_str(&" ".repeat(den_text.chars().count()));
                 } else {
-                    o.s.push_str(&den_text);
+                    o.push_cell(&den_text);
                 }
             }
             i += 1;
@@ -502,7 +525,7 @@ fn fraction(toks: &[Tok], slash: usize, x: f64, loc: &LocaleData, o: &mut Out) {
         }
         match t {
             Tok::Digit(_) if i < num_start => {
-                o.s.push_str(&int_cells[ii]);
+                o.push_cell(&int_cells[ii]);
                 ii += 1;
             }
             Tok::Digit(_) if i < slash => {
@@ -510,7 +533,7 @@ fn fraction(toks: &[Tok], slash: usize, x: f64, loc: &LocaleData, o: &mut Out) {
                 if blank {
                     o.s.push_str(&" ".repeat(c.chars().count().max(1)));
                 } else {
-                    o.s.push_str(c);
+                    o.push_cell(c);
                 }
                 ni += 1;
             }

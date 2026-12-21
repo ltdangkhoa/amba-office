@@ -72,7 +72,7 @@ describe("function hint list", () => {
     const t = harness();
     t.open("=");
     expect(t.list.open()).toBe(false);
-    t.type("SU");
+    t.type("SUM");
     expect(t.names()[0]).toBe("SUM");
     expect(t.key("ArrowDown").used).toBe(true);
     expect(t.list.matches()[t.list.state().index].name).toBe("SUMIF");
@@ -119,7 +119,7 @@ describe("function hint list", () => {
   it("Shift+Tab, Shift+Enter, modifiers and other keys are not the list's; nor anything while an IME composes", () => {
     const t = harness();
     t.open("=");
-    t.type("SU");
+    t.type("SUM");
     expect(t.key("Tab", { shiftKey: true }).used).toBe(false);
     expect(t.key("Enter", { shiftKey: true }).used).toBe(false);
     for (const mod of ["metaKey", "ctrlKey", "altKey"] as const) expect(t.key("ArrowDown", { [mod]: true }).used).toBe(false);
@@ -128,7 +128,7 @@ describe("function hint list", () => {
     expect(t.key("ArrowLeft").used).toBe(false);
     expect(t.key("a").used).toBe(false);
     expect(t.list.state().index).toBe(0);
-    expect(t.h.draft).toBe("=SU");
+    expect(t.h.draft).toBe("=SUM");
   });
 
   it("the highlight goes back to the first row when the matches change; a hover sets it", () => {
@@ -140,9 +140,9 @@ describe("function hint list", () => {
     expect(t.list.state().index).toBe(2);
     t.type("U");
     expect(t.list.state().index).toBe(0);
-    t.list.setIndex(1);
+    t.list.setIndex(2);
     expect(t.list.accept()).toBe(true);
-    expect(t.h.draft).toBe("=SUMIF(");
+    expect(t.h.draft).toBe("=SUMIF(");  // SU: SUBTOTAL, SUM, SUMIF, … (alphabetical, as Excel)
   });
 
   it("accept(i) picks row i; nothing to accept without a completion or past the list", () => {
@@ -162,8 +162,8 @@ describe("function hint list", () => {
   it("completes at the caret, not at the end (the formula bar's field)", () => {
     const t = harness();
     t.open("=");
-    t.type("1+SU+2");
-    t.h.caret = 5;
+    t.type("1+SUM+2");
+    t.h.caret = 6;
     t.sync();
     expect(t.names()[0]).toBe("SUM");
     t.list.accept();
@@ -190,7 +190,7 @@ describe("function hint list", () => {
   it("the session opening or closing starts over: no Esc-closed draft, first row; closed, no anchor", () => {
     const t = harness();
     t.open("=");
-    t.type("SU");
+    t.type("SUM");
     t.key("ArrowDown");
     t.key("Escape");
     const seen: FormulaHintState[] = [];
@@ -238,16 +238,16 @@ describe("hint derivations", () => {
     const c = hintCompletion(true, "=SU", 3);
     expect(c?.prefix).toBe("SU");
     const m = hintMatches(c);
-    expect(m[0].name).toBe("SUM");
+    expect(m.map((f) => f.name).slice(0, 2)).toEqual(["SUBTOTAL", "SUM"]);
     expect(hintMatches(null)).toEqual([]);
     expect(hintMatches(c, FUNCTION_CATALOG.filter((f) => f.name === "SUMIF")).map((f) => f.name)).toEqual(["SUMIF"]);
     expect(hintListOpen(m, null, "=SU")).toBe(true);
     expect(hintListOpen(m, "=SU", "=SU")).toBe(false);
     expect(hintListOpen(m, "=S", "=SU")).toBe(true);
     expect(hintListOpen([], null, "=SU")).toBe(false);
-    const items = hintItems(m.slice(0, 1), "en");
+    const items = hintItems(m.slice(1, 2), "en");
     expect(items).toEqual([{ name: "SUM", text: expect.any(String) }]);
-    expect(hintItems(m.slice(0, 1), "vi")[0].text).not.toBe(items[0].text);
+    expect(hintItems(m.slice(1, 2), "vi")[0].text).not.toBe(items[0].text);
   });
 
   it("argumentHint is quiet while the list is open or outside a formula, and unknown functions give none", () => {
@@ -255,5 +255,75 @@ describe("hint derivations", () => {
     expect(argumentHint(true, true, "=SUM(A1,", 8, "en")).toBeNull();
     expect(argumentHint(false, false, "=SUM(A1,", 8, "en")).toBeNull();
     expect(argumentHint(true, false, "=NOPE(A1,", 9, "en")).toBeNull();
+  });
+});
+
+describe("table names and Table[ column names", () => {
+  const TABLES = [
+    { name: "Sales", columns: ["Item", "Qty", "Giá trị", "a#b"] },
+    { name: "SalesOld", columns: ["Item"] },
+    { name: "Costs" },
+  ];
+  function host(draft: string) {
+    const h = { draft, caret: draft.length };
+    const list = createFormulaHintList({
+      session: { editing: () => ({ row: 0, col: 0 }), draft: () => h.draft, setDraft: (d) => (h.draft = d) },
+      measure: () => ({ caret: h.caret, anchor: null }),
+      placeCaret: (c) => {
+        h.caret = c;
+        list.syncCaret();
+      },
+      tables: () => TABLES,
+    });
+    list.syncCaret();
+    return { h, list };
+  }
+
+  it("offers tables with the functions; choosing one inserts Name[", () => {
+    const t = host("=SUM(Sal");
+    expect(t.list.matches().map((m) => [m.name, m.kind])).toEqual([
+      ["Sales", "table"],
+      ["SalesOld", "table"],
+    ]);
+    expect(t.list.accept(0)).toBe(true);
+    expect(t.h.draft).toBe("=SUM(Sales[");
+    expect(t.h.caret).toBe(11);
+    // Functions that start with the prefix come first.
+    const s = host("=CO");
+    const names = s.list.matches().map((m) => m.name);
+    expect(names).toHaveLength(8);
+    expect(names[0]).not.toBe("Costs");
+    expect(names[7]).toBe("Costs");
+  });
+
+  it("inside Name[ offers its columns; choosing one inserts Col]", () => {
+    const t = host("=SUM(Sales[");
+    expect(t.list.matches().map((m) => m.name)).toEqual(["Item", "Qty", "Giá trị", "a#b"]);
+    const q = host("=SUM(sales[q");
+    expect(q.list.matches().map((m) => m.name)).toEqual(["Qty"]);
+    expect(q.list.accept()).toBe(true);
+    expect(q.h.draft).toBe("=SUM(sales[Qty]");
+    // [@ this-row form, Unicode names, escaped special characters.
+    const g = host("=Sales[@Gi");
+    expect(g.list.matches().map((m) => m.name)).toEqual(["Giá trị"]);
+    g.list.accept();
+    expect(g.h.draft).toBe("=Sales[@Giá trị]");
+    const e = host("=Sales[a");
+    e.list.accept(e.list.matches().findIndex((m) => m.name === "a#b"));
+    expect(e.h.draft).toBe("=Sales[a'#b]");
+    // Closed brackets, unknown tables, text: nothing.
+    expect(host("=Sales[Qty]").list.matches().map((m) => m.kind)).not.toContain("column");
+    expect(host("=Nope[").list.matches()).toEqual([]);
+    expect(host('="Sales[').list.matches()).toEqual([]);
+  });
+
+  it("without the tables option nothing changes", () => {
+    const list = createFormulaHintList({
+      session: { editing: () => ({ row: 0, col: 0 }), draft: () => "=Sal", setDraft: () => {} },
+      measure: () => ({ caret: 4, anchor: null }),
+      placeCaret: () => {},
+    });
+    list.syncCaret();
+    expect(list.matches().every((m) => !m.kind)).toBe(true);
   });
 });

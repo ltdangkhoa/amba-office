@@ -130,6 +130,21 @@ impl PrefetchedSheet {
     }
 }
 
+/// What [`Document::finish_prefetched_sheet_kept`] took from one prefetched sheet.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FinishedSheet {
+    /// The visible sheet.
+    pub sheet: usize,
+    /// The sheet's layout was taken (false: the document had it already); what
+    /// [`Document::finish_prefetched_sheet`] returns.
+    pub layout_taken: bool,
+    /// The whole sheet is kept in the document's cell budget, so its tiles come from it. When
+    /// false (the sheet does not fit beside the sheet in use), a tile reads only the sheet's
+    /// first rows down to the tile, never the whole sheet.
+    pub kept: bool,
+}
+
 impl std::fmt::Debug for PrefetchedSheet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PrefetchedSheet")
@@ -332,25 +347,42 @@ impl Document {
     /// document lock for this only. Entries the document already has (a sheet read while
     /// the step ran) are kept as they are, and the drawings only when the document's locale
     /// is still the prefetch's. Returns whether the sheet's layout was taken (false: the
-    /// document had it). [`Error::OutOfRange`] for a step of another document.
+    /// document had it); [`Document::finish_prefetched_sheet_kept`] also says whether the
+    /// whole sheet was kept. [`Error::OutOfRange`] for a step of another document.
     pub fn finish_prefetched_sheet(&mut self, p: PrefetchedSheet) -> Result<bool, Error> {
+        Ok(self.finish_prefetched_sheet_kept(p)?.layout_taken)
+    }
+
+    /// [`Document::finish_prefetched_sheet`], reporting what it took ([`FinishedSheet`]):
+    /// whether the layout was taken and whether the whole sheet is kept. A whole sheet is
+    /// kept when it fits in the document's cell budget beside the sheet in use (least
+    /// recently used other sheets are dropped for it); the sheet in use is never dropped.
+    pub fn finish_prefetched_sheet_kept(
+        &mut self,
+        p: PrefetchedSheet,
+    ) -> Result<FinishedSheet, Error> {
         if !Arc::ptr_eq(&p.package, &self.package) {
             return Err(Error::OutOfRange);
         }
+        let sheet = p.sheet;
         let grid = &mut self.grid;
-        grid.offer_sheet(p.tab, p.view);
-        if grid.fonts(p.sheet).is_none() {
-            grid.keep_fonts(p.sheet, p.fonts);
+        let kept = grid.offer_sheet(p.tab, p.view);
+        if grid.fonts(sheet).is_none() {
+            grid.keep_fonts(sheet, p.fonts);
         }
         if let Some(d) = p.drawings {
-            if d.locale == self.locale && grid.drawings(p.sheet, self.locale).is_none() {
-                grid.keep_drawings(p.sheet, d);
+            if d.locale == self.locale && grid.drawings(sheet, self.locale).is_none() {
+                grid.keep_drawings(sheet, d);
             }
         }
-        if grid.layout(p.sheet).is_some() {
-            return Ok(false);
+        let layout_taken = grid.layout(sheet).is_none();
+        if layout_taken {
+            grid.keep_layout(sheet, p.layout);
         }
-        grid.keep_layout(p.sheet, p.layout);
-        Ok(true)
+        Ok(FinishedSheet {
+            sheet,
+            layout_taken,
+            kept,
+        })
     }
 }

@@ -262,15 +262,39 @@ pub(crate) fn verify_xlsx_edit_with(
     scope: &EditScope,
     limits: &Limits,
 ) -> GateReport {
+    verify_by(orig_bytes, out_bytes, scope, limits, true)
+}
+
+/// [`verify_xlsx_edit`] of the in-memory xlsx twin of a `.ods` edit, which is never written:
+/// every check but the independent reader's pass (calamine opening the twin). The saved
+/// `.ods` is read back by its own gate instead ([`crate::ods::verify_save`]), which proves
+/// what the reader's pass proves here, that the file written opens and shows every cell.
+pub(crate) fn verify_twin_edit(
+    orig_bytes: &[u8],
+    out_bytes: &[u8],
+    scope: &EditScope,
+) -> GateReport {
+    verify_by(orig_bytes, out_bytes, scope, &Limits::default(), false)
+}
+
+fn verify_by(
+    orig_bytes: &[u8],
+    out_bytes: &[u8],
+    scope: &EditScope,
+    limits: &Limits,
+    reader: bool,
+) -> GateReport {
     let held = gate_held::held_out(orig_bytes, out_bytes, limits).unwrap_or_default();
     if held.is_empty() {
-        return verify_inner(orig_bytes, out_bytes, orig_bytes, scope, limits, &held);
+        return verify_inner(
+            orig_bytes, out_bytes, orig_bytes, scope, limits, &held, reader,
+        );
     }
     match (
         gate_held::slim(orig_bytes, &held),
         gate_held::slim(out_bytes, &held),
     ) {
-        (Ok(o), Ok(a)) => verify_inner(&o, &a, orig_bytes, scope, limits, &held),
+        (Ok(o), Ok(a)) => verify_inner(&o, &a, orig_bytes, scope, limits, &held, reader),
         (Err(e), _) | (_, Err(e)) => GateReport {
             problems: vec![format!("package: {e}")],
             ..Default::default()
@@ -283,7 +307,7 @@ fn read_parts(bytes: &[u8], limits: &Limits) -> Result<Parts, LimitError> {
 }
 
 /// The gate on `orig_bytes` and `out_bytes` (the slim copies when `held` is not empty);
-/// `full_orig` is the original package.
+/// `full_orig` is the original package; `reader`: run the independent reader's pass.
 fn verify_inner(
     orig_bytes: &[u8],
     out_bytes: &[u8],
@@ -291,6 +315,7 @@ fn verify_inner(
     scope: &EditScope,
     limits: &Limits,
     held: &BTreeSet<String>,
+    reader: bool,
 ) -> GateReport {
     let mut r = GateReport::default();
     let (orig, out) = match (
@@ -364,12 +389,14 @@ fn verify_inner(
     }
     // The reader's pass, then the two workbook models, one after the other: run at once, their
     // memory added up. Each package is dropped once its model is built.
-    opens_in_calamine(
-        orig_bytes,
-        calamine_failures(out_bytes),
-        &mut r.problems,
-        &mut r.warnings,
-    );
+    if reader {
+        opens_in_calamine(
+            orig_bytes,
+            calamine_failures(out_bytes),
+            &mut r.problems,
+            &mut r.warnings,
+        );
+    }
     let skip = cells_unchanged(&orig, &out, scope);
     let model_o = model_xlsx::load_skipping(&orig, &skip).map(packed);
     drop(orig);

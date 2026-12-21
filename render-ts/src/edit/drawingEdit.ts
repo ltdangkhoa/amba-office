@@ -19,7 +19,8 @@
 import type { ViewState } from "../grid/geometry.js";
 import type { DrawingTransport, SpreadsheetStructureResult } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
-import { dragBox, drawingAt, handleAt, placedAt, placementOf, sheetBox, type DrawingGeometry, type DrawingObject, type Handle, type SheetBox } from "./drawingMove.js";
+import type { SheetDrawingLink } from "../grid/sheetDrawings.js";
+import { dragBox, drawingAt, drawingLinkAt, handleAt, placedAt, placementOf, sheetBox, type DrawingGeometry, type DrawingObject, type Handle, type SheetBox } from "./drawingMove.js";
 
 /** A pointer travel shorter than this is a click, not a move (px). */
 export const DRAWING_DRAG_PX = 3;
@@ -100,6 +101,12 @@ export interface DrawingEdit<C extends DrawingObject> {
   press(x: number, y: number): boolean;
   /** Selects the object under (x, y) without starting a drag. */
   pick(x: number, y: number): boolean;
+  /**
+   * The linked object a plain click at view point (x, y) would follow (`drawingLinkAt`), with
+   * its link; null over no link, over the selected object (it stays movable once picked with
+   * Ctrl/⌘) or over one of its handles. Selects nothing.
+   */
+  linkAt(x: number, y: number): { drawing: C; link: SheetDrawingLink } | null;
   /** The pointer moved to view point `at` during a press. */
   move(at: { x: number; y: number }, keys?: { shift?: boolean; alt?: boolean }): void;
   /** The pointer went up: a drag writes the new place. */
@@ -233,6 +240,15 @@ export function createDrawingEdit<C extends DrawingObject>(o: DrawingEditOptions
       const hit = press(x, y);
       gesture = null;
       return hit;
+    },
+    linkAt(x, y) {
+      const geo = o.geometry();
+      if (!geo) return null;
+      const view = o.view();
+      const current = s.selected;
+      if (current && handleAt(geo, view, current, x, y)) return null;
+      const hit = drawingLinkAt(geo, view, o.charts(), x, y);
+      return hit && hit.drawing !== current ? hit : null;
     },
     move(at, keys = {}) {
       const g = gesture;

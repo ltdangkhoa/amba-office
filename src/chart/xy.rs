@@ -5,7 +5,6 @@ use super::frame::{draw_marker, stroke};
 use super::label::Label;
 use super::model::*;
 use super::plot::{self, polyline, LabelJob};
-use super::scale::{nice_scale, Scale};
 use super::ticks;
 use super::DrawOptions;
 use crate::display::{DisplayListBuilder, FillRule, LineCap, LineJoin, Path, Rect};
@@ -38,18 +37,19 @@ fn points(s: &Series, blanks: Blanks) -> Vec<Option<(usize, f64, f64)>> {
         .collect()
 }
 
-/// The automatic scale of `vals` with `a`'s fixed ends and unit.
-fn scale_of(a: &Axis, vals: impl Iterator<Item = f64>) -> Scale {
-    let (lo, hi) = vals.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| {
-        (l.min(v), h.max(v))
-    });
-    nice_scale(lo, hi, a.min, a.max, a.major_unit)
+/// The axis `a` over `vals`, with its fixed ends and unit (and its logarithmic base).
+fn val_axis_of(a: &Axis, vals: impl Iterator<Item = f64>, format: String) -> ValAxis<'_> {
+    let (lo, hi, pos) = vals.fold(
+        (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY),
+        |(l, h, p), v| (l.min(v), h.max(v), if v > 0.0 { p.min(v) } else { p }),
+    );
+    ValAxis::over(a, lo, hi, pos, format)
 }
 
 /// Where value `v` of `va` falls on a dimension from `start` running `len` (upwards when
 /// `up`: the vertical axis grows to the top).
 fn at(va: &ValAxis<'_>, v: f64, start: f32, len: f32, up: bool) -> f32 {
-    let mut t = va.scale.frac(v) as f32;
+    let mut t = va.frac(v) as f32;
     if va.axis.reversed {
         t = 1.0 - t;
     }
@@ -62,12 +62,7 @@ fn at(va: &ValAxis<'_>, v: f64, start: f32, len: f32, up: bool) -> f32 {
 
 /// Where the other axis crosses `va` (`c:crosses` of the crossing axis).
 fn cross(va: &ValAxis<'_>, crosses: Crosses) -> f64 {
-    match crosses {
-        Crosses::AutoZero => va.scale.clamp(0.0),
-        Crosses::Min => va.scale.min,
-        Crosses::Max => va.scale.max,
-        Crosses::At(v) => va.scale.clamp(v),
-    }
+    va.cross(crosses)
 }
 
 /// Draws a scatter or bubble chart into `plot_box`.
@@ -93,16 +88,12 @@ pub(crate) fn draw(
         .collect();
     let all = || pts.iter().flatten().flatten();
     let first = chart.groups.iter().flat_map(|g| g.series.first()).next();
-    let xv = ValAxis {
-        axis: xa,
-        scale: scale_of(xa, all().map(|p| p.1)),
-        format: tick_format(xa, String::new()),
-    };
-    let yv = ValAxis {
-        axis: ya,
-        scale: scale_of(ya, all().map(|p| p.2)),
-        format: tick_format(ya, first.map(|s| s.format.clone()).unwrap_or_default()),
-    };
+    let xv = val_axis_of(xa, all().map(|p| p.1), tick_format(xa, String::new()));
+    let yv = val_axis_of(
+        ya,
+        all().map(|p| p.2),
+        tick_format(ya, first.map(|s| s.format.clone()).unwrap_or_default()),
+    );
 
     // Measure tick labels and titles, then the inner plot rectangle.
     let xl = val_labels(fonts, &xv, opts);
@@ -152,7 +143,7 @@ pub(crate) fn draw(
         b.fill_rect(inner, f);
     }
     if let Some(l) = &xa.gridlines {
-        for t in xv.scale.ticks() {
+        for t in xv.ticks() {
             let x = px(t);
             b.stroke_path(
                 Path::new().move_to(x, inner.y).line_to(x, inner.bottom()),
@@ -162,7 +153,7 @@ pub(crate) fn draw(
         }
     }
     if let Some(l) = &ya.gridlines {
-        for t in yv.scale.ticks() {
+        for t in yv.ticks() {
             let y = py(t);
             b.stroke_path(
                 Path::new().move_to(inner.x, y).line_to(inner.right(), y),
@@ -199,6 +190,11 @@ pub(crate) fn draw(
                 }
                 _ => markers_and_lines(b, s, sp, chart.blanks, &px, &py),
             }
+            let map = |x: f64, y: f64| (px(x), py(y));
+            let all: Vec<(usize, f64, f64)> = sp.iter().flatten().copied().collect();
+            let xy: Vec<(f64, f64)> = all.iter().map(|p| (p.1, p.2)).collect();
+            super::trend::trendlines(b, s, &xy, &map, &mut jobs);
+            super::trend::error_bars(b, s, &all, &map);
             for (i, x, y) in sp.iter().flatten() {
                 jobs.extend(LabelJob::point(
                     s,
@@ -224,7 +220,7 @@ pub(crate) fn draw(
                 l.color,
             );
             let out = if xa.side == Side::Top { -1.0 } else { 1.0 };
-            ticks::value_axis(b, xa, &xv.scale, |v| (px(v), y), (0.0, out));
+            ticks::value_axis(b, &xv, |v| (px(v), y), (0.0, out));
         }
     }
     if !ya.deleted {
@@ -236,7 +232,7 @@ pub(crate) fn draw(
                 l.color,
             );
             let out = if ya.side == Side::Right { 1.0 } else { -1.0 };
-            ticks::value_axis(b, ya, &yv.scale, |v| (x, py(v)), (out, 0.0));
+            ticks::value_axis(b, &yv, |v| (x, py(v)), (out, 0.0));
         }
     }
 

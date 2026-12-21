@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 430" width="920" height="430" role="img" aria-labelledby="t">
+  <title id="t">amba-office-vue component map around a host grid</title>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0f172a; }
+    .h { font-size: 13px; font-weight: 600; }
+    .c { font-size: 11.5px; fill: #475569; }
+    .g { font-size: 14px; font-weight: 600; fill: #64748b; }
+    .l { font-size: 11.5px; fill: #475569; }
+  </style>
+  <rect x="1" y="1" width="918" height="428" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <rect x="20" y="20" width="640" height="364" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+  <rect x="36" y="34" width="608" height="34" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="46" y="55.5">OfficeFormatBar</text>
+  <text class="c" x="634" y="55.5" text-anchor="end">font · bold · fill · borders · number</text>
+  <rect x="36" y="76" width="608" height="30" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="46" y="95.5">FormulaBar</text>
+  <text class="c" x="634" y="95.5" text-anchor="end">Name box · fx · formula  + FormulaHintPopup</text>
+  <rect x="36" y="114" width="608" height="214" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <line x1="36" y1="140.75" x2="644" y2="140.75" stroke="#e2e8f0"/>
+  <line x1="36" y1="167.5" x2="644" y2="167.5" stroke="#e2e8f0"/>
+  <line x1="36" y1="194.25" x2="644" y2="194.25" stroke="#e2e8f0"/>
+  <line x1="36" y1="221.0" x2="644" y2="221.0" stroke="#e2e8f0"/>
+  <line x1="36" y1="247.75" x2="644" y2="247.75" stroke="#e2e8f0"/>
+  <line x1="36" y1="274.5" x2="644" y2="274.5" stroke="#e2e8f0"/>
+  <line x1="36" y1="301.25" x2="644" y2="301.25" stroke="#e2e8f0"/>
+  <line x1="112.0" y1="114" x2="112.0" y2="328" stroke="#e2e8f0"/>
+  <line x1="188.0" y1="114" x2="188.0" y2="328" stroke="#e2e8f0"/>
+  <line x1="264.0" y1="114" x2="264.0" y2="328" stroke="#e2e8f0"/>
+  <line x1="340.0" y1="114" x2="340.0" y2="328" stroke="#e2e8f0"/>
+  <line x1="416.0" y1="114" x2="416.0" y2="328" stroke="#e2e8f0"/>
+  <line x1="492.0" y1="114" x2="492.0" y2="328" stroke="#e2e8f0"/>
+  <line x1="568.0" y1="114" x2="568.0" y2="328" stroke="#e2e8f0"/>
+  <rect x="210.0" y="197.0" width="260" height="48" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-dasharray="5 4"/>
+  <text class="g" x="340.0" y="218.0" text-anchor="middle">your grid</text>
+  <text class="c" x="340.0" y="236.0" text-anchor="middle">GridViewer or your own canvas</text>
+  <rect x="46" y="124" width="206" height="30" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="56" y="143.5">AutoFilterLayer</text>
+  <text class="c" x="242" y="143.5" text-anchor="end">▾ + popover</text>
+  <rect x="418" y="124" width="216" height="30" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="428" y="143.5">CellFindBar</text>
+  <text class="c" x="624" y="143.5" text-anchor="end">+ CellReplaceBar</text>
+  <rect x="46" y="288" width="206" height="30" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="56" y="307.5">ValidationDropdown</text>
+  <text class="c" x="242" y="307.5" text-anchor="end">list ▾</text>
+  <rect x="418" y="288" width="216" height="30" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="428" y="307.5">NoteLayer</text>
+  <text class="c" x="624" y="307.5" text-anchor="end">ants · corners</text>
+  <rect x="46" y="206.0" width="120" height="30" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="56" y="225.5">ResizeGuide</text>
+  <rect x="36" y="338" width="290" height="32" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="46" y="358.5">SheetTabBar</text>
+  <text class="c" x="316" y="358.5" text-anchor="end">tabs · + · menu</text>
+  <rect x="334" y="338" width="206" height="32" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="344" y="358.5">SelectionStatsBar</text>
+  <text class="c" x="530" y="358.5" text-anchor="end">Σ</text>
+  <rect x="548" y="338" width="96" height="32" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="558" y="358.5">ZoomControl</text>
+  <text class="l" x="684" y="34">docked</text>
+  <rect x="680" y="42" width="220" height="140" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="690" y="116.5"></text>
+  <text class="h" x="692" y="66">PivotFieldPanel</text>
+  <rect x="692" y="80" width="94" height="36" rx="5" fill="#ffffff" stroke="#fdba74"/>
+  <text class="c" x="700" y="102">Filters</text>
+  <rect x="794" y="80" width="94" height="36" rx="5" fill="#ffffff" stroke="#fdba74"/>
+  <text class="c" x="802" y="102">Columns</text>
+  <rect x="692" y="124" width="94" height="36" rx="5" fill="#ffffff" stroke="#fdba74"/>
+  <text class="c" x="700" y="146">Rows</text>
+  <rect x="794" y="124" width="94" height="36" rx="5" fill="#ffffff" stroke="#fdba74"/>
+  <text class="c" x="802" y="146">Values</text>
+  <text class="l" x="684" y="206">dialogs · panels</text>
+  <rect x="680" y="214" width="220" height="24" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="690" y="230.5">SortDialog</text>
+  <rect x="680" y="242" width="220" height="24" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="690" y="258.5">NumberFormatDialog</text>
+  <rect x="680" y="270" width="220" height="24" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="690" y="286.5">StructureDialog</text>
+  <rect x="680" y="298" width="220" height="24" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="690" y="314.5">PivotCreateDialog</text>
+  <rect x="680" y="326" width="220" height="24" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="690" y="342.5">NoteDialog</text>
+  <rect x="680" y="354" width="220" height="24" rx="7" fill="#fff7ed" stroke="#f97316" stroke-width="1.4"/>
+  <text class="h" x="690" y="370.5">PlaceHistory</text>
+  <text class="l" x="20" y="408">Each part draws a small port (refs + calls). The headless cores in amba-office-render fit them: createCellFind, createAutoFilter, createSheetTabs, …</text>
+</svg>

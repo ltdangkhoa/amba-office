@@ -33,9 +33,21 @@ export interface SheetTable {
   totalsRows: number;
   /** Column names, left to right; may be absent in a host's own layout. */
   columns?: string[];
+  /** The table shows its filter buttons on its header row (it has an `autoFilter`). */
+  autoFilter?: boolean;
+  /** Sheet columns (0-based) whose filter has a criterion (a funnel button); absent: none. */
+  filteredCols?: number[];
+  /** Excel's Table Style Options (its `tableStyleInfo` flags); absent without one. */
+  styleOptions?: { bandedRows: boolean; bandedColumns: boolean; firstColumn: boolean; lastColumn: boolean };
 }
 
 export interface SheetLayoutJson {
+  /**
+   * The crate's tile and layout format version (`TILE_FORMAT_VERSION`, crate 0.9.0 on).
+   * `GridViewer` throws `TileFormatError` when it is not this renderer's; absent (an older
+   * crate or a host's own layout): accepted, with one `onWarning` call.
+   */
+  formatVersion?: number | null;
   /** Last row and column with content, a merge or a frozen edge (0-based); null when empty. */
   lastRow: number | null;
   lastCol: number | null;

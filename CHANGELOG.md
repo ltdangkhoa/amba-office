@@ -8,6 +8,574 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-21
+
+Large sheets (styled blanks out to column XFD, a fast one-cell edit, find and filter on
+sheets too big to edit whole), CSV / TSV and OpenDocument spreadsheets (.ods), drawing
+hyperlinks, and AutoFilter fixes. Also Excel's widths for the `_x` and `?` blanks of number
+formats. The crate and `amba-office-render` ship together: tiles of cells with such blanks
+carry a new optional section that older `decodeTile` versions reject.
+
+### Breaking
+
+- `xlsx::replace::LookIn` (not `#[non_exhaustive]`) has a new variant `Both` (find only; a
+  replace refuses it); exhaustive `match`es need an arm.
+- `evaluator::SheetGrid` (not `#[non_exhaustive]`) has two new public fields, `hidden_rows`
+  and `filtered_rows`; struct literals must add them (`..Default::default()` still works).
+- `xls::Sheet` (not `#[non_exhaustive]`) has a new public field `default_row_custom`; struct
+  literals must add it.
+- Wire: a tile whose cells have `_x` or `?` blanks ends with a new section 10 (cell pads). A
+  decoder older than this release (`amba-office-render` before 0.3.0) rejects such a tile, so
+  upgrade the crate and `amba-office-render` together.
+
+### Added
+
+- `xlsx::drawing_link_edit::set_drawing_link(input, sheet, anchor, Option<&DrawingLink>)`:
+  the owner's edit of a sheet drawing's link. It sets, replaces or removes the
+  `a:hlinkClick` of a shape, picture, connector or group (`sheet_drawing_links` reads it
+  back): an external URL is a `TargetMode="External"` hyperlink relationship of the drawing,
+  an internal location (`'Sheet 2'!A1`, a defined name) one whose target is `#location`; an
+  identical relationship is reused, one nothing names any more is removed, and the tooltip
+  is set or removed. Charts and other graphic frames are refused. Errors are typed
+  (`DrawingLinkError`, with `code()`: `workbook`, `no_object`, `not_linkable`, `bad_link`,
+  `internal`). The edit checks that nothing but the object's link elements and the one added
+  or dropped relationship changed, and declares no object scope, so the gate holds every
+  chart and anchor unchanged. `DrawingLink` is now `Deserialize` (`place` is not read) and
+  has `to_url`, `to_location` and `with_tooltip`. render-ts: `EditTransport.setDrawingLink`
+  and `DrawingLinkInput`.
+- Filter changes on a sheet too large to edit whole: `xlsx::filter_patch::edit_filter_fast`
+  takes one `Op::SetAutoFilter` on a sheet's own AutoFilter (on, off, values, blanks,
+  custom, top 10, dynamic, clear) and, when the sheet's XML is at least
+  `FAST_FILTER_MIN_BYTES` or past the per-part cap, writes it by splicing the worksheet
+  part as a stream: inflated, spliced and deflated (level 1, on several threads) in one
+  pass, never whole in memory. Only the `<autoFilter>` element (written by the engine's own
+  code, at its schema place) and the `hidden` flag of the rows the op hides or shows change;
+  the sheet's `_xlnm._FilterDatabase` is kept right in the workbook part; every other part
+  is copied raw. Smaller sheets return `Ok(None)` for the engine; a filter op the splice
+  does not take (a table's own filter, a sheet it cannot read as a stream: a namespace
+  prefix, rows without numbers or out of order) on a sheet past the cap is refused with
+  `filter refused [too_large]`. `edit_filter_spliced` splices
+  whatever the size. The result (`FilterEdited`, with a `FilterPatch` descriptor) is checked
+  by the new scoped gate `gate_filter::verify_filter_patch`: only the sheet and the workbook
+  part change, the sheet is byte-identical outside the filter element and the changed row
+  flags (both parts read side by side as streams), the filter reads back as asked, the
+  hidden rows are the op's, the filter name is right, the package opens in the viewer.
+  900 × 16,379 styled blanks (about 300 MB of XML, 63 MB zipped): about 1.3 s for the
+  edit and 0.9 s for the gate in a debug build, heap peaks of about 190 MB and 125 MB
+  (`tests/filter_big.rs`).
+- `ViewWorkbook::with_sheet_filter_patched(path, patch, held)`: after a filter splice the
+  open view's parsed sheet is copied with the new filter and the rows' new hidden flags
+  (heights fitted again) instead of being parsed again; it reads as a parse of the new file.
+  `SheetRefresh::Reread` when it cannot be sure (sheet list or styles changed, capped view,
+  no held sheet, held rows not as the splice found them).
+- Saving a package allocates its output at about the original package's size up front
+  instead of growing it from nothing, and a stream-deflated entry is copied from its
+  compressed pieces without joining them.
+- `xlsx::view::filter_plan`: the rows a sheet's filter lets through, worked out on the
+  parsed `ViewSheet` (`filter_cell`, `sheet_evaluator`, `rows_to_change`, `hidden_rows`), and
+  `plan_sheet_filter`, the `Op::SetAutoFilter` of a `SheetFilterChange` of the sheet's own
+  filter with its rows to hide and show, for both write paths.
+- `LookIn::Both` (JSON `"both"`): a find matches a cell when its shown text matches or, for a
+  formula cell, when `=` and its formula matches; a cell matching both ways is listed once,
+  so one search answers what a values search and a formulas search answer together. It is
+  for find only: `xlsx::replace::scan` refuses it (`replace::BOTH_NOT_FOR_REPLACE`), and a
+  find with `Both` and `FindOptions::for_replace` returns the new
+  `preview::Error::InvalidOptions`. render-ts: `FindLookIn` (`ReplaceLookIn | "both"`) for
+  `SpreadsheetFindOptions.lookIn`, and `"both"` in `GridFindOptions.lookIn`.
+- `ViewWorkbook::with_sheet_cells_patched(path, patch, held)`: after a fast cell edit
+  (`edit_cells_fast` + `verify_cell_patch`), the open view's parsed sheet is patched in memory
+  from the `CellPatch` instead of being parsed again from the new file: values, recalculated
+  caches, styles, runs of styled blanks, the used, value and shown ranges, the dimension and
+  the edited rows' automatic heights read exactly as a fresh parse. When the patch cannot be
+  sure (the sheet list, shared strings or styles changed other than by appending, the held
+  sheet is not the edited file's, a capped view, no parsed sheet) the sheet is read again
+  from the file, and `SheetRefresh::Reread` says why. One cell of a 150,000 × 8 sheet: see
+  `tests_cells_patch::bench_edit_to_ready_150k_rows`. `CellPatch::new_rows` lists the rows the
+  splice inserted.
+- `ViewFinder::workbook_find_page` now stops while it reads a sheet that is not parsed yet:
+  the cancel token and deadline are checked before the read and every 256 rows of it, a
+  stopped read keeps nothing of the sheet, and the layout after a complete read is never cut
+  short.
+- Links on worksheet drawing objects: the `a:hlinkClick` of a shape, picture, connector,
+  group (its own, else its first linked member's) or graphic frame, resolved through the
+  drawing part's relationships. `xlsx::view::DrawingLink` (`url` for an external target, or
+  `location` for one inside the workbook, with `place`, a `LinkPlace { sheet, cell }`, when the
+  location is a cell or range reference or a defined name that names one; optional `tooltip`)
+  and `ViewWorkbook::sheet_drawing_links(index)` (anchor index and link of each linked object).
+  `preview::SheetDrawing::link`, and `link` in `Document::sheet_drawings_json` (absent without
+  one). Quoted sheet names with `''` escapes are unquoted; a missing or hidden sheet is left
+  to the host. Cell edits and `move_drawing` keep the link and its relationship.
+- 3D look of a shape seen straight on (`a:sp3d` with an `orthographicFront` camera or none):
+  the `contourW` / `a:contourClr` contour as a band around the outline (the shadow is cast by
+  the shape grown by it), and a top bevel (`a:bevelT`) as a light band inside the edges facing
+  the light rig and a darker one opposite. Other cameras, depth and materials stay undrawn.
+- render-ts: drawing links. `SheetDrawingJson.link` / `GridChart.link` (`SheetDrawingLink`,
+  `SheetLinkPlace`), `drawingLinkAt(geo, view, charts, x, y)`, `DrawingEdit.linkAt(x, y)`.
+  `GridViewer` shows a pointer over a linked drawing, and a click without Ctrl/⌘ fires
+  `drawinglink` (`{ link, drawing }`, `GridDrawingLinkDetail`) instead of selecting cells
+  (option `drawingLinks`, default true). `createDrawingPointer` takes `onLink` and
+  `followLinks`: a plain press on a linked object other than the selected one calls `onLink`
+  instead of selecting it, Ctrl/⌘ + press selects it; `drawingCursor` answers `pointer` there.
+  `DrawingPointerEvent` gains `ctrlKey` and `metaKey`.
+- Delimited text (CSV, TSV): the new `delimited` module. `decode` reads the bytes the way a
+  grid host does (UTF-8 BOM dropped, UTF-16 by its BOM, valid UTF-8 as is, else Windows-1258
+  composed to NFC) and reports the `TextEncoding` and BOM found; `delimiter_for` /
+  `detect_delimiter` pick tab for `.tsv`/`.tab`, else the most frequent of `,` `;` tab on the
+  first line (comma on a tie), and a host may override it; `Records` reads RFC 4180 records
+  (`\n`, `\r\n` or `\r`, fields trimmed, blank lines counted). `DelimitedView` shows a file
+  in the canvas grid with the worksheet's `SheetLayout` and text tiles, a sparse record index
+  (memory about the file size), and a head-first open (`DelimitedView::head`,
+  `head_layout`). `ViewFinder::delimited_find_page` runs the shared find (pages, threads,
+  cancel, deadline, look-in) over a view, and `DelimitedView::stats` gives the range stats
+  JSON. `DelimitedDoc` sets cells and inserts or deletes rows and columns, then saves in the
+  file's encoding, BOM, delimiter and line ending by splicing the untouched bytes (a one-cell
+  edit parses one record); a character Windows-1258 cannot write is refused with
+  `EditError::Unencodable`, and `SaveOptions::utf8_bom` writes UTF-8 instead. `Typing`
+  (opt-in, off by default) reads numbers, percentages, booleans and dates with a locale's
+  separators and date order (`Typing::vi`, `Typing::en_us`); a field the rules do not read
+  exactly stays text. `to_xlsx` turns a view into an in-memory xlsx package and
+  `sheet_to_csv` writes a worksheet's shown values as CSV or TSV (`CsvExport`).
+- `.ods` saved in place: `edit::edit_ods_bytes` (and `edit_ods_with` for gate tests) runs
+  the xlsx ops on the converted twin, checks it with the OOXML gate, then writes what the edit
+  declared back into the original package (`ods::save`) and checks the result with
+  `ods::verify_save`. Cells (values, formulas as OpenFormula with recomputed cached results,
+  clears), formats (automatic cell and number styles, reused when the same one exists),
+  merges, rows and columns inserted or deleted (references in formulas, named ranges,
+  validations, conditional formats and print ranges shifted, lost ones `#REF!`), sheets added,
+  renamed, moved and deleted, column widths, row heights, hidden rows, columns and sheets, and
+  frozen panes (`settings.xml`). Repeated rows and cells are split only where an edit lands;
+  every part other than `content.xml`, `settings.xml` and the manifest keeps its bytes, and
+  `mimetype` stays first and stored. An op or formula the format cannot carry is refused
+  before anything is written (`ods::check_ops`, `SaveError` codes `ods_edit_unsupported`,
+  `ods_formula_unsupported`, `ods_style_unsupported`, `ods_structure_unsupported`). The gate
+  checks the package, a ledger of what the converter does not read (notes, frames, objects,
+  validations, conditional formats, database ranges, named ranges) and a round trip of every
+  cell, merge, size, pane and name through `ods::convert`. `ods::convert` now reads a named
+  range saved as `of:=#REF!`.
+- `.ods` save speed: a batch of typed cells on one sheet runs on the twin by the cell splice
+  and its scoped gate; the twin is read once for the save and the gate; the original
+  package is read beside the conversion; the `.ods` gate converts the output again only
+  for the sheets in scope (a sheet the edit did not touch is proven by its bytes: same
+  `table:table` element, same view settings, styles only added) and runs its package and
+  ledger checks beside the round trip. A one-cell edit of a 100,000 × 10 book saves in
+  about 3.8 s instead of 9.3 s, peak memory below the previous one. `ods::SaveCheck::proven`
+  lists the sheets proven by their bytes; `edit::EditedOds::timings` gives the phases.
+- `.ods` chart ranges: row, column and sheet edits move the cell ranges inside embedded
+  chart objects (`Object N/content.xml`: plot area, series values and labels, categories,
+  error ranges) and the `draw:notify-on-update-of-ranges` of their frames; a range deleted
+  whole becomes `#REF!`. The `.ods` gate checks each range against the original moved by the
+  edit and refuses any other change to a chart object.
+- `preview::Format::Csv` and `Format::Tsv`: `Document::open` reads a `.csv`, `.tsv` or `.tab`
+  file (known by its name) as a one-sheet workbook, with the same limits and errors as other
+  formats (thumbnail, `page_count`, `to_pdf`, find, stats).
+- `xlsx::tile_text::encode_typed_text_tile` and `TextValue`: text tiles whose cells may carry
+  a number or boolean beside the shown text.
+- Find over an open workbook: `preview::ViewFinder` runs the search of
+  `Document::sheet_find_page` and `Document::workbook_find_page` (same matches, threads,
+  pages, cancel and deadline) on a `ViewWorkbook` / `ViewSheet` the host already holds, so a
+  host that edits through the view needs no second `Document` while its find bar is open.
+  `sheet_find_page(sheet, table, query, opts, from, limit, limits)` and
+  `workbook_find_page(book, table, tabs, query, opts, from, limit, limits)` (`tabs`: the tab
+  indexes to search, in order); runs of styled blank cells never match.
+- `FindOptions::look_in` (`preview::LookIn`, the replace module's type): `Values` (the
+  default, the shown text as before) or `Formulas`, where a formula cell matches on its
+  formula with the leading `=` as the formula bar shows it, and any other cell on its shown
+  text. `FindOptions::for_replace`: match exactly the cells `xlsx::replace::scan` lists for
+  the same case, whole-cell and look-in choices (the stored input: text as stored, numbers as
+  the editor shows them with `Formulas` and as shown with `Values`, booleans, formula cells
+  only with `Formulas`; errors and empty cells never; case folded per character as replace
+  folds), so a whole-workbook Find & Replace can list its cells on the fast path.
+  `FindOptions` now reads and writes camelCase JSON (`caseSensitive`, `wholeCell`,
+  `threads`, `lookIn`, `forReplace`, every field optional). One million rows × 20 numeric
+  columns: see `large_bench` `large_find_bench`.
+- render-ts: `createCellFind` takes a paged host search, `searchPage(query, from, signal)`
+  (the crate's `sheet_find_page`, with `next` as the cursor): the first page shows at once,
+  `total()` reads "N+" while pages are left, `next()` / `prev()` past the hits loaded fetch
+  more (`prev()` from the first hit loads them all to wrap), `more()` fetches one page, and
+  a new query, scope or `close()` aborts the page in flight. The one-shot `search` is
+  unchanged. New types `FindPageAnswer`, `SpreadsheetFindOptions`, `SpreadsheetFindPage`,
+  `SpreadsheetWorkbookFindPage`; `GridFindOptions.lookIn`.
+- `xlsx::view::ViewSheet::held_cell_count()`: the cells a sheet holds in memory, where a run
+  of empty cells of one style in a row counts once. `cell_count()` still counts every cell
+  of the file. The preview's sheet cache and find budget on the held count. Test support:
+  `corpus::styled_blanks_book(rows, cols)` (a sheet of styled empty cells out to the last
+  columns) and its `styled_blanks_bench` in `large_bench`.
+- Fast cell edits: `xlsx::cell_patch::edit_cells_fast(input, ops)` applies a batch of
+  `set_cells` on one sheet by rewriting only the changed `<c>` elements and their rows in the
+  sheet's bytes, recalculating only the formulas that depend on the written cells (with the
+  same evaluator and the same results as a whole-sheet recalculation), appending to the
+  shared strings and formats, and dropping the calculation chain when a formula is written,
+  as `edit_xlsx_bytes` does. It returns a `FastEdited` (`bytes`, `scope`, `recalc`, `patch`:
+  the spliced part, its text before and after, the written and recalculated cells, and the
+  phase `timings`), or `None` for a batch it does not cover, which the caller hands to the
+  engine: other ops, `style_from`, formulas with names, tables, `INDIRECT`/`OFFSET`,
+  volatile functions, array formulas, data tables, dynamic arrays, shared-formula masters,
+  formulas on other sheets that read this one, cycles through new formulas, and sheets over
+  the part cap. `gate_cells::verify_cell_patch(orig, out, part, orig_xml, out_xml, ops,
+  recalculated)` is its scoped gate, like `gate_sizes::verify_size_patch`: every other
+  entry byte-identical or only appended to, the sheet unchanged outside the rows around the
+  splice, each written cell holding what the ops ask, recalculated cells changed only in
+  their cached value; it fills `GateReport::changed_cells` as the full gate does.
+  `view::ViewWorkbook::with_sheet_cells_at(path, index)` keeps the other parsed sheets of an
+  open view and reads the edited one again. One cell of a 200,000 × 8 sheet (69 MB of XML):
+  about 1.4 s edit and gate instead of 16.9 s (dev profile).
+- The spliced worksheet entry is compressed at level 1 on several threads.
+- Find for large sheets: `preview::Document::sheet_find_page(sheet, query, opts, from, limit)`
+  returns a `preview::FindPage` (`cells`, and `next`: the next match, where the following
+  page starts), so a host shows the first hits before the whole sheet is searched.
+  `workbook_find(query, opts)` (a `preview::WorkbookMatches` of `(sheet, row, col)` and
+  `truncated`) and `workbook_find_page(query, opts, from, limit)` (a
+  `preview::WorkbookFindPage`) search every visible sheet in order; a sheet read only for
+  the find is kept only while it fits the cell budget beside the sheet in use.
+  `FindOptions::threads` / `with_threads(n)`: worker threads (0, the default: one per core,
+  at most 8). `sheet_find` keeps its signature and results; it is now several times faster
+  (shared strings matched once per string, `General` numbers skipped when the query cannot
+  appear in one, number formats and glyph widths cached, rows searched on worker threads),
+  repeats the last answer at once, and stops within milliseconds on cancel.
+- `preview::Document::sheet_stats(sheet, range)`: sum, count, numeric count, average, min and
+  max of a range over the whole sheet as JSON, with render-ts `tileStats`'s rules (hidden
+  and filtered rows and hidden columns left out, text numbers not summed). render-ts:
+  `SpreadsheetRangeStats`, the JSON's type.
+- `preview::Document::finish_prefetched_sheet_kept(step)`: `finish_prefetched_sheet` that
+  reports what it took as a `preview::FinishedSheet` (`sheet`, `layout_taken`, and `kept`:
+  whether the whole sheet fits in the document's cell budget). `finish_prefetched_sheet` is
+  unchanged.
+- Chart settings with each chart: `view::ChartSummary` (`title`, `type`, `legend`,
+  `axisTitles {category, value}`, `series [{name, nameRef, categories, values}]`), each field
+  in the vocabulary of the chart edit op that sets it (`set_chart_title`, `set_chart_type`,
+  `set_chart_legend`, `set_axis_title`, `set_chart_series_range`); `type` is `other`
+  (`view::OTHER_CHART_TYPE`) for a combo, 3-D, bubble, stock, surface or radar chart.
+  `ViewWorkbook::chart_summary(sheet, anchor)` reads one, `sheet_charts_with_summaries` pairs
+  each of `sheet_charts` with its summary in one pass; `ChartSummary::from_xml` reads a
+  chart part. `preview::SheetDrawing` gains `anchor` (the index the chart edit ops take) and
+  `chart` (the summary; `None` for pictures and shapes), and `sheet_drawings_json` writes
+  both (`chart` only on charts). render-ts: `SheetChartSummary`, `SheetChartSeriesSummary`,
+  and an optional `chart` on `SheetDrawingJson` and `GridChart`, kept by `decodeCharts`.
+- render-ts, large sheets: tiles are decoded off the main thread. `GridViewer` decodes in a
+  module worker (`tileWorker.js`, option `tileWorker`, default on where `Worker` exists,
+  `tileWorkers` for more than one) into struct-of-arrays tiles whose buffers are transferred
+  back; the main thread builds only the cells it paints. Decodes of blocks scrolled away are
+  dropped from the queue. When the worker cannot be created (no `Worker`, a CSP without
+  `worker-src 'self'`), fails to load, errors or does not start in 2 s, the viewer decodes on
+  the main thread as before (`tileDecoding()` says which). New exports: `decodeTileSoA`,
+  `decodeTileSoAData`, `TileSoA`, `isTileSoA`, `tileSoATransfer`, `TileDecodePool`,
+  `runTileJob`, `defaultTileWorkerFactory` and their types. `decodeTile` is unchanged;
+  `tileCellSource` and `findInTiles` also take struct-of-arrays tiles.
+- render-ts: the grid's scroll spacer stops at `GRID_MAX_SCROLL_PX` (16M px) per axis;
+  past it a scroll pixel stands for several content pixels (`ScrollScale`), so the last row
+  of a 1,048,576-row sheet is reachable at any zoom and with tall rows. Both ends map
+  exactly, and positions the viewer sets (`scrollToCell`, zoom, sheet switch) come back
+  exact. `Axis.nextVisible`, `prevVisible` and `step` skip hidden runs at once instead of
+  row by row.
+- `preview::Document::sheet_notes(sheet)`: the notes (with their threaded comments: replies,
+  time stamp, resolved) and hyperlinks of a visible worksheet as JSON in the render-ts
+  `SpreadsheetSheetNotes` shape (`{comments, links}`, 0-based, `place` as `Sheet!B2`,
+  `byAgent` false). Reads the whole sheet (hyperlinks follow the cells). `.xlsx`/`.xlsm`,
+  and `.xlsb`/`.xls` through their converted package. `view::Hyperlink` gains `tooltip`.
+- `ViewWorkbook::sheet_head(index, rows)`: the first rows of a worksheet (at least
+  `HEAD_MIN_CELLS` cells), read without inflating the rest of the part, as a `SheetHead`
+  whose `layout()` is a `HeadLayout` (`complete`, `rowsRead` and the `SheetLayout` fields in
+  JSON, the partial-layout shape render-ts grids take); tiles of the head come from
+  `SheetHead::sheet`. The docs give the pattern: head now, `sheet_at` on a worker thread,
+  then the exact layout. A head no longer waits for a whole read of the same sheet running
+  on another thread (also for `preview::Document`'s grid).
+- Benches: `view::corpus::large_book(rows, cols, mode)` (feature `test-support`) writes a
+  large one-sheet workbook in memory, streaming the sheet XML into the zip (modes
+  `Numeric`, `SstHeavy`, `Mixed`, `Filtered`); `tests/large_bench.rs` (`#[ignore]`, sized by
+  `AMBA_BENCH_ROWS`) reports first layout, first tile, full read and peak heap of the
+  head-first and whole-sheet paths.
+- render-ts: `createChartEdit` (`setTitle`, `setType`, `setSeriesRange`, `setLegend`,
+  `setAxisTitle`, one undo step each) over the optional `EditTransport.editChart`, with
+  `chartEditOp` giving the crate op the host runs and `CHART_TYPE_NAMES`.
+- Charts: trendlines (`c:trendline`: linear, exponential, logarithmic, polynomial of
+  order 2–6, power, moving average; `forward`, `backward`, `intercept`; the equation and
+  R² labels) and error bars (`c:errBars`: fixed, percentage, standard deviation around the
+  series' mean, standard error, custom `plus`/`minus`; plus, minus or both; end caps) on
+  column, bar, line and area series of standard grouping and on scatter series (X and Y
+  bars). `chart::Series` gains `trendlines` and `error_bars` (new `Trendline`,
+  `TrendKind`, `ErrorBars`, `ErrorDir`, `ErrorEnds`, `ErrorAmount`); `chart::Fit` exposes
+  the fits.
+- Charts: logarithmic value axes (`c:scaling/c:logBase`, base 2 to 1000) on column, bar,
+  line, area and scatter charts: the scale spans whole powers, one major step per power
+  (a fixed major unit is a factor), labels and gridlines at the powers, minor ticks at the
+  multiples, bars rising from the lowest power. `chart::Axis` gains `log_base`.
+- Chart edit ops on a chart already on a sheet, named by `sheet` and `anchor` (the index of
+  its anchor in the sheet's drawing, `SheetChart::anchor`): `set_chart_title { text|null }`,
+  `set_chart_type { type }` (`column`, `bar`, `line`, `area`, each also `_stacked` or
+  `_percent`, `pie`, `doughnut`, `scatter`; the series carry over and the axes follow),
+  `set_chart_series_range { series, values, categories?, name? }` (A1 references,
+  sheet-qualified or on the chart's sheet; caches filled from the stored cells),
+  `set_chart_legend { position|null }` (`right`, `left`, `top`, `bottom`, `top_right`) and
+  `set_axis_title { axis: category|value, text|null }`. Each keeps what it does not change
+  (colours, labels, the title's run properties) and declares the sheet's charts changed.
+  `.xls` and `.xlsb` refuse them. Activity: the `Chart` target gains `action` and `anchor`.
+- render-ts: `paintDrawingSelection` paints a selected picture, shape or chart's outline
+  and eight handles in every pane it crosses (frozen panes included), with the dashed box of
+  a drag or nudge in progress; `drawingCursor` / `handleCursor` give the pointer cursor over
+  an object or a handle; `viewPointOf` turns client points into view points at a grid zoom;
+  `createDrawingPointer` forwards pointer and key events to `createDrawingEdit` (one owner
+  edit and one undo step per gesture). `GridChart` carries `anchor` (the index a move or
+  delete names, -1 when absent) and `to` from `sheet_drawings_json`.
+- Op `set_table_options` (`Op::SetTableOptions { table, totals_row, banded_rows,
+  banded_columns, first_column, last_column }`): Excel's Table Style Options. The totals row
+  on adds a row under the data (the cells below move down when that row is taken) with
+  "Total" in the first column and `SUBTOTAL(109,…)` (numbers) or `SUBTOTAL(103,…)` in the
+  last, or the totals the columns had before; off clears its contents and keeps the columns'
+  totals for next time. The style flags are the `tableStyleInfo` attributes.
+- render-ts: `TableEdit.resize` / `canResize` over the optional `EditTransport.resizeTable`
+  (op `resize_table`), one undo step.
+- Op `convert_table_to_range` (`Op::ConvertTableToRange { table }`): Excel's Convert to
+  Range. The table part, relationship, content type and `tablePart` go; cells keep their
+  values and formats. Structured references to the table in cell formulas (any sheet),
+  defined names and other tables' formulas become the absolute A1 references they read
+  (`Sales[Qty]` → `$B$2:$B$4`, `[@Qty]` → `$B2`, `Data!` from other sheets), and a pivot
+  cache built on the table reads its range. render-ts: `TableEdit.convertToRange` /
+  `canConvertToRange` over the optional `EditTransport.convertTableToRange`.
+- Op `create_table` (`Op::CreateTable { sheet, range, has_headers, name, style }`): Excel's
+  Insert ▸ Table (Ctrl+T) over a selection. With `has_headers` (default) empty header cells
+  become `ColumnN`, repeated ones get a number and numbers or formulas become their text,
+  written into the cells; a one-row selection takes the empty row below. Without, a
+  `Column1…` header row is inserted above the selection. Default name `TableN`, style
+  `TableStyleMedium2`, with a filter. render-ts: `TableEdit.create` / `canCreate` over the
+  optional `EditTransport.createTable`.
+- `set_table_options` takes `header_row` (Excel's Header Row option): off clears the header
+  cells, sets `headerRowCount="0"` and drops the filter buttons, the column names staying in
+  the table so `Table[Col]` keeps reading the data; on writes the names back in the row above
+  the data, moving the table's cells down one row when that row is taken or the table starts
+  on row 1. render-ts: `TableStyleOptions.headerRow`.
+- `LayoutTable.style_options` (`LayoutTableStyleOptions`; layout JSON `styleOptions`): the
+  table's Table Style Options, left out without a `tableStyleInfo`.
+- `amba-office-render` (render-ts): `TableEdit.setOptions` / `canSetOptions` over the optional
+  `EditTransport.setTableOptions`, the `TableStyleOptions` type, and `SheetTable.styleOptions`.
+- Op `expand_table` takes a pasted block as `cell` (an A1 range): a block starting just below
+  a table (in its columns, no totals row) adds all its rows, one starting just right of it (in
+  its rows) adds all its columns, as Excel's auto-expansion on paste.
+- `amba-office-render` (render-ts): a paste next to a table grows it: `tableExpandForBlock`,
+  `TableEdit.expandBlock` over the optional `EditTransport.expandTableRange`, and the paste
+  flow's optional `tableExpandFor` option (its own undo step after the paste).
+- `amba-office-render` (render-ts): formula completion of table names and `Table[` column
+  names: the hint list's optional `tables` option; `HintTable`, `HintEntry`, `matchTables`,
+  `matchNames`, `matchTableColumns`, `columnCompletionAt`, `ColumnCompletion`,
+  `applyTableCompletion`, `applyColumnCompletion`, `escapeColumn`. `FormulaHintList.matches()`
+  returns `HintEntry[]` (a `FnEntry` with an optional `kind`).
+- `amba-office-render` (render-ts): `fillTableBound(tables, src, bound)` and the fill
+  handle's optional `tables` option: a double-click on the fill handle inside an Excel table
+  fills no further than the table's last data row (never into the totals row), as Excel.
+- Op `fill_table_column` (`Op::FillTableColumn { table, cell, overwrite }`): Excel's
+  calculated column. A formula typed into a data cell of a table column whose other data
+  cells are empty fills the column (relative references moved row by row) and sets the
+  column's `calculatedColumnFormula`; with values in the column it is refused unless
+  `overwrite` (Excel's "Overwrite all cells in this column with this formula"). Another
+  formula typed later into one cell stays an exception; the column keeps its formula.
+- Ops `insert_table_rows` (`at`, `count`, `below`), `delete_table_rows` (`range`),
+  `insert_table_columns` (`at`, `count`, `right`) and `delete_table_columns` (`range`,
+  `allow_ref_errors`): Excel's table Insert / Delete menu. Only the table's columns (rows)
+  shift; the ref, filter, totals row, calculated columns and structured references follow.
+  Deleting every data row keeps one empty row; a table keeps at least one column.
+- `amba-office-render` (render-ts): `tableColumnFillAt`, `TableEdit.fillColumn` /
+  `canFillColumn` over the optional `EditTransport.fillTableColumn`, and the cell editor's
+  optional `tableColumnFillAt` (runs after a formula commit as its own undo step; a column
+  holding values is left alone without a notice). `tableMenuAt(tables, selection)` /
+  `TableMenu`, and `TableEdit.insertRows` / `deleteRows` / `insertColumns` /
+  `deleteColumns` / `canEditTableMenu` over the optional `EditTransport.insertTableRows`,
+  `deleteTableRows`, `insertTableColumns`, `deleteTableColumns` (one undo step each).
+- Tile format version for crate and renderer pairing: `xlsx::tile_codec::TILE_FORMAT_VERSION`
+  (re-exported as `preview::TILE_FORMAT_VERSION`), bumped with every change of the tile or
+  layout wire format, and `formatVersion` in `sheet_layout_json`. The AMBT header's
+  `version` stays 1. `amba-office-render` (render-ts): `TILE_FORMAT_VERSION`,
+  `RENDER_VERSION`, `TileFormatError` and `checkTileFormat`; `GridViewer` throws
+  `TileFormatError` ("expects tile format N, got M: upgrade crate and render together") for
+  a layout of another version, and accepts one without the field (an older crate), calling
+  the new optional `onWarning` option once.
+- `amba-office-render` (render-ts): `GridViewer`'s `fetchDrawings` gets the sheet the fetch
+  is for as a second argument (`fetchDrawings(signal, sheetIndex)`), fixed when the viewer
+  calls, so a fast sheet switch cannot answer with another sheet's drawings. One-argument
+  hosts keep working.
+- `FontUse` serialises and deserialises with serde (camelCase, with `face`, its index in the
+  document's font library), and each `fonts` entry of `sheet_drawings_json` gains `face`: the
+  entry deserialises into the `FontUse` that `font_data` takes, so a host no longer calls
+  `sheet_drawings` a second time for its fonts. `SheetDrawingFont.face` in render-ts.
+- Op `add_table_row` (`Op::AddTableRow`, the `#[non_exhaustive]` op enum): Tab on the last
+  cell of an Excel table adds a data row (Excel's `ListRows.Add`). Without a totals row the
+  table takes the empty row below it; otherwise the cells from its end down, in its columns,
+  move down one row (the totals row with them). The new row takes the formats of the row
+  above and the formulas of the calculated columns; the table's filter range follows.
+- `amba-office-render` (render-ts): Tab on a table's last data cell adds a table row and
+  moves to its first cell: `selectionKeyAction` takes the layout's tables (optional 5th
+  argument) and returns `{ kind: "addTableRow", table, row, col }`; the cell editor's
+  optional `tableRowAtTab` option does it after a Tab commit; `createTableEdit` writes it
+  through the optional `EditTransport.addTableRow` (one undo step). Enter never adds a row.
+- `amba-office-render` (render-ts): Ctrl+Space and ⇧Space, as in Excel. Inside a table
+  Ctrl+Space selects the column's data, then the column with header and totals, then the
+  sheet column; ⇧Space the table row, then the sheet row. Outside tables they select the
+  selection's whole columns or rows. New `selectAxis`, `selectAxisRect`, `tableAxisRect`,
+  `SelectAxis`; `selectionKeyAction` returns `{ kind: "selectAxis", axis }`; the standalone
+  `GridViewer` handles both keys with its layout's tables.
+- Op `expand_table` (`Op::ExpandTable { table, cell }`): Excel's auto-expansion ("Include
+  new rows and columns in table"). A value in the row just below a table, in its columns,
+  adds that row (formats above, calculated-column formulas; refused with a totals row); in the
+  column just right of it, in its rows, adds that column, named by the typed header (a taken
+  name gets a number, `Qty2`) or the first free `ColumnN`, written into the header cell, with
+  the formats of the column to its left. The cell must hold a value.
+- `amba-office-render` (render-ts): `tableExpandAt(tables, row, col)`,
+  `TableEdit.expand` / `canExpand` over the optional `EditTransport.expandTable`, and the cell
+  editor's optional `tableExpandAt` option: a value typed next to a table grows it after the
+  write, as its own undo step (Excel's "Undo Table AutoExpansion").
+- `LayoutTable::auto_filter` (the table shows its filter buttons) and
+  `LayoutTable::filtered_cols` (sheet columns whose filter has a criterion), new fields of the
+  `#[non_exhaustive]` struct; JSON `autoFilter` and `filteredCols` (left out when empty).
+- `amba-office-render` (render-ts): `SheetTable.autoFilter?` / `filteredCols?`;
+  `layoutTableFilters(tables)` and the optional `AutoFilterOptions.tables`: a table with
+  `autoFilter` shows its ▾ buttons on its header row from the layout before the sheet's
+  filters are read; its popover reads them first and works on the table's range.
+- `.xls` and `.xlsb` saves write whole-column, whole-row and whole-sheet formats natively:
+  column formats as COLINFO / BrtColInfo `ixfe`, row formats as ROW / BrtRowHdr `ixfe` with
+  `fGhostDirty`, naming the cell formats the save already appends. Reopened, an empty cell of
+  a formatted column or row shows that format. A whole-sheet format stops at IV in `.xls`, as
+  Excel saves it; a column format past IV alone is still refused (`xls_edit_unsupported`).
+- `.xls` and `.xlsb` saves write the sheet's default row height and column width
+  (`set_default_size`): DEFAULTROWHEIGHT with `fUnsynced`, DEFCOLWIDTH and STANDARDWIDTH in
+  `.xls`, BrtWsFmtInfo (`miyDefRwHeight`, `fUnsynced`, `dxGCol`, `cchDefColWidth`) in `.xlsb`;
+  rows with an automatic height follow the new default.
+- The `.xls` and `.xlsb` readers surface a user-set default row height (`fUnsynced`) as
+  `customHeight` on `sheetFormatPr`, and the `.xlsb` reader the default column width
+  (`dxGCol`) as `defaultColWidth`.
+- The binary gates' round trip compares column and row formats and default sizes too.
+
+- `numfmt::Formatted` has a new field `pads` (`Vec<numfmt::Pad>`; omitted on the wire when
+  empty, defaults to empty when read), and `xlsx::tile_extras::TileExtras` a new field `pads`
+  (`Vec<CellPads>`). Both structs are `#[non_exhaustive]` since 0.8.0.
+
+- `numfmt::Pad { at, ch }` and `Formatted::pads`: each `_x` (as wide as `x`) and each `?`
+  placeholder without a digit (as wide as `0`) is reported by char index; the text keeps a
+  U+0020 there. `_(* "-"??_)` for 0 gives `" -   "` with pads `(`, `0`, `0`, `)`.
+- `xlsx::tile_extras::CellPads`, `TileExtras::add_pads` and tile section 10.
+- render-ts: `TileCell.pads` and `TilePad` (decoded from section 10); `padExtra`,
+  `paddedWidth`, `validPads`, `shiftPads`; optional `pads` arguments of `fitsWidth` (now
+  `w?: number, pads?`) and `expandFill`.
+
+### Changed
+
+- Sheets of styled empty cells (a template formatted out to column XFD) read in a fraction
+  of the memory and time. The view's cell store keeps a run of empty cells of one style in
+  a row once, and the parse reads empty `<c r s/>` cells without XML events. Tiles,
+  `cell`, `cells_in` and `used_range` give the same cells as before. 900 × 16 379 cells,
+  debug build: read 2980 → 1200 ms, held 42.3 → 0.2 MB; find and stats over it ~20–100×
+  faster.
+- `ViewSheet::shown_range`, and so `sheet_layout`'s extent: an empty cell whose style draws
+  no longer stretches it when that style is the one its place has without a cell (the
+  row's `customFormat` style, else the column's `<col style>`, else 0). `used_range` still
+  counts every cell present, like Excel's.
+- View reader: a parsed worksheet holds its cells in a compact columnar store (a kind byte,
+  a 16-bit style, a column only for sparse rows, numbers and string ids in their own
+  columns, formulas and rare values in side tables) instead of 32 bytes a cell. A 1M × 20
+  numeric sheet holds 229 MB instead of 610 MB after a whole read (peak 239 MB instead of
+  611 MB), at the same read time. `ViewSheet` results are unchanged.
+- View reader: cheaper sheet loads with identical results. The parse gathers what the shown
+  range needs (no second pass over the cells), automatic row heights look merges up through a
+  row sweep instead of scanning every merge per cell and resolve line heights once per cell
+  style, and the cell store is reserved from `<dimension>` (bounded by the part size, a head's
+  rows and a cap) instead of doubling. Bench (1M × 20 numbers): peak heap of a whole read
+  1024 → 610 MB; 200K × 20 with merges and wrapped text: whole read 3.2 → 2.1 s.
+- `resize_table` is Excel's Resize Table: the new range must keep the header row (its first
+  row) and overlap the old range, and is refused over another table (it was not checked),
+  merged cells or a pivot table. Columns may now change: a new column is named by its
+  header cell (made unique) or `ColumnN`; a dropped column's structured references become
+  `#REF!`, and filter criteria and sort state over moved columns are cleared. A range with
+  other columns was refused before.
+- Tile format: a tile whose cells have `_x` or `?` blanks ends with section 10 (cell pads,
+  see `xlsx::tile_extras`), after sections 7–9 (written with zero counts when empty). A
+  decoder older than this release rejects such a tile (trailing bytes); tiles without blanks
+  are byte-identical to before.
+
+### Fixed
+
+- `amba-office-render`: `registerFonts` registers each face under the bare family name.
+  Some Chromium builds kept the quotes of a quoted name as part of the family, so the
+  canvas font never matched and cells drew in a fallback font. A name the browser refuses
+  bare is still tried quoted.
+
+- Shape text (sheet drawings, slides, thumbnails, raster and PDF) now respects
+  `a:bodyPr/@vertOverflow` and `@horzOverflow`: `clip` cuts the text at the inset text box
+  on that axis (a clip rectangle in the display list), so a label larger than its shape no
+  longer paints over the cells around it. `vertOverflow="ellipsis"` keeps the lines that fit
+  whole (no ellipsis glyph is drawn); `horzOverflow="ellipsis"` reads as clip. The default
+  (`overflow`) and `wrap` (square wraps at the inset width, `none` keeps one line) are
+  unchanged.
+- Sheet drawings: a one- or two-cell anchor's `colOff` wider than its column (or `rowOff`
+  taller than its row) is clamped to the cell, as spreadsheet applications place it, so the
+  corner ends at the next column's left edge (the next row's top) instead of further right
+  (or down). Stacked copies anchored at offset 0 of the next cell now get the same box. An
+  offset into a hidden column or row is zero. `SheetChart::from` / `to` report the clamped
+  offsets, so the grid, render-ts, thumbnails and print share the box; a one-cell anchor
+  keeps its `ext` from the clamped corner; absolute anchors and `a:xfrm` are not clamped.
+- `ViewWorkbook::auto_filter` read the whole worksheet XML into one buffer under the 256 MB
+  per-part cap, so a sheet of styled blanks out to the last column (900 × 16 379 cells, about
+  280 MB of XML) failed the read: no filter state, no ▾ buttons, no funnel. The worksheet
+  parse now keeps the sheet's own `<autoFilter>` (not a custom view's) as it streams past it
+  (`ViewSheet::auto_filter()`), and `auto_filter` answers from the parsed sheet.
+- `amba-office-render` `filterButtons`: with a geometry that has `regions` (a `SheetGeometry`
+  does; `FilterGeometry.regions` is new and optional) only the columns in view are looked up,
+  so a filter range out to XFD costs the columns on screen instead of 16 384 box lookups.
+- `amba-office-vue` `AutoFilterLayer`: the ▾ button is a square about a default row high
+  (16 view px, smaller in a shorter cell) at the header cell's bottom-right corner, as Excel
+  and other spreadsheet apps draw it, instead of the cell's full height over a tall header's text. The
+  popover stays under it.
+- Raster soft shadows (`display::raster`, PNG output and thumbnails) blurred over about
+  σ/√3 instead of σ = blur / 2: each of the three box passes took the whole Gaussian's
+  variance. Shadows now fade over the same distance as on a canvas (`shadowBlur = blur`), so
+  a sheet shape's or slide shape's `outerShdw` with `blurRad` 8.5 pt fades over about 8.5 pt
+  past its offset, as ECMA-376's blur radius gives.
+- `preview::Document::sheet_tile` on a sheet whose exact layout is kept but whose cells are
+  not (a prefetched sheet past the document's cell budget, or one dropped since) reads the
+  sheet's first rows down to the tile instead of the whole sheet, with what the whole read
+  found after the cells (merges, hyperlinks, conditional formats and the range statistics
+  of colour scales, data bars, icon sets, top/bottom, average and duplicate rules, computed
+  values of formulas without a cached value) kept beside the layout: the tile is
+  byte-identical to the whole sheet's. On a three-sheet book with a sheet of over a million
+  cells, its first tile after a prefetch takes 67 ms instead of 375 ms (debug build). A
+  sheet whose conditional formats evaluate formulas, or whose kept tail would pass 16 MB,
+  is still read in full for its tiles. A prefetched sheet that does not fit
+  in the budget now drops the least recently used other kept sheets when it fits beside the
+  sheet in use, which is never dropped.
+
+- `add_table` (and `create_table`) refuses a range holding merged cells or overlapping a
+  pivot table, as Excel does, instead of writing a table Excel repairs.
+- `create_pivot` from a range that is exactly an Excel table's header and data rows (no
+  totals row) uses the table as its source (`<worksheetSource name="Sales"/>`), as Excel's
+  Insert ▸ PivotTable from a table does, so a refresh reads the rows the table gained.
+- `sort_range` inside an Excel table sorts like Excel: a range with the table's columns sorts
+  only its data rows (the header row stays even without `header`, the totals row never
+  moves), rows hidden by the table's own filter stay in place, and a sort of the whole data
+  body writes the table's `<sortState>` (after its `<autoFilter>`).
+- A table row added by Tab, auto-expansion or the table menu takes the calculated column's
+  formula moved to its row (A1 references in a calculated formula were copied unmoved).
+- A table's totals row computes: the evaluator knows `SUBTOTAL` (function numbers 1–11 and
+  101–111; 101–111 skip hidden rows, and SUBTOTAL/AGGREGATE cells inside the ranges are not
+  counted twice), so `SUBTOTAL(109,[Giá trị])` gets its value after an edit, after
+  `add_table_row` and `expand_table`, from `recalc_package`, and in the viewer when the file
+  has no cached value (it kept its cached 0 before).
+- `SUBTOTAL` skips the rows a filter hides, as in Excel: function numbers 1–11 skip them but
+  count rows hidden by hand, 101–111 skip both. A hidden row inside the data rows of a sheet
+  AutoFilter or of a table filter with at least one filtered column counts as filtered (new
+  `SheetGrid::filtered_rows`, additive), in the recalculation and in the viewer.
+  `set_auto_filter` on a table now always recomputes the sheet, so its totals follow the
+  filter even when no row is hidden or shown.
+- Structured references `Table1[#Totals]`, `Table1[#Headers]`, `Table1[#All]` and the pairs
+  `[#Headers],[#Data]` / `[#Data],[#Totals]` evaluate (they kept their cached value before);
+  every form also works with non-ASCII column names and `'` escapes, and the viewer resolves
+  them for formulas the file left without a cached value (they showed `#AMBA?`).
+- The viewer shows a this-row reference in Excel's short form: `[[#This Row],Số]*2` and
+  `Sales[[#This Row],[Số]]*2` read `[@Số]*2` in the table's own cells, `Sales[@Số]`
+  elsewhere. A formula the engine writes stores `[@Số]` as Excel's file form,
+  `Sales[[#This Row],[Số]]`, qualified with the table holding the cell; formula text read
+  from the file is kept as written.
+- Grid: an accounting cell lays its blanks out at their characters' widths as Excel does:
+  the zero `" -   "` is 26 px wide in Calibri 11 at 100 % (was 16) with its dash 18 px left of
+  the padding, and a positive number ends one `)` width before it. `####`, the `*x` fill,
+  shrink, overflow and alignment use the padded width; the blanks draw nothing.
+
+
 ## [0.8.0] - 2026-12-19
 
 First npm releases: `amba-office-render` 0.2.0 (the canvas viewer plus headless spreadsheet
@@ -1363,7 +1931,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.0...v0.7.1

@@ -11,6 +11,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 
 use super::super::EResult;
+use super::auto_filter::parse_auto_filter;
 use super::compute::{Computed, ComputedCell};
 pub use super::range::CellRange;
 use super::xml::{
@@ -19,17 +20,35 @@ use super::xml::{
 };
 use super::CellValue;
 use crate::evaluator::Val;
+use crate::xlsx::auto_filter::AutoFilter;
 use crate::xlsx::cf_graphics::{stats_cache, StatsCache};
 use crate::xlsx::cond_format::{parse_conditional_formats, CellLookup, ConditionalFormat};
 
 #[path = "autosize.rs"]
 mod autosize;
+#[path = "blanks.rs"]
+mod blanks;
+#[path = "cell_store.rs"]
+mod cell_store;
+#[path = "cells_patch.rs"]
+mod cells_patch;
+#[path = "filter_rows_patch.rs"]
+mod filter_rows_patch;
+#[cfg(test)]
+#[path = "tests_cell_store.rs"]
+mod tests_cell_store;
 #[cfg(test)]
 pub(super) use autosize::FIT_SHORTCUTS;
 #[path = "glyph_width.rs"]
 mod glyph_width;
+#[path = "scan.rs"]
+mod scan;
+#[path = "tail.rs"]
+mod tail;
 pub use autosize::{col_width_px, line_height_pt, width_from_base_col_width, MAX_DIGIT_WIDTH_PX};
 pub use glyph_width::{max_digit_width, text_width_px};
+pub(crate) use scan::ScanCell;
+pub(crate) use tail::SheetTail;
 
 /// Excel's default row height in points for its default font (Calibri 11), used when
 /// `sheetFormatPr` gives none and the workbook's styles are not read.
@@ -89,7 +108,7 @@ pub struct Frozen {
     pub top_left: Option<(u32, u32)>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Raw {
     Empty,
     Number(f64),
@@ -99,7 +118,8 @@ enum Raw {
     Error(u32),
 }
 
-#[derive(Clone, Copy, Debug)]
+/// A cell as the parse reads it and [`cell_store::CellStore`] returns it.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Cell {
     row: u32,
     col: u32,
@@ -177,6 +197,8 @@ pub struct Hyperlink {
     pub url: Option<String>,
     /// The place inside the workbook (`Sheet2!A1`, a defined name), if the link has one.
     pub location: Option<String>,
+    /// The hover text (`tooltip`), if the file has one.
+    pub tooltip: Option<String>,
     /// Relationship id of the external address, until it is resolved.
     pub(super) rid: Option<String>,
 }
@@ -185,7 +207,7 @@ pub struct Hyperlink {
 pub struct ViewSheet {
     sst: Arc<SharedStrings>,
     hyperlinks: Vec<Hyperlink>,
-    cells: Vec<Cell>,
+    cells: cell_store::CellStore,
     pool: Pool,
     /// Plain formulas, by index in `pool`.
     formulas: Vec<u32>,
@@ -202,6 +224,10 @@ pub struct ViewSheet {
     /// Bounding box of the cells with a value, a formula or a visible fill or border,
     /// set when the workbook loads the sheet; `None` before or when empty.
     shown: Option<CellRange>,
+    /// Bounding box of the empty cells (no value, no formula) of each style that differ from
+    /// their place's row or column style, gathered by the parse so [`ViewSheet::measure_shown`] need not scan the cells again; `None` when the
+    /// cells were reordered after the parse (then it scans).
+    styled_empty: Option<HashMap<u32, CellRange>>,
     /// `sheetView zoomScale` (or `zoomScaleNormal` outside the normal view), percent.
     zoom: Option<u32>,
     default_row_height: f64,
@@ -216,6 +242,9 @@ pub struct ViewSheet {
     show_grid_lines: bool,
     /// The sheet's top-level `<conditionalFormatting>` elements, re-serialised as read.
     cf_xml: Vec<u8>,
+    /// The sheet's own `<autoFilter>`, read by the parse (it follows `sheetData`, so a sheet
+    /// too large to hold as one buffer still has it).
+    auto_filter: Option<AutoFilter>,
     cf: OnceLock<Vec<ConditionalFormat>>,
     /// The values of each conditional-format block, for the rules over a whole range.
     cf_stats: OnceLock<StatsCache>,
@@ -238,7 +267,7 @@ impl ViewSheet {
         Self {
             sst,
             hyperlinks: Vec::new(),
-            cells: Vec::new(),
+            cells: cell_store::CellStore::default(),
             pool: Pool::default(),
             formulas: Vec::new(),
             shared: HashMap::new(),
@@ -250,6 +279,7 @@ impl ViewSheet {
             rows: Vec::new(),
             rows_file: Vec::new(),
             shown: None,
+            styled_empty: Some(HashMap::new()),
             zoom: None,
             default_row_height: DEFAULT_ROW_HEIGHT,
             default_row_height_set: false,
@@ -260,6 +290,7 @@ impl ViewSheet {
             frozen: None,
             show_grid_lines: true,
             cf_xml: Vec::new(),
+            auto_filter: None,
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
             areas: Vec::new(),
@@ -272,18 +303,21 @@ impl ViewSheet {
     }
 
     pub(super) fn parse<R: BufRead>(r: R, sst: Arc<SharedStrings>) -> EResult<Self> {
-        Self::parse_capped(r, sst, None)
+        Self::parse_capped(r, sst, None, 0)
     }
 
     /// [`ViewSheet::parse`] that keeps at most about `max_cells` cells: once a row ends with
     /// that many read, the rest of `sheetData` is skipped (scanned, not stored) and the
     /// elements after it (merges, conditional formats, print settings) are read as usual.
+    /// `part_bytes`, the inflated size of the part (0 if unknown), bounds the cell store
+    /// reserved from `<dimension>`.
     pub(super) fn parse_capped<R: BufRead>(
         r: R,
         sst: Arc<SharedStrings>,
         max_cells: Option<usize>,
+        part_bytes: u64,
     ) -> EResult<Self> {
-        Ok(Self::parse_with(r, sst, max_cells, None)?.0)
+        Ok(Self::parse_with(r, sst, max_cells, None, part_bytes)?.0)
     }
 
     /// The head of a worksheet: its rows up to row `rows` (0-based, exclusive), and further
@@ -297,8 +331,9 @@ impl ViewSheet {
         sst: Arc<SharedStrings>,
         rows: u32,
         min_cells: usize,
+        part_bytes: u64,
     ) -> EResult<(Self, Option<u32>)> {
-        Self::parse_with(r, sst, None, Some((rows, min_cells)))
+        Self::parse_with(r, sst, None, Some((rows, min_cells)), part_bytes)
     }
 
     /// The parser run shared by [`ViewSheet::parse_capped`] and [`ViewSheet::parse_head`];
@@ -308,8 +343,10 @@ impl ViewSheet {
         sst: Arc<SharedStrings>,
         max_cells: Option<usize>,
         head: Option<(u32, usize)>,
+        part_bytes: u64,
     ) -> EResult<(Self, Option<u32>)> {
         let mut p = Parser {
+            part_bytes,
             sheet: Self::empty(sst),
             reader: xml_reader(r),
             buf: Vec::new(),
@@ -319,25 +356,20 @@ impl ViewSheet {
             sheet_data: None,
             head,
             stopped: None,
+            blank: None,
         };
         p.run().map_err(|e| format!("worksheet: {e}"))?;
+        p.flush_blank();
         let stopped = p.stopped;
         let mut s = p.sheet;
-        if !s
-            .cells
-            .windows(2)
-            .all(|w| (w[0].row, w[0].col) < (w[1].row, w[1].col))
-        {
-            // Out-of-order or repeated cells: sort, the last one written wins.
-            s.cells.reverse();
-            s.cells.sort_by_key(|c| (c.row, c.col));
-            s.cells.dedup_by_key(|c| (c.row, c.col));
+        // Out-of-order or repeated cells are sorted, the last one written wins.
+        if s.cells.finish() {
+            s.styled_empty = None;
         }
         if !s.rows.windows(2).all(|w| w[0].0 < w[1].0) {
             s.rows.sort_by_key(|r| r.0);
         }
         s.rows_file = s.rows.clone();
-        s.cells.shrink_to_fit();
         s.cf_xml.shrink_to_fit();
         s.print_xml.shrink_to_fit();
         Ok((s, stopped))
@@ -385,6 +417,13 @@ impl ViewSheet {
         self.cells.len()
     }
 
+    /// The cells the sheet holds in memory, a measure of its size: cells with a value or a
+    /// formula and lone empty cells count one each, and so does each run of empty cells
+    /// that follow each other in a row with one style (however long).
+    pub fn held_cell_count(&self) -> usize {
+        self.cells.held()
+    }
+
     /// `<dimension ref>` as written by the producer (may be stale).
     pub fn dimension(&self) -> Option<CellRange> {
         self.dimension
@@ -401,9 +440,13 @@ impl ViewSheet {
     }
 
     /// Bounding box of what the sheet shows: cells with a value or a formula, and empty
-    /// cells whose style draws a fill or a border. Empty cells that only carry a
-    /// font, alignment or number format draw nothing, so they do not stretch the extent (a
-    /// file can hold millions of them out to column XFD).
+    /// cells whose style draws a fill or a border and is not the style their place has
+    /// without a cell (the row's style when the row has one, else the column's, else 0).
+    /// Empty cells that only carry a font, alignment or number format draw nothing, and
+    /// empty cells that repeat their row's or column's format add nothing to it, so neither
+    /// stretches the extent (a file can hold millions of them out to column XFD). The
+    /// layout's extent ([`super::sheet_layout`]) starts from this range; unlike
+    /// [`Self::used_range`], which, like Excel's used range, counts every cell present.
     pub fn shown_range(&self) -> Option<CellRange> {
         self.shown
     }
@@ -411,14 +454,41 @@ impl ViewSheet {
     /// Computes [`Self::shown_range`]; `draws(style)` tells whether an empty cell of that
     /// style draws anything.
     pub(super) fn measure_shown(&mut self, draws: impl Fn(u32) -> bool) {
+        if let Some(styled) = self.styled_empty.take() {
+            // From what the parse gathered: the cells with a value or a formula
+            // (`values`), and the empty cells of each style that draws.
+            let mut shown = self.values;
+            for (style, r) in styled {
+                if draws(style) {
+                    CellRange::grow(&mut shown, r.first_row, r.first_col);
+                    CellRange::grow(&mut shown, r.last_row, r.last_col);
+                }
+            }
+            self.shown = shown;
+            return;
+        }
         let mut seen: HashMap<u32, bool> = HashMap::new();
+        let mut draws = |style: u32| *seen.entry(style).or_insert_with(|| draws(style));
         let mut shown = None;
-        for c in self.cells.iter() {
+        let row_style = |row: u32| self.row_meta(row).and_then(|m| m.style);
+        for c in self.cells.stored() {
             let visible = !matches!(c.value, Raw::Empty)
                 || c.formula != NO_FORMULA
-                || *seen.entry(c.style).or_insert_with(|| draws(c.style));
+                || (draws(c.style)
+                    && blanks::visible_blanks(&self.cols, row_style(c.row), c.col, c.col, c.style)
+                        .is_some());
             if visible {
                 CellRange::grow(&mut shown, c.row, c.col);
+            }
+        }
+        for (row, first, last, style) in self.cells.blank_runs() {
+            if !draws(style) {
+                continue;
+            }
+            let seen = blanks::visible_blanks(&self.cols, row_style(row), first, last, style);
+            if let Some((a, b)) = seen {
+                CellRange::grow(&mut shown, row, a);
+                CellRange::grow(&mut shown, row, b);
             }
         }
         self.shown = shown;
@@ -449,6 +519,7 @@ impl ViewSheet {
             rows: Vec::new(),
             rows_file: self.rows_file.clone(),
             shown: self.shown,
+            styled_empty: None,
             zoom: self.zoom,
             default_row_height: self.default_row_height,
             default_row_height_set: self.default_row_height_set,
@@ -459,6 +530,7 @@ impl ViewSheet {
             frozen: self.frozen.clone(),
             show_grid_lines: self.show_grid_lines,
             cf_xml: self.cf_xml.clone(),
+            auto_filter: self.auto_filter.clone(),
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
             areas: self.areas.clone(),
@@ -532,6 +604,11 @@ impl ViewSheet {
                 h.url = targets.iter().find(|t| &t.0 == id).map(|t| t.1.clone());
             }
         }
+    }
+
+    /// The sheet's own AutoFilter (`<autoFilter>`), if it has one with a valid range.
+    pub fn auto_filter(&self) -> Option<&AutoFilter> {
+        self.auto_filter.as_ref()
     }
 
     /// Merged ranges (`<mergeCell>`), in file order.
@@ -646,16 +723,27 @@ impl ViewSheet {
         }
     }
 
-    /// The formula as people read it: `_xlfn.` prefixes removed (F-xlookup; the write path
-    /// puts them back).
+    /// The formula as people read it: `_xlfn.` prefixes removed (F-xlookup) and this-row
+    /// references in Excel's short form, `[@Qty]`; the write path puts both back.
     fn formula_of(&self, c: &Cell) -> Option<Cow<'_, str>> {
-        Some(match self.stored_formula_of(c)? {
+        let f = match self.stored_formula_of(c)? {
             Cow::Borrowed(f) => crate::xlsx::future_fns::without_future_prefixes(f),
             Cow::Owned(f) => match crate::xlsx::future_fns::without_future_prefixes(&f) {
                 Cow::Borrowed(_) => Cow::Owned(f),
                 Cow::Owned(s) => Cow::Owned(s),
             },
-        })
+        };
+        if !f.contains('[') || !f.to_ascii_lowercase().contains("#this row") {
+            return Some(f);
+        }
+        let here = self.tables.iter().find(|t| {
+            (t.range.first_row..=t.range.last_row).contains(&c.row)
+                && (t.range.first_col..=t.range.last_col).contains(&c.col)
+        });
+        Some(Cow::Owned(crate::xlsx::structured_text::this_row_display(
+            &f,
+            here.map(|t| t.name.as_str()),
+        )))
     }
 
     fn stored_formula_of(&self, c: &Cell) -> Option<Cow<'_, str>> {
@@ -717,12 +805,12 @@ impl ViewSheet {
 
     /// Every cell with its stored value only (computed values ignored), row-major.
     pub(crate) fn raw_cells(&self) -> impl Iterator<Item = TileCell<'_>> + '_ {
-        self.cells.iter().map(|c| TileCell {
+        self.cells.iter().map(move |c| TileCell {
             row: c.row,
             col: c.col,
             style: c.style,
             value: self.value_of(c.value),
-            formula: self.formula_of(c),
+            formula: self.formula_of(&c),
         })
     }
 
@@ -730,17 +818,14 @@ impl ViewSheet {
     pub(super) fn uncached_formulas(&self) -> impl Iterator<Item = (u32, u32, Cow<'_, str>)> + '_ {
         let any = self.uncached > 0;
         self.cells
-            .iter()
+            .stored()
             .filter(move |c| any && c.formula != NO_FORMULA && matches!(c.value, Raw::Empty))
-            .filter_map(|c| Some((c.row, c.col, self.formula_of(c)?)))
+            .filter_map(move |c| Some((c.row, c.col, self.formula_of(&c)?)))
     }
 
     /// The cell at (row, col), if the file has one.
     pub fn cell(&self, row: u32, col: u32) -> Option<TileCell<'_>> {
-        self.cells
-            .binary_search_by_key(&(row, col), |c| (c.row, c.col))
-            .ok()
-            .map(|i| self.tile_cell(&self.cells[i]))
+        self.cells.get(row, col).map(|c| self.tile_cell(&c))
     }
 
     /// Cells present inside the half-open window, row-major.
@@ -749,25 +834,9 @@ impl ViewSheet {
         rows: Range<u32>,
         cols: Range<u32>,
     ) -> impl Iterator<Item = TileCell<'_>> + '_ {
-        let mut i = self
-            .cells
-            .partition_point(|c| (c.row, c.col) < (rows.start, cols.start));
-        std::iter::from_fn(move || loop {
-            let c = self.cells.get(i)?;
-            if c.row >= rows.end {
-                return None;
-            }
-            if c.col < cols.start {
-                i += self.cells[i..].partition_point(|x| (x.row, x.col) < (c.row, cols.start));
-                continue;
-            }
-            if c.col >= cols.end {
-                i += self.cells[i..].partition_point(|x| x.row <= c.row);
-                continue;
-            }
-            i += 1;
-            return Some(self.tile_cell(c));
-        })
+        self.cells
+            .window(rows, cols)
+            .map(move |c| self.tile_cell(&c))
     }
 
     /// Cells, merges and sizes of the half-open window `rows` × `cols`.
@@ -821,6 +890,8 @@ impl CellLookup for ViewSheet {
 // ─── Streaming parser ───
 
 struct Parser<R: BufRead> {
+    /// Inflated size of the part (0 if unknown): bounds the store reserved from `<dimension>`.
+    part_bytes: u64,
     sheet: ViewSheet,
     reader: Reader<R>,
     buf: Vec<u8>,
@@ -834,6 +905,8 @@ struct Parser<R: BufRead> {
     head: Option<(u32, usize)>,
     /// The rows read (exclusive end) when the read stopped at the head.
     stopped: Option<u32>,
+    /// The run of empty cells being read, for the shown range.
+    blank: Option<blanks::Pending>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -883,6 +956,39 @@ impl CellHead {
     }
 }
 
+/// Bytes of sheet XML a stored cell takes at least (`<c r="A1"><v>1</v></c>` is 20): with the
+/// part's size, a bound on the cells a `<dimension>` may reserve.
+const MIN_CELL_XML: u64 = 20;
+
+/// Most cells reserved up front (about 400 MB of store); a larger sheet grows past it.
+const MAX_RESERVED_CELLS: u64 = 32 << 20;
+
+/// Cells to reserve for a sheet whose `<dimension>` is `dim`: its area, but no more than
+/// the part could hold (`part_bytes`, 0 unknown: nothing reserved), the cap of a capped read,
+/// the rows of a head (`head`: rows, least cells), and [`MAX_RESERVED_CELLS`]. A stale or
+/// inflated `<dimension>` costs at most that bound, and the store is shrunk after the parse.
+pub(super) fn reserve_cells(
+    dim: Option<CellRange>,
+    part_bytes: u64,
+    max_cells: Option<usize>,
+    head: Option<(u32, usize)>,
+) -> usize {
+    let Some(d) = dim else { return 0 };
+    let rows = u64::from(d.last_row.saturating_sub(d.first_row)) + 1;
+    let cols = u64::from(d.last_col.saturating_sub(d.first_col)) + 1;
+    let mut n = (rows * cols)
+        .min(part_bytes / MIN_CELL_XML)
+        .min(MAX_RESERVED_CELLS);
+    if let Some(m) = max_cells {
+        n = n.min(m as u64);
+    }
+    if let Some((head_rows, least)) = head {
+        let in_rows = u64::from(head_rows.saturating_add(1)) * cols;
+        n = n.min(in_rows.max(least as u64));
+    }
+    usize::try_from(n).unwrap_or(0)
+}
+
 /// The shared group index of an `<f t="shared" si>`.
 fn shared_si(f: &BytesStart<'_>) -> Option<u32> {
     if attr_raw(f, b"t").as_deref() != Some(b"shared") {
@@ -912,6 +1018,8 @@ enum Tag {
     Capture(Vec<u8>, Vec<u8>),
     /// Likewise, a print setting.
     Print(Vec<u8>, Vec<u8>),
+    /// Likewise, the sheet's `<autoFilter>`.
+    Filter(Vec<u8>, Vec<u8>),
     Other,
 }
 
@@ -970,6 +1078,7 @@ impl<R: BufRead> Parser<R> {
         let mut next_col: u32 = 0;
         let mut in_row = false;
         let mut views = 0u32;
+        let mut custom_views = false;
         loop {
             self.buf.clear();
             let ev = self
@@ -988,12 +1097,12 @@ impl<R: BufRead> Parser<R> {
                             return Err("deadline passed".into());
                         }
                         if self.head.is_some_and(|(rows, cells)| {
-                            row >= rows && self.sheet.cells.len() >= cells
+                            row >= rows && self.sheet.cells.held() >= cells
                         }) {
                             self.stopped = Some(row);
                             return Ok(());
                         }
-                        let full = self.max_cells.is_some_and(|n| self.sheet.cells.len() >= n);
+                        let full = self.max_cells.is_some_and(|n| self.sheet.cells.held() >= n);
                         if let Some(name) = full.then(|| self.sheet_data.take()).flatten() {
                             // Skips to `</sheetData>` without keeping a cell: a byte
                             // scan of the stream, not XML events (the reader sits between
@@ -1024,6 +1133,9 @@ impl<R: BufRead> Parser<R> {
                 b"dimension" => {
                     sheet.dimension = attr_raw(&e, b"ref")
                         .and_then(|r| CellRange::parse(&String::from_utf8_lossy(&r)));
+                    let want =
+                        reserve_cells(sheet.dimension, self.part_bytes, self.max_cells, self.head);
+                    sheet.cells.reserve(want);
                     Tag::Other
                 }
                 b"sheetView" => {
@@ -1073,6 +1185,7 @@ impl<R: BufRead> Parser<R> {
                             range,
                             url: None,
                             location: attr(&e, b"location").filter(|l| !l.is_empty()),
+                            tooltip: attr(&e, b"tooltip").filter(|t| !t.is_empty()),
                             rid: attr_local(&e, b"id"),
                         });
                     }
@@ -1100,6 +1213,23 @@ impl<R: BufRead> Parser<R> {
                 b"headerFooter" | b"rowBreaks" | b"colBreaks" if !empty => {
                     Tag::Print(e.as_bytes().to_vec(), e.name().as_ref().as_bytes().to_vec())
                 }
+                // Custom views come after the sheet's own filter and carry their own.
+                b"customSheetViews" => {
+                    custom_views = true;
+                    Tag::Other
+                }
+                // The sheet's own filter, not a custom view's.
+                b"autoFilter" if !custom_views && sheet.auto_filter.is_none() => {
+                    if empty {
+                        let mut xml = b"<".to_vec();
+                        xml.extend_from_slice(e.as_bytes());
+                        xml.extend_from_slice(b"/>");
+                        sheet.auto_filter = parse_auto_filter(&xml);
+                        Tag::Other
+                    } else {
+                        Tag::Filter(e.as_bytes().to_vec(), e.name().as_ref().as_bytes().to_vec())
+                    }
+                }
                 // Sections with no view data: skipped without tokenising their content.
                 b"extLst" | b"dataValidations" if !empty => {
                     Tag::Skip(e.name().as_ref().as_bytes().to_vec())
@@ -1114,6 +1244,9 @@ impl<R: BufRead> Parser<R> {
                     }
                     next_col = c + 1;
                     self.cell(head, r, c, empty)?;
+                    if empty {
+                        self.fast_blanks(&mut row, &mut next_col, in_row)?;
+                    }
                 }
                 Tag::Row { r, meta } => {
                     if let Some(r) = r {
@@ -1149,6 +1282,11 @@ impl<R: BufRead> Parser<R> {
                     let r = self.capture(&start, &name, &mut out);
                     self.sheet.print_xml = out;
                     r?
+                }
+                Tag::Filter(start, name) => {
+                    let mut out = Vec::new();
+                    self.capture(&start, &name, &mut out)?;
+                    self.sheet.auto_filter = parse_auto_filter(&out);
                 }
                 Tag::Other => {}
             }
@@ -1273,6 +1411,9 @@ impl<R: BufRead> Parser<R> {
         }
         if formula != NO_FORMULA && matches!(value, Raw::Empty) {
             self.sheet.uncached += 1;
+        }
+        if matches!(value, Raw::Empty) && formula == NO_FORMULA {
+            self.note_blank(row, col, head.style);
         }
         self.sheet.cells.push(Cell {
             row,

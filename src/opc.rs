@@ -219,6 +219,27 @@ impl Parts {
         self.pkg.write(part, bytes);
     }
 
+    /// [`Parts::put_raw`] deflated at level 1 on save (see [`Package::write_fast`]).
+    pub(crate) fn put_raw_fast(&mut self, part: &str, bytes: Vec<u8>) {
+        self.docs.remove(part);
+        self.dirty.remove(part);
+        self.pkg.write_fast(part, bytes);
+    }
+
+    /// Replaces `part` by a raw deflate stream the caller compressed (see
+    /// [`Package::write_deflated`]).
+    pub(crate) fn put_deflated(
+        &mut self,
+        part: &str,
+        pieces: Vec<Vec<u8>>,
+        crc: u32,
+        size: u64,
+    ) -> EResult<()> {
+        self.docs.remove(part);
+        self.dirty.remove(part);
+        self.pkg.write_deflated(part, pieces, crc, size)
+    }
+
     /// Removes a part, its relationships part and its content-type override.
     pub(crate) fn remove_part(&mut self, part: &str) -> EResult<()> {
         self.removed.insert(part.to_string());

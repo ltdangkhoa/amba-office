@@ -191,6 +191,12 @@ pub(super) fn to_a1(formula: &str) -> Result<String, String> {
                 out.push(',');
                 i += 1;
             }
+            '#' => {
+                let e = super::save::of::error_at(&chars, i)
+                    .ok_or_else(|| "unknown error literal".to_string())?;
+                out.push_str(e);
+                i += e.chars().count();
+            }
             '!' | '~' => return Err("intersection or union operator".into()),
             '<' | '>' | '=' | '+' | '-' | '*' | '/' | '^' | '&' | '%' | '(' | ')' | ':' | ','
             | ' ' => {

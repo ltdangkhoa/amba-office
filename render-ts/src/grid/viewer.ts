@@ -9,7 +9,11 @@
  *   paints only the visible cells. Frozen rows and columns stay put (a freeze wider than most
  *   of the view scrolls: `fitFrozen`).
  * - Tiles of `TILE_ROWS` × `TILE_COLS` (`tiles.ts`): at most 3 fetches at once, aborted when
- *   their block leaves the view, decoded tiles in an LRU shared by the sheets shown.
+ *   their block leaves the view, decoded tiles in an LRU shared by the sheets shown. Where
+ *   `Worker` exists, tiles are decoded in a worker into struct-of-arrays tiles
+ *   (`tileDecodePool.ts`, option `tileWorker`), on the main thread otherwise or if it fails.
+ * - The spacer stops at `GRID_MAX_SCROLL_PX` per axis; past it a scroll pixel stands for
+ *   several content pixels (`scrollScale.ts`), so row 1,048,576 stays reachable at 400 %.
  * - Sheet switches (`reset` with the layout's `sheetIndex`) keep each sheet's tiles, scroll,
  *   zoom and selection: switching back repaints from the cache at once, with no fetch. A
  *   sheet with no tile kept keeps the old frame up until its first tile arrives (at most
@@ -19,12 +23,15 @@
  * - Charts, pictures and shapes (`fetchDrawings`, the crate's `sheet_drawings_json`) paint
  *   above the cells, scroll with them, stay clipped to their frozen pane and follow the zoom;
  *   fetched once per sheet when its layout is complete and kept per sheet (`drawingStore.ts`).
- *   Read-only: no drawing selection or move.
+ *   Read-only: no drawing selection or move. A drawing with a link (a shape used as a button)
+ *   shows a pointer and a click fires `drawinglink` (option `drawingLinks`).
  * - Selection, keys and copy: `gridSelection.ts`; find: `gridFind.ts`.
  */
 import { cancelFrame, reducedMotion, requestFrame } from "../dom.js";
 import { releaseCanvas } from "../releaseCanvas.js";
+import { drawingLinkAt } from "../edit/drawingMove.js";
 import { DrawingStore } from "./drawingStore.js";
+import { checkTileFormat } from "./formatVersion.js";
 import { fitFrozen, SheetGeometry, type Hit, type ViewState } from "./geometry.js";
 import { GridFind } from "./gridFind.js";
 import { GridSelection, type SelectionSnapshot } from "./gridSelection.js";
@@ -32,13 +39,16 @@ import { LIGHT_PALETTE, type Ctx2D, type Palette, type PaintStats } from "./pain
 import { paintFrame } from "./paintGrid.js";
 import { rangeA1, type SheetLayoutJson, type SheetTable } from "./sheetLayout.js";
 import { MeasureCache } from "./textLayout.js";
+import { ScrollScale } from "./scrollScale.js";
 import { TileStore } from "./tiles.js";
+import { defaultTileWorkerFactory, TileDecodePool, type TileWorkerFactory } from "./tileDecodePool.js";
 import {
   GRID_MAX_CANVAS_PIXELS,
   GRID_MAX_ZOOM,
   GRID_MIN_ZOOM,
   GRID_SWITCH_HOLD_MS,
   type GridDrawingErrorDetail,
+  type GridDrawingLinkDetail,
   type GridFindOptions,
   type GridFindResult,
   type GridSelectionChangeDetail,
@@ -79,6 +89,10 @@ export class GridViewer extends EventTarget {
   private z: number;
   private zoomChosen: boolean;
   private readonly tiles: TileStore;
+  private readonly decoder: TileDecodePool | null;
+  /** Virtual scroll scale of each axis (spacer ≤ `GRID_MAX_SCROLL_PX`). */
+  private readonly sx = new ScrollScale();
+  private readonly sy = new ScrollScale();
   private readonly selection: GridSelection;
   private readonly finder: GridFind;
   private readonly drawings: DrawingStore;
@@ -100,6 +114,10 @@ export class GridViewer extends EventTarget {
   private holdTimer: ReturnType<typeof setTimeout> | null = null;
   /** What the last frame painted (tests, perf). */
   lastStats: PaintStats | null = null;
+  /** `onWarning` was called for a layout without `formatVersion`. */
+  private warnedFormat = false;
+  /** The linked drawing a press landed on; its click fires `drawinglink`. */
+  private pressedLink: GridDrawingLinkDetail | null = null;
 
   constructor(
     private readonly container: HTMLElement,
@@ -107,6 +125,7 @@ export class GridViewer extends EventTarget {
   ) {
     super();
     this.opts = opts;
+    this.checkFormat(opts.layout);
     this.headers = opts.headers !== false;
     this.palette = { ...LIGHT_PALETTE, ...opts.palette };
     this.zoomChosen = opts.zoom !== undefined;
@@ -136,7 +155,14 @@ export class GridViewer extends EventTarget {
     this.spacer = spacer;
     this.canvas = canvas;
     if (!container.hasAttribute("tabindex")) container.tabIndex = 0;
+    // Before the selection's own listener, so a press on a linked drawing selects no cells.
+    canvas.addEventListener("mousedown", this.onLinkDown);
+    canvas.addEventListener("click", this.onLinkClick);
+    canvas.addEventListener("mousemove", this.onLinkHover);
 
+    const tw = opts.tileWorker;
+    const factory = tw === false ? null : typeof tw === "function" ? (tw as TileWorkerFactory) : defaultTileWorkerFactory();
+    this.decoder = factory ? new TileDecodePool(factory, { size: opts.tileWorkers }) : null;
     this.tiles = new TileStore(
       {
         fetchTile: (r, c, s) => this.opts.fetchTile(r, c, s),
@@ -145,6 +171,7 @@ export class GridViewer extends EventTarget {
       },
       this.base.rows.count,
       this.base.cols.count,
+      this.decoder,
     );
     this.selection = new GridSelection({
       element: canvas,
@@ -166,7 +193,7 @@ export class GridViewer extends EventTarget {
     });
 
     this.drawings = new DrawingStore({
-      fetch: opts.fetchDrawings ? (s) => opts.fetchDrawings!(s) : undefined,
+      fetch: opts.fetchDrawings ? (s, sheet) => opts.fetchDrawings!(s, sheet) : undefined,
       changed: () => this.schedule(),
       error: (error, drawing) => this.emit<GridDrawingErrorDetail>("drawingerror", drawing ? { error, drawing } : { error }),
     });
@@ -196,6 +223,14 @@ export class GridViewer extends EventTarget {
     return this.z;
   }
 
+  /**
+   * Where tiles are decoded: "worker" (`tileWorker`, until a worker fails and the viewer falls
+   * back) or "main" (the main thread).
+   */
+  tileDecoding(): "worker" | "main" {
+    return this.decoder?.usingWorkers ? "worker" : "main";
+  }
+
   /** Scrolls the cell (or its merge) into view, instantly. */
   scrollToCell(row: number, col: number): void {
     if (this.destroyed) return;
@@ -214,10 +249,11 @@ export class GridViewer extends EventTarget {
    */
   reset(layout: SheetLayoutJson): void {
     if (this.destroyed) return;
+    this.checkFormat(layout);
     const next = layout.sheetIndex;
     if (this.sheet !== undefined) {
       const el = this.element;
-      this.sheets.set(this.sheet, { left: el.scrollLeft / this.z, top: el.scrollTop / this.z, zoom: this.z, selection: this.selection.save(), complete: this.complete });
+      this.sheets.set(this.sheet, { left: this.sx.toContent(el.scrollLeft) / this.z, top: this.sy.toContent(el.scrollTop) / this.z, zoom: this.z, selection: this.selection.save(), complete: this.complete });
     }
     const saved = next === undefined ? undefined : this.sheets.get(next);
     this.finder.clear();
@@ -238,11 +274,22 @@ export class GridViewer extends EventTarget {
     if (saved) this.applyZoom(saved.zoom);
     else if (!this.zoomChosen) this.applyZoom(layoutZoom(layout));
     this.sizeSpacer();
-    this.element.scrollLeft = saved ? saved.left * this.z : 0;
-    this.element.scrollTop = saved ? saved.top * this.z : 0;
+    this.element.scrollLeft = this.sx.toScroll(saved ? saved.left * this.z : 0);
+    this.element.scrollTop = this.sy.toScroll(saved ? saved.top * this.z : 0);
     if (saved?.selection) this.selection.restore(saved.selection);
     this.hold(!painted);
     this.schedule();
+  }
+
+  /**
+   * Throws `TileFormatError` for a layout of another tile format than this renderer reads,
+   * before anything changes; warns once (`onWarning`) for a layout without `formatVersion`.
+   */
+  private checkFormat(layout: SheetLayoutJson): void {
+    checkTileFormat(layout, this.warnedFormat ? undefined : (m) => {
+      this.warnedFormat = true;
+      this.opts.onWarning?.(m);
+    });
   }
 
   /** Keeps the old frame up (`on`) until the new sheet's first tile or the hold time. */
@@ -278,6 +325,7 @@ export class GridViewer extends EventTarget {
    */
   updateLayout(layout: SheetLayoutJson, opts: { refetch?: boolean } = {}): void {
     if (this.destroyed) return;
+    this.checkFormat(layout);
     this.base = SheetGeometry.fromLayout(layout, this.headers);
     this.tables = layout.tables ?? [];
     this.geo = this.base;
@@ -351,12 +399,16 @@ export class GridViewer extends EventTarget {
     this.drawings.clear();
     this.selection.detach();
     this.tiles.clear(0, 0);
+    this.decoder?.destroy();
     if (this.frame !== null) cancelFrame(this.frame);
     this.frame = null;
     this.resize?.disconnect();
     this.dprQuery?.removeEventListener("change", this.onDpr);
     this.fontSet()?.removeEventListener("loadingdone", this.onFonts);
     this.element.removeEventListener("scroll", this.onScroll);
+    this.canvas.removeEventListener("mousedown", this.onLinkDown);
+    this.canvas.removeEventListener("click", this.onLinkClick);
+    this.canvas.removeEventListener("mousemove", this.onLinkHover);
     releaseCanvas(this.canvas);
     this.ctx = null;
     this.element.remove();
@@ -371,6 +423,41 @@ export class GridViewer extends EventTarget {
   private readonly onDpr = () => {
     this.watchDpr();
     this.schedule();
+  };
+
+  /** The linked drawing at a client point a plain click follows; null with Ctrl/⌘ or links off. */
+  private linkAt(e: MouseEvent): GridDrawingLinkDetail | null {
+    if (this.opts.drawingLinks === false || e.ctrlKey || e.metaKey) return null;
+    const charts = this.drawings.charts;
+    if (!charts.length) return null;
+    const r = this.canvas.getBoundingClientRect();
+    const x = (e.clientX - r.left) / this.z;
+    const y = (e.clientY - r.top) / this.z;
+    return drawingLinkAt(this.geo, this.view, charts, x, y);
+  }
+
+  private readonly onLinkDown = (e: MouseEvent) => {
+    this.pressedLink = null;
+    if (e.button !== 0) return;
+    const hit = this.linkAt(e);
+    if (!hit) return;
+    // A press on a link selects no cells (the selection listens after this one).
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    this.pressedLink = hit;
+  };
+
+  private readonly onLinkClick = (e: MouseEvent) => {
+    const pressed = this.pressedLink;
+    this.pressedLink = null;
+    if (!pressed) return;
+    const hit = this.linkAt(e);
+    if (hit && hit.drawing === pressed.drawing) this.emit<GridDrawingLinkDetail>("drawinglink", hit);
+  };
+
+  private readonly onLinkHover = (e: MouseEvent) => {
+    const cursor = this.linkAt(e) ? "pointer" : "cell";
+    if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
   };
 
   private selectionChanged(): void {
@@ -392,10 +479,10 @@ export class GridViewer extends EventTarget {
     this.readView();
     const geo = fitFrozen(this.base, this.view);
     const to = geo.reveal(Math.max(0, row), Math.max(0, col), this.view);
-    const left = to.scrollLeft * this.z;
-    const top = to.scrollTop * this.z;
     const el = this.element;
-    if (Math.abs(left - el.scrollLeft) < 0.5 && Math.abs(top - el.scrollTop) < 0.5) return;
+    if (Math.abs(to.scrollLeft * this.z - this.sx.toContent(el.scrollLeft)) < 0.5 && Math.abs(to.scrollTop * this.z - this.sy.toContent(el.scrollTop)) < 0.5) return;
+    const left = this.sx.toScroll(to.scrollLeft * this.z);
+    const top = this.sy.toScroll(to.scrollTop * this.z);
     if (smooth && !reducedMotion() && typeof el.scrollTo === "function") el.scrollTo({ left, top, behavior: "smooth" });
     else {
       el.scrollLeft = left;
@@ -407,22 +494,28 @@ export class GridViewer extends EventTarget {
   private applyZoom(z: number): void {
     if (z === this.z) return;
     const el = this.element;
-    const left = el.scrollLeft / this.z;
-    const top = el.scrollTop / this.z;
+    const left = this.sx.toContent(el.scrollLeft) / this.z;
+    const top = this.sy.toContent(el.scrollTop) / this.z;
     this.z = z;
     this.sizeSpacer();
-    el.scrollLeft = left * z;
-    el.scrollTop = top * z;
+    el.scrollLeft = this.sx.toScroll(left * z);
+    el.scrollTop = this.sy.toScroll(top * z);
     this.measure?.clear();
     this.emit<GridZoomChangeDetail>("zoomchange", { zoom: z });
     this.schedule();
   }
 
   private sizeSpacer(): void {
-    const { clientWidth, clientHeight } = this.element;
-    // At least the viewport, so a small sheet does not scroll by the canvas's own size.
-    this.spacer.style.width = `${Math.max(this.base.contentWidth * this.z, clientWidth)}px`;
-    this.spacer.style.height = `${Math.max(this.base.contentHeight * this.z, clientHeight)}px`;
+    const el = this.element;
+    const { clientWidth, clientHeight } = el;
+    // At least the viewport, so a small sheet does not scroll by the canvas's own size; at
+    // most `GRID_MAX_SCROLL_PX`, past which a scroll pixel stands for several (`scrollScale.ts`).
+    const w = this.sx.size(this.base.contentWidth * this.z, clientWidth, () => el.scrollLeft);
+    const h = this.sy.size(this.base.contentHeight * this.z, clientHeight, () => el.scrollTop);
+    this.spacer.style.width = `${w.spacer}px`;
+    this.spacer.style.height = `${h.spacer}px`;
+    if (w.scroll !== null) el.scrollLeft = w.scroll;
+    if (h.scroll !== null) el.scrollTop = h.scroll;
     this.canvas.setAttribute("aria-rowcount", String(Math.max(0, this.base.lastRow + 1)));
     this.canvas.setAttribute("aria-colcount", String(Math.max(0, this.base.lastCol + 1)));
   }
@@ -430,7 +523,7 @@ export class GridViewer extends EventTarget {
   private readView(): void {
     const el = this.element;
     const z = this.z;
-    this.view = { width: el.clientWidth / z, height: el.clientHeight / z, scrollLeft: el.scrollLeft / z, scrollTop: el.scrollTop / z };
+    this.view = { width: el.clientWidth / z, height: el.clientHeight / z, scrollLeft: this.sx.toContent(el.scrollLeft) / z, scrollTop: this.sy.toContent(el.scrollTop) / z };
   }
 
   // ─── Frame ───

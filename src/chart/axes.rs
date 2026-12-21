@@ -6,7 +6,7 @@ use super::frame::stroke;
 use super::label::{label, Label};
 use super::model::*;
 use super::plot;
-use super::scale::{nice_scale, Scale};
+use super::scale::{clean, log_scale, nice_scale, Scale};
 use super::ticks;
 use super::DrawOptions;
 use crate::display::{DisplayListBuilder, Path, Rect};
@@ -18,8 +18,110 @@ pub(crate) const GAP: f32 = 4.0;
 /// A value axis with its scale.
 pub(crate) struct ValAxis<'c> {
     pub axis: &'c Axis,
+    /// The scale; in exponents of `log` on a logarithmic axis.
     pub scale: Scale,
     pub format: String,
+    /// Base of a logarithmic axis.
+    pub log: Option<f64>,
+}
+
+impl ValAxis<'_> {
+    /// The axis over values `lo`..`hi` (`pos_lo`: the smallest positive one, for a
+    /// logarithmic axis) with the axis' fixed ends and unit.
+    pub fn over(axis: &Axis, lo: f64, hi: f64, pos_lo: f64, format: String) -> ValAxis<'_> {
+        match axis.log_base {
+            Some(base) => ValAxis {
+                axis,
+                scale: log_scale(pos_lo, hi, base, axis.min, axis.max, axis.major_unit),
+                format,
+                log: Some(base),
+            },
+            None => ValAxis {
+                axis,
+                scale: nice_scale(lo, hi, axis.min, axis.max, axis.major_unit),
+                format,
+                log: None,
+            },
+        }
+    }
+
+    /// Where `v` falls between the axis' ends (0 to 1); a value at or below zero on a
+    /// logarithmic axis sits at its low end.
+    pub fn frac(&self, v: f64) -> f64 {
+        match self.log {
+            Some(b) if v > 0.0 => self.scale.frac(v.ln() / b.ln()),
+            Some(_) => 0.0,
+            None => self.scale.frac(v),
+        }
+    }
+
+    /// The values of the major ticks.
+    pub fn ticks(&self) -> Vec<f64> {
+        match self.log {
+            Some(b) => self
+                .scale
+                .ticks()
+                .into_iter()
+                .map(|e| clean(b.powf(e)))
+                .collect(),
+            None => self.scale.ticks(),
+        }
+    }
+
+    /// The values of the minor ticks: five per major interval, or on a logarithmic axis the
+    /// multiples of each power (2·10ⁿ … 9·10ⁿ on base 10).
+    pub fn minor_ticks(&self) -> Vec<f64> {
+        let lo = self.low();
+        let hi = self.high();
+        match self.log {
+            Some(b) => {
+                let k = (b.round() as usize).clamp(2, 10);
+                self.ticks()
+                    .iter()
+                    .take(1000)
+                    .flat_map(|p| (2..k).map(move |m| p * m as f64))
+                    .filter(|v| *v > lo && *v < hi)
+                    .collect()
+            }
+            None => {
+                let minor = self.scale.major / 5.0;
+                self.scale
+                    .ticks()
+                    .iter()
+                    .take(1000)
+                    .flat_map(|t| (1..5).map(move |k| t + minor * k as f64))
+                    .filter(|v| *v < self.scale.max - minor * 1e-6)
+                    .collect()
+            }
+        }
+    }
+
+    /// The lowest value shown.
+    pub fn low(&self) -> f64 {
+        self.log.map_or(self.scale.min, |b| b.powf(self.scale.min))
+    }
+
+    /// The highest value shown.
+    pub fn high(&self) -> f64 {
+        self.log.map_or(self.scale.max, |b| b.powf(self.scale.max))
+    }
+
+    /// `v` clamped into the axis.
+    pub fn clamp(&self, v: f64) -> f64 {
+        v.clamp(self.low().min(self.high()), self.high().max(self.low()))
+    }
+
+    /// The value where the crossing axis meets this one (`c:crosses`): zero, or the low end
+    /// of a logarithmic axis.
+    pub fn cross(&self, crosses: Crosses) -> f64 {
+        match crosses {
+            Crosses::AutoZero if self.log.is_some() => self.low(),
+            Crosses::AutoZero => self.clamp(0.0),
+            Crosses::Min => self.low(),
+            Crosses::Max => self.high(),
+            Crosses::At(v) => self.clamp(v),
+        }
+    }
 }
 
 /// Plot geometry shared by every series.
@@ -74,7 +176,7 @@ impl Geo {
 
     /// Position of value `v` of `va` along the value dimension.
     pub fn val_pos(&self, va: &ValAxis<'_>, v: f64) -> f32 {
-        let mut t = va.scale.frac(v) as f32;
+        let mut t = va.frac(v) as f32;
         if va.axis.reversed {
             t = 1.0 - t;
         }
@@ -96,12 +198,7 @@ impl Geo {
 
     /// The value where bars and areas start: where the category axis crosses `va`.
     pub fn base(&self, va: &ValAxis<'_>, crosses: Crosses) -> f64 {
-        match crosses {
-            Crosses::AutoZero => va.scale.clamp(0.0),
-            Crosses::Min => va.scale.min,
-            Crosses::Max => va.scale.max,
-            Crosses::At(v) => va.scale.clamp(v),
-        }
+        va.cross(crosses)
     }
 }
 
@@ -193,7 +290,20 @@ fn value_axes<'c>(chart: &'c Chart) -> Vec<ValAxis<'c>> {
         } else {
             (axis.min, axis.max)
         };
-        let scale = nice_scale(lo, hi, fmin, fmax, axis.major_unit);
+        let (scale, log) = match axis.log_base {
+            Some(base) if !percent => {
+                let pos_lo = groups
+                    .iter()
+                    .flat_map(|g| g.series.iter())
+                    .flat_map(|s| s.values.iter().flatten())
+                    .copied()
+                    .filter(|v| *v > 0.0)
+                    .fold(f64::INFINITY, f64::min);
+                let scale = log_scale(pos_lo, hi, base, axis.min, axis.max, axis.major_unit);
+                (scale, Some(base))
+            }
+            _ => (nice_scale(lo, hi, fmin, fmax, axis.major_unit), None),
+        };
         let linked = groups
             .iter()
             .flat_map(|g| g.series.first())
@@ -209,6 +319,7 @@ fn value_axes<'c>(chart: &'c Chart) -> Vec<ValAxis<'c>> {
             axis,
             scale,
             format,
+            log,
         });
     }
     out
@@ -237,8 +348,7 @@ pub(crate) fn val_labels(
     if !shows_labels(va.axis) {
         return Vec::new();
     }
-    va.scale
-        .ticks()
+    va.ticks()
         .into_iter()
         .filter_map(|t| {
             let text = format_number(t, &va.format, &opts.format);
@@ -447,7 +557,7 @@ pub(crate) fn draw(
         let Some(l) = &va.axis.gridlines else {
             continue;
         };
-        for t in va.scale.ticks() {
+        for t in va.ticks() {
             let p = geo.val_pos(va, t);
             let path = if horizontal {
                 Path::new().move_to(p, inner.y).line_to(p, inner.bottom())
@@ -491,6 +601,7 @@ pub(crate) fn draw(
         };
         let base = geo.base(va, crosses_for(va.axis.id));
         plot::group(b, &geo, va, g, base, chart.blanks, &mut label_jobs);
+        plot::extras(b, &geo, va, g, &mut label_jobs);
     }
     b.pop();
     plot::data_labels(b, fonts, &label_jobs, opts);
@@ -556,7 +667,7 @@ pub(crate) fn draw(
         } else {
             (-away, 0.0)
         };
-        ticks::value_axis(b, va.axis, &va.scale, at, out);
+        ticks::value_axis(b, va, at, out);
     }
 
     // Value tick labels and titles.

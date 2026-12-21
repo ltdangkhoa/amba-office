@@ -119,6 +119,7 @@ fn paint_own<'t>(table: &'t StyleTable, sheet: &ViewSheet, cell: &TileCell<'_>) 
         if let Some(f) = p.formatted.as_mut() {
             f.text.clear();
             f.fill = None;
+            f.pads.clear();
         }
     }
     p.graphic = m.graphic;
@@ -166,16 +167,28 @@ fn paint_dxfs<'t>(
 /// the indent. `None` when Excel does not shorten the text there (a hidden column, rotated or
 /// shrunk text).
 fn text_room(table: &StyleTable, sheet: &ViewSheet, cell: &TileCell<'_>) -> Option<f64> {
-    let al = &table.style(cell.style).alignment;
-    if al.rotation != 0 || al.shrink_to_fit || sheet.col_hidden(cell.col) {
-        return None;
-    }
     let last = sheet
         .merges()
         .iter()
         .find(|m| m.first_row == cell.row && m.first_col == cell.col)
         .map_or(cell.col, |m| m.last_col);
-    let px: u32 = (cell.col..=last.min(cell.col + 255))
+    text_room_to(table, sheet, cell.style, cell.col, last)
+}
+
+/// [`text_room`] of a cell with style `style` in column `col` whose text may run to column
+/// `last` (the last column of the merged range it starts, else `col`).
+pub(crate) fn text_room_to(
+    table: &StyleTable,
+    sheet: &ViewSheet,
+    style: u32,
+    col: u32,
+    last: u32,
+) -> Option<f64> {
+    let al = &table.style(style).alignment;
+    if al.rotation != 0 || al.shrink_to_fit || sheet.col_hidden(col) {
+        return None;
+    }
+    let px: u32 = (col..=last.min(col + 255))
         .filter(|&c| !sheet.col_hidden(c))
         .map(|c| sheet.col_width_px(c))
         .sum();

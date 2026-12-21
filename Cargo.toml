@@ -1,6 +1,6 @@
 [package]
 name = "amba-office"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 # MSRV (docs/POLICY.md). Floor set by the locked dependency tree: `zip` 9.9 and `calamine`
 # 0.39 declare rust-version 1.89. CI checks it in the `msrv` job.
@@ -13,8 +13,9 @@ readme = "README.md"
 keywords = ["xlsx", "docx", "pptx", "excel", "office"]
 categories = ["parser-implementations", "encoding", "text-processing", "rendering"]
 # Repository-only files: CI, the cargo-fuzz project and the test that runs its harnesses, and
-# the npm packages (render-ts, vue) with any node_modules, which ship on npm, not in the crate.
-exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml", "render-ts/", "vue/", "node_modules/"]
+# the npm packages (render-ts, vue) with any node_modules, which ship on npm, not in the crate;
+# the web demo and the docs' screenshots.
+exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml", "render-ts/", "vue/", "node_modules/", "examples/web-demo/", "docs/img/"]
 
 [lib]
 name = "amba_office"
@@ -55,6 +56,9 @@ chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"
 ttf-parser = { version = "0.21", default-features = false, features = ["std"] }
 unicode-normalization = "0.1"
+# Text encodings of delimited files (`delimited`): UTF-16 and Windows-1258. Same version
+# the host already builds (through calamine).
+encoding_rs = "0.8"
 tracing = "0.1"
 # Streaming sheet reader of the xlsx view.
 quick-xml = { version = "0.42", features = ["serialize"] }
@@ -139,6 +143,12 @@ required-features = ["legacy", "pdf"]
 [[test]]
 name = "perf_alloc"
 required-features = ["pdf", "legacy"]
+
+# Large-sheet benches (epic X5): `cargo test --features test-support --test large_bench --
+# --ignored --nocapture`, sized by `AMBA_BENCH_ROWS`.
+[[test]]
+name = "large_bench"
+required-features = ["test-support"]
 
 [dev-dependencies]
 # Independent strict reader of the compound files `cfb::Writer` writes (tests only). Renamed so

@@ -287,11 +287,11 @@ fn resize_table_moves_the_pivot_source_with_it() {
     );
     let e = try_run(
         &input,
-        json!([{ "op": "resize_table", "table": "SalesTbl", "ref": "A1:G203" }]),
+        json!([{ "op": "resize_table", "table": "SalesTbl", "ref": "A2:F203" }]),
     )
     .err()
     .unwrap();
-    assert!(e.contains("keep the header row and columns"), "{e}");
+    assert!(e.contains("must keep its header row on row 1"), "{e}");
 }
 
 #[test]

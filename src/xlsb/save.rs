@@ -98,7 +98,7 @@ fn refuse_objects(scope: &EditScope) -> Result<(), SaveError> {
     if let Some((sheet, obj)) = scope.objects.iter().find(|(_, o)| {
         !matches!(
             o,
-            Obj::ColWidths | Obj::FreezePane | Obj::Merges | Obj::Comments
+            Obj::ColWidths | Obj::AxisFormats | Obj::FreezePane | Obj::Merges | Obj::Comments
         )
     }) {
         return Err(fail(
@@ -203,13 +203,6 @@ fn save_cells(
         base,
         edited_xlsx,
         crate::xls::marks::XLSB,
-        "xlsb_edit_unsupported",
-        ".xlsb",
-    )?;
-    crate::xls::marks::refuse_changes(
-        base,
-        edited_xlsx,
-        crate::xls::marks::SIZES,
         "xlsb_edit_unsupported",
         ".xlsb",
     )?;
@@ -320,6 +313,23 @@ fn save_cells(
     let mut names_in_zip: Option<Vec<String>> = None;
     let mut new_types = Vec::new();
     let mut thread_parts = super::threads::Pending::default();
+    // Column and row sizes, formats and default sizes, by sheet index.
+    let mut layouts: Vec<Option<Change>> = Vec::new();
+    for entry in twin.sheets() {
+        let twin_part = entry.part.as_deref();
+        let change = lo::diff(
+            &lo::of_sheet(base, twin_part),
+            &lo::of_sheet(edited_xlsx, twin_part),
+            lo::Grid::Xlsb,
+        )
+        .map_err(|why| fail("xlsb_edit_unsupported", why))?;
+        let cols = change.cols.iter().flat_map(|c| c.values().map(|c| c.style));
+        let rows = change.rows.values().filter_map(|r| r.and_then(|r| r.style));
+        if let Some(m) = cols.chain(rows).map(|s| s as usize + 1).max() {
+            upto = upto.max(m);
+        }
+        layouts.push(Some(change));
+    }
     if upto > xf_count {
         let Some(styles) = &styles_bytes else {
             return Err(fail(
@@ -343,12 +353,10 @@ fn save_cells(
             continue;
         };
         let name = &entry.name;
-        let twin_part = entry.part.as_deref();
-        let mut change = lo::diff(
-            &lo::of_sheet(base, twin_part),
-            &lo::of_sheet(edited_xlsx, twin_part),
-        )
-        .map_err(|why| fail("xlsb_edit_unsupported", why))?;
+        let mut change = layouts
+            .get_mut(i)
+            .and_then(Option::take)
+            .unwrap_or_default();
         let merges = lo::merges_of(&twin, name);
         if lo::merges_of(&base_book, name) != merges {
             if !scope.objects.contains(&(name.clone(), Obj::Merges)) {

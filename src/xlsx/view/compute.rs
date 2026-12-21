@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use super::{CellValue, SheetKind, ViewSheet, ViewWorkbook};
 use crate::evaluator::{evaluate_workbook, sheet_key, SheetGrid, Val};
+use crate::xlsx::structured_eval::{resolve, TableRefs};
 
 /// What a formula cell shows when AMBA could not compute it.
 pub const NOT_COMPUTED: &str = "#AMBA?";
@@ -128,10 +129,23 @@ impl ViewWorkbook {
             return;
         }
 
+        // Structured references (`[@Qty]`, `Sales[Amount]`) read as cell references.
+        let tables: Vec<TableRefs> = order
+            .iter()
+            .flat_map(|(i, s)| {
+                let name = &self.sheets[*i].name;
+                s.tables
+                    .iter()
+                    .map(move |t| TableRefs::from_layout(name, t))
+            })
+            .collect();
         let mut grids: Vec<SheetGrid> = order
             .iter()
-            .map(|(i, s)| grid_of(&self.sheets[*i].name, s))
+            .map(|(i, s)| grid_of(&self.sheets[*i].name, s, &tables))
             .collect();
+        for ((_, s), g) in order.iter().zip(grids.iter_mut()) {
+            Self::mark_filtered(s, g);
+        }
         evaluate_workbook(&mut grids);
         for ((_, sheet), grid) in order.iter().zip(&grids) {
             if sheet.uncached == 0 || sheet.computed.get().is_some() {
@@ -161,6 +175,36 @@ fn failed_all(sheet: &ViewSheet, why: &str) -> Computed {
     out
 }
 
+impl ViewWorkbook {
+    /// Marks the hidden rows of `grid` that a filter hides (the data rows of the sheet's
+    /// AutoFilter or of a table filter with a filtered column), for `SUBTOTAL`. Only read
+    /// when the sheet has hidden rows and an uncached `SUBTOTAL` to compute.
+    fn mark_filtered(sheet: &ViewSheet, grid: &mut SheetGrid) {
+        if grid.hidden_rows.is_empty()
+            || !sheet
+                .uncached_formulas()
+                .any(|(_, _, f)| f.to_ascii_uppercase().contains("SUBTOTAL("))
+        {
+            return;
+        }
+        for t in &sheet.tables {
+            if let (true, false, Some(d)) =
+                (t.auto_filter, t.filtered_cols.is_empty(), t.data_range())
+            {
+                grid.filter_rows(d.first_row as usize + 1, d.last_row as usize + 1);
+            }
+        }
+        if let Some(f) = sheet.auto_filter() {
+            if !f.columns.is_empty() && f.range.first_row < f.range.last_row {
+                grid.filter_rows(
+                    f.range.first_row as usize + 2,
+                    f.range.last_row as usize + 1,
+                );
+            }
+        }
+    }
+}
+
 fn result_of(grid: &SheetGrid, row: usize, col: usize) -> ComputedCell {
     let value = match grid.formula_value(row, col) {
         Some(Val::Num(n)) => ComputedValue::Number(n),
@@ -187,14 +231,25 @@ fn result_of(grid: &SheetGrid, row: usize, col: usize) -> ComputedCell {
 
 /// The sheet as the evaluator's grid (1-based): stored values, cached formula results, and
 /// the formulas without one, to be evaluated.
-fn grid_of(name: &str, sheet: &ViewSheet) -> SheetGrid {
+fn grid_of(name: &str, sheet: &ViewSheet, tables: &[TableRefs]) -> SheetGrid {
     let mut g = SheetGrid::named(name);
+    g.hidden_rows.extend(
+        sheet
+            .row_metas()
+            .iter()
+            .filter(|(_, m)| m.hidden || m.height == Some(0.0))
+            .map(|(r, _)| *r as usize + 1),
+    );
     for cell in sheet.raw_cells() {
         let (r, c) = (cell.row as usize + 1, cell.col as usize + 1);
         match (cell.formula, cell.value) {
             (_, CellValue::Error(e)) => g.set_error(r, c, e),
             (Some(f), v) => {
-                let raw = format!("={f}");
+                let raw = if f.contains('[') {
+                    format!("={}", resolve(&f, name, cell.row, cell.col, tables))
+                } else {
+                    format!("={f}")
+                };
                 match v {
                     CellValue::Empty => g.set_formula(r, c, raw, None),
                     CellValue::Number(n) => g.set_formula(r, c, raw, Some(n)),

@@ -8,7 +8,11 @@ use std::collections::HashMap;
 use crate::verifier::xml::{self, El};
 use serde::Serialize;
 
-use super::{read_part, read_rels, rels_part_of, CellValue, SheetLayout, ViewWorkbook};
+use super::drawing_link::{link_of, LinkContext};
+use super::{
+    read_link_rels, read_part, read_rels, rels_part_of, CellValue, ChartSummary, DrawingLink,
+    SheetLayout, ViewWorkbook,
+};
 use crate::chart::{self, ChartError, ChartTheme, DataSource, DrawOptions, SourceCell};
 use crate::color::Rgba;
 use crate::display::{DisplayList, DisplayListBuilder, Rect, Stroke};
@@ -251,8 +255,28 @@ struct Frame {
     from: CellPoint,
     to: Option<CellPoint>,
     ext: Option<(f64, f64)>,
+    /// A one- or two-cell anchor, whose offsets are clamped to their cells.
+    in_cells: bool,
     what: What,
+    link: Option<DrawingLink>,
 }
+
+/// `p` with its offsets clamped to its cell, as spreadsheet applications place a marker:
+/// a `colOff` past its column's width (or a `rowOff` past its row's height) ends at the
+/// next column's left edge (the next row's top), never further. A hidden column or row
+/// is zero wide, so any offset into it is zero. Negative offsets become zero.
+pub(crate) fn clamp_to_cell(p: CellPoint, grid: &super::SheetGrid) -> CellPoint {
+    let w = (grid.col_x(p.col + 1) - grid.col_x(p.col)).max(0.0);
+    let h = (grid.row_y(p.row + 1) - grid.row_y(p.row)).max(0.0);
+    CellPoint {
+        dx: p.dx.clamp(0.0, w),
+        dy: p.dy.clamp(0.0, h),
+        ..p
+    }
+}
+
+/// One drawn object with a chart's summary and the object's link.
+pub(crate) type DrawnObject = (SheetChart, Option<ChartSummary>, Option<DrawingLink>);
 
 /// The `r:id`-style attribute of an element (`r:id`, `r:embed`).
 fn rel_id<'a>(e: &'a El, suffix: &str) -> Option<&'a String> {
@@ -268,12 +292,7 @@ fn content<'a>(
     index: usize,
     rels: &[super::Rel],
 ) -> Option<(What, Option<&'a El>)> {
-    let object = anchor.els().find(|e| {
-        matches!(
-            e.local(),
-            "sp" | "pic" | "cxnSp" | "grpSp" | "graphicFrame" | "AlternateContent"
-        )
-    })?;
+    let object = object_of(anchor)?;
     let pr = object.find_all("cNvPr").into_iter().next();
     let frame = match object.local() {
         "graphicFrame" => Some(object),
@@ -312,7 +331,22 @@ fn content<'a>(
     Some((What::Object(kind, index), pr))
 }
 
-fn frames(drawing: &El, rels: &[super::Rel]) -> Vec<Frame> {
+/// The drawn object of an anchor.
+fn object_of(anchor: &El) -> Option<&El> {
+    anchor.els().find(|e| {
+        matches!(
+            e.local(),
+            "sp" | "pic" | "cxnSp" | "grpSp" | "graphicFrame" | "AlternateContent"
+        )
+    })
+}
+
+fn frames(
+    drawing: &El,
+    rels: &[super::Rel],
+    links: &[super::drawing_link::LinkRel],
+    cx: &LinkContext<'_>,
+) -> Vec<Frame> {
     let mut out = Vec::new();
     for (index, anchor) in drawing.els().enumerate() {
         let kind = anchor.local();
@@ -350,7 +384,13 @@ fn frames(drawing: &El, rels: &[super::Rel]) -> Vec<Frame> {
             from,
             to: if kind == "twoCellAnchor" { to } else { None },
             ext,
+            in_cells: kind != "absoluteAnchor",
             what,
+            link: if links.is_empty() {
+                None
+            } else {
+                object_of(anchor).and_then(|o| link_of(o, links, cx))
+            },
         });
         if out.len() >= MAX_SHEET_CHARTS {
             break;
@@ -382,6 +422,114 @@ impl ViewWorkbook {
         fonts: &FontLibrary,
         locale: Locale,
     ) -> EResult<Vec<SheetChart>> {
+        Ok(self
+            .sheet_charts_with_summaries(index, layout, fonts, locale)?
+            .into_iter()
+            .map(|(c, _)| c)
+            .collect())
+    }
+
+    /// What the chart at drawing anchor `anchor` of the sheet at `index` is set to (title,
+    /// type, legend, axis titles, series ranges), in the vocabulary of the chart edit ops;
+    /// `None` when that anchor is not a chart (or the sheet has no drawing). The same
+    /// summary rides with each chart of `preview::Document::sheet_drawings`.
+    pub fn chart_summary(&self, index: usize, anchor: u32) -> EResult<Option<ChartSummary>> {
+        let Some(part) = self.sheets.get(index).and_then(|s| s.part.clone()) else {
+            return Ok(None);
+        };
+        let mut archive = self.archive.clone();
+        let sheet_rels = read_rels(&mut archive, &rels_part_of(&part))?;
+        let Some(drawing_part) = sheet_rels
+            .iter()
+            .find(|r| r.ty.ends_with("/drawing"))
+            .map(|r| r.target.clone())
+        else {
+            return Ok(None);
+        };
+        let Some(bytes) = read_part(&mut archive, &drawing_part)? else {
+            return Ok(None);
+        };
+        let drawing = xml::parse(&bytes)?;
+        let rels = read_rels(&mut archive, &rels_part_of(&drawing_part))?;
+        let Some(anchor_el) = drawing.root.els().nth(anchor as usize) else {
+            return Ok(None);
+        };
+        let Some((What::Chart(chart_part), _)) = content(anchor_el, anchor as usize, &rels) else {
+            return Ok(None);
+        };
+        Ok(read_part(&mut archive, &chart_part)?.and_then(|b| ChartSummary::from_xml(&b)))
+    }
+
+    /// [`ViewWorkbook::sheet_charts`], each chart with its [`ChartSummary`] (`None` for
+    /// pictures, shapes and a chart part that is missing or not a chart), read from the
+    /// chart part already open for drawing: one pass for a host that serves both.
+    pub fn sheet_charts_with_summaries(
+        &self,
+        index: usize,
+        layout: &SheetLayout,
+        fonts: &FontLibrary,
+        locale: Locale,
+    ) -> EResult<Vec<(SheetChart, Option<ChartSummary>)>> {
+        Ok(self
+            .sheet_drawn_objects(index, layout, fonts, locale)?
+            .into_iter()
+            .map(|(c, s, _)| (c, s))
+            .collect())
+    }
+
+    /// The links of the drawing objects of the sheet at `index`, by anchor index (as
+    /// [`SheetChart::anchor`]): each object's `a:hlinkClick`, resolved through the drawing
+    /// part's relationships (see [`DrawingLink`]). Objects without a link are left out.
+    pub fn sheet_drawing_links(&self, index: usize) -> EResult<Vec<(u32, DrawingLink)>> {
+        let Some((drawing_part, drawing)) = self.drawing_of(index)? else {
+            return Ok(Vec::new());
+        };
+        let mut archive = self.archive.clone();
+        let rels = read_rels(&mut archive, &rels_part_of(&drawing_part))?;
+        let links = read_link_rels(&mut archive, &rels_part_of(&drawing_part));
+        let cx = self.link_context(index);
+        Ok(frames(&drawing.root, &rels, &links, &cx)
+            .into_iter()
+            .filter_map(|f| Some((f.anchor, f.link?)))
+            .collect())
+    }
+
+    fn link_context(&self, index: usize) -> LinkContext<'_> {
+        LinkContext {
+            tab: index,
+            sheet: self.sheets.get(index).map_or("", |s| s.name.as_str()),
+            names: &self.defined_names,
+        }
+    }
+
+    /// The sheet's drawing part name and parsed XML; `None` without one.
+    fn drawing_of(&self, index: usize) -> EResult<Option<(String, xml::Doc)>> {
+        let Some(part) = self.sheets.get(index).and_then(|s| s.part.clone()) else {
+            return Ok(None);
+        };
+        let mut archive = self.archive.clone();
+        let sheet_rels = read_rels(&mut archive, &rels_part_of(&part))?;
+        let Some(drawing_part) = sheet_rels
+            .iter()
+            .find(|r| r.ty.ends_with("/drawing"))
+            .map(|r| r.target.clone())
+        else {
+            return Ok(None);
+        };
+        let Some(bytes) = read_part(&mut archive, &drawing_part)? else {
+            return Ok(None);
+        };
+        Ok(Some((drawing_part, xml::parse(&bytes)?)))
+    }
+
+    /// [`ViewWorkbook::sheet_charts_with_summaries`], each object with its link too.
+    pub(crate) fn sheet_drawn_objects(
+        &self,
+        index: usize,
+        layout: &SheetLayout,
+        fonts: &FontLibrary,
+        locale: Locale,
+    ) -> EResult<Vec<DrawnObject>> {
         let Some(part) = self.sheets.get(index).and_then(|s| s.part.clone()) else {
             return Ok(Vec::new());
         };
@@ -399,7 +547,8 @@ impl ViewWorkbook {
         };
         let drawing = xml::parse(&bytes)?;
         let rels = read_rels(&mut archive, &rels_part_of(&drawing_part))?;
-        let found = frames(&drawing.root, &rels);
+        let links = read_link_rels(&mut archive, &rels_part_of(&drawing_part));
+        let found = frames(&drawing.root, &rels, &links, &self.link_context(index));
         if found.is_empty() {
             return Ok(Vec::new());
         }
@@ -424,7 +573,14 @@ impl ViewWorkbook {
         let data = BookCells::new(self, index, locale, true);
         let mut out = Vec::new();
         let mut objects: Option<Option<ObjectPainter>> = None;
-        for f in found {
+        for mut f in found {
+            // Offsets past their cell end at the cell's far edge (see `clamp_to_cell`). A
+            // one-cell anchor keeps its `ext` from the clamped corner; `a:xfrm` is not
+            // read for the box, the anchor is.
+            if f.in_cells {
+                f.from = clamp_to_cell(f.from, &grid);
+                f.to = f.to.map(|t| clamp_to_cell(t, &grid));
+            }
             let x0 = grid.col_x(f.from.col) + f.from.dx;
             let y0 = grid.row_y(f.from.row) + f.from.dy;
             let (w, h) = match (f.to, f.ext) {
@@ -464,18 +620,22 @@ impl ViewWorkbook {
                     else {
                         continue;
                     };
-                    out.push(SheetChart {
-                        id: f.id,
-                        name: f.name,
-                        from: f.from,
-                        to: f.to,
-                        width: w,
-                        height: h,
-                        kind,
-                        anchor: f.anchor,
-                        native: true,
-                        list,
-                    });
+                    out.push((
+                        SheetChart {
+                            id: f.id,
+                            name: f.name,
+                            from: f.from,
+                            to: f.to,
+                            width: w,
+                            height: h,
+                            kind,
+                            anchor: f.anchor,
+                            native: true,
+                            list,
+                        },
+                        None,
+                        f.link,
+                    ));
                     continue;
                 }
                 What::Metafile(label) => {
@@ -489,24 +649,30 @@ impl ViewWorkbook {
                         locale.tag(),
                         "Excel",
                     );
-                    out.push(SheetChart {
-                        id: f.id,
-                        name: f.name,
-                        from: f.from,
-                        to: f.to,
-                        width: w,
-                        height: h,
-                        kind: "picture",
-                        anchor: f.anchor,
-                        native: false,
-                        list: b.finish(),
-                    });
+                    out.push((
+                        SheetChart {
+                            id: f.id,
+                            name: f.name,
+                            from: f.from,
+                            to: f.to,
+                            width: w,
+                            height: h,
+                            kind: "picture",
+                            anchor: f.anchor,
+                            native: false,
+                            list: b.finish(),
+                        },
+                        None,
+                        f.link,
+                    ));
                     continue;
                 }
                 What::Chart(part) => part.clone(),
             };
-            let parsed = match read_part(&mut archive, &chart_part)? {
-                Some(b) => chart::parse_xml(&b, &theme, Some(&data), &format),
+            let chart_bytes = read_part(&mut archive, &chart_part)?;
+            let summary = chart_bytes.as_deref().and_then(ChartSummary::from_xml);
+            let parsed = match &chart_bytes {
+                Some(b) => chart::parse_xml(b, &theme, Some(&data), &format),
                 None => Err(ChartError::Malformed("missing chart part".into())),
             };
             let native = match &parsed {
@@ -526,10 +692,9 @@ impl ViewWorkbook {
                     blank_chart(&mut b, wp, hp)
                 }
                 Err(_) => {
-                    let title = read_part(&mut archive, &chart_part)
-                        .ok()
-                        .flatten()
-                        .and_then(|b| xml::parse(&b).ok())
+                    let title = chart_bytes
+                        .as_deref()
+                        .and_then(|b| xml::parse(b).ok())
                         .and_then(|d| crate::pptx_layout::stand_in::chart_title(&d.root))
                         .or_else(|| Some(f.name.clone()).filter(|n| !n.trim().is_empty()));
                     b.fill_rect(rect, Rgba::WHITE);
@@ -545,18 +710,22 @@ impl ViewWorkbook {
                     false
                 }
             };
-            out.push(SheetChart {
-                id: f.id,
-                name: f.name,
-                from: f.from,
-                to: f.to,
-                width: w,
-                height: h,
-                kind: "chart",
-                anchor: f.anchor,
-                native,
-                list: b.finish(),
-            });
+            out.push((
+                SheetChart {
+                    id: f.id,
+                    name: f.name,
+                    from: f.from,
+                    to: f.to,
+                    width: w,
+                    height: h,
+                    kind: "chart",
+                    anchor: f.anchor,
+                    native,
+                    list: b.finish(),
+                },
+                summary,
+                f.link,
+            ));
         }
         Ok(out)
     }

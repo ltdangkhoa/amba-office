@@ -13,7 +13,7 @@ use super::render::package_error;
 use super::{guard, Document, Error, FontUse};
 use crate::numfmt::Locale;
 use crate::text::FontLibrary;
-use crate::xlsx::view::{CellPoint, SheetLayout, ViewWorkbook};
+use crate::xlsx::view::{CellPoint, ChartSummary, DrawingLink, SheetLayout, ViewWorkbook};
 
 /// What a drawing is.
 #[non_exhaustive]
@@ -70,6 +70,16 @@ pub struct SheetDrawing {
     /// The drawing as AMBD bytes ([`crate::display::codec::encode`], as
     /// [`super::PageDisplay::ambd`]), in points: `width` × 0.75 by `height` × 0.75.
     pub ambd: Vec<u8>,
+    /// Index of the anchor among the sheet's drawing part's elements: what the chart edit
+    /// ops and `move_drawing` name the object by.
+    pub anchor: u32,
+    /// A chart's title, type, legend, axis titles and series ranges in the vocabulary of
+    /// the chart edit ops ([`ChartSummary`]); `None` for pictures and shapes, and for a
+    /// chart whose part is missing.
+    pub chart: Option<ChartSummary>,
+    /// The object's link (`a:hlinkClick`): a web address or a place in the workbook a click
+    /// follows ([`DrawingLink`]); `None` without one.
+    pub link: Option<DrawingLink>,
 }
 
 /// The drawings of a visible sheet ([`Document::sheet_drawings`]).
@@ -79,7 +89,8 @@ pub struct SheetDrawings {
     /// In the drawing part's order (paint order).
     pub drawings: Vec<SheetDrawing>,
     /// The distinct fonts the drawings' glyph runs use. Register each with
-    /// [`Document::font_data`] as for pages ([`FontUse`]).
+    /// [`Document::font_data`] as for pages ([`FontUse`]); the JSON's `fonts` entries
+    /// deserialise back into these.
     pub fonts: Vec<FontUse>,
 }
 
@@ -95,7 +106,7 @@ pub(super) struct KeptDrawings {
 struct DrawingsJson<'a> {
     sheet_index: u32,
     drawings: Vec<DrawingJson<'a>>,
-    fonts: Vec<FontJson<'a>>,
+    fonts: &'a [FontUse],
 }
 
 #[derive(serde::Serialize)]
@@ -109,17 +120,12 @@ struct DrawingJson<'a> {
     width: f64,
     height: f64,
     native: bool,
+    anchor: u32,
     ambd: String,
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct FontJson<'a> {
-    family: &'a str,
-    weight: u16,
-    italic: bool,
-    synthetic_bold: bool,
-    synthetic_italic: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chart: Option<&'a ChartSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<&'a DrawingLink>,
 }
 
 /// The drawings of tab `tab` (visible sheet `sheet`) of `wb` on the grid of `layout`, drawn
@@ -136,14 +142,14 @@ pub(super) fn drawings_of(
         return Err(Error::Timeout);
     }
     let charts = wb
-        .sheet_charts(tab, layout, lib, locale)
+        .sheet_drawn_objects(tab, layout, lib, locale)
         .map_err(package_error)?;
     if guard::expired() {
         return Err(Error::Timeout);
     }
     let mut fonts: Vec<FontUse> = Vec::new();
     let mut drawings = Vec::with_capacity(charts.len());
-    for c in charts {
+    for (c, chart, link) in charts {
         for f in fonts_used(&c.list, lib) {
             let same =
                 |u: &FontUse| (&u.family, u.weight, u.italic) == (&f.family, f.weight, f.italic);
@@ -161,6 +167,9 @@ pub(super) fn drawings_of(
             height: c.height,
             native: c.native,
             ambd: crate::display::codec::encode(&c.list),
+            anchor: c.anchor,
+            chart: chart.filter(|_| c.kind == "chart"),
+            link,
         });
     }
     let drawings = SheetDrawings { drawings, fonts };
@@ -178,20 +187,13 @@ pub(super) fn drawings_of(
                 width: d.width,
                 height: d.height,
                 native: d.native,
+                anchor: d.anchor,
                 ambd: base64(&d.ambd),
+                chart: d.chart.as_ref(),
+                link: d.link.as_ref(),
             })
             .collect(),
-        fonts: drawings
-            .fonts
-            .iter()
-            .map(|f| FontJson {
-                family: &f.family,
-                weight: f.weight,
-                italic: f.italic,
-                synthetic_bold: f.synthetic_bold,
-                synthetic_italic: f.synthetic_italic,
-            })
-            .collect(),
+        fonts: &drawings.fonts,
     };
     let json = serde_json::to_string(&json).map_err(|e| Error::Corrupt(e.to_string()))?;
     Ok(KeptDrawings {
@@ -244,9 +246,27 @@ impl Document {
 
     /// [`Document::sheet_drawings`] as JSON (camelCase) for a webview grid:
     /// `{"sheetIndex", "drawings": [{"id", "name", "kind", "from": {"row", "col", "dx", "dy"},
-    /// "to", "width", "height", "native", "ambd"}], "fonts": [{"family", "weight", "italic",
-    /// "syntheticBold", "syntheticItalic"}]}`, with `ambd` the AMBD bytes in standard base64
-    /// and `to` null for a one-cell or absolute anchor. Kept with the drawings.
+    /// "to", "width", "height", "native", "anchor", "ambd", "chart", "link"}], "fonts": [{"family",
+    /// "weight", "italic", "syntheticBold", "syntheticItalic", "face"}]}`, with `ambd` the
+    /// AMBD bytes in standard base64 and `to` null for a one-cell or absolute anchor. Kept
+    /// with the drawings.
+    ///
+    /// `anchor` is [`SheetDrawing::anchor`], the index the chart edit ops take. A chart
+    /// carries `chart`, its [`ChartSummary`] (absent on pictures and shapes):
+    /// `{"title", "type", "legend", "axisTitles": {"category", "value"}, "series": [{"name",
+    /// "nameRef", "categories", "values"}]}`, each field in the form the op that sets it
+    /// takes (`type` is `other` for a chart `set_chart_type` has no name for).
+    ///
+    /// An object with a link (`a:hlinkClick`) carries `link`, a serialised [`DrawingLink`]:
+    /// `{"url"}` for an external target, or `{"location", "place": {"sheet", "cell"}}` for a
+    /// place in the workbook (`place` absent when the location is not a cell reference, such
+    /// as a defined name that names no single range), each with an optional `"tooltip"`. A
+    /// click follows it; the host decides what a hidden or missing sheet does.
+    ///
+    /// Each `fonts` entry is a serialised [`FontUse`] and is its own handle for
+    /// [`Document::font_data`]: deserialise the entry (`serde_json::from_value::<FontUse>`)
+    /// and pass it, with no second call to [`Document::sheet_drawings`]. `face` (added in
+    /// 0.9.0) is the face's index in this document's font library.
     pub fn sheet_drawings_json(&mut self, sheet: usize) -> Result<String, Error> {
         Ok(self.drawings_entry(sheet)?.json.clone())
     }

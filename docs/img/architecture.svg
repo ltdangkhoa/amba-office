@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340" role="img" aria-labelledby="t">
+  <title id="t">amba-office architecture: Office file, the crate in the host app, amba-office-render and amba-office-vue in the webview</title>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #0f172a; }
+    .h { font-size: 15px; font-weight: 600; }
+    .s { font-size: 12px; fill: #475569; }
+    .c { font-size: 12px; }
+    .l { font-size: 11px; fill: #334155; }
+    .box { stroke-width: 1.5; }
+    .chip { fill: #ffffff; stroke-width: 1; }
+    .ar { stroke: #475569; stroke-width: 1.6; fill: none; marker-end: url(#a); }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="918" height="338" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+
+  <!-- Office file -->
+  <rect class="box" rx="10" x="16" y="110" width="118" height="120" fill="#ffffff" stroke="#94a3b8"/>
+  <text class="h" x="75" y="138" text-anchor="middle">Office file</text>
+  <text class="c" x="75" y="164" text-anchor="middle">xlsx · docx · pptx</text>
+  <text class="s" x="75" y="184" text-anchor="middle">xls · doc · ppt</text>
+  <text class="s" x="75" y="202" text-anchor="middle">xlsb · ods · csv</text>
+
+  <!-- Host app -->
+  <rect x="160" y="22" width="300" height="296" rx="12" fill="none" stroke="#94a3b8" stroke-dasharray="6 5"/>
+  <text class="s" x="176" y="44">Your host app (Rust: Tauri, server, CLI)</text>
+  <rect class="box" rx="10" x="176" y="58" width="268" height="244" fill="#eef2ff" stroke="#6366f1"/>
+  <text class="h" x="192" y="82">amba-office</text>
+  <text class="s" x="290" y="82">Rust crate</text>
+  <rect class="chip" rx="6" x="192" y="98" width="236" height="34" stroke="#6366f1"/>
+  <text class="c" x="310" y="120" text-anchor="middle">Read · view · number formats</text>
+  <rect class="chip" rx="6" x="192" y="150" width="62" height="34" stroke="#6366f1"/>
+  <text class="c" x="223" y="172" text-anchor="middle">Edit</text>
+  <rect class="chip" rx="6" x="279" y="150" width="62" height="34" stroke="#16a34a"/>
+  <text class="c" x="310" y="172" text-anchor="middle">Gate</text>
+  <rect class="chip" rx="6" x="366" y="150" width="62" height="34" stroke="#6366f1"/>
+  <text class="c" x="397" y="172" text-anchor="middle">Save</text>
+  <line class="ar" x1="254" y1="167" x2="277" y2="167"/>
+  <line class="ar" x1="341" y1="167" x2="364" y2="167"/>
+  <rect class="chip" rx="6" x="192" y="202" width="236" height="34" stroke="#6366f1"/>
+  <text class="c" x="310" y="224" text-anchor="middle">Render: tiles · pages · PNG · PDF</text>
+  <text class="l" x="310" y="262" text-anchor="middle">untouched parts stay byte-identical</text>
+  <text class="l" x="310" y="280" text-anchor="middle">every change declared, then verified</text>
+
+  <!-- file <-> crate -->
+  <line class="ar" x1="134" y1="140" x2="174" y2="140"/>
+  <text class="l" x="154" y="132" text-anchor="middle">open</text>
+  <line class="ar" x1="174" y1="200" x2="136" y2="200"/>
+  <text class="l" x="154" y="218" text-anchor="middle">save</text>
+
+  <!-- host <-> webview -->
+  <line class="ar" x1="446" y1="128" x2="594" y2="128"/>
+  <text class="l" x="520" y="104" text-anchor="middle">tiles · layout</text>
+  <text class="l" x="520" y="119" text-anchor="middle">pages · fonts</text>
+  <line class="ar" x1="594" y1="232" x2="446" y2="232"/>
+  <text class="l" x="520" y="252" text-anchor="middle">edit calls</text>
+  <text class="l" x="520" y="267" text-anchor="middle">(op batches)</text>
+  <text class="s" x="520" y="180" text-anchor="middle">your IPC</text>
+
+  <!-- Webview -->
+  <rect x="580" y="22" width="324" height="296" rx="12" fill="none" stroke="#94a3b8" stroke-dasharray="6 5"/>
+  <text class="s" x="596" y="44">Webview (browser, Tauri)</text>
+  <rect class="box" rx="10" x="596" y="58" width="292" height="122" fill="#ecfdf5" stroke="#10b981"/>
+  <text class="h" x="612" y="82">amba-office-render</text>
+  <text class="s" x="760" y="82">TypeScript</text>
+  <rect class="chip" rx="6" x="612" y="96" width="128" height="30" stroke="#10b981"/>
+  <text class="c" x="676" y="116" text-anchor="middle">decodeTile</text>
+  <rect class="chip" rx="6" x="748" y="96" width="128" height="30" stroke="#10b981"/>
+  <text class="c" x="812" y="116" text-anchor="middle">GridViewer</text>
+  <rect class="chip" rx="6" x="612" y="134" width="128" height="30" stroke="#10b981"/>
+  <text class="c" x="676" y="154" text-anchor="middle">PageViewer</text>
+  <rect class="chip" rx="6" x="748" y="134" width="128" height="30" stroke="#10b981"/>
+  <text class="c" x="812" y="154" text-anchor="middle">edit blocks</text>
+
+  <line class="ar" x1="742" y1="182" x2="742" y2="206"/>
+  <line class="ar" x1="742" y1="206" x2="742" y2="182"/>
+  <text class="l" x="752" y="198">ports</text>
+
+  <rect class="box" rx="10" x="596" y="208" width="292" height="96" fill="#fff7ed" stroke="#f97316"/>
+  <text class="h" x="612" y="232">amba-office-vue</text>
+  <text class="s" x="740" y="232">Vue 3 UI parts</text>
+  <text class="c" x="612" y="258">format bar · sheet tabs · find</text>
+  <text class="c" x="612" y="278">AutoFilter · sort · formula bar</text>
+  <text class="c" x="612" y="296">pivot views · notes</text>
+</svg>

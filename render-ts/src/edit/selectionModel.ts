@@ -20,10 +20,13 @@
  * the active cell stays a laid-out cell inside it. ⌘A is Excel's: the current region around
  * the active cell, then the whole sheet (`selectAll`); inside an Excel table its data, then the
  * whole table, then the sheet (the layout's `tables`). The corner selects the sheet
- * (`selectSheet`). Both keep the active cell.
+ * (`selectSheet`). Ctrl+Space selects the whole columns of the selection and ⇧Space its whole
+ * rows (`selectAxis`); inside a table the column's data, then with header and totals, then the
+ * sheet column, and the table row, then the sheet row. All keep the active cell.
  */
 import type { CellRect } from "../grid/geometry.js";
 import { SHEET_COLS, SHEET_ROWS } from "./structureEdit.js";
+import { tableRowAtTab, type EditTable } from "./tableEdit.js";
 
 /** A cell of the sheet, 0-based. */
 export interface GridCell {
@@ -346,6 +349,56 @@ export async function selectAll(
   return selectKeepingActive(geo, s, await selectAllRect(geo, s, filled, tables));
 }
 
+/** Ctrl+Space selects columns, ⇧Space rows (`selectAxis`). */
+export type SelectAxis = "col" | "row";
+
+const within = (r: CellRect, outer: CellRect) => r.firstRow >= outer.firstRow && r.lastRow <= outer.lastRow && r.firstCol >= outer.firstCol && r.lastCol <= outer.lastCol;
+
+/**
+ * Excel's Ctrl+Space (`col`) / ⇧Space (`row`) steps in a table, or null when the active cell is
+ * in no table or the selection (`range`, the last one) reaches outside it. Ctrl+Space: the
+ * selected columns' data rows, then those columns with the header and totals rows, then the
+ * whole sheet columns. ⇧Space: the selected rows across the table, then the whole sheet rows.
+ * The step follows from the current selection; with several ranges (`extra`) they start over.
+ */
+export function tableAxisRect(s: SelectionState, range: CellRect, axis: SelectAxis, tables: readonly SelectAllTable[]): CellRect | null {
+  const t = tables.find((x) => has(x.range, s.active.row, s.active.col));
+  if (!t || !within(range, t.range)) return null;
+  const one = !s.extra.length;
+  if (axis === "row") {
+    const inTable = { ...range, firstCol: t.range.firstCol, lastCol: t.range.lastCol };
+    return one && sameRect(range, inTable) ? { ...range, firstCol: 0, lastCol: SHEET_COLS - 1 } : inTable;
+  }
+  const data = tableDataRect(t) ?? t.range;
+  const cols = { firstCol: range.firstCol, lastCol: range.lastCol };
+  const steps: CellRect[] = [
+    { firstRow: data.firstRow, lastRow: data.lastRow, ...cols },
+    { firstRow: t.range.firstRow, lastRow: t.range.lastRow, ...cols },
+    { firstRow: 0, lastRow: SHEET_ROWS - 1, ...cols },
+  ];
+  const at = one ? steps.findIndex((x) => sameRect(range, x)) : -1;
+  if (at < 0) return steps[0];
+  // The next step that selects more (data and table are the same without header and totals).
+  return steps.slice(at + 1).find((x) => !sameRect(x, steps[at])) ?? steps[2];
+}
+
+/**
+ * The range Ctrl+Space (`col`) or ⇧Space (`row`) selects next (Excel). In one of `tables` (the
+ * layout's), the table steps of {@link tableAxisRect}; elsewhere the whole sheet columns (rows)
+ * of the selection.
+ */
+export function selectAxisRect(geo: SelectionGeometry | null, s: SelectionState, axis: SelectAxis, tables?: readonly SelectAllTable[] | null): CellRect {
+  const range = selectionRange(geo, s);
+  const inTable = tables?.length ? tableAxisRect(s, range, axis, tables) : null;
+  if (inTable) return inTable;
+  return axis === "col" ? { ...range, firstRow: 0, lastRow: SHEET_ROWS - 1 } : { ...range, firstCol: 0, lastCol: SHEET_COLS - 1 };
+}
+
+/** Ctrl+Space / ⇧Space: `selectAxisRect` selected, the active cell kept. */
+export function selectAxis(geo: SelectionGeometry | null, s: SelectionState, axis: SelectAxis, tables?: readonly SelectAllTable[] | null): SelectionState {
+  return selectKeepingActive(geo, s, selectAxisRect(geo, s, axis, tables));
+}
+
 /** ⌘-click on a header: `r` becomes a new last range beside the others. */
 export function addRect(geo: SelectionGeometry | null, s: SelectionState, r: CellRect): SelectionState {
   return selectRect(geo, { ...s, extra: [...s.extra, selectionRange(geo, s)] }, r, true);
@@ -437,22 +490,37 @@ export type SelectionKeyAction =
   /** `selectRect(geo, s, rect)` (no reveal). */
   | { kind: "selectRect"; rect: CellRect }
   /** ⌘A / Ctrl+A: `selectAll(geo, s, filled, layout.tables)` (no reveal). */
-  | { kind: "selectAll" };
+  | { kind: "selectAll" }
+  /** Tab on the last cell of an Excel table: add a row to `table` (`createTableEdit().addRow`),
+   * then select (row, col), the new row's first cell. Only with the layout's `tables` given. */
+  | { kind: "addTableRow"; table: string; row: number; col: number }
+  /** Ctrl+Space (`col`) / ⇧Space (`row`): `selectAxis(geo, s, axis, layout.tables)` (no reveal). */
+  | { kind: "selectAxis"; axis: SelectAxis };
 
 const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 
 /** The action of a navigation key; null when the key is not one (or there is no geometry).
- * `pageRows` (visible rows of the scrolling pane) is read only for PgUp/PgDn. Copy and Esc are
- * the host's. */
-export function selectionKeyAction(e: SelectionKey, geo: SelectionGeometry | null, s: SelectionState, pageRows: () => number): SelectionKeyAction | null {
+ * `pageRows` (visible rows of the scrolling pane) is read only for PgUp/PgDn. `tables` (the
+ * layout's): Tab on a table's last cell adds a table row. Copy and Esc are the host's. */
+export function selectionKeyAction(
+  e: SelectionKey,
+  geo: SelectionGeometry | null,
+  s: SelectionState,
+  pageRows: () => number,
+  tables?: readonly EditTable[] | null,
+): SelectionKeyAction | null {
   if (!geo) return null;
   const mod = !!(e.ctrlKey || e.metaKey);
   const shift = !!e.shiftKey;
   const arrow = ARROWS[e.key];
   if (arrow) return mod ? { kind: "edge", dr: arrow[0], dc: arrow[1], extend: shift } : { kind: "move", dr: arrow[0], dc: arrow[1], extend: shift, n: 1 };
   switch (e.key) {
-    case "Tab":
+    case "Tab": {
+      // Tab on a table's last cell (one cell selected) grows the table, as in Excel.
+      const grow = !shift && !mod && tables?.length && !selectionIsRange(geo, s) ? tableRowAtTab(tables, s.active) : null;
+      if (grow) return { kind: "addTableRow", ...grow };
       return { kind: "move", dr: 0, dc: shift ? -1 : 1, extend: false, n: 1 };
+    }
     case "Enter":
       return { kind: "move", dr: shift ? -1 : 1, dc: 0, extend: false, n: 1 };
     case "Home":
@@ -467,5 +535,7 @@ export function selectionKeyAction(e: SelectionKey, geo: SelectionGeometry | nul
       return { kind: "move", dr: -1, dc: 0, extend: shift, n: pageRows() };
   }
   if (mod && e.key.toLowerCase() === "a") return { kind: "selectAll" };
+  if (e.key === " " && e.ctrlKey && !e.metaKey && !shift) return { kind: "selectAxis", axis: "col" };
+  if (e.key === " " && shift && !mod) return { kind: "selectAxis", axis: "row" };
   return null;
 }

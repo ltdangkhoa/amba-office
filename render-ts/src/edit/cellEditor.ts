@@ -109,6 +109,24 @@ export interface CellEditorOptions<K extends CellEditorKey = CellEditorKey> {
   validate?: (sheet: string, row: number, col: number, value: string) => Promise<CellEditorVerdict> | CellEditorVerdict;
   /** A key the host's editors use first (a formula's point mode): true when it did. */
   editorKey?: (e: K) => boolean;
+  /**
+   * Tab committed the cell (row, col): a runner when Tab there adds an Excel table row (the
+   * cell is a table's last cell, `tableRowAtTab`), which then runs after the write instead of
+   * the move; null or absent: the usual move right.
+   */
+  tableRowAtTab?: (row: number, col: number) => (() => unknown) | null;
+  /**
+   * A value was written at (row, col): a runner when it grows an Excel table (the cell is just
+   * below or right of one, `tableExpandAt`), run after the write as its own undo step (Excel's
+   * auto-expansion); null or absent: nothing.
+   */
+  tableExpandAt?: (row: number, col: number) => (() => unknown) | null;
+  /**
+   * A formula was written at (row, col): a runner when it fills an Excel table column (the cell
+   * is a table data cell, `tableColumnFillAt`), run after the write as its own undo step (Excel's
+   * calculated column, undone alone as "Undo Calculated Column"); null or absent: nothing.
+   */
+  tableColumnFillAt?: (row: number, col: number) => (() => unknown) | null;
 }
 
 export interface CellEditor<K extends CellEditorKey = CellEditorKey> {
@@ -237,12 +255,25 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     }
     set({ editing: null });
     o.focusGrid();
-    if (move && sheet === o.sheetName()) o.move(...STEPS[move]);
-    if (value === e.original) return;
+    const shown = sheet === o.sheetName();
+    // Tab on a table's last cell: the table gains a row after the write (Excel).
+    const grow = move === "right" && shown ? (o.tableRowAtTab?.(e.row, e.col) ?? null) : null;
+    if (move && shown && !grow) o.move(...STEPS[move]);
+    if (value === e.original) {
+      if (grow) await grow();
+      return;
+    }
     const res = await h.write(sheet, [{ row: e.row, col: e.col, value }]);
     if (!res) return;
     h.record(stepOf(sheet, e, value, res));
     for (const c of res.cells) o.onEdited?.({ sheet, row: c.row, col: c.col, value: c.value });
+    // A value typed next to a table grows it (Excel's auto-expansion), its own undo step.
+    const expand = shown && value.trim() ? (o.tableExpandAt?.(e.row, e.col) ?? null) : null;
+    if (expand) await expand();
+    // A formula typed into a table column fills it (Excel's calculated column), its own undo step.
+    const calc = shown && !expand && value.trim().startsWith("=") ? (o.tableColumnFillAt?.(e.row, e.col) ?? null) : null;
+    if (calc) await calc();
+    if (grow) await grow();
   }
 
   /** Clears the active cell (Delete): no validation, as in Excel. */

@@ -109,6 +109,18 @@ impl SheetGrid {
         }
     }
 
+    /// Marks the hidden rows from `first` to `last` (1-based, inclusive), the data rows of a
+    /// filter with at least one filtered column, as filtered ([`Self::filtered_rows`]).
+    pub(crate) fn filter_rows(&mut self, first: usize, last: usize) {
+        let rows: Vec<usize> = self
+            .hidden_rows
+            .iter()
+            .copied()
+            .filter(|r| (first..=last).contains(r))
+            .collect();
+        self.filtered_rows.extend(rows);
+    }
+
     /// Values of this sheet as seen from other sheets (see [`ExternalSheet`]).
     pub fn snapshot(&self) -> ExternalSheet {
         let mut ext = ExternalSheet {

@@ -106,13 +106,14 @@ interface Pending {
   resolve(): void;
 }
 
-function mount(opts: { manual?: boolean; json?: boolean; first?: Partial<SheetLayoutJson> } = {}) {
+function mount(opts: { manual?: boolean; json?: boolean; bySheet?: boolean; first?: Partial<SheetLayoutJson> } = {}) {
   const wb = fakeWorkbook(SHEETS);
   let shown = "Charts";
   const pending: Pending[] = [];
   const fetchTile = vi.fn((rows: [number, number], cols: [number, number]) => Promise.resolve(wb.tile(shown, rows[0], cols[0], rows[1] - rows[0], cols[1] - cols[0])));
-  const fetchDrawings = vi.fn((signal: AbortSignal) => {
-    const sheet = shown;
+  const fetchDrawings = vi.fn((signal: AbortSignal, sheetIndex: number) => {
+    // A host that answers from the sheet it shows now (its own state) or from `sheetIndex`.
+    const sheet = opts.bySheet ? SHEETS[sheetIndex].name : shown;
     const answer = opts.json ? JSON.stringify(DRAWINGS[sheet]) : DRAWINGS[sheet];
     if (!opts.manual) return Promise.resolve(answer);
     return new Promise<SheetDrawingsJson | string>((res) => pending.push({ sheet, signal, resolve: () => res(answer) }));
@@ -130,12 +131,14 @@ function mount(opts: { manual?: boolean; json?: boolean; first?: Partial<SheetLa
     shown = name;
     viewer.reset(layout(name, extra));
   };
+  /** A sheet switch the host's own state has not caught up with yet. */
+  const showLate = (name: string) => viewer.reset(layout(name));
   const scroll = (top: number) => {
     viewer.element.scrollTop = top;
     viewer.element.dispatchEvent(new Event("scroll"));
   };
   const geo = (name: string) => SheetGeometry.fromLayout(layout(name), true);
-  return { viewer, fetchDrawings, pending, show, scroll, geo, layout };
+  return { viewer, fetchDrawings, pending, show, showLate, scroll, geo, layout };
 }
 
 /** The transforms the display-list painter set before each fill of `color`, in the last frame. */
@@ -275,6 +278,21 @@ describe("GridViewer drawings (VIEWER-07F)", () => {
     // The aborted sheet is fetched again when shown.
     show("Charts");
     expect(fetchDrawings).toHaveBeenCalledTimes(3);
+  });
+
+  it("passes the sheet each fetch is for, so a fast switch cannot answer with another sheet's", async () => {
+    const { fetchDrawings, pending, showLate } = mount({ manual: true, bySheet: true });
+    showLate("Frozen");
+    showLate("Plain");
+    showLate("Frozen");
+    expect(fetchDrawings.mock.calls.map((c) => c[1])).toEqual([0, 1, 2, 1]);
+    expect(pending.map((p) => p.signal.aborted)).toEqual([true, true, true, false]);
+    // The host's own state still says Charts; the answer follows `sheetIndex`.
+    pending[3].resolve();
+    calls.length = 0;
+    await settle();
+    expect(placements(RED)).toHaveLength(0);
+    expect(placements(BLUE).length).toBeGreaterThan(0);
   });
 
   it("reports a failed fetch and a drawing that does not decode", async () => {

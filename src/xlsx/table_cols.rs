@@ -48,7 +48,7 @@ struct Hit {
 }
 
 /// The lowest `ColumnN` names not in `taken` (case-insensitive), `n` of them.
-fn new_names(taken: &[String], n: u32) -> Vec<String> {
+pub(super) fn new_names(taken: &[String], n: u32) -> Vec<String> {
     let mut used: BTreeSet<String> = taken.iter().map(|s| s.to_lowercase()).collect();
     let mut out = vec![];
     let mut k = 1;

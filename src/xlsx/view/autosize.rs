@@ -81,7 +81,7 @@
 
 use std::collections::HashMap;
 
-use super::{Raw, RowMeta, ViewSheet};
+use super::{CellRange, Raw, RowMeta, ViewSheet};
 use crate::xlsx::style_table::{Font, StyleTable};
 
 /// Maximum digit width in pixels of Excel's default font, Calibri 11 at 96 DPI; a sheet
@@ -358,6 +358,42 @@ impl ViewSheet {
         if !self.default_row_height_set {
             self.default_row_height = line_height_pt_for(&normal.name, normal.size);
         }
+        let needs = self.row_needs(table, self.cells.stored());
+        self.apply_row_needs(needs);
+    }
+
+    /// [`Self::fit_rows`] again for `rows` only, after their cells changed (an edit patched
+    /// in memory): each of these rows gets its height as the file states it, then its
+    /// automatic height from its cells, the same as fitting the whole sheet would give it.
+    /// The other rows and the sheet's defaults are left as they are.
+    pub(in crate::xlsx::view) fn refit_rows(
+        &mut self,
+        table: &StyleTable,
+        rows: &std::collections::BTreeSet<u32>,
+    ) {
+        for &r in rows {
+            if let Ok(i) = self.rows.binary_search_by_key(&r, |m| m.0) {
+                self.rows.remove(i);
+            }
+            if let Ok(i) = self.rows_file.binary_search_by_key(&r, |m| m.0) {
+                let at = self.rows.partition_point(|m| m.0 < r);
+                self.rows.insert(at, self.rows_file[i].clone());
+            }
+        }
+        let needs = self.row_needs(
+            table,
+            rows.iter()
+                .flat_map(|&r| self.cells.stored_window(r..r + 1, 0..u32::MAX)),
+        );
+        self.apply_row_needs(needs);
+    }
+
+    /// (row, single-line need, need with wrapped text) of the rows of `cells` (row-major).
+    fn row_needs(
+        &self,
+        table: &StyleTable,
+        cells: impl Iterator<Item = super::Cell>,
+    ) -> Vec<(u32, f64, f64)> {
         let base = self.default_row_height;
         // (row, single-line need, need with wrapped text), rows ascending.
         let mut needs: Vec<(u32, f64, f64)> = Vec::new();
@@ -369,20 +405,34 @@ impl ViewSheet {
         // Lines of a text already wrapped in this column width and style:
         // a sheet repeats texts, and laying each one out again dominated the sheet's read.
         let mut lines_of: HashMap<(&str, u32, u32), usize> = HashMap::new();
-        for c in &self.cells {
+        // Per cell style: its line height and whether it wraps (unrotated); the last style
+        // is kept apart, as neighbouring cells mostly share one.
+        let mut per_xf: HashMap<u32, (f64, bool)> = HashMap::new();
+        let mut last_xf: Option<(u32, f64, bool)> = None;
+        let mut merges = MergeIndex::new(&self.merges);
+        for c in cells {
             let text = match c.value {
                 Raw::Empty => continue,
                 Raw::Shared(_) | Raw::Local(_) => Some(c.value),
                 _ => None,
             };
-            let style = table.style(c.style);
-            let line = line_height_pt_for(&style.font.name, style.font.size);
+            let (line, wraps) = match last_xf {
+                Some((xf, line, wraps)) if xf == c.style => (line, wraps),
+                _ => {
+                    let (line, wraps) = *per_xf.entry(c.style).or_insert_with(|| {
+                        let style = table.style(c.style);
+                        (
+                            line_height_pt_for(&style.font.name, style.font.size),
+                            style.alignment.wrap && style.alignment.rotation == 0,
+                        )
+                    });
+                    last_xf = Some((c.style, line, wraps));
+                    (line, wraps)
+                }
+            };
             // Wrapped text in a hidden or zero-width column is not measured: at width 0 every
             // character would wrap onto its own line and the row would grow tall.
-            let wrap = text.is_some()
-                && style.alignment.wrap
-                && style.alignment.rotation == 0
-                && !self.col_hidden(c.col);
+            let wrap = text.is_some() && wraps && !self.col_hidden(c.col);
             if current.0 != c.row {
                 current = (c.row, self.row_height(c.row));
                 row_is_hidden = self.row_hidden(c.row);
@@ -397,13 +447,14 @@ impl ViewSheet {
             if line <= current.1 && !wrap {
                 continue;
             }
-            let merge = self.merges.iter().find(|m| m.contains(c.row, c.col));
+            let merge = merges.at(c.row, c.col);
             if merge.is_some_and(|m| m.first_row != m.last_row) {
                 continue;
             }
             let mut wrapped = line;
             if let (true, true, None, Some(v)) = (wrap, wrap_counts, merge, text) {
                 if let super::CellValue::Text(t) = self.value_of(v) {
+                    let style = table.style(c.style);
                     let px = self.col_width_px(c.col);
                     let lines = if shortcuts() {
                         *lines_of
@@ -425,6 +476,13 @@ impl ViewSheet {
         }
 
         drop(lines_of);
+        drop(merges);
+        needs
+    }
+
+    /// Applies [`Self::row_needs`] to the row heights.
+    fn apply_row_needs(&mut self, needs: Vec<(u32, f64, f64)>) {
+        let base = self.default_row_height;
         let mut added = Vec::new();
         for (row, line, wrapped) in needs {
             match self.rows.binary_search_by_key(&row, |r| r.0) {
@@ -464,6 +522,65 @@ impl ViewSheet {
     }
 }
 
+/// The merges over the rows `fit_rows` visits, ascending: a sweep keeps the merges that
+/// span the current row, so finding the merge of a cell costs the merges on its row, not
+/// all of them. [`MergeIndex::at`] answers as `merges.iter().find(contains)` did: the first
+/// merge in file order that holds the cell.
+struct MergeIndex<'a> {
+    merges: &'a [CellRange],
+    /// Indexes into `merges`, by first row.
+    by_first: Vec<usize>,
+    /// Next entry of `by_first` not yet active.
+    next: usize,
+    /// Indexes of the merges spanning `row`.
+    active: Vec<usize>,
+    row: Option<u32>,
+}
+
+impl<'a> MergeIndex<'a> {
+    fn new(merges: &'a [CellRange]) -> Self {
+        let mut by_first: Vec<usize> = (0..merges.len()).collect();
+        by_first.sort_by_key(|&i| merges[i].first_row);
+        MergeIndex {
+            merges,
+            by_first,
+            next: 0,
+            active: Vec::new(),
+            row: None,
+        }
+    }
+
+    /// The first merge (file order) holding (`row`, `col`).
+    fn at(&mut self, row: u32, col: u32) -> Option<&'a CellRange> {
+        if self.merges.is_empty() {
+            return None;
+        }
+        if self.row != Some(row) {
+            if self.row.is_some_and(|r| r > row) {
+                // Rows went back (not the case for a parsed sheet): sweep again.
+                self.next = 0;
+                self.active.clear();
+            }
+            while let Some(&i) = self.by_first.get(self.next) {
+                if self.merges[i].first_row > row {
+                    break;
+                }
+                self.active.push(i);
+                self.next += 1;
+            }
+            let merges = self.merges;
+            self.active.retain(|&i| merges[i].last_row >= row);
+            self.row = Some(row);
+        }
+        self.active
+            .iter()
+            .copied()
+            .filter(|&i| self.merges[i].contains(row, col))
+            .min()
+            .map(|i| &self.merges[i])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,6 +593,30 @@ mod tests {
 
     fn estimated_lines(text: &str, width: f64, size: f64) -> usize {
         super::estimated_lines(text, col_width_px(width, 7.0), size)
+    }
+
+    #[test]
+    fn merge_index_finds_the_first_merge_in_file_order() {
+        let r = |a: &str| CellRange::parse(a).unwrap();
+        // Overlapping, out of row order, single-row and tall merges.
+        let merges = vec![
+            r("C3:D9"),
+            r("A1:B2"),
+            r("B2:E4"),
+            r("A20:Z20"),
+            r("D5:D6"),
+            r("A7:C30"),
+        ];
+        let mut idx = MergeIndex::new(&merges);
+        for row in 0..40 {
+            for col in 0..30 {
+                let want = merges.iter().find(|m| m.contains(row, col));
+                assert_eq!(idx.at(row, col), want, "({row}, {col})");
+            }
+        }
+        // Rows going back sweep again.
+        assert_eq!(idx.at(1, 1), Some(&merges[1]));
+        assert_eq!(MergeIndex::new(&[]).at(0, 0), None);
     }
 
     #[test]

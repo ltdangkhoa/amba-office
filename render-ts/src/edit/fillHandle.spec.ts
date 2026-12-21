@@ -7,7 +7,7 @@ import { DEFAULT_STYLE, type CellRef } from "../grid/cellSource.js";
 import { SheetGeometry, type CellRect } from "../grid/geometry.js";
 import { createEditHistory } from "./editHistory.js";
 import type { FillTransport, RawCell, SheetRange, SpreadsheetFillPreview } from "./editTransport.js";
-import { createFillHandle, fillDownEnd, FILL_HANDLE_PX, fillHandleBox, fillPreviewBoxes, fillTarget, fillTipAt, type FillHandleOptions } from "./fillHandle.js";
+import { createFillHandle, fillDownEnd, FILL_HANDLE_PX, fillHandleBox, fillPreviewBoxes, fillTableBound, fillTarget, fillTipAt, type FillHandleOptions } from "./fillHandle.js";
 
 const range = (firstRow: number, lastRow: number, firstCol: number, lastCol: number) => ({ firstRow, lastRow, firstCol, lastCol });
 
@@ -381,6 +381,21 @@ describe("fill handle", () => {
     for (let r = 2; r <= 10; r++) u.data.add(`${r}:0`);
     expect(await u.fill.doubleClick(e)).toBe(true);
     expect(u.transport.fills[0].target).toEqual(range(1, 4, 1, 1));
+  });
+
+  it("inside a table the double-click stops at the table's last data row", async () => {
+    // Table on A1:C7: header row 0, data 1–5, totals row 6; data beside it down to row 15.
+    const table = { name: "T", range: { firstRow: 0, firstCol: 0, lastRow: 6, lastCol: 2 }, headerRows: 1, totalsRows: 1 };
+    const t = setup({ tables: () => [table] });
+    for (let r = 2; r <= 15; r++) t.data.add(`${r}:0`);
+    const e = { ctrlKey: false, altKey: false, preventDefault: () => {}, stopPropagation: () => {} };
+    expect(await t.fill.doubleClick(e)).toBe(true);
+    expect(t.transport.fills[0].target).toEqual(range(1, 5, 1, 1));
+    expect(fillTableBound([table], range(1, 1, 1, 1), 99)).toBe(5);
+    // Outside the table, or a source leaving it: the used range only.
+    expect(fillTableBound([table], range(8, 8, 1, 1), 99)).toBe(99);
+    expect(fillTableBound([table], range(1, 1, 1, 4), 99)).toBe(99);
+    expect(fillTableBound(null, range(1, 1, 1, 1), 99)).toBe(99);
   });
 
   it("a refused fill selects nothing and records no step; one that wrote nothing selects without a step", async () => {

@@ -1,14 +1,19 @@
-//! Column widths, row heights and frozen panes saved back into a `.xls` (BIN2).
+//! Column widths and formats, row heights and formats, default sizes and frozen panes saved
+//! back into a `.xls` (BIN2) or `.xlsb`.
 //!
 //! The layout of each sheet is read from the xlsx twin before and after the edit (both
 //! written by the same converter, so an unchanged sheet compares equal) and only what
 //! changed is re-encoded:
 //!
 //! - columns: the sheet's COLINFO records ([MS-XLS] 2.4.53) are regenerated from the edited
-//!   widths (`coldx` in 1/256 of a character), keeping each column's format, outline and
-//!   other flags;
+//!   widths (`coldx` in 1/256 of a character) and column formats (`ixfe`, from `<col
+//!   style>`), keeping each column's outline and other flags;
 //! - rows: the ROW record ([MS-XLS] 2.4.221) of a resized row gets `miyRw` in twips with
-//!   `fUnsynced` (custom height) and `fDyZero` (hidden); a row without one gets one;
+//!   `fUnsynced` (custom height) and `fDyZero` (hidden), and a row format (`<row s
+//!   customFormat>`) `ixfe` with `fGhostDirty`; a row without one gets one;
+//! - default sizes (`sheetFormatPr`): DEFAULTROWHEIGHT ([MS-XLS] 2.4.87) `miyRw` with
+//!   `fUnsynced`, STANDARDWIDTH ([MS-XLS] 2.4.98, DxGCol) and DEFCOLWIDTH ([MS-XLS] 2.4.89)
+//!   (`.xlsb`: BrtWsFmtInfo);
 //! - frozen panes: WINDOW2 ([MS-XLS] 2.4.346) `fFrozen`/`fFrozenNoSplit` and a PANE record
 //!   ([MS-XLS] 2.4.189); the sheet's SELECTION records, which name panes, are dropped so
 //!   Excel selects A1 in the new panes.
@@ -40,24 +45,52 @@ pub(crate) struct Col {
     pub hidden: bool,
 }
 
-/// One row's size: custom height in points (`None`: automatic) and hidden.
+/// One row's size and format: custom height in points (`None`: automatic), hidden, and the
+/// row format (`<row s customFormat="1">`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Row {
     pub height: Option<f64>,
     pub hidden: bool,
+    pub style: Option<u16>,
 }
 
 /// A sheet's layout in the twin.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Layout {
-    /// Columns A..IV with a `<col>` entry.
+    /// Columns A..XFD with a `<col>` entry.
     pub cols: BTreeMap<u16, Col>,
-    /// Columns past IV that have an entry (they cannot be saved to `.xls`).
-    pub cols_beyond: bool,
-    /// Rows with a custom height or hidden.
+    /// Rows with a custom height, hidden, or a row format.
     pub rows: BTreeMap<u32, Row>,
     /// Frozen (columns, rows).
     pub frozen: Option<(u32, u32)>,
+    /// The sheet's own default row height in points (`defaultRowHeight` with
+    /// `customHeight`).
+    pub default_height: Option<f64>,
+    /// The default column width in characters (`defaultColWidth`).
+    pub default_width: Option<f64>,
+}
+
+/// The grid a binary format holds: `.xls` stops at IV65536, `.xlsb` at XFD1048576.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Grid {
+    Xls,
+    Xlsb,
+}
+
+impl Grid {
+    fn cols(self) -> u32 {
+        match self {
+            Grid::Xls => 256,
+            Grid::Xlsb => 16_384,
+        }
+    }
+
+    fn rows(self) -> u32 {
+        match self {
+            Grid::Xls => 65_536,
+            Grid::Xlsb => 1_048_576,
+        }
+    }
 }
 
 fn attr<'a>(attrs: &'a [(Vec<u8>, Vec<u8>)], key: &[u8]) -> Option<&'a str> {
@@ -100,6 +133,13 @@ pub(crate) fn read(xml: &[u8]) -> Layout {
             l.frozen = (x > 0 || y > 0).then_some((x, y));
         }
     }
+    if let Some(f) = tags(xml, b"sheetFormatPr", 0, data).first() {
+        let num = |k: &[u8]| attr(f, k).and_then(|v| v.parse::<f64>().ok());
+        if truthy(attr(f, b"customHeight")) {
+            l.default_height = num(b"defaultRowHeight");
+        }
+        l.default_width = num(b"defaultColWidth");
+    }
     for c in tags(xml, b"col", 0, data) {
         let n = |k: &[u8]| attr(&c, k).and_then(|v| v.parse::<u32>().ok());
         let (Some(min), Some(max)) = (n(b"min"), n(b"max")) else {
@@ -112,11 +152,7 @@ pub(crate) fn read(xml: &[u8]) -> Layout {
             style: n(b"style").unwrap_or(0) as u16,
             hidden: truthy(attr(&c, b"hidden")),
         };
-        for k in min.max(1)..=max {
-            if k > 256 {
-                l.cols_beyond = true;
-                break;
-            }
+        for k in min.max(1)..=max.min(Grid::Xlsb.cols()) {
             l.cols.insert((k - 1) as u16, col);
         }
     }
@@ -128,8 +164,17 @@ pub(crate) fn read(xml: &[u8]) -> Layout {
         // grew (a line break typed into a cell) has `ht` alone and is saved as a custom one.
         let height = attr(&r, b"ht").and_then(|v| v.parse::<f64>().ok());
         let hidden = truthy(attr(&r, b"hidden"));
-        if height.is_some() || hidden {
-            l.rows.insert(n - 1, Row { height, hidden });
+        let style = truthy(attr(&r, b"customFormat"))
+            .then(|| attr(&r, b"s").and_then(|v| v.parse().ok()).unwrap_or(0));
+        if height.is_some() || hidden || style.is_some() {
+            l.rows.insert(
+                n.saturating_sub(1),
+                Row {
+                    height,
+                    hidden,
+                    style,
+                },
+            );
         }
     }
     l
@@ -151,24 +196,25 @@ pub(crate) fn of_sheet(xlsx: &[u8], part: Option<&str>) -> Layout {
     xml.map_or_else(Layout::default, |x| read(&x))
 }
 
-/// Two row sizes Excel shows the same way (heights to a twip; a hidden row's height aside).
+/// Two rows Excel shows the same way (heights to a twip; a hidden row's height aside; the
+/// same row format).
 fn same_row(a: Option<&Row>, b: Option<&Row>) -> bool {
     let norm = |r: Option<&Row>| {
-        r.map_or((None, false), |r| {
+        r.map_or((None, false, None), |r| {
             let h = if r.hidden {
                 None
             } else {
                 r.height.map(|h| (h * 20.0).round() as i64)
             };
-            (h, r.hidden)
+            (h, r.hidden, r.style.map(cell_xf))
         })
     };
     norm(a) == norm(b)
 }
 
-/// A column format as `.xls` stores it: COLINFO's `ixfe` must name a cell XF, so the xlsx
-/// default (0) is the BIFF8 default cell format 15.
-fn cell_xf(style: u16) -> u16 {
+/// A column or row format as `.xls` stores it: COLINFO's and ROW's `ixfe` must name a cell
+/// XF, so the xlsx default (0) is the BIFF8 default cell format 15.
+pub(crate) fn cell_xf(style: u16) -> u16 {
     if style == 0 {
         15
     } else {
@@ -191,14 +237,18 @@ fn same_col(a: Option<&Col>, b: Option<&Col>) -> bool {
 /// What changed in one sheet's layout.
 #[derive(Debug, Default)]
 pub(crate) struct Change {
-    /// The new columns when any changed.
+    /// The new columns when any changed (inside the format's grid).
     pub cols: Option<BTreeMap<u16, Col>>,
-    /// Rows whose size changed, with the new size (`None`: back to default).
-    pub rows: BTreeMap<u16, Option<Row>>,
+    /// Rows whose size or format changed, with the new one (`None`: back to default).
+    pub rows: BTreeMap<u32, Option<Row>>,
     /// The new frozen panes when they changed.
     pub frozen: Option<Option<(u16, u16)>>,
     /// The new merged ranges `[r1, r2, c1, c2]` when they changed.
     pub merges: Option<Vec<[u16; 4]>>,
+    /// The new default row height in points when it changed (`None`: automatic).
+    pub default_height: Option<Option<f64>>,
+    /// The new default column width in characters when it changed.
+    pub default_width: Option<Option<f64>>,
 }
 
 impl Change {
@@ -207,11 +257,16 @@ impl Change {
             && self.rows.is_empty()
             && self.frozen.is_none()
             && self.merges.is_none()
+            && self.default_height.is_none()
+            && self.default_width.is_none()
     }
 }
 
-/// Differences between `before` and `after`; `Err` names what `.xls` cannot hold.
-pub(crate) fn diff(before: &Layout, after: &Layout) -> Result<Change, &'static str> {
+/// Differences between `before` and `after` inside `grid`; `Err` names what the format
+/// cannot hold. Columns past the grid's last one are dropped when they only continue its
+/// last column (a whole-sheet format or width, as Excel saves it); any other change there is
+/// refused.
+pub(crate) fn diff(before: &Layout, after: &Layout, grid: Grid) -> Result<Change, &'static str> {
     let mut c = Change::default();
     let mut keys: Vec<u16> = before
         .cols
@@ -221,14 +276,26 @@ pub(crate) fn diff(before: &Layout, after: &Layout) -> Result<Change, &'static s
         .collect();
     keys.sort_unstable();
     keys.dedup();
-    if keys
-        .iter()
-        .any(|k| !same_col(before.cols.get(k), after.cols.get(k)))
-    {
-        if after.cols_beyond && !before.cols_beyond {
-            return Err("a column past IV, beyond the Excel 97-2003 grid");
+    let last = (grid.cols() - 1) as u16;
+    let mut changed = false;
+    for k in keys {
+        if same_col(before.cols.get(&k), after.cols.get(&k)) {
+            continue;
         }
-        c.cols = Some(after.cols.clone());
+        if (k as u32) < grid.cols() {
+            changed = true;
+        } else {
+            // Past the grid each side may only lack the column or continue its last one.
+            let held = |l: &Layout| {
+                !l.cols.contains_key(&k) || same_col(l.cols.get(&k), l.cols.get(&last))
+            };
+            if !held(before) || !held(after) {
+                return Err("a column past IV, beyond the Excel 97-2003 grid");
+            }
+        }
+    }
+    if changed {
+        c.cols = Some(after.cols.range(..=last).map(|(k, v)| (*k, *v)).collect());
     }
     let mut rows: Vec<u32> = before
         .rows
@@ -241,10 +308,19 @@ pub(crate) fn diff(before: &Layout, after: &Layout) -> Result<Change, &'static s
     for r in rows {
         let (a, b) = (before.rows.get(&r), after.rows.get(&r));
         if !same_row(a, b) {
-            let r =
-                u16::try_from(r).map_err(|_| "a row past 65536, beyond the Excel 97-2003 grid")?;
+            if r >= grid.rows() {
+                return Err("a row past 65536, beyond the Excel 97-2003 grid");
+            }
             c.rows.insert(r, b.copied());
         }
+    }
+    let twips = |h: Option<f64>| h.map(|h| (h * 20.0).round() as i64);
+    if twips(before.default_height) != twips(after.default_height) {
+        c.default_height = Some(after.default_height);
+    }
+    let w256 = |w: Option<f64>| w.map(|w| (w * 256.0).round() as i64);
+    if w256(before.default_width) != w256(after.default_width) {
+        c.default_width = Some(after.default_width);
     }
     if before.frozen != after.frozen {
         c.frozen = Some(match after.frozen {
@@ -313,14 +389,24 @@ pub(crate) fn resized_row(raw: &[u8], size: Option<Row>, default: u16) -> Vec<u8
         Some(Row {
             height: Some(h),
             hidden,
+            ..
         }) => ((h * 20.0).round().clamp(0.0, 8190.0) as u16, true, hidden),
         Some(Row {
             height: None,
             hidden,
+            ..
         }) => (default, false, hidden),
         None => (default, false, false),
     };
     grbit = (grbit & !0x60) | if hidden { 0x20 } else { 0 } | if custom { 0x40 } else { 0 };
+    // fGhostDirty (0x80) with `ixfe_val` (bits 16-27) carries the row format; without one
+    // the row names the default cell format 15, as Excel writes it.
+    let style = size.and_then(|r| r.style);
+    grbit &= !0x0FFF_0080;
+    grbit |= match style {
+        Some(s) => 0x80 | (u32::from(cell_xf(s)) & 0x0FFF) << 16,
+        None => 15 << 16,
+    };
     out[10..12].copy_from_slice(&(height & 0x7FFF).to_le_bytes());
     out[16..20].copy_from_slice(&grbit.to_le_bytes());
     out
@@ -413,5 +499,57 @@ pub(crate) fn merges_of(book: &crate::xlsx::read::Workbook, name: &str) -> Vec<[
         })
         .collect();
     out.sort_unstable();
+    out
+}
+
+/// DEFAULTROWHEIGHT ([MS-XLS] 2.4.87).
+pub(crate) const DEFAULTROWHEIGHT: u16 = 0x0225;
+/// STANDARDWIDTH ([MS-XLS] 2.4.98, DxGCol): the default width in 1/256 of a character.
+pub(crate) const STANDARDWIDTH: u16 = 0x0099;
+
+/// The default row height in twips Excel keeps for `points`.
+pub(crate) fn twips(points: f64) -> u16 {
+    (points * 20.0).round().clamp(1.0, 8190.0) as u16
+}
+
+/// A width in 1/256 of a character (`defaultColWidth`, `coldx`, `dxGCol`).
+pub(crate) fn width_256(chars: f64) -> u16 {
+    (chars * 256.0).round().clamp(0.0, 65535.0) as u16
+}
+
+/// The whole characters of a default width without the cell padding (`baseColWidth`): Excel
+/// adds 5 pixels of a 7-pixel digit to it (8 for the 8.43 default).
+pub(crate) fn base_width(chars: f64) -> u16 {
+    (chars - 5.0 / 7.0).round().clamp(0.0, 255.0) as u16
+}
+
+/// A DEFAULTROWHEIGHT record for `height` (points; `None`: back to automatic, keeping the
+/// height `old` holds). `old` is the record's body, when the sheet has one.
+pub(crate) fn default_row_height(old: Option<&[u8]>, height: Option<f64>) -> Vec<u8> {
+    let (flags, miy) = match old {
+        Some(b) if b.len() >= 4 => (
+            u16::from_le_bytes([b[0], b[1]]),
+            u16::from_le_bytes([b[2], b[3]]),
+        ),
+        _ => (0, 255),
+    };
+    let (flags, miy) = match height {
+        // fUnsynced (0x01) marks a height the user set; fDyZero (0x02) goes, so `miyRw`
+        // is the visible height.
+        Some(h) => ((flags & !0x03) | 0x01, twips(h)),
+        None => (flags & !0x01, miy),
+    };
+    let mut b = flags.to_le_bytes().to_vec();
+    b.extend(miy.to_le_bytes());
+    super::biff_write::rec(DEFAULTROWHEIGHT, &b)
+}
+
+/// A ROW record (header included) of a row with an automatic height, given the new
+/// default height `twips`; a custom-height row is returned as it was.
+pub(crate) fn row_to_default(raw: &[u8], twips: u16) -> Vec<u8> {
+    let mut out = raw.to_vec();
+    if out.len() >= 20 && out[16] & 0x40 == 0 {
+        out[10..12].copy_from_slice(&(twips & 0x7FFF).to_le_bytes());
+    }
     out
 }

@@ -128,29 +128,228 @@ impl Dec {
 /// `x` in Excel's `General` format: at most 11 characters (not counting the sign), switching
 /// to scientific notation (`1.23457E+11`, `1E-10`) when the plain form does not fit.
 pub(crate) fn general(x: f64, decimal: char) -> String {
+    let mut out = String::new();
+    general_into(x, decimal, &mut out);
+    out
+}
+
+/// [`general`] appended to `out`, with the digits on the stack (find formats millions).
+pub(crate) fn general_into(x: f64, decimal: char, out: &mut String) {
     if !x.is_finite() {
-        return "#NUM!".into();
+        out.push_str("#NUM!");
+        return;
     }
-    let sign = if x < 0.0 { "-" } else { "" };
-    let d = Dec::new(x);
-    if d.is_zero() {
-        return "0".into();
+    let d = Small::new(x);
+    if d.n == 0 {
+        out.push('0');
+        return;
     }
-    let body = match d.exponent() {
-        -4..=-1 => Some(plain(&d.clone().round_frac(9), decimal)),
-        0..=9 => Some(plain(&d.clone().round_sig(10), decimal)),
+    if x < 0.0 {
+        out.push('-');
+    }
+    let mut r = d;
+    let plain = match d.point - 1 {
+        -4..=-1 => {
+            r.round_frac(9);
+            true
+        }
+        0..=9 => {
+            r.round_at(10);
+            true
+        }
         10 => {
-            let r = d.clone().round_frac(0);
-            (r.point <= 11).then(|| plain(&r, decimal))
+            r.round_frac(0);
+            r.point <= 11
         }
         -9..=-5 => {
-            let s = plain(&d.clone().round_frac(12), decimal);
-            (s.chars().count() <= 11).then_some(s)
+            r.round_frac(12);
+            r.plain_chars() <= 11
         }
-        _ => None,
+        _ => false,
     };
-    let body = body.unwrap_or_else(|| scientific(&d, 6, decimal));
-    format!("{sign}{body}")
+    if plain {
+        r.push_plain(decimal, out);
+    } else {
+        let mut r = d;
+        r.round_at(6);
+        r.push_scientific(decimal, out);
+    }
+}
+
+/// [`Dec`] on the stack (15 significant digits, one more for a carry), for [`general_into`].
+#[derive(Clone, Copy)]
+struct Small {
+    d: [u8; 16],
+    n: usize,
+    point: i32,
+}
+
+impl Small {
+    /// As [`Dec::new`].
+    fn new(x: f64) -> Small {
+        use std::fmt::Write as _;
+        let mut z = Small {
+            d: [0; 16],
+            n: 0,
+            point: 0,
+        };
+        let x = x.abs();
+        if x == 0.0 || !x.is_finite() {
+            return z;
+        }
+        let mut buf = StackText::default();
+        let _ = write!(buf, "{x:.14e}");
+        let text = buf.as_bytes();
+        let e_at = text.iter().position(|&b| b == b'e').unwrap_or(text.len());
+        for &b in &text[..e_at] {
+            if b.is_ascii_digit() && z.n < 15 {
+                z.d[z.n] = b - b'0';
+                z.n += 1;
+            }
+        }
+        let exp: i32 = std::str::from_utf8(text.get(e_at + 1..).unwrap_or_default())
+            .ok()
+            .and_then(|e| e.parse().ok())
+            .unwrap_or(0);
+        while z.n > 0 && z.d[z.n - 1] == 0 {
+            z.n -= 1;
+        }
+        z.point = exp + 1;
+        z
+    }
+
+    /// As [`Dec::round_at`].
+    fn round_at(&mut self, keep: i32) {
+        if keep >= self.n as i32 {
+            return;
+        }
+        if keep < 0 {
+            self.n = 0;
+            self.point = 0;
+            return;
+        }
+        let keep = keep as usize;
+        let up = self.d[keep] >= 5;
+        self.n = keep;
+        if up {
+            let mut i = self.n;
+            loop {
+                if i == 0 {
+                    self.d.copy_within(0..self.n, 1);
+                    self.d[0] = 1;
+                    self.n += 1;
+                    self.point += 1;
+                    break;
+                }
+                i -= 1;
+                if self.d[i] == 9 {
+                    self.d[i] = 0;
+                } else {
+                    self.d[i] += 1;
+                    break;
+                }
+            }
+        }
+        while self.n > 0 && self.d[self.n - 1] == 0 {
+            self.n -= 1;
+        }
+        if self.n == 0 {
+            self.point = 0;
+        }
+    }
+
+    fn round_frac(&mut self, n: i32) {
+        self.round_at(self.point + n);
+    }
+
+    fn at(&self, i: i32) -> u8 {
+        if i < 0 || i >= self.n as i32 {
+            0
+        } else {
+            self.d[i as usize]
+        }
+    }
+
+    /// Characters of [`Small::push_plain`].
+    fn plain_chars(&self) -> usize {
+        let int = self.point.max(1) as usize;
+        let frac = (self.n as i32 - self.point).max(0) as usize;
+        int + if frac > 0 { 1 + frac } else { 0 }
+    }
+
+    /// As `plain`.
+    fn push_plain(&self, decimal: char, out: &mut String) {
+        if self.point <= 0 {
+            out.push('0');
+        }
+        for i in 0..self.point.max(0) {
+            out.push(char::from(b'0' + self.at(i)));
+        }
+        let frac = (self.n as i32 - self.point).max(0);
+        if frac > 0 {
+            out.push(decimal);
+            for i in 0..frac {
+                out.push(char::from(b'0' + self.at(self.point + i)));
+            }
+        }
+    }
+
+    /// As `scientific` after the rounding.
+    fn push_scientific(&self, decimal: char, out: &mut String) {
+        let e = self.point - 1;
+        out.push(char::from(b'0' + if self.n > 0 { self.d[0] } else { 0 }));
+        if self.n > 1 {
+            out.push(decimal);
+            for &x in &self.d[1..self.n] {
+                out.push(char::from(b'0' + x));
+            }
+        }
+        out.push('E');
+        out.push(if e < 0 { '-' } else { '+' });
+        let a = e.unsigned_abs();
+        if a < 10 {
+            out.push('0');
+        }
+        let mut digits = [0u8; 10];
+        let mut k = 0;
+        let mut v = a;
+        loop {
+            digits[k] = (v % 10) as u8;
+            k += 1;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        for &x in digits[..k].iter().rev() {
+            out.push(char::from(b'0' + x));
+        }
+    }
+}
+
+/// A small text buffer on the stack for `{:.14e}` (at most 22 bytes for an `f64`).
+#[derive(Default)]
+struct StackText {
+    b: [u8; 32],
+    n: usize,
+}
+
+impl StackText {
+    fn as_bytes(&self) -> &[u8] {
+        &self.b[..self.n]
+    }
+}
+
+impl std::fmt::Write for StackText {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let end = self.n + s.len();
+        if end > self.b.len() {
+            return Err(std::fmt::Error);
+        }
+        self.b[self.n..end].copy_from_slice(s.as_bytes());
+        self.n = end;
+        Ok(())
+    }
 }
 
 /// `x` in `General` as Excel shows it in a cell that holds the texts `fits` accepts: the
@@ -215,6 +414,87 @@ fn scientific(d: &Dec, sig: usize, decimal: char) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `general` as it was before the stack digits (X5 P3): the reference.
+    fn general_reference(x: f64, decimal: char) -> String {
+        if !x.is_finite() {
+            return "#NUM!".into();
+        }
+        let sign = if x < 0.0 { "-" } else { "" };
+        let d = Dec::new(x);
+        if d.is_zero() {
+            return "0".into();
+        }
+        let body = match d.exponent() {
+            -4..=-1 => Some(plain(&d.clone().round_frac(9), decimal)),
+            0..=9 => Some(plain(&d.clone().round_sig(10), decimal)),
+            10 => {
+                let r = d.clone().round_frac(0);
+                (r.point <= 11).then(|| plain(&r, decimal))
+            }
+            -9..=-5 => {
+                let s = plain(&d.clone().round_frac(12), decimal);
+                (s.chars().count() <= 11).then_some(s)
+            }
+            _ => None,
+        };
+        let body = body.unwrap_or_else(|| scientific(&d, 6, decimal));
+        format!("{sign}{body}")
+    }
+
+    #[test]
+    fn general_matches_the_dec_reference() {
+        let mut x: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let mut values = vec![
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            9.9999999995,
+            99999.999995,
+            9_999_999_999.5,
+            99_999_999_999.5,
+            0.00099999999995,
+            0.0001,
+            0.00009999999995,
+            1e-9,
+            9.9999999995e-10,
+            1e10,
+            1e11,
+            12345678901.0,
+            123456789012.0,
+            5e-324,
+            f64::MAX,
+            f64::MIN_POSITIVE,
+            2.675,
+            0.1 + 0.2,
+        ];
+        for _ in 0..400_000 {
+            let r = next();
+            values.push(match r % 6 {
+                0 => f64::from_bits(next()),
+                1 => (next() % 10_000_000_000) as f64 / 10f64.powi((r % 16) as i32),
+                2 => (next() % 1000) as f64 * 10f64.powi((r % 40) as i32 - 20),
+                3 => -((next() % 100_000) as f64) / 7.0,
+                4 => 10f64.powi((r % 30) as i32 - 15) * (1.0 - 1e-11),
+                _ => (next() % 1_000_000) as f64 / 100.0,
+            });
+        }
+        for v in values {
+            if !v.is_finite() {
+                continue;
+            }
+            for dec in ['.', ','] {
+                assert_eq!(general(v, dec), general_reference(v, dec), "{v:e}");
+            }
+        }
+    }
 
     #[test]
     fn dec_rounds_on_15_digits() {

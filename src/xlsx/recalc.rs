@@ -117,6 +117,35 @@ struct SheetCells {
     bools: Vec<((u32, u32), bool)>,
     /// Formulas whose cached value is a logical (`t="b"`).
     formula_bools: HashSet<(u32, u32)>,
+    /// Hidden rows (0-based), for `SUBTOTAL(109,…)`.
+    hidden: Vec<u32>,
+    /// The data rows (0-based, inclusive) of each filter with a filtered column (the sheet's
+    /// AutoFilter, a table's filter); read only when the sheet has hidden rows.
+    filtered: Vec<(u32, u32)>,
+}
+
+/// The data rows (0-based, inclusive: the filter range without its header row) of the
+/// AutoFilter of worksheet `part` and of its tables' filters, those with at least one
+/// `<filterColumn>`.
+fn filter_spans(wb: &mut Workbook, part: &str) -> EResult<Vec<(u32, u32)>> {
+    let span = |af: &El| {
+        let f = super::auto_filter::filter_of(af)?;
+        let first = f.range.first_row + 1;
+        (!f.columns.is_empty() && first <= f.range.last_row).then_some((first, f.range.last_row))
+    };
+    let mut out: Vec<(u32, u32)> = vec![];
+    if let Some(s) = wb.doc(part)?.root.child("autoFilter").and_then(span) {
+        out.push(s);
+    }
+    for rel in wb.rels_of(part)?.into_iter().filter(|r| r.kind == "table") {
+        if !wb.has_part(&rel.target) {
+            continue;
+        }
+        if let Some(s) = wb.doc(&rel.target)?.root.child("autoFilter").and_then(span) {
+            out.push(s);
+        }
+    }
+    Ok(out)
 }
 
 fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCells> {
@@ -128,11 +157,18 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
         texts: vec![],
         bools: vec![],
         formula_bools: HashSet::new(),
+        hidden: vec![],
+        filtered: vec![],
     };
     let Some(sd) = d.root.child("sheetData") else {
         return Ok(out);
     };
     for row in sd.els() {
+        if matches!(row.get("hidden"), Some("1" | "true")) {
+            if let Some(r) = row.get("r").and_then(|r| r.parse::<u32>().ok()) {
+                out.hidden.push(r.saturating_sub(1));
+            }
+        }
         for c in row.els() {
             let Some(p) = c.get("r").and_then(refs::parse_cell) else {
                 continue;
@@ -268,7 +304,11 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     let sst = sst_texts(wb)?;
     let mut cells = Vec::with_capacity(sheets.len());
     for s in &sheets {
-        cells.push(read_sheet(wb, &s.part, &sst)?);
+        let mut c = read_sheet(wb, &s.part, &sst)?;
+        if !c.hidden.is_empty() {
+            c.filtered = filter_spans(wb, &s.part)?;
+        }
+        cells.push(c);
     }
     let total: usize = cells
         .iter()
@@ -328,6 +368,11 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     }
     for (i, s) in cells.iter().enumerate() {
         let mut g = SheetGrid::named(&names[i]);
+        g.hidden_rows
+            .extend(s.hidden.iter().map(|r| *r as usize + 1));
+        for &(first, last) in &s.filtered {
+            g.filter_rows(first as usize + 1, last as usize + 1);
+        }
         let mut t = vec![];
         for &((r, c), n) in &s.numbers {
             if !ghosts[i].contains(&(r, c)) {
@@ -478,7 +523,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     Ok(stats)
 }
 
-const REF_ERROR: &str = "#REF!";
+pub(super) const REF_ERROR: &str = "#REF!";
 
 /// The tables of every sheet, for [`structured_eval::resolve`].
 fn table_refs(
@@ -504,7 +549,11 @@ fn table_refs(
 
 /// Writes `#REF!` (`t="e"`) into the cells of `errors`; marks the part changed when one
 /// changed.
-fn write_ref_errors(wb: &mut Workbook, part: &str, errors: &HashSet<(u32, u32)>) -> EResult<usize> {
+pub(super) fn write_ref_errors(
+    wb: &mut Workbook,
+    part: &str,
+    errors: &HashSet<(u32, u32)>,
+) -> EResult<usize> {
     if errors.is_empty() {
         return Ok(0);
     }
@@ -545,7 +594,7 @@ fn write_ref_errors(wb: &mut Workbook, part: &str, errors: &HashSet<(u32, u32)>)
 /// value changed. A logical result is `t="b"`; a number computed for a cell the
 /// file caches as a logical, outside the edit, is left alone (a function the evaluator may
 /// not see as logical).
-fn write_results(
+pub(super) fn write_results(
     wb: &mut Workbook,
     part: &str,
     results: &HashMap<(u32, u32), Val>,

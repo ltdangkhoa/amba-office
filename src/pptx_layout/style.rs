@@ -271,6 +271,30 @@ pub(crate) struct BodyProps {
     pub wrap: Option<bool>,
     pub autofit: Option<Autofit>,
     pub vert: Option<String>,
+    /// `vertOverflow`: text taller than the inset box (default overflow).
+    pub vert_overflow: Option<Overflow>,
+    /// `horzOverflow`: text wider than the inset box (default overflow; `ellipsis` is
+    /// read as clip, the schema allows only overflow and clip there).
+    pub horz_overflow: Option<Overflow>,
+}
+
+/// What text past its inset box does (`a:bodyPr/@vertOverflow`, `@horzOverflow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Overflow {
+    /// Drawn past the box (the default).
+    Spill,
+    /// Cut at the box's edge.
+    Clip,
+    /// Only the lines that fit whole are drawn; the cut is at the last of them.
+    Ellipsis,
+}
+
+fn overflow(v: Option<&str>) -> Option<Overflow> {
+    v.map(|v| match v {
+        "clip" => Overflow::Clip,
+        "ellipsis" => Overflow::Ellipsis,
+        _ => Overflow::Spill,
+    })
 }
 
 impl BodyProps {
@@ -290,6 +314,8 @@ impl BodyProps {
             wrap: b.get("wrap").map(|w| w != "none"),
             vert: b.get("vert").map(String::from),
             autofit: None,
+            vert_overflow: overflow(b.get("vertOverflow")),
+            horz_overflow: overflow(b.get("horzOverflow")),
         };
         for c in b.els() {
             out.autofit = match c.local() {
@@ -322,6 +348,12 @@ impl BodyProps {
         }
         if o.vert.is_some() {
             self.vert = o.vert.clone();
+        }
+        if o.vert_overflow.is_some() {
+            self.vert_overflow = o.vert_overflow;
+        }
+        if o.horz_overflow.is_some() {
+            self.horz_overflow = o.horz_overflow;
         }
     }
 

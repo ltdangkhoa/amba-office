@@ -7,6 +7,10 @@
  * - The host searches (`search`, for example `findSearch` over a `FindTransport`), so the grid
  *   never holds the workbook. One search runs at a time; typing while it runs searches only the
  *   latest query once it is back. A failed search finds nothing.
+ * - Or the host answers a page at a time (`searchPage`, the crate's `sheet_find_page` with its
+ *   `next` cursor): the first page shows at once, the count reads "N+" while more pages are
+ *   left, and next / previous fetch further pages when they go past the hits loaded. A new
+ *   query, a scope change or closing aborts the search in flight (its `AbortSignal`).
  * - A new query, another sheet or another file version (`rescope`) has no current match until
  *   next / previous picks one.
  * - Keys in the find box: Enter / Shift+Enter jump, Escape closes, the replace key opens the
@@ -23,6 +27,16 @@ export interface FindAnswer {
   cells: Cell[];
   /** More cells matched than the host returned. */
   truncated: boolean;
+}
+
+/**
+ * A page of a host search: the matches from the cursor on (row-major), and the cursor of the
+ * next page, or null after the last match. The cursor is the host's (the crate's
+ * `FindPage.next`, for example `[row, col]`); find only hands it back.
+ */
+export interface FindPageAnswer<C = unknown> {
+  cells: Cell[];
+  next: C | null;
 }
 
 /** A key as find reads it (a DOM `KeyboardEvent` fits). */
@@ -106,12 +120,20 @@ export interface CellFindState {
   readonly index: number;
   /** The matches of the trimmed query in the current scope, row-major. */
   readonly matches: readonly Cell[];
+  /** More cells match than `matches` holds: the host's cap, or pages not fetched yet. */
   readonly truncated: boolean;
 }
 
 export interface CellFindOptions {
-  /** Searches the shown sheet for a (non-empty, trimmed) query. */
-  search: (query: string) => Promise<FindAnswer>;
+  /** Searches the shown sheet for a (non-empty, trimmed) query, all at once. */
+  search?: (query: string) => Promise<FindAnswer>;
+  /**
+   * Searches a page at a time, from `from` (null: the first page; else the `next` of the page
+   * before). Abort when `signal` fires: the query, the scope or the bar changed. Used instead
+   * of `search` when given; a failed first page finds nothing, a failed later page keeps the
+   * hits loaded (the count stays "N+").
+   */
+  searchPage?: (query: string, from: unknown, signal: AbortSignal) => Promise<FindPageAnswer>;
   /** The shown sheet and file version (and any search options): call `rescope` when it changes. */
   scope: () => string;
   active: () => Cell;
@@ -141,6 +163,8 @@ export interface CellFind {
   rescope(): void;
   /** Brings the matches up to the current query and scope (one search in flight at a time). */
   refresh(): Promise<void>;
+  /** With `searchPage`: fetches the next page, if any (true when one was added). */
+  more(): Promise<boolean>;
   /** Waits for the matches, then goes to the next / previous one. */
   next(): Promise<void>;
   prev(): Promise<void>;
@@ -172,7 +196,7 @@ export function createCellFind(o: CellFindOptions): CellFind {
     return q ? `${o.scope()}\u0000${q}` : "";
   };
 
-  function refresh(): Promise<void> {
+  function refreshOnce(): Promise<void> {
     if (running) return running;
     const key = wanted();
     if (key === answered) return Promise.resolve();
@@ -182,8 +206,8 @@ export function createCellFind(o: CellFindOptions): CellFind {
       return Promise.resolve();
     }
     const q = s.query.trim();
-    running = o
-      .search(q)
+    const search = o.search ?? (async () => ({ cells: [], truncated: false }));
+    running = search(q)
       .catch((): FindAnswer => ({ cells: [], truncated: false }))
       .then((r) => {
         answered = key;
@@ -192,12 +216,111 @@ export function createCellFind(o: CellFindOptions): CellFind {
       .finally(() => {
         running = null;
       })
-      .then(() => (wanted() === answered ? undefined : refresh()));
+      .then(() => (wanted() === answered ? undefined : refreshOnce()));
     return running;
   }
 
+  // ─── Pages (`searchPage`) ───
+  /** The query and scope the loaded pages belong to ("" when none). */
+  let pageKey = "";
+  let pageQuery = "";
+  /** Aborts the pages of `pageKey`. */
+  let ctrl: AbortController | null = null;
+  /** The next page's cursor; null when every page is loaded. */
+  let cursor: unknown = null;
+  let first: Promise<void> | null = null;
+  let later: Promise<boolean> | null = null;
+
+  function startPages(): Promise<void> {
+    const key = wanted();
+    if (key === pageKey) return first ?? Promise.resolve();
+    ctrl?.abort();
+    ctrl = null;
+    later = null;
+    cursor = null;
+    pageKey = key;
+    if (!key) {
+      first = null;
+      set({ matches: [], truncated: false });
+      return Promise.resolve();
+    }
+    const c = new AbortController();
+    ctrl = c;
+    pageQuery = s.query.trim();
+    const p: Promise<void> = o.searchPage!(pageQuery, null, c.signal)
+      .catch((): FindPageAnswer | null => null)
+      .then((r) => {
+        if (c.signal.aborted) return;
+        cursor = r && r.cells.length ? r.next ?? null : null;
+        set({ matches: r ? r.cells : [], truncated: cursor !== null });
+      })
+      .finally(() => {
+        if (first === p) first = null;
+      });
+    first = p;
+    return p;
+  }
+
+  async function refreshPages(): Promise<void> {
+    for (;;) {
+      const key = wanted();
+      await startPages();
+      if (wanted() === key && pageKey === key) return;
+    }
+  }
+
+  /** Fetches the page after the loaded ones; false when there is none or the scope moved on. */
+  function more(): Promise<boolean> {
+    if (!o.searchPage) return Promise.resolve(false);
+    if (later) return later;
+    if (first || cursor === null || !ctrl) return Promise.resolve(false);
+    const c = ctrl;
+    const from = cursor;
+    const p: Promise<boolean> = o.searchPage(pageQuery, from, c.signal)
+      .catch((): FindPageAnswer | null => null)
+      .then((r) => {
+        if (c.signal.aborted) return false;
+        if (!r) {
+          // A failed page: keep what is loaded, still "N+", and stop asking.
+          cursor = null;
+          return false;
+        }
+        // An empty page cannot move on: take it as the last one.
+        cursor = r.cells.length ? r.next ?? null : null;
+        set({ matches: [...s.matches, ...r.cells], truncated: cursor !== null });
+        return r.cells.length > 0;
+      })
+      .finally(() => {
+        if (later === p) later = null;
+      });
+    later = p;
+    return p;
+  }
+
+  const refresh = () => (o.searchPage ? refreshPages() : refreshOnce());
+
+  /** `a` is at or before `b`, row-major. */
+  const atOrBefore = (a: Cell, b: Cell) => a.row < b.row || (a.row === b.row && a.col <= b.col);
+
   async function jump(dir: 1 | -1) {
     await refresh();
+    if (o.searchPage) {
+      const key = pageKey;
+      // The loaded hits must reach past the active cell: the next one after it, or the
+      // previous one before it, is then loaded.
+      for (;;) {
+        const last = s.matches[s.matches.length - 1];
+        if (key !== pageKey || cursor === null || (last && !atOrBefore(last, o.active()))) break;
+        if (!(await more())) break;
+      }
+      if (key !== pageKey) return;
+      // Previous from the first hit wraps to the last match of the sheet: load them all.
+      const i = findJumpIndex(s.matches, o.active(), s.index, dir);
+      if (dir < 0 && cursor !== null && i === s.matches.length - 1) {
+        while (key === pageKey && cursor !== null && (await more()));
+        if (key !== pageKey) return;
+      }
+    }
     const i = findJumpIndex(s.matches, o.active(), s.index, dir);
     set({ index: i });
     if (i >= 0) o.go(s.matches[i]);
@@ -233,6 +356,7 @@ export function createCellFind(o: CellFindOptions): CellFind {
       void refresh();
     },
     refresh,
+    more,
     next: () => jump(1),
     prev: () => jump(-1),
     open(text) {

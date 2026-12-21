@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use super::layout::{sheet_layout, SheetLayout};
 use super::{
     open_entry, read_external_rels, read_part, read_rels, rels_part_of, Archive, SheetKind,
     ViewSheet, ViewWorkbook,
@@ -12,38 +13,142 @@ use crate::numfmt::Locale;
 use crate::xlsx::style_table::StyleTable;
 use crate::xlsx::EResult;
 
-/// The head of a worksheet ([`ViewWorkbook::sheet_head`]).
-pub(crate) struct SheetHead {
-    /// The rows read, laid out like a full sheet (automatic row heights, tables).
+/// Cells a head read keeps at least ([`ViewWorkbook::sheet_head`]): rows past the ones
+/// asked are read until there are this many, so a sparse sheet still fills a first screen.
+pub const HEAD_MIN_CELLS: usize = 10_000;
+
+/// The head of a worksheet ([`ViewWorkbook::sheet_head`]): the first rows, laid out, for a
+/// grid's first screen while the whole sheet is still being read.
+#[non_exhaustive]
+#[derive(Clone)]
+pub struct SheetHead {
+    /// The rows read, laid out like a full sheet (automatic row heights, tables). Tiles of
+    /// rows below [`SheetHead::rows_read`] come from it as from the whole sheet.
     pub sheet: Arc<ViewSheet>,
     /// The rows read (exclusive end); `None` when the head is the whole sheet (the part
     /// ended before the cap; the workbook then keeps it as the parsed sheet).
-    pub rows: Option<u32>,
+    pub rows_read: Option<u32>,
+}
+
+/// The geometry of a sheet head ([`SheetHead::layout`]): the [`SheetLayout`] of the rows
+/// read, with `complete` and `rowsRead` beside its fields in JSON (the partial layout a grid
+/// takes before the exact one).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadLayout {
+    /// The whole sheet is read: the layout is exact. When false, `layout.last_row` is a lower
+    /// bound, rows past `rows_read` have no runs yet and the merges the file writes after its
+    /// cells are missing.
+    pub complete: bool,
+    /// Rows read (exclusive end) of a partial layout; `None` when complete.
+    pub rows_read: Option<u32>,
+    /// The geometry of what is read ([`sheet_layout`]).
+    #[serde(flatten)]
+    pub layout: SheetLayout,
+}
+
+impl SheetHead {
+    /// The whole sheet is read ([`SheetHead::rows_read`] is `None`).
+    pub fn complete(&self) -> bool {
+        self.rows_read.is_none()
+    }
+
+    /// The layout of the head, marked partial unless it is the whole sheet.
+    pub fn layout(&self) -> HeadLayout {
+        HeadLayout {
+            complete: self.complete(),
+            rows_read: self.rows_read,
+            layout: sheet_layout(&self.sheet),
+        }
+    }
 }
 
 impl ViewWorkbook {
     /// The sheet at tab `index` if it is parsed and kept already (then as
-    /// [`ViewWorkbook::sheet_at`] returns it), without reading anything.
+    /// [`ViewWorkbook::sheet_at`] returns it), without reading anything; `None` too while
+    /// another caller is reading it, so a head never waits for a whole read.
     pub(crate) fn kept_sheet(&self, index: usize) -> Option<EResult<Arc<ViewSheet>>> {
-        self.loaded.get(index)?;
+        self.loaded.try_get(index)?;
         Some(self.sheet_at(index))
     }
 
-    /// The first rows of the sheet at tab `index`: up to row `rows` (exclusive), and further
-    /// until `min_cells` cells are read; the read then stops. Shared strings and styles are
+    /// The first rows of the sheet at tab `index`, for a grid's first screen: up to row
+    /// `rows` (exclusive, 0-based), and further until [`HEAD_MIN_CELLS`] cells are read; the
+    /// read then stops, without inflating the rest of the part. A sheet already parsed and
+    /// kept is returned whole ([`SheetHead::rows_read`] `None`), as is one that ends before
+    /// the cap (then kept, as [`ViewWorkbook::sheet_at`] would).
+    ///
+    /// Shared strings and styles are the workbook's, complete. What the part writes after
+    /// the rows read (merges, conditional formats, hyperlinks, print settings) is missing, and
+    /// formulas without a cached value show nothing. A partial head is not kept: a host keeps
+    /// it until the whole sheet is read.
+    ///
+    /// The pattern for a large sheet, head now and the whole sheet in the background:
+    ///
+    /// ```no_run
+    /// # use std::sync::Arc;
+    /// # use amba_office::numfmt::Locale;
+    /// # use amba_office::xlsx::tile_codec::encode_tile;
+    /// # use amba_office::xlsx::view::ViewWorkbook;
+    /// # fn send_layout(_: String) {}
+    /// # fn send_tile(_: Vec<u8>) {}
+    /// let wb = Arc::new(ViewWorkbook::open("big.xlsx")?);
+    /// let head = wb.sheet_head(0, 2_048)?;
+    /// // 1. The partial layout (`"complete":false`, `"rowsRead":N`) and the first tiles.
+    /// send_layout(serde_json::to_string(&head.layout()).unwrap());
+    /// let styles = wb.style_table(Locale::EnUs)?;
+    /// send_tile(encode_tile(&head.sheet, &styles, 0, 0..100, 0..30));
+    /// // 2. The whole sheet on a worker thread; the workbook keeps it.
+    /// if !head.complete() {
+    ///     let wb = wb.clone();
+    ///     std::thread::spawn(move || {
+    ///         if let Ok(sheet) = wb.sheet_at(0) {
+    ///             // 3. The exact layout (`"complete":true`): the grid updates in place,
+    ///             //    and tiles past the head come from `sheet` from now on.
+    ///             let layout = amba_office::xlsx::view::sheet_layout(&sheet);
+    ///             send_layout(serde_json::to_string(&layout).unwrap());
+    ///         }
+    ///     });
+    /// }
+    /// # Ok::<(), String>(())
+    /// ```
+    ///
+    /// A tile of rows at or past [`SheetHead::rows_read`] needs the whole sheet: a host
+    /// either waits for [`ViewWorkbook::sheet_at`] (a second caller waits for the read already
+    /// running, it does not start another) or asks for a longer head. A head call does not
+    /// wait for a whole read running on another thread: it reads its rows itself.
+    pub fn sheet_head(&self, index: usize, rows: u32) -> EResult<SheetHead> {
+        self.sheet_head_with(index, rows, HEAD_MIN_CELLS)
+    }
+
+    /// [`ViewWorkbook::sheet_head`] reading at least `min_cells` cells. Shared strings and styles are
     /// the workbook's, complete. What the part writes after the rows read (merges,
     /// conditional formats, hyperlinks, print settings) is missing, and formulas without a
     /// cached value show nothing. Not kept, unless the part ended first ([`SheetHead::rows`]).
-    pub(crate) fn sheet_head(
+    pub(crate) fn sheet_head_with(
         &self,
         index: usize,
         rows: u32,
         min_cells: usize,
     ) -> EResult<SheetHead> {
+        self.sheet_head_tail(index, rows, min_cells, None)
+    }
+
+    /// [`ViewWorkbook::sheet_head_with`]; a partial head gets `tail` (taken from a whole read
+    /// of the same sheet) before it is laid out, so its rows paint as the whole sheet's:
+    /// merges, conditional formats, hyperlinks and computed formula values included.
+    pub(crate) fn sheet_head_tail(
+        &self,
+        index: usize,
+        rows: u32,
+        min_cells: usize,
+        tail: Option<&super::SheetTail>,
+    ) -> EResult<SheetHead> {
         if let Some(sheet) = self.kept_sheet(index) {
             return Ok(SheetHead {
                 sheet: sheet?,
-                rows: None,
+                rows_read: None,
             });
         }
         let entry = self
@@ -53,19 +158,25 @@ impl ViewWorkbook {
         let (Some(part), SheetKind::Worksheet) = (&entry.part, entry.kind) else {
             return Ok(SheetHead {
                 sheet: self.sheet_at(index)?,
-                rows: None,
+                rows_read: None,
             });
         };
         let mut archive = self.archive.clone();
         let (mut parsed, read) = match open_entry(&mut archive, part)? {
-            Some(r) => ViewSheet::parse_head(r, self.sst.clone(), rows, min_cells)?,
+            Some(r) => {
+                let size = r.get_ref().size();
+                ViewSheet::parse_head(r, self.sst.clone(), rows, min_cells, size)?
+            }
             None => (ViewSheet::empty(self.sst.clone()), None),
         };
+        if let (Some(t), Some(_)) = (tail, read) {
+            parsed.graft_tail(t);
+        }
         self.lay_out(&mut archive, part, &mut parsed);
         if read.is_some() {
             return Ok(SheetHead {
                 sheet: Arc::new(parsed),
-                rows: read,
+                rows_read: read,
             });
         }
         // The whole sheet after all: keep it, as a full read would have.
@@ -78,7 +189,7 @@ impl ViewWorkbook {
         self.loaded.filled(index);
         Ok(SheetHead {
             sheet: self.sheet_at(index)?,
-            rows: None,
+            rows_read: None,
         })
     }
 

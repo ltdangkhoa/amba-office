@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use super::render::{self, package_error, Book, Laid};
 use super::{forget_partial, guard, guarded, kind, Document, Error, Kind, Limits};
-use crate::xlsx::view::{SheetLayout, ViewSheet, ViewWorkbook};
+use crate::xlsx::view::{SheetLayout, SheetTail, ViewSheet, ViewWorkbook};
 
 /// Rows read past the last row a call asks for when a head is read or grown: a few
 /// milliseconds of parsing, so scrolling the first screens does not read again.
@@ -25,6 +25,8 @@ pub(super) struct Head {
     tab: usize,
     sheet: Arc<ViewSheet>,
     rows: u32,
+    /// Read with the tail of a whole read ([`SheetTail`]).
+    grafted: bool,
 }
 
 /// How much of a sheet a call needs.
@@ -55,7 +57,7 @@ impl Document {
         need: Need,
         f: impl FnOnce(
             &Book,
-            &ViewSheet,
+            &Arc<ViewSheet>,
             Read,
             &dyn Fn() -> Result<Arc<crate::xlsx::style_table::StyleTable>, Error>,
         ) -> Result<T, Error>,
@@ -71,6 +73,7 @@ impl Document {
             grid,
             ..
         } = self;
+        let tail = grid.layout(sheet).and_then(|l| l.tail.clone());
         let out = guarded(&limits, || {
             let book = render::book(laid, package, &limits, false)?;
             let index = tab_of(book, sheet)?;
@@ -83,7 +86,8 @@ impl Document {
                     (kept, Read::Whole)
                 }
                 None => {
-                    let (view, read) = sheet_view(book, index, head, need, &limits)?;
+                    let (view, read) =
+                        sheet_view(book, index, head, need, tail.as_deref(), &limits)?;
                     if read == Read::Whole {
                         grid.keep_sheet(index, view.clone());
                     }
@@ -154,6 +158,14 @@ impl Document {
         self.grid.keep_layout(loaded.sheet_index, kept);
         self.laid = Laid::Book(loaded.book, false);
         Ok(layout)
+    }
+}
+
+#[cfg(test)]
+impl Document {
+    /// The tab and rows of the head the document keeps, if any (tests).
+    pub(super) fn head_read(&self) -> Option<(usize, u32)> {
+        self.head.as_ref().map(|h| (h.tab, h.rows))
     }
 }
 
@@ -237,6 +249,7 @@ fn sheet_view(
     index: usize,
     head: &mut Option<Head>,
     need: Need,
+    tail: Option<&SheetTail>,
     limits: &Limits,
 ) -> Result<(Arc<ViewSheet>, Read), Error> {
     let drop_head = |head: &mut Option<Head>| {
@@ -248,7 +261,10 @@ fn sheet_view(
         drop_head(head);
         return Ok((kept.map_err(package_error)?, Read::Whole));
     }
-    let have = head.as_ref().filter(|h| h.tab == index);
+    // A head read before the tail was kept paints less than the whole sheet: read again.
+    let have = head
+        .as_ref()
+        .filter(|h| h.tab == index && (h.grafted || tail.is_none()));
     let rows = match (need, have) {
         (Need::Whole, _) => None,
         (Need::Any, Some(h)) => return Ok((h.sheet.clone(), Read::Head(h.rows))),
@@ -274,14 +290,15 @@ fn sheet_view(
         return Ok((whole, Read::Whole));
     };
     let read = book
-        .sheet_head(index, rows, limits.max_thumb_cells.max(1))
+        .sheet_head_tail(index, rows, limits.max_thumb_cells.max(1), tail)
         .map_err(package_error)?;
-    match read.rows {
+    match read.rows_read {
         Some(rows) => {
             *head = Some(Head {
                 tab: index,
                 sheet: read.sheet.clone(),
                 rows,
+                grafted: tail.is_some(),
             });
             Ok((read.sheet, Read::Head(rows)))
         }

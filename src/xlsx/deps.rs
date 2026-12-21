@@ -1,0 +1,459 @@
+//! What a formula reads (its precedent areas on its own sheet) and which formulas of a
+//! sheet depend, transitively, on a set of cells: the scope of the cell splice's
+//! recalculation.
+//!
+//! A formula whose precedents cannot be known from its text is flagged instead: defined
+//! names, structured references, `INDIRECT`/`OFFSET`, volatile functions, references to
+//! other sheets, spill references (`A1#`). The caller decides what a flag means (the splice
+//! falls back to the engine's whole-sheet recalculation).
+
+use std::collections::{HashMap, HashSet};
+
+use super::sheet_key;
+use crate::verifier::refs;
+
+/// Last 0-based row and column of a sheet.
+pub(crate) const LAST_ROW: u32 = 1_048_575;
+pub(crate) const LAST_COL: u32 = 16_383;
+
+/// A rectangle of cells, 0-based and inclusive, with the `$` of each bound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Area {
+    pub r0: u32,
+    pub c0: u32,
+    pub r1: u32,
+    pub c1: u32,
+    /// `$` on r0, c0, r1, c1.
+    pub abs: [bool; 4],
+    /// A whole-column (`A:C`) or whole-row (`1:3`) reference.
+    pub whole: bool,
+}
+
+impl Area {
+    pub(crate) fn contains(&self, row: u32, col: u32) -> bool {
+        (self.r0..=self.r1).contains(&row) && (self.c0..=self.c1).contains(&col)
+    }
+
+    /// The area of a shared formula member `(dr, dc)` away from its master; `None` when a
+    /// bound leaves the sheet (the member reads `#REF!` there).
+    pub(crate) fn shifted(&self, dr: i64, dc: i64) -> Option<Area> {
+        let mv = |v: u32, abs: bool, d: i64, max: u32| -> Option<u32> {
+            if abs || d == 0 {
+                return Some(v);
+            }
+            let n = v as i64 + d;
+            (0..=max as i64).contains(&n).then_some(n as u32)
+        };
+        let whole_cols = self.whole && self.r0 == 0 && self.r1 == LAST_ROW;
+        let whole_rows = self.whole && self.c0 == 0 && self.c1 == LAST_COL;
+        let (r0, r1) = if whole_cols {
+            (self.r0, self.r1)
+        } else {
+            (
+                mv(self.r0, self.abs[0], dr, LAST_ROW)?,
+                mv(self.r1, self.abs[2], dr, LAST_ROW)?,
+            )
+        };
+        let (c0, c1) = if whole_rows {
+            (self.c0, self.c1)
+        } else {
+            (
+                mv(self.c0, self.abs[1], dc, LAST_COL)?,
+                mv(self.c1, self.abs[3], dc, LAST_COL)?,
+            )
+        };
+        Some(Area {
+            r0: r0.min(r1),
+            c0: c0.min(c1),
+            r1: r0.max(r1),
+            c1: c0.max(c1),
+            ..*self
+        })
+    }
+}
+
+/// What a formula's text says about its precedents.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct FormulaInfo {
+    /// Areas on the formula's own sheet (unqualified or qualified with its name).
+    pub areas: Vec<Area>,
+    /// Sheets other than its own it names (keys of [`sheet_key`]).
+    pub other_sheets: Vec<String>,
+    /// A name that is not a function, a reference or a logical: a defined name, a `LET`
+    /// variable.
+    pub names: bool,
+    /// `[…]`: a structured reference or an external workbook.
+    pub structured: bool,
+    /// `INDIRECT` or `OFFSET`: precedents computed at evaluation.
+    pub dynamic_refs: bool,
+    /// `RAND`, `NOW`, `TODAY`…: a new value on every calculation.
+    pub volatile: bool,
+    /// `SUBTOTAL` or `AGGREGATE`: the value depends on hidden rows.
+    pub subtotal: bool,
+    /// A spill reference (`A1#`).
+    pub spill_ref: bool,
+}
+
+impl FormulaInfo {
+    /// Whether every precedent is one of `areas` or on `other_sheets`.
+    pub(crate) fn known(&self) -> bool {
+        !(self.names || self.structured || self.dynamic_refs || self.spill_ref)
+    }
+}
+
+const VOLATILE: [&str; 7] = [
+    "RAND",
+    "RANDBETWEEN",
+    "RANDARRAY",
+    "NOW",
+    "TODAY",
+    "CELL",
+    "INFO",
+];
+
+/// One bound of an area token: (row, col) parts with their `$`.
+type Bound = (Option<(bool, u32)>, Option<(bool, u32)>);
+
+fn parse_bound(s: &str) -> Option<Bound> {
+    if let Some(c) = refs::parse_cell(s) {
+        return Some((Some((c.abs_row, c.row)), Some((c.abs_col, c.col))));
+    }
+    let (abs, rest) = s.strip_prefix('$').map(|r| (true, r)).unwrap_or((false, s));
+    if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
+        let r: u32 = rest.parse().ok()?;
+        return (1..=LAST_ROW + 1)
+            .contains(&r)
+            .then_some((Some((abs, r - 1)), None));
+    }
+    if !rest.is_empty() && rest.len() <= 3 && rest.bytes().all(|b| b.is_ascii_alphabetic()) {
+        let c = refs::letters_to_col(&rest.to_ascii_uppercase())?;
+        return (c <= LAST_COL).then_some((None, Some((abs, c))));
+    }
+    None
+}
+
+/// The area of an A1 token (`B2`, `$A$1:C9`, `A:C`, `1:3`), if it is one.
+pub(crate) fn parse_area(tok: &str) -> Option<Area> {
+    let mut parts = tok.split(':');
+    let a = parts.next()?;
+    let b = parts.next();
+    if parts.next().is_some() || a.is_empty() || b.is_some_and(str::is_empty) {
+        return None;
+    }
+    let (ra, ca) = parse_bound(a)?;
+    let (rb, cb) = match b {
+        Some(b) => parse_bound(b)?,
+        None => (ra, ca),
+    };
+    let ((ar0, r0), (ac0, c0), (ar1, r1), (ac1, c1), whole) = match (ra, ca, rb, cb) {
+        (Some(r0), Some(c0), Some(r1), Some(c1)) => (r0, c0, r1, c1, false),
+        (None, Some(c0), None, Some(c1)) if b.is_some() => {
+            ((true, 0), c0, (true, LAST_ROW), c1, true)
+        }
+        (Some(r0), None, Some(r1), None) if b.is_some() => {
+            (r0, (true, 0), r1, (true, LAST_COL), true)
+        }
+        _ => return None,
+    };
+    Some(Area {
+        r0: r0.min(r1),
+        c0: c0.min(c1),
+        r1: r0.max(r1),
+        c1: c0.max(c1),
+        abs: [ar0, ac0, ar1, ac1],
+        whole,
+    })
+}
+
+/// Reads the precedents of `formula` (without its leading `=`), written on sheet `own`.
+pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
+    let own = sheet_key(own);
+    let mut out = FormulaInfo::default();
+    let chars: Vec<char> = formula.chars().collect();
+    let n = chars.len();
+    let mut i = 0;
+    let qualified = |out: &mut FormulaInfo, sheet: &str, tok: &str| {
+        let key = sheet_key(sheet);
+        if !sheet.contains(':') && key == own {
+            match parse_area(tok) {
+                Some(a) => out.areas.push(a),
+                None => out.names = true,
+            }
+        } else if !out.other_sheets.contains(&key) {
+            out.other_sheets.push(key);
+        }
+    };
+    let take_ref = |i: &mut usize| -> String {
+        let s = *i;
+        while *i < n && (chars[*i].is_alphanumeric() || matches!(chars[*i], '$' | ':' | '_' | '.'))
+        {
+            *i += 1;
+        }
+        chars[s..*i].iter().collect()
+    };
+    while i < n {
+        let c = chars[i];
+        match c {
+            '"' => {
+                i += 1;
+                while i < n {
+                    if chars[i] == '"' {
+                        if chars.get(i + 1) == Some(&'"') {
+                            i += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    i += 1;
+                }
+                i += 1;
+            }
+            '[' => {
+                out.structured = true;
+                let mut depth = 0;
+                while i < n {
+                    match chars[i] {
+                        '[' => depth += 1,
+                        ']' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                i += 1;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+            }
+            '\'' => {
+                let mut name = String::new();
+                i += 1;
+                while i < n {
+                    if chars[i] == '\'' {
+                        if chars.get(i + 1) == Some(&'\'') {
+                            name.push('\'');
+                            i += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    name.push(chars[i]);
+                    i += 1;
+                }
+                i += 1;
+                if chars.get(i) == Some(&'!') {
+                    i += 1;
+                    let tok = take_ref(&mut i);
+                    qualified(&mut out, &name, &tok);
+                    if chars.get(i) == Some(&'#') {
+                        out.spill_ref = true;
+                    }
+                } else {
+                    out.names = true;
+                }
+            }
+            '#' => {
+                // An error literal (`#REF!`, `#N/A`, `#DIV/0!`).
+                i += 1;
+                while i < n && (chars[i].is_alphanumeric() || matches!(chars[i], '/' | '!' | '?')) {
+                    i += 1;
+                }
+            }
+            c if c.is_alphanumeric() || c == '_' || c == '$' || c == '\\' => {
+                let s = i;
+                while i < n
+                    && (chars[i].is_alphanumeric()
+                        || matches!(chars[i], '_' | '$' | '.' | ':' | '\\'))
+                {
+                    i += 1;
+                }
+                let tok: String = chars[s..i].iter().collect();
+                if c.is_ascii_digit() && !tok.contains(':') {
+                    // A number; `E` after a digit is its exponent (`1E+3`).
+                    if matches!(chars.get(i), Some('+' | '-')) && tok.ends_with(['E', 'e']) {
+                        i += 1;
+                    }
+                    continue;
+                }
+                if chars.get(i) == Some(&'!') {
+                    i += 1;
+                    let r = take_ref(&mut i);
+                    qualified(&mut out, &tok, &r);
+                    if chars.get(i) == Some(&'#') {
+                        out.spill_ref = true;
+                    }
+                    continue;
+                }
+                if chars.get(i) == Some(&'(') {
+                    let up = tok.to_ascii_uppercase();
+                    let name = up.trim_start_matches("_XLFN.").trim_start_matches("_XLWS.");
+                    out.volatile |= VOLATILE.contains(&name);
+                    out.dynamic_refs |= matches!(name, "INDIRECT" | "OFFSET");
+                    out.subtotal |= matches!(name, "SUBTOTAL" | "AGGREGATE");
+                    out.names |= matches!(name, "LET" | "LAMBDA");
+                    continue;
+                }
+                if let Some(a) = parse_area(&tok) {
+                    out.areas.push(a);
+                    if chars.get(i) == Some(&'#') {
+                        out.spill_ref = true;
+                    }
+                    continue;
+                }
+                if !tok.eq_ignore_ascii_case("TRUE") && !tok.eq_ignore_ascii_case("FALSE") {
+                    out.names = true;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    out
+}
+
+/// Areas taller than this go to the list checked for every cell, not the column buckets.
+const TALL: u32 = 4_096;
+/// Areas wider than this go to the list checked for every cell.
+const WIDE: u32 = 64;
+
+/// Per column: (first row, last row, formula) sorted by first row, and the tallest span.
+type Bucket = (Vec<(u32, u32, u32)>, u32);
+
+/// The formulas of one sheet by the cells they read.
+#[derive(Debug, Default)]
+pub(crate) struct DepIndex {
+    /// 0-based (row, col) of each formula.
+    pub cells: Vec<(u32, u32)>,
+    by_col: HashMap<u32, Bucket>,
+    /// Tall or wide areas: (area, formula).
+    big: Vec<(Area, u32)>,
+}
+
+impl DepIndex {
+    /// Adds the formula at `at` that reads `areas`.
+    pub(crate) fn add(&mut self, at: (u32, u32), areas: &[Area]) {
+        let idx = self.cells.len() as u32;
+        self.cells.push(at);
+        for a in areas {
+            if a.r1 - a.r0 >= TALL || a.c1 - a.c0 >= WIDE {
+                self.big.push((*a, idx));
+                continue;
+            }
+            for col in a.c0..=a.c1 {
+                let e = self.by_col.entry(col).or_default();
+                e.0.push((a.r0, a.r1, idx));
+                e.1 = e.1.max(a.r1 - a.r0);
+            }
+        }
+    }
+
+    /// Sorts the buckets; call once after the last [`DepIndex::add`].
+    pub(crate) fn finish(&mut self) {
+        for (v, _) in self.by_col.values_mut() {
+            v.sort_unstable();
+        }
+    }
+
+    /// Formulas reading cell `(row, col)`, passed to `hit`.
+    fn readers(&self, row: u32, col: u32, mut hit: impl FnMut(u32)) {
+        if let Some((v, tallest)) = self.by_col.get(&col) {
+            let end = v.partition_point(|e| e.0 <= row);
+            let floor = row.saturating_sub(*tallest);
+            for e in v[..end].iter().rev() {
+                if e.0 < floor {
+                    break;
+                }
+                if e.1 >= row {
+                    hit(e.2);
+                }
+            }
+        }
+        for (a, i) in &self.big {
+            if a.contains(row, col) {
+                hit(*i);
+            }
+        }
+    }
+
+    /// Formulas (indexes into [`DepIndex::cells`]) that read any of `changed`, directly or
+    /// through other formulas, in discovery order; `None` past `limit`.
+    pub(crate) fn dependents(&self, changed: &[(u32, u32)], limit: usize) -> Option<Vec<u32>> {
+        let mut seen: HashSet<u32> = HashSet::new();
+        let mut out = Vec::new();
+        let mut work: Vec<(u32, u32)> = changed.to_vec();
+        while let Some((r, c)) = work.pop() {
+            let mut found = Vec::new();
+            self.readers(r, c, |i| found.push(i));
+            for i in found {
+                if seen.insert(i) {
+                    out.push(i);
+                    if out.len() > limit {
+                        return None;
+                    }
+                    work.push(self.cells[i as usize]);
+                }
+            }
+        }
+        Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn precedents_are_read_from_the_text() {
+        let f = analyze("SUM(C2:G2)+$A$1*'Data'!B3+Own!Z9+\"A1\"&1E+3", "Own");
+        assert_eq!(f.areas.len(), 3, "{f:?}");
+        assert_eq!((f.areas[0].r0, f.areas[0].c0, f.areas[0].c1), (1, 2, 6));
+        assert!(f.areas[1].abs.iter().all(|a| *a));
+        assert_eq!((f.areas[2].r0, f.areas[2].c0), (8, 25));
+        assert_eq!(f.other_sheets, vec![sheet_key("Data")]);
+        assert!(f.known() && !f.volatile);
+
+        let w = analyze("SUM(C:C)+SUM(2:3)", "S");
+        assert!(w.areas.iter().all(|a| a.whole));
+        assert_eq!((w.areas[0].r1, w.areas[1].c1), (LAST_ROW, LAST_COL));
+
+        assert!(analyze("Rate*2", "S").names);
+        assert!(analyze("SUM(T[Qty])", "S").structured);
+        assert!(analyze("INDIRECT(\"A1\")", "S").dynamic_refs);
+        assert!(analyze("_xlfn.RANDARRAY(2)", "S").volatile);
+        assert!(analyze("SUBTOTAL(9,A1:A3)", "S").subtotal);
+        assert!(analyze("A1#", "S").spill_ref);
+        assert!(analyze("IFERROR(A1,#N/A)+TRUE", "S").known());
+        assert_eq!(analyze("Sheet1:Sheet3!A1", "S").other_sheets.len(), 1);
+    }
+
+    #[test]
+    fn shared_members_shift_relative_bounds_only() {
+        let a = parse_area("$A1:B$2").unwrap();
+        let s = a.shifted(3, 2).unwrap();
+        assert_eq!((s.r0, s.c0, s.r1, s.c1), (1, 0, 3, 3));
+        assert!(parse_area("A1").unwrap().shifted(-1, 0).is_none());
+        let col = parse_area("C:C").unwrap().shifted(5, 1).unwrap();
+        assert_eq!((col.r0, col.r1, col.c0), (0, LAST_ROW, 3));
+    }
+
+    #[test]
+    fn dependents_follow_chains_and_long_ranges() {
+        let mut ix = DepIndex::default();
+        // H1 = SUM(C1:G1), I1 = H1*2, J1 = SUM(H:H), K5 = A5.
+        ix.add((0, 7), &[parse_area("C1:G1").unwrap()]);
+        ix.add((0, 8), &[parse_area("H1").unwrap()]);
+        ix.add((0, 9), &[parse_area("H:H").unwrap()]);
+        ix.add((4, 10), &[parse_area("A5").unwrap()]);
+        ix.finish();
+        let mut d = ix.dependents(&[(0, 3)], 100).unwrap();
+        d.sort_unstable();
+        assert_eq!(d, [0, 1, 2]);
+        assert!(ix.dependents(&[(1, 3)], 100).unwrap().is_empty());
+        assert!(ix.dependents(&[(0, 3)], 1).is_none());
+        let mut cyc = DepIndex::default();
+        cyc.add((0, 0), &[parse_area("B1").unwrap()]);
+        cyc.add((0, 1), &[parse_area("A1").unwrap()]);
+        cyc.finish();
+        assert_eq!(cyc.dependents(&[(0, 0)], 10).unwrap().len(), 2);
+    }
+}

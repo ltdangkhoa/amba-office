@@ -4,9 +4,14 @@
  * longer wanted, and keeps the decoded tiles in an LRU of `GRID_CACHE_SIZE` tiles shared by
  * every sheet shown (`switchTo`), so switching back to a sheet paints at once. A failed
  * block is not asked again until `clear`, `resize` or `switchTo`.
+ *
+ * With a decoder (`TileDecodePool`) the bytes are decoded off the main thread into
+ * struct-of-arrays tiles; a block that leaves the view aborts its decode with its fetch.
+ * Without one they are decoded here (`decodeTile`).
  */
 import { tileCellSource, type CellSource } from "./cellSource.js";
-import { decodeTile, type Tile } from "./tileCodec.js";
+import { decodeTile, type Tile, type TileSoA } from "./tileCodec.js";
+import type { TileDecoder } from "./tileDecodePool.js";
 import { GRID_CACHE_SIZE, GRID_IN_FLIGHT, TILE_COLS, TILE_ROWS, type Span } from "./viewerTypes.js";
 
 export interface TileStoreHost {
@@ -22,7 +27,7 @@ const keyOf = (sheet: number, br: number, bc: number) => `${sheet}|${br}:${bc}`;
 const blockOf = (k: string) => k.slice(k.indexOf("|") + 1).split(":").map(Number) as [number, number];
 
 export class TileStore {
-  private readonly tiles = new Map<string, Tile>();
+  private readonly tiles = new Map<string, Tile | TileSoA>();
   private readonly inflight = new Map<string, AbortController>();
   private readonly failed = new Set<string>();
   /** Tiles still painted but fetched again (`resize` with `refetch`); replaced on arrival. */
@@ -43,12 +48,13 @@ export class TileStore {
     private readonly host: TileStoreHost,
     private rowCount: number,
     private colCount: number,
+    private readonly decoder: TileDecoder | null = null,
   ) {
     this.source = tileCellSource((row, col) => this.tileAt(row, col), TILE_COLS);
   }
 
   /** The decoded tile holding (row, col), if loaded. Touches the LRU. */
-  tileAt(row: number, col: number): Tile | undefined {
+  tileAt(row: number, col: number): Tile | TileSoA | undefined {
     const k = keyOf(this.sheet, Math.floor(row / TILE_ROWS), Math.floor(col / TILE_COLS));
     const t = this.tiles.get(k);
     if (t && k !== this.lastKey) {
@@ -61,7 +67,7 @@ export class TileStore {
   }
 
   /** Every loaded tile of the sheet shown (find over what is loaded). */
-  *loaded(): IterableIterator<Tile> {
+  *loaded(): IterableIterator<Tile | TileSoA> {
     for (const [k, t] of this.tiles) if (k.startsWith(this.prefix)) yield t;
   }
 
@@ -196,7 +202,8 @@ export class TileStore {
     try {
       const bytes = await this.host.fetchTile(rows, cols, ctrl.signal);
       if (stale()) return;
-      const tile = decodeTile(bytes);
+      const tile = this.decoder ? await this.decoder.decode(bytes, ctrl.signal) : decodeTile(bytes);
+      if (stale()) return;
       this.decoded++;
       this.tiles.delete(k);
       this.stale.delete(k);

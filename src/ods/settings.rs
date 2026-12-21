@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use super::dom::Element;
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub(super) struct SheetView {
     /// Frozen (columns, rows).
     pub frozen: Option<(u32, u32)>,

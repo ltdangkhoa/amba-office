@@ -10,12 +10,12 @@ use super::{
 
 /// Heap still held by the regular case's view after visiting its five sheets, measured
 /// + 25 %. A view keeps a few parsed sheets, not all of them.
-const RETAINED_AFTER_VISITS: usize = 5_420_000; // 4_335_131 B (8.5 MB before X2P-close)
+const RETAINED_AFTER_VISITS: usize = 2_700_000; // 2_157_664 B (4.3 MB before the P2 store)
 
 /// Ceilings of the regular case (measured + 25 %, see `CEILINGS`).
 const VIEW_CEILINGS: &[Ceiling] = &[
     ceiling("view 5x5k open", 180_000, 310), // 143_937 B, 246
-    ceiling("view 5x5k visit 5 sheets", 8_340_000, 537_000), // 6_665_768 B, 429_288
+    ceiling("view 5x5k visit 5 sheets", 3_760_000, 283_000), // 3_007_526 B, 225_932
 ];
 
 /// Runs the cases; returns the heap held after the visits (above the level before opening).

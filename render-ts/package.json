@@ -1,6 +1,6 @@
 {
   "name": "amba-office-render",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Framework-free canvas viewers for the amba-office crate: AMBD page display lists and a read-only spreadsheet grid.",
   "keywords": [
     "xlsx",

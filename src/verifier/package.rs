@@ -39,6 +39,11 @@ pub struct Package {
     inflated: u64,
     /// Declared uncompressed size of each compressed original entry.
     sizes: BTreeMap<String, u64>,
+    /// Modified entries deflated at level 1 on save (a large spliced sheet).
+    fast: std::collections::BTreeSet<String>,
+    /// Entries replaced by data compressed by the caller: a zip archive of that one entry,
+    /// raw-copied on save.
+    deflated: BTreeMap<String, crate::zip_write::Segments>,
 }
 
 impl Package {
@@ -86,6 +91,8 @@ impl Package {
             limits: *limits,
             inflated: 0,
             sizes,
+            fast: Default::default(),
+            deflated: BTreeMap::new(),
         })
     }
 
@@ -116,6 +123,9 @@ impl Package {
     }
 
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>, String> {
+        if self.deflated.contains_key(name) {
+            return Err(format!("{name}: written precompressed, not readable"));
+        }
         if let Some(m) = self.modified.get(name) {
             return Ok(m.clone());
         }
@@ -148,11 +158,48 @@ impl Package {
     }
 
     pub fn write(&mut self, name: &str, data: Vec<u8>) {
+        self.deflated.remove(name);
         self.removed.retain(|n| n != name);
         if !self.order.iter().any(|n| n == name) && !self.added_order.iter().any(|n| n == name) {
             self.added_order.push(name.to_string());
         }
         self.modified.insert(name.to_string(), data);
+    }
+
+    /// [`Package::write`] for an entry deflated at level 1 on save: a spliced worksheet of
+    /// tens of megabytes is compressed in a fraction of the default level's time.
+    pub(crate) fn write_fast(&mut self, name: &str, data: Vec<u8>) {
+        self.fast.insert(name.to_string());
+        self.write(name, data);
+    }
+
+    /// Replaces original entry `name` by a raw deflate stream of `size` bytes with CRC-32
+    /// `crc` that the caller compressed (a worksheet spliced as a stream), given in pieces
+    /// joined in order. It keeps the original entry's time and is copied into the saved
+    /// package as it is.
+    pub(crate) fn write_deflated(
+        &mut self,
+        name: &str,
+        pieces: Vec<Vec<u8>>,
+        crc: u32,
+        size: u64,
+    ) -> Result<(), String> {
+        if !self.order.iter().any(|n| n == name) || self.removed.iter().any(|n| n == name) {
+            return Err(format!("{name}: not an entry of the package"));
+        }
+        let time = {
+            let mut zip = ZipArchive::new(Cursor::new(self.original.as_slice()))
+                .map_err(|e| e.to_string())?;
+            let f = zip.by_name(name).map_err(|e| format!("{name}: {e}"))?;
+            f.last_modified()
+        };
+        let one = crate::zip_write::one_entry_zip_pieces(name, pieces, crc, size, time)
+            .ok_or_else(|| format!("{name}: too large for a precompressed entry"))?;
+        self.modified.remove(name);
+        self.cache.remove(name);
+        self.fast.remove(name);
+        self.deflated.insert(name.to_string(), one);
+        Ok(())
     }
 
     /// Only records a modification if bytes really changed (keeps raw copy otherwise).
@@ -166,6 +213,7 @@ impl Package {
 
     /// Drop a part from the package (relationships and content types are the caller's job).
     pub fn remove(&mut self, name: &str) {
+        self.deflated.remove(name);
         self.modified.remove(name);
         self.cache.remove(name);
         if let Some(i) = self.added_order.iter().position(|n| n == name) {
@@ -182,7 +230,22 @@ impl Package {
     pub fn save(&self) -> Result<Vec<u8>, String> {
         let mut src =
             ZipArchive::new(Cursor::new(self.original.as_slice())).map_err(|e| e.to_string())?;
-        let mut w = ZipWriter::new(Cursor::new(Vec::new()));
+        // The output is allocated at about its size up front, not grown by doubling from
+        // nothing: entries copied raw keep their size, a precompressed entry takes its own,
+        // a rewritten one is guessed at its old compressed size (it grows from there).
+        let mut room = 1024;
+        for i in 0..src.len() {
+            let raw = src.by_index_raw(i).map_err(|e| e.to_string())?;
+            let name = raw.name().map_err(|e| e.to_string())?.to_string();
+            let name = name.as_str();
+            room += 2 * (name.len() + 64)
+                + match self.deflated.get(name) {
+                    _ if self.removed.iter().any(|n| n == name) => 0,
+                    Some(one) => one.len() as usize,
+                    None => raw.compressed_size() as usize,
+                };
+        }
+        let mut w = ZipWriter::new(Cursor::new(Vec::with_capacity(room)));
         let opts = crate::zip_write::options(CompressionMethod::Deflated);
         for i in 0..src.len() {
             let raw = src.by_index_raw(i).map_err(|e| e.to_string())?;
@@ -190,17 +253,45 @@ impl Package {
             if self.removed.contains(&name) {
                 continue;
             }
-            if let Some(data) = self.modified.get(&name) {
+            if let Some(one) = self.deflated.get(&name) {
+                drop(raw);
+                let mut a = ZipArchive::new(one.reader()).map_err(|e| e.to_string())?;
+                let f = a.by_index_raw(0).map_err(|e| e.to_string())?;
+                w.raw_copy_file(f).map_err(|e| e.to_string())?;
+            } else if let Some(data) = self.modified.get(&name) {
                 // An entry keeps its stamp: the write time would make the same content differ
                 // between two writes (an undo must give back the same bytes).
-                let entry_opts = match raw.last_modified() {
+                let mut entry_opts = match raw.last_modified() {
                     Some(t) => opts.last_modified_time(t),
                     None => opts,
                 };
+                if self.fast.contains(&name) {
+                    entry_opts = entry_opts
+                        .compression_level(Some(1))
+                        .large_file(data.len() as u64 >= u32::MAX as u64);
+                }
+                let time = raw.last_modified();
                 drop(raw);
-                w.start_file(name.as_str(), entry_opts)
-                    .map_err(|e| e.to_string())?;
-                w.write_all(data).map_err(|e| e.to_string())?;
+                let one = self
+                    .fast
+                    .contains(&name)
+                    .then(|| crate::zip_write::deflate_parallel(data))
+                    .transpose()?
+                    .and_then(|(z, crc)| {
+                        crate::zip_write::one_entry_zip(&name, &z, crc, data.len() as u64, time)
+                    });
+                match one {
+                    Some(one) => {
+                        let mut a = ZipArchive::new(Cursor::new(one)).map_err(|e| e.to_string())?;
+                        let f = a.by_index_raw(0).map_err(|e| e.to_string())?;
+                        w.raw_copy_file(f).map_err(|e| e.to_string())?;
+                    }
+                    None => {
+                        w.start_file(name.as_str(), entry_opts)
+                            .map_err(|e| e.to_string())?;
+                        w.write_all(data).map_err(|e| e.to_string())?;
+                    }
+                }
             } else {
                 w.raw_copy_file(raw).map_err(|e| e.to_string())?;
             }

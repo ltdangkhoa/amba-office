@@ -18,16 +18,29 @@ pub mod auto_filter;
 pub mod autofit;
 pub mod axis_format;
 pub mod cell_diff;
+pub mod cell_patch;
 pub mod cells;
+// Byte-level sheet reading and formula dependencies of the cell-edit fast path.
+pub(crate) mod cell_scan;
 pub mod cf_graphics;
 mod chart_cache;
+pub mod chart_edit;
+#[cfg(test)]
+mod chart_edit_tests;
+#[cfg(test)]
+mod chart_summary_tests;
 mod chart_xml;
 pub mod clear_sheet;
 pub mod cond_format;
+pub(crate) mod deps;
 pub mod drawing_edit;
+pub mod drawing_link_edit;
+#[cfg(test)]
+mod drawing_link_edit_tests;
 pub mod fill;
 pub mod fill_series;
 pub mod filter_criteria;
+pub mod filter_patch;
 pub mod format;
 pub mod freeze;
 pub mod future_fns;
@@ -70,9 +83,19 @@ mod spill;
 pub mod structure;
 mod structured;
 mod structured_eval;
+mod structured_text;
 pub mod style_table;
 pub mod styles;
+mod table_band;
+mod table_calc;
 mod table_cols;
+mod table_convert;
+mod table_create;
+mod table_header;
+mod table_options;
+mod table_resize;
+mod table_rows;
+mod table_sort;
 pub mod table_style;
 pub mod tables;
 pub mod threads;
@@ -322,29 +345,83 @@ impl Workbook {
             cells::update_dimension(self.doc(part)?);
         }
         if !dirty_sheets.is_empty() {
-            let d = self.doc(WORKBOOK)?;
-            if d.root.child("calcPr").is_none() {
-                insert_ordered(
-                    &mut d.root,
-                    El::new("calcPr"),
-                    &[
-                        "oleSize",
-                        "customWorkbookViews",
-                        "pivotCaches",
-                        "smartTagPr",
-                        "smartTagTypes",
-                        "webPublishing",
-                        "fileRecoveryPr",
-                        "webPublishObjects",
-                        "extLst",
-                    ],
-                );
-            }
-            let c = d.root.child_mut("calcPr").expect("calcPr");
-            if c.get("fullCalcOnLoad") != Some("1") {
-                c.set("fullCalcOnLoad", "1");
-                self.touch(WORKBOOK);
-            }
+            self.set_full_calc_on_load()?;
+        }
+        if self.formulas_changed {
+            self.drop_calc_chain()?;
+        }
+        self.parts.finish()
+    }
+
+    /// Sets `calcPr fullCalcOnLoad` in the workbook part (as every worksheet edit does).
+    fn set_full_calc_on_load(&mut self) -> EResult<()> {
+        let d = self.doc(WORKBOOK)?;
+        if d.root.child("calcPr").is_none() {
+            insert_ordered(
+                &mut d.root,
+                El::new("calcPr"),
+                &[
+                    "oleSize",
+                    "customWorkbookViews",
+                    "pivotCaches",
+                    "smartTagPr",
+                    "smartTagTypes",
+                    "webPublishing",
+                    "fileRecoveryPr",
+                    "webPublishObjects",
+                    "extLst",
+                ],
+            );
+        }
+        let c = d.root.child_mut("calcPr").expect("calcPr");
+        if c.get("fullCalcOnLoad") != Some("1") {
+            c.set("fullCalcOnLoad", "1");
+            self.touch(WORKBOOK);
+        }
+        Ok(())
+    }
+
+    /// [`Workbook::save`] with worksheet `part` replaced by `xml` (a cell splice, see
+    /// [`cell_patch`]): the parsed stand-in of the part is dropped, the workbook recalculates
+    /// on load, and the sheet entry is deflated at level 1.
+    pub(crate) fn save_spliced(mut self, part: &str, xml: Vec<u8>) -> EResult<Vec<u8>> {
+        self.put_raw_fast(part, xml);
+        self.set_full_calc_on_load()?;
+        let others: Vec<String> = self
+            .dirty
+            .iter()
+            .filter(|p| p.starts_with("xl/worksheets/") && p.ends_with(".xml"))
+            .cloned()
+            .collect();
+        if !others.is_empty() {
+            return Err(format!("save_spliced: other sheets changed: {others:?}"));
+        }
+        if self.formulas_changed {
+            self.drop_calc_chain()?;
+        }
+        self.parts.finish()
+    }
+
+    /// [`Workbook::save`] with worksheet `part` replaced by `pieces`, a raw deflate stream
+    /// (joined in order) of `size` bytes with CRC-32 `crc` (a sheet spliced as a stream, see [`filter_patch`]):
+    /// the part is never read or parsed, and the workbook recalculates on load.
+    pub(crate) fn save_deflated(
+        mut self,
+        part: &str,
+        pieces: Vec<Vec<u8>>,
+        crc: u32,
+        size: u64,
+    ) -> EResult<Vec<u8>> {
+        self.put_deflated(part, pieces, crc, size)?;
+        self.set_full_calc_on_load()?;
+        let others: Vec<String> = self
+            .dirty
+            .iter()
+            .filter(|p| p.starts_with("xl/worksheets/") && p.ends_with(".xml"))
+            .cloned()
+            .collect();
+        if !others.is_empty() {
+            return Err(format!("save_deflated: other sheets changed: {others:?}"));
         }
         if self.formulas_changed {
             self.drop_calc_chain()?;
@@ -396,3 +473,7 @@ mod tests_sheet_tabs;
 mod tests_structure;
 #[cfg(test)]
 mod tests_structure_cfdv;
+#[cfg(test)]
+mod tests_structured_recalc;
+#[cfg(test)]
+mod tests_subtotal_filter;

@@ -195,6 +195,8 @@ pub(crate) fn paint_table(
             }),
             wrap: Some(true),
             autofit: None,
+            vert_overflow: None,
+            horz_overflow: None,
             vert: pr
                 .and_then(|p| p.get("vert"))
                 .filter(|v| *v != "horz")

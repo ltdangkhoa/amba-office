@@ -8,8 +8,10 @@
 //! - references elsewhere that point into the range are not rewritten;
 //! - one-row merges of the same size move with their row, and so do comments, hyperlinks
 //!   and one-row conditional formats and validations (`sort_objects`);
-//! - inside an autofilter, hidden (filtered-out) rows stay where they are and only the
-//!   shown rows are sorted.
+//! - inside an autofilter (the sheet's or a table's own), hidden (filtered-out) rows stay
+//!   where they are and only the shown rows are sorted;
+//! - inside an Excel table, only its data rows move and the table's sort state is written
+//!   (`table_sort`).
 //!
 //! Refused, with nothing changed ([`SortRefusal`]): merged cells of different sizes or
 //! taller than one row, a merge cut by the range edge, a range that cuts through an Excel
@@ -217,11 +219,31 @@ impl Workbook {
 
     /// Sorts the rows of `spec.range` on worksheet `part` (see the module docs). Returns the
     /// cells of the data rows (0-based) and whether any row moved.
+    ///
+    /// A range with an Excel table's columns inside the table sorts only its data rows and
+    /// writes the table's sort state (see the module docs).
     pub fn sort_rows(&mut self, part: &str, spec: &SortSpec) -> EResult<(Vec<(u32, u32)>, bool)> {
         let r = spec.range;
         if !(r.first_col..=r.last_col).contains(&spec.key_col) {
             return Err(format!("the sort column is outside {}", r.to_a1()));
         }
+        let (fit, table) = self.table_sort_spec(part, spec)?;
+        let out = self.sort_rows_in(part, &fit, table.as_ref().is_some_and(|t| t.filtered))?;
+        if let Some(t) = table.filter(|t| t.whole(&fit)) {
+            self.write_table_sort_state(&t, fit.key_col, fit.descending)?;
+        }
+        Ok(out)
+    }
+
+    /// [`Self::sort_rows`] of a fitted `spec`; `table_filter`: rows hidden on the sheet are
+    /// filtered out by a table's own filter.
+    fn sort_rows_in(
+        &mut self,
+        part: &str,
+        spec: &SortSpec,
+        table_filter: bool,
+    ) -> EResult<(Vec<(u32, u32)>, bool)> {
+        let r = spec.range;
         let merges = self.check_sort(part, spec)?;
         let data = Rect {
             first_row: r.first_row + u32::from(spec.header),
@@ -229,12 +251,12 @@ impl Workbook {
         };
         let sst = super::recalc::sst_texts(self)?;
         let d = self.doc(part)?;
-        let filtered = d
-            .root
-            .child("autoFilter")
-            .and_then(|a| a.get("ref"))
-            .and_then(rect_of)
-            .is_some_and(|a| a.intersects(&data));
+        let filtered = table_filter
+            || d.root
+                .child("autoFilter")
+                .and_then(|a| a.get("ref"))
+                .and_then(rect_of)
+                .is_some_and(|a| a.intersects(&data));
         let hidden: HashSet<u32> = match (filtered, d.root.child("sheetData")) {
             (true, Some(sd)) => sd
                 .els()

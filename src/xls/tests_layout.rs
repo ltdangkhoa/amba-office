@@ -129,7 +129,8 @@ fn widths_heights_and_freeze_save_into_the_xls() {
         after.rows.get(&0),
         Some(&Row {
             height: Some(24.0),
-            hidden: false
+            hidden: false,
+            style: None
         })
     );
     assert_eq!(after.rows.get(&1), None, "row 2 back to automatic");
@@ -222,4 +223,90 @@ fn a_sheet_without_window2_takes_sizes_and_a_freeze() {
     let freeze = ops(json!([{ "op": "set_freeze", "sheet": "Sổ", "rows": 1, "cols": 1 }]));
     let frozen = edit_xls_bytes(&edited.bytes, &freeze).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(layout(&frozen.bytes, 0).frozen, Some((1, 1)));
+}
+
+/// The records of sheet `sheet` of a saved `.xls`: (id, body).
+fn sheet_records(bytes: &[u8], sheet: usize) -> Vec<(u16, Vec<u8>)> {
+    let s = workbook(bytes).unwrap();
+    let g = substream(&s, 0).unwrap();
+    let at = g.iter().filter(|r| r.id == 0x0085).nth(sheet).unwrap();
+    let at = u32::from_le_bytes(at.body(&s)[..4].try_into().unwrap()) as usize;
+    substream(&s, at)
+        .unwrap()
+        .iter()
+        .map(|r| (r.id, r.body(&s).to_vec()))
+        .collect()
+}
+
+/// A whole-column and a whole-row format are written as Excel writes them: COLINFO `ixfe`
+/// and ROW `ixfe` with `fGhostDirty`, both naming the twin's cell XF.
+#[test]
+fn column_and_row_formats_save_as_colinfo_and_row_ixfe() {
+    let original = book();
+    let edited = edit_xls_bytes(
+        &original,
+        &ops(json!([
+            { "op": "set_format", "sheet": "Sổ", "range": "D:D", "style": { "bold": true } },
+            { "op": "set_format", "sheet": "Sổ", "range": "8:8", "style": { "italic": true } }
+        ])),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let recs = sheet_records(&edited.bytes, 0);
+    let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let col = recs
+        .iter()
+        .find(|(id, b)| *id == 0x007D && u16_at(b, 0) <= 3 && u16_at(b, 2) >= 3)
+        .expect("a COLINFO for D");
+    assert_ne!(u16_at(&col.1, 6), 15, "D has a format of its own");
+    let row = recs
+        .iter()
+        .find(|(id, b)| *id == 0x0208 && u16_at(b, 0) == 7)
+        .expect("a ROW for row 8");
+    let grbit = u32::from_le_bytes(row.1[12..16].try_into().unwrap());
+    assert_ne!(grbit & 0x80, 0, "fGhostDirty");
+    assert_ne!(grbit >> 16 & 0x0FFF, 15, "row 8 has a format of its own");
+    let after = layout(&edited.bytes, 0);
+    let twin = edited.twin.bytes.clone();
+    let want = lo::of_sheet(&twin, Some("xl/worksheets/sheet1.xml"));
+    assert_eq!(want.cols[&3].style, u16_at(&col.1, 6));
+    assert_eq!(after.cols[&3].style, u16_at(&col.1, 6));
+    assert_eq!(after.rows[&7].style, Some((grbit >> 16 & 0x0FFF) as u16));
+}
+
+/// Default sizes: DEFAULTROWHEIGHT with `fUnsynced`, DEFCOLWIDTH and STANDARDWIDTH, and a
+/// row with an automatic height takes the new default.
+#[test]
+fn default_sizes_save_as_defaultrowheight_and_standardwidth() {
+    let original = book();
+    let edited = edit_xls_bytes(
+        &original,
+        &ops(json!([
+            { "op": "set_default_size", "sheet": "Sổ", "row_height": 21, "col_width": 12.5 }
+        ])),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let recs = sheet_records(&edited.bytes, 0);
+    let body = |id: u16| {
+        let found: Vec<&Vec<u8>> = recs.iter().filter(|r| r.0 == id).map(|r| &r.1).collect();
+        assert_eq!(found.len(), 1, "one record 0x{id:04X}");
+        found[0].clone()
+    };
+    let rh = body(0x0225);
+    assert_eq!(rh[0] & 0x03, 0x01, "fUnsynced, not fDyZero");
+    assert_eq!(u16::from_le_bytes([rh[2], rh[3]]), 420);
+    assert_eq!(body(0x0099), 3200u16.to_le_bytes().to_vec(), "12.5 × 256");
+    assert_eq!(body(0x0055), 12u16.to_le_bytes().to_vec());
+    for (id, b) in &recs {
+        if *id == 0x0208 && b[12] & 0x40 == 0 {
+            assert_eq!(
+                u16::from_le_bytes([b[6], b[7]]),
+                420,
+                "automatic rows follow"
+            );
+        }
+    }
+    let after = layout(&edited.bytes, 0);
+    assert_eq!(after.default_height, Some(21.0));
+    assert_eq!(after.default_width, Some(12.5));
+    assert!(after.rows.values().all(|r| r.height.is_none() || r.hidden));
 }

@@ -197,6 +197,27 @@ describe("GridViewer (VIEWER-070-TS)", () => {
     expect(viewer.getSelection().range).toBe("A1:XFD1048576");
   });
 
+  it("Ctrl+Space and Shift+Space in a table of the layout, and outside it", async () => {
+    const table = { name: "T", range: { firstRow: 0, firstCol: 0, lastRow: 2, lastCol: 1 }, headerRows: 1, totalsRows: 0 };
+    const { viewer, container } = mount({}, { name: "S", cells: SHEET.cells.slice(0, 6), layout: { tables: [table] } });
+    await settle();
+    viewer.select(1, 1);
+    const seen: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      key(container, " ", { ctrlKey: true });
+      seen.push(viewer.getSelection().range);
+    }
+    expect(seen).toEqual(["B2:B3", "B1:B3", "B1:B1048576"]);
+    viewer.select(1, 1);
+    key(container, " ", { shiftKey: true });
+    expect(viewer.getSelection().range).toBe("A2:B2");
+    key(container, " ", { shiftKey: true });
+    expect(viewer.getSelection().range).toBe("A2:XFD2");
+    viewer.select(5, 4);
+    key(container, " ", { ctrlKey: true });
+    expect(viewer.getSelection().range).toBe("E1:E1048576");
+  });
+
   it("Cmd/Ctrl+A selects the current region, then the sheet; copy writes TSV of the shown text", async () => {
     const { viewer, container } = mount({}, { name: "S", cells: SHEET.cells.slice(0, 6) });
     await settle();

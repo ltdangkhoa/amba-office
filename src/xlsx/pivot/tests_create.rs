@@ -402,3 +402,84 @@ fn refusals_name_the_reason() {
     .expect("refused");
     assert!(e.contains("pivot_create_refused[duplicate_header]"), "{e}");
 }
+
+/// Sheet Data: table Sales on A1:B4 (Product A/B/A, Amount 10/20/30), a totals row on A5:B5
+/// when `totals`.
+fn table_book(totals: bool) -> Vec<u8> {
+    use rust_xlsxwriter::{Table, TableColumn, TableFunction, Workbook as Writer};
+    let mut wb = Writer::new();
+    let s = wb.add_worksheet().set_name("Data").unwrap();
+    for (i, (p, a)) in [("A", 10.0), ("B", 20.0), ("A", 30.0)]
+        .into_iter()
+        .enumerate()
+    {
+        s.write_string(i as u32 + 1, 0, p).unwrap();
+        s.write_number(i as u32 + 1, 1, a).unwrap();
+    }
+    let amount = TableColumn::new().set_header("Amount");
+    let cols = [
+        TableColumn::new().set_header("Product"),
+        if totals {
+            amount.set_total_function(TableFunction::Sum)
+        } else {
+            amount
+        },
+    ];
+    let t = Table::new()
+        .set_name("Sales")
+        .set_columns(&cols)
+        .set_total_row(totals);
+    s.add_table(0, 0, if totals { 4 } else { 3 }, 1, &t)
+        .unwrap();
+    wb.save_to_buffer().unwrap()
+}
+
+#[test]
+fn a_pivot_of_a_whole_table_uses_the_table_name_and_follows_its_growth() {
+    let book = table_book(false);
+    let out = run(
+        &book,
+        json!([op(
+            json!({"source": "Data!$A$1:$B$4", "rows": ["Product"], "values": ["Amount"]})
+        )]),
+    )
+    .0
+    .bytes;
+    let cache = part_text(&out, CACHE);
+    assert!(
+        cache.contains(r#"<worksheetSource name="Sales"/>"#),
+        "{cache}"
+    );
+    assert_eq!(
+        cells(&out, "Pivot", &["A4", "B4", "A5", "B5", "A6", "B6"]),
+        ["A", "40", "B", "20", "Grand Total", "60"]
+    );
+    // The table grows by a typed row (auto-expansion); a refresh reads it.
+    let (grown, report) = run(
+        &out,
+        json!([
+            {"op": "set_cells", "sheet": "Data", "cells": [{"ref": "A5", "value": "B"}, {"ref": "B5", "value": 5}]},
+            {"op": "expand_table", "table": "Sales", "cell": "A5"},
+            {"op": "refresh_pivot", "sheet": "Pivot"},
+        ]),
+    );
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(
+        cells(&grown.bytes, "Pivot", &["A5", "B5", "A6", "B6"]),
+        ["B", "25", "Grand Total", "65"]
+    );
+}
+
+#[test]
+fn a_tables_block_without_its_totals_row_is_the_table_and_a_part_stays_a_range() {
+    let book = table_book(true);
+    let spec = |src: &str| {
+        json!([op(
+            json!({"source": src, "rows": ["Product"], "values": ["Amount"]})
+        )])
+    };
+    let whole = run(&book, spec("Data!A1:B4")).0.bytes;
+    assert!(part_text(&whole, CACHE).contains(r#"<worksheetSource name="Sales"/>"#));
+    let part = run(&book, spec("Data!A1:B3")).0.bytes;
+    assert!(part_text(&part, CACHE).contains(r#"<worksheetSource ref="A1:B3" sheet="Data"/>"#));
+}

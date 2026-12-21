@@ -206,3 +206,222 @@ pub fn edit_xls_with(
         gate,
     })
 }
+
+/// The result of an edit saved back into a `.ods`.
+pub struct EditedOds {
+    /// The saved `.ods` bytes, verified by both gates.
+    pub bytes: Vec<u8>,
+    /// The edit as it ran on the xlsx twin.
+    pub twin: Edited,
+    /// What the save wrote.
+    pub report: crate::ods::SaveReport,
+    /// The OOXML gate's report on the twin (its changed cells feed the revision diff).
+    pub gate: crate::gate::GateReport,
+    /// The `.ods` gate's report, with the list of changes.
+    pub check: crate::ods::SaveCheck,
+    /// Milliseconds per phase: `convert`, `edit twin`, `xlsx gate`, `read package` (run
+    /// beside the first three), `ods save`, `ods gate`.
+    pub timings: Vec<(&'static str, f64)>,
+}
+
+/// [`edit_xlsx_bytes`] for a `.ods`: converts it ([`crate::ods::convert`]), applies `ops` to
+/// the xlsx twin, checks the twin with the OOXML gate, saves the declared cells, structure
+/// and layout back into the original package ([`crate::ods::save`]) and checks that with
+/// [`crate::ods::verify_save`]. Any refusal leaves nothing written; an op the `.ods` save
+/// does not carry is refused before anything runs ([`crate::ods::check_ops`]).
+///
+/// A batch of typed cells on one sheet runs on the twin by the cell splice
+/// ([`crate::xlsx::cell_patch::edit_cells_fast`]) and is checked by its scoped gate
+/// ([`crate::gate_cells::verify_cell_patch`]) when the splice takes it; any other batch runs
+/// on the engine and the full gate ([`crate::gate::verify_xlsx_edit`]).
+pub fn edit_ods_bytes(input: &[u8], ops: &[Op]) -> Result<EditedOds, crate::ods::SaveError> {
+    edit_ods_in(input, ops, None::<fn(&mut Workbook) -> EResult<()>>, |_| {})
+}
+
+/// [`edit_ods_bytes`] with hooks for gate tests: `hook` changes the twin after the ops,
+/// `tamper` changes the saved package before the `.ods` gate. The hook needs the engine, so
+/// this always runs the engine and the full OOXML gate.
+pub fn edit_ods_with(
+    input: &[u8],
+    ops: &[Op],
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+    tamper: impl FnOnce(&mut Vec<u8>),
+) -> Result<EditedOds, crate::ods::SaveError> {
+    edit_ods_in(input, ops, Some(hook), tamper)
+}
+
+/// [`edit_ods_bytes`] with `tamper` (tests of the `.ods` gate after the cell splice).
+#[cfg(test)]
+pub(crate) fn edit_ods_tampered(
+    input: &[u8],
+    ops: &[Op],
+    tamper: impl FnOnce(&mut Vec<u8>),
+) -> Result<EditedOds, crate::ods::SaveError> {
+    edit_ods_in(input, ops, None::<fn(&mut Workbook) -> EResult<()>>, tamper)
+}
+
+fn edit_ods_in(
+    input: &[u8],
+    ops: &[Op],
+    hook: Option<impl FnOnce(&mut Workbook) -> EResult<()>>,
+    tamper: impl FnOnce(&mut Vec<u8>),
+) -> Result<EditedOds, crate::ods::SaveError> {
+    use crate::ods::SaveError;
+    let fail = |code: &'static str, reason: String| SaveError { code, reason };
+    crate::ods::check_ops(ops)?;
+    // The original package is read for the save beside the conversion and the edit.
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let (prepared, edited) = std::thread::scope(|s| {
+        let prepared = s.spawn(|| {
+            let t = std::time::Instant::now();
+            crate::ods::prepare(input).map(|p| (p, ms(t)))
+        });
+        let edited = edit_ods_twin(input, ops, hook);
+        let prepared = prepared
+            .join()
+            .unwrap_or_else(|_| Err(fail("ods_corrupt", "reading the package panicked".into())));
+        (prepared, edited)
+    });
+    let OdsTwin {
+        twin,
+        gate,
+        unchanged,
+        recalculated,
+        mut timings,
+    } = edited?;
+    let (prepared, read) = prepared?;
+    timings.push(("read package", read));
+    let t = std::time::Instant::now();
+    let mut view =
+        crate::ods::TwinView::open(&twin.bytes).map_err(|e| fail("ods_edit_failed", e))?;
+    view.unchanged = unchanged;
+    let recache = match (twin.recalc.updated > 0, &recalculated) {
+        (false, _) => crate::ods::Recache::No,
+        (true, None) => crate::ods::Recache::All,
+        (true, Some(cells)) => crate::ods::Recache::Only(cells),
+    };
+    let mut saved = crate::ods::save_prepared(prepared, &view, &twin.scope, ops, recache)?;
+    timings.push(("ods save", ms(t)));
+    tamper(&mut saved.bytes);
+    let t = std::time::Instant::now();
+    let check = crate::ods::verify_save_twin(input, &view, &saved.bytes, &twin.scope);
+    timings.push(("ods gate", ms(t)));
+    drop(view);
+    if !check.ok {
+        return Err(fail("gate_ods_rejected", check.problems.join("; ")));
+    }
+    Ok(EditedOds {
+        bytes: saved.bytes,
+        twin,
+        report: saved.report,
+        gate,
+        check,
+        timings,
+    })
+}
+
+/// The twin edited and passed by the OOXML gate.
+struct OdsTwin {
+    twin: Edited,
+    gate: crate::gate::GateReport,
+    /// Sheets the gate proves the twin left as converted (empty when the conversion cut
+    /// cells: the `.ods` gate then reads every sheet).
+    unchanged: std::collections::BTreeSet<String>,
+    /// The formulas the cell splice recalculated, by sheet; `None` after the engine.
+    recalculated:
+        Option<std::collections::BTreeMap<String, std::collections::BTreeSet<(u32, u32)>>>,
+    /// Milliseconds of the conversion, the edit and the gate.
+    timings: Vec<(&'static str, f64)>,
+}
+
+/// Converts `input`, edits the twin (by the cell splice when it takes the batch and no
+/// `hook` is given) and checks it with the OOXML gate.
+fn edit_ods_twin(
+    input: &[u8],
+    ops: &[Op],
+    hook: Option<impl FnOnce(&mut Workbook) -> EResult<()>>,
+) -> Result<OdsTwin, crate::ods::SaveError> {
+    use crate::ods::SaveError;
+    let fail = |code: &'static str, reason: String| SaveError { code, reason };
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let t = std::time::Instant::now();
+    let converted = crate::ods::convert_stored(input)?;
+    let (original, truncated) = (converted.xlsx, converted.report.truncated);
+    let mut timings = vec![("convert", ms(t))];
+    let t = std::time::Instant::now();
+    let fast = match hook {
+        Some(_) => None,
+        None => crate::xlsx::cell_patch::edit_cells_fast(&original, ops)
+            .map_err(|e| fail("ods_edit_failed", e))?,
+    };
+    let out = match fast {
+        Some(f) => {
+            timings.push(("edit twin", ms(t)));
+            let t = std::time::Instant::now();
+            let gate = crate::gate_cells::verify_cell_patch(
+                &original,
+                &f.bytes,
+                &f.patch.part,
+                &f.patch.orig_xml,
+                &f.patch.xml,
+                ops,
+                &f.patch.recalculated,
+            );
+            timings.push(("xlsx gate", ms(t)));
+            // The scoped gate proves every other entry byte-identical and the shared
+            // strings and formats only appended to.
+            let unchanged = crate::ods::sheet_names(&f.bytes)
+                .into_iter()
+                .filter(|n| *n != f.patch.sheet)
+                .collect();
+            let recalculated = std::collections::BTreeMap::from([(
+                f.patch.sheet.clone(),
+                f.patch.recalculated.iter().copied().collect(),
+            )]);
+            OdsTwin {
+                twin: Edited {
+                    bytes: f.bytes,
+                    scope: f.scope,
+                    applied: f.applied,
+                    recalc: f.recalc,
+                },
+                gate,
+                unchanged,
+                recalculated: Some(recalculated),
+                timings,
+            }
+        }
+        None => {
+            let hook = |wb: &mut Workbook| hook.map_or(Ok(()), |h| h(wb));
+            let twin =
+                edit_with(&original, ops, false, hook).map_err(|e| fail("ods_edit_failed", e))?;
+            timings.push(("edit twin", ms(t)));
+            let t = std::time::Instant::now();
+            let gate = crate::gate::verify_twin_edit(&original, &twin.bytes, &twin.scope);
+            timings.push(("xlsx gate", ms(t)));
+            let unchanged = if gate.ok {
+                crate::ods::unchanged_sheets(&original, &twin.bytes)
+            } else {
+                Default::default()
+            };
+            OdsTwin {
+                twin,
+                gate,
+                unchanged,
+                recalculated: None,
+                timings,
+            }
+        }
+    };
+    if !out.gate.ok {
+        return Err(fail("gate_rejected", out.gate.problems.join("; ")));
+    }
+    Ok(if truncated {
+        OdsTwin {
+            unchanged: Default::default(),
+            ..out
+        }
+    } else {
+        out
+    })
+}

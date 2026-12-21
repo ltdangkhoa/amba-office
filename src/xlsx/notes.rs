@@ -130,7 +130,7 @@ fn is_note_shape(shape: &El) -> bool {
 }
 
 /// The visible text of a `<text>` / `<si>` element (rich runs joined, phonetic runs skipped).
-fn rich_text(e: &El) -> String {
+pub(crate) fn rich_text(e: &El) -> String {
     let mut out = String::new();
     for n in &e.children {
         if let Node::El(c) = n {

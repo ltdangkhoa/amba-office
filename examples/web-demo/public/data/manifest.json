@@ -1,0 +1,118 @@
+{
+  "fonts": [
+    {
+      "face": 6,
+      "family": "Cambria",
+      "file": "font0.ttf",
+      "italic": false,
+      "syntheticBold": false,
+      "syntheticItalic": false,
+      "weight": 400
+    },
+    {
+      "face": 7,
+      "family": "Cambria",
+      "file": "font1.ttf",
+      "italic": false,
+      "syntheticBold": false,
+      "syntheticItalic": false,
+      "weight": 700
+    },
+    {
+      "face": 8,
+      "family": "Cambria",
+      "file": "font2.ttf",
+      "italic": true,
+      "syntheticBold": false,
+      "syntheticItalic": false,
+      "weight": 400
+    },
+    {
+      "face": 9,
+      "family": "Cambria",
+      "file": "font3.ttf",
+      "italic": true,
+      "syntheticBold": false,
+      "syntheticItalic": false,
+      "weight": 700
+    },
+    {
+      "face": 7,
+      "family": "Caladea",
+      "file": "font1.ttf",
+      "italic": false,
+      "syntheticBold": false,
+      "syntheticItalic": false,
+      "weight": 700
+    },
+    {
+      "face": 6,
+      "family": "Caladea",
+      "file": "font0.ttf",
+      "italic": false,
+      "syntheticBold": false,
+      "syntheticItalic": false,
+      "weight": 400
+    }
+  ],
+  "sheets": [
+    {
+      "drawings": "sheet0.drawings.json",
+      "layout": "sheet0.layout.json",
+      "name": "Sales",
+      "tiles": [
+        {
+          "cols": [
+            0,
+            26
+          ],
+          "file": "sheet0.r0-64.c0-26.ambt",
+          "rows": [
+            0,
+            64
+          ]
+        },
+        {
+          "cols": [
+            0,
+            26
+          ],
+          "file": "sheet0.r64-100.c0-26.ambt",
+          "rows": [
+            64,
+            100
+          ]
+        }
+      ]
+    },
+    {
+      "drawings": null,
+      "layout": "sheet1.layout.json",
+      "name": "Notes",
+      "tiles": [
+        {
+          "cols": [
+            0,
+            26
+          ],
+          "file": "sheet1.r0-64.c0-26.ambt",
+          "rows": [
+            0,
+            64
+          ]
+        },
+        {
+          "cols": [
+            0,
+            26
+          ],
+          "file": "sheet1.r64-100.c0-26.ambt",
+          "rows": [
+            64,
+            100
+          ]
+        }
+      ]
+    }
+  ]
+}
