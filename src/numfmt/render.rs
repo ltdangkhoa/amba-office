@@ -115,7 +115,13 @@ fn fill_int(int_ph: &[Ph], digits: &str, group: Option<char>) -> Vec<String> {
                         }
                     }
                 }
-                Ph::Q => cell.push(Q_BLANK),
+                Ph::Q => {
+                    cell.push(Q_BLANK);
+                    // The place of the separator is blank too.
+                    if group.is_some() && j > 0 && j % 3 == 0 {
+                        cell.push(Q_BLANK);
+                    }
+                }
                 Ph::Hash => {}
             }
         } else {
