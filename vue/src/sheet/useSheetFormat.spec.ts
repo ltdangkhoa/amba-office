@@ -37,7 +37,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function make(over: Partial<SheetFormatOptions["edit"]> = {}) {
+function make(over: Partial<SheetFormatOptions["edit"]> = {}, locale = "en") {
   const active = ref({ row: 1, col: 2 });
   const ranges = ref([rect(1, 2)]);
   const file = ref("f1");
@@ -57,7 +57,7 @@ function make(over: Partial<SheetFormatOptions["edit"]> = {}) {
       edit: { ...calls, ...over },
       file: { has: () => true, key: () => file.value },
       sheetName: () => "Data",
-      locale: () => "en",
+      locale: () => locale,
       active: () => active.value,
       selection: () => ranges.value[ranges.value.length - 1],
       selections: () => ranges.value,
@@ -83,6 +83,12 @@ describe("useSheetFormat", () => {
     file.value = "f2";
     await settle();
     expect(calls.readCellFormat).toHaveBeenCalledTimes(2);
+  });
+
+  it("the size has the person's decimal sign", async () => {
+    const { control } = make({ readCellFormat: vi.fn(async () => ({ ...readout, fontSize: 10.5 })) }, "vi");
+    await settle();
+    expect(control("size")).toMatchObject({ value: "10,5" });
   });
 
   it("formats every selected range in one write with one undo step", async () => {

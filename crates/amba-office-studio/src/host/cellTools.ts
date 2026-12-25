@@ -142,6 +142,7 @@ export function useCellTools(shell: SheetShell<SheetTab>, frozenView: SheetFroze
     zoom: () => grid.zoom.value,
     grid,
     editor,
+    locale: place.locale,
     label: (axis, size, px) => sheetT(axis === "col" ? "canvas_resize_width" : "canvas_resize_height", { size, px }),
   });
 

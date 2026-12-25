@@ -10,7 +10,9 @@ const layout = { lastRow: 9, lastCol: 9, defaultRowHeight: 15, defaultColWidth: 
 const whole: CellRect = { firstRow: 0, firstCol: 0, lastRow: SHEET_ROWS - 1, lastCol: SHEET_COLS - 1 };
 
 let done: (() => void) | null = null;
+let locale = "en";
 afterEach(() => {
+  locale = "en";
   done?.();
   done = null;
 });
@@ -42,6 +44,7 @@ async function make(over: Partial<SheetResizeOptions["edit"]> = {}, selection: C
           saving: () => false,
           grid: { previewSizes: () => preview, textWidth: () => 10, cellAt: () => null, isLoaded: () => true, cellLoaded: async () => null },
           editor: { send: (call) => call("v1") as never, record: (s) => void steps.push(s) },
+          locale: () => locale,
           label: (axis, size, px) => sheetText(axis === "col" ? "canvas_resize_width" : "canvas_resize_height", { size, px }),
         });
         return () => h("div", { ref: scroller, tabindex: 0 });
@@ -73,6 +76,16 @@ describe("useSheetResize", () => {
     expect(calls.resize.mock.calls[0]).toMatchObject(["Data", [{ col: 0 }], [], "v1"]);
     expect(steps).toHaveLength(1);
     expect(resize.guide.value).toBeNull();
+  });
+
+  it("the size has the person's decimal sign", async () => {
+    locale = "vi";
+    const { resize, grid, edge, fire } = await make();
+    fire(grid, "pointerdown", edge);
+    fire(window, "pointermove", edge + 30);
+    expect(resize.guide.value).toMatchObject({ label: expect.stringMatching(/^Width: \d+,\d\d \(\d+ pixels\)$/) });
+    fire(window, "pointerup", edge + 30);
+    await flushPromises();
   });
 
   it("sets the default width when the whole sheet is selected", async () => {

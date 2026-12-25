@@ -22,8 +22,9 @@
  * keeps the watch of the readout and builds the bar's controls.
  */
 import { computed, getCurrentInstance, onBeforeUnmount, shallowRef, watch } from "vue";
-import { createCellFormat, type CellRect, type GridCell, languageOf, type OfficeLocale, type SpreadsheetCellFormat } from "amba-office-render";
+import { createCellFormat, type CellRect, type GridCell, languageOf, numbersOf, type OfficeLocale, type SpreadsheetCellFormat } from "amba-office-render";
 import { modKey, type FormatControl } from "../format-bar";
+import { withShownSizes } from "../lib/shownSizes";
 import { sheetFormatControls } from "./sheetFormatControls";
 import type { SheetEditTransport, SheetFileInfo, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import { fileMark, watchCells, type SheetStructureEditor } from "./useSheetStructure";
@@ -112,7 +113,7 @@ export function useSheetFormat(o: SheetFormatOptions) {
   watchCells(o.editor, core.cellsChanged);
 
   const controls = computed<FormatControl[]>(() =>
-    sheetFormatControls(format.value, o.text, modKey(), languageOf(o.locale())).map((c) => (c.id === "painter" && c.kind === "button" ? { ...c, active: !!painter.value, dblValue: "lock" } : c)),
+    withShownSizes(sheetFormatControls(format.value, o.text, modKey(), languageOf(o.locale())), numbersOf(o.locale()).decimal).map((c) => (c.id === "painter" && c.kind === "button" ? { ...c, active: !!painter.value, dblValue: "lock" } : c)),
   );
 
   /** Format shortcuts on the grid; true when handled (the default is then prevented). */

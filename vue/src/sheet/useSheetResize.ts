@@ -22,8 +22,9 @@
  * writes and mirrors the flow's drag into Vue refs (`ResizeGuide` draws `guide`).
  */
 import { computed, onBeforeUnmount, shallowRef, watch, type Ref, type ShallowRef } from "vue";
-import { autofitRef, createResizeFlow, resizeGuide, type ResizeAxis } from "amba-office-render";
-import type { CellRect, CellRef, SheetGeometry, TileStyle, ViewState } from "amba-office-render";
+import { autofitRef, createResizeFlow, numbersOf, resizeGuide, type ResizeAxis } from "amba-office-render";
+import type { CellRect, CellRef, OfficeLocale, SheetGeometry, TileStyle, ViewState } from "amba-office-render";
+import { shownSize } from "../lib/shownSizes";
 import type { SheetEditTransport, SheetTextKey } from "./sheetEditPorts";
 import type { SheetEditor } from "./useSheetEditor";
 import { fileMark } from "./useSheetStructure";
@@ -53,6 +54,8 @@ export interface SheetResizeOptions {
   editor: Pick<SheetEditor, "send" | "record"> & Partial<Pick<SheetEditor, "outsideChanges" | "hold">>;
   /** Why a resize that had waited is not made. */
   notify?: (key: SheetTextKey) => void;
+  /** The person's signs, for `size` of `label`; absent: a decimal point. */
+  locale?: () => OfficeLocale;
   /** The tooltip while dragging: the width in characters or height in points, and pixels. */
   label: (axis: ResizeAxis, size: string, px: number) => string;
 }
@@ -73,6 +76,7 @@ export function useSheetResize(o: SheetResizeOptions) {
     if (el && el.style.cursor !== c) el.style.cursor = c;
   }
 
+  const label: SheetResizeOptions["label"] = (axis, size, px) => o.label(axis, shownSize(size, numbersOf(o.locale?.()).decimal), px);
   const flow = createResizeFlow({
     transport: {
       // Writes only run while `canResize`, so the call is there.
@@ -105,7 +109,7 @@ export function useSheetResize(o: SheetResizeOptions) {
     pointAt,
     // AutoFit reads cells only through `cellAt`: their `_x`/`?` blanks at their characters' widths.
     grid: { ...o.grid, cellAt: (row: number, col: number) => autofitRef(o.grid.cellAt(row, col)) },
-    label: o.label,
+    label,
     setCursor,
   });
   // The flow's drag, mirrored: a new object after every change.
@@ -113,7 +117,7 @@ export function useSheetResize(o: SheetResizeOptions) {
   flow.onChange((s) => (state.value = s));
 
   /** The guide line (view pixels) and its tooltip while dragging. */
-  const guide = computed(() => resizeGuide(state.value.drag, o.geometry.value?.mdw, o.label));
+  const guide = computed(() => resizeGuide(state.value.drag, o.geometry.value?.mdw, label));
 
   const onHover = (e: PointerEvent) => flow.hover(e);
   const onLeave = () => flow.leave();

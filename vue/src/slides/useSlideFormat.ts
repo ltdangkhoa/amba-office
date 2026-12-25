@@ -18,6 +18,8 @@ import type { SlideTextKey } from "./slideMessages";
 import type { PptxSlideLayout, SlideFormatChange, SlideFormatReadout } from "./types";
 import type { SlidePort } from "./port";
 import { caretWord, modKey, pendingAfterMove, pendingWith, type PendingFormat } from "../format-bar";
+import { numbersOf } from "amba-office-render";
+import { withShownSizes } from "../lib/shownSizes";
 import { patched, RUN_IDS, slideAction, slideControls, slideKey } from "./slideFormatAdapter";
 import type { useSlideEdits } from "./useSlideEdits";
 import { sameBody } from "./slideTyping";
@@ -37,7 +39,7 @@ const VALUE_IDS = new Set(["font", "size", "fontColor"]);
 export interface SlideFormatOptions {
   edits: ReturnType<typeof useSlideEdits>;
   typing: ReturnType<typeof useSlideTyping>;
-  port: Pick<SlidePort, "host">;
+  port: Pick<SlidePort, "host" | "locale">;
   layout: () => PptxSlideLayout | null;
   paragraphs: () => SlideParagraph[];
   current: () => number;
@@ -75,7 +77,7 @@ export function useSlideFormat(o: SlideFormatOptions) {
 
   // A text that was not saved cannot be formatted: the file does not have it.
   const visible = computed(() => !!o.typing.session.value && !o.typing.session.value.held && o.edits.editable.value && o.typing.session.value.slide === o.current());
-  const controls = computed(() => slideControls(readout.value, o.t, modKey()));
+  const controls = computed(() => withShownSizes(slideControls(readout.value, o.t, modKey()), numbersOf(o.port.locale()).decimal));
 
   /** The selection of the session, ordered, code points. */
   const rangeOf = (x: TypingSession): [number, number] => [Math.min(x.from, x.to), Math.max(x.from, x.to)];
