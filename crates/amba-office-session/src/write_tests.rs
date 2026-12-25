@@ -10,6 +10,7 @@ use amba_office::text::FontLibrary;
 
 use crate::atomic::fault;
 use crate::race_tests::{agent, agent_sets, book, number, owner_types, set};
+use crate::test_dir::symlink;
 use crate::test_store::{assert_sound, host_session, Desk};
 use crate::{
     Actor, CellBatch, CellEdit, Hash, Limits, NoRevisions, OpsOptions, Ports, Precondition,
@@ -379,12 +380,44 @@ fn copies_and_whole_files() {
     assert!(!missing.path.exists());
 }
 
-#[cfg(unix)]
+/// A name with Vietnamese letters and spaces, and a path longer than the 260 characters that
+/// Windows allows a program that does not ask for more.
+#[test]
+fn a_long_path_and_any_letters_are_written_and_undone() {
+    let name = "Báo cáo tháng 12 (bản cuối).xlsx";
+    edit_and_undo(&Desk::new(name, book()), "Data", 1, 1, "5");
+
+    let mut d = Desk::new(name, book());
+    let mut folder = d.dir.path().to_path_buf();
+    for n in 1..=6 {
+        folder.push(format!(
+            "Thư mục số {n} {}",
+            "của phòng ".repeat(4).trim_end()
+        ));
+    }
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(name);
+    assert!(path.to_str().unwrap().chars().count() > 260);
+    std::fs::rename(&d.path, &path).unwrap();
+    (d.target, d.path) = (Target::new(&*path, name), path);
+    let out = owner_types(&d.session, &d.target, (1, 1), "5", &d.version()).unwrap();
+    assert_eq!(number(&d.path, 1, 1), Some(5.0));
+    let rev = out.write.recorded.revision().unwrap();
+    d.session
+        .undo(&d.target, rev, &d.version(), &grid())
+        .unwrap();
+    assert!(d.bytes() == d.original, "byte for byte");
+    let left: Vec<_> = std::fs::read_dir(&folder).unwrap().collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+}
+
 #[test]
 fn a_link_stays_a_link() {
     let d = Desk::new("a.xlsx", book());
     let link = d.dir.path().join("link.xlsx");
-    std::os::unix::fs::symlink(&d.path, &link).unwrap();
+    if !symlink(&d.path, &link) {
+        return;
+    }
     let t = Target::new(&*link, "a.xlsx");
     owner_types(&d.session, &t, (1, 1), "5", &d.version()).unwrap();
     assert!(link.symlink_metadata().unwrap().is_symlink());

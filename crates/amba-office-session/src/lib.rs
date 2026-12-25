@@ -213,5 +213,7 @@ mod race_tests;
 mod test_dir;
 #[cfg(test)]
 mod test_store;
+#[cfg(all(test, windows))]
+mod windows_tests;
 #[cfg(test)]
 mod write_tests;

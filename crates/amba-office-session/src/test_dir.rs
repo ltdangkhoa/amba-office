@@ -27,6 +27,41 @@ impl TestDir {
     }
 }
 
+/// Makes `link` a symbolic link to `to`. False where Windows does not let this account do that.
+pub(crate) fn symlink(to: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(to, link);
+    #[cfg(windows)]
+    let made = if to.is_dir() {
+        std::os::windows::fs::symlink_dir(to, link)
+    } else {
+        std::os::windows::fs::symlink_file(to, link)
+    };
+    // The privilege is missing.
+    if cfg!(windows) && matches!(&made, Err(e) if e.raw_os_error() == Some(1314)) {
+        eprintln!("not tested: this account may not make symbolic links");
+        return false;
+    }
+    made.unwrap();
+    true
+}
+
+/// Opens `path` as another program would, letting others do with it what `share` says. Waits
+/// for a virus scanner that has the new file for a moment.
+#[cfg(windows)]
+pub(crate) fn hold(path: &Path, share: u32) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true).write(true).share_mode(share);
+    for _ in 0..500 {
+        if let Ok(f) = open.open(path) {
+            return f;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    open.open(path).unwrap()
+}
+
 impl Drop for TestDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);

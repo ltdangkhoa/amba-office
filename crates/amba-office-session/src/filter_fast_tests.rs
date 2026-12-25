@@ -211,6 +211,31 @@ fn a_view_that_cannot_be_kept_is_read_again() {
     assert!(hidden(&d.view()).is_empty());
 }
 
+/// The same on Windows, where another program opens the new file at once and lets nobody read it.
+#[cfg(windows)]
+#[test]
+fn a_view_that_cannot_be_kept_is_read_again() {
+    use std::{cell::RefCell, rc::Rc};
+    let d = Desk::new("a.xlsx", large_book());
+    let held = Rc::new(RefCell::new(None));
+    let (holder, path) = (held.clone(), d.path.clone());
+    fault::on_renamed(move || {
+        holder.replace(Some(crate::test_dir::hold(&path, 0)));
+    });
+    let out = filter_a(&d).unwrap();
+    assert_eq!(out.view, None);
+    assert_eq!(out.write.version, Some(d.version()), "written all the same");
+    assert!(
+        d.session.views().cached(&d.path).is_none(),
+        "the old view is gone"
+    );
+    held.take();
+    assert_eq!(hidden(&d.view()), odd_rows(), "the new file is shown");
+    d.check(1);
+    undo(&d, &out);
+    assert!(hidden(&d.view()).is_empty());
+}
+
 #[test]
 fn a_file_that_changed_is_refused() {
     let d = Desk::new("a.xlsx", large_book());

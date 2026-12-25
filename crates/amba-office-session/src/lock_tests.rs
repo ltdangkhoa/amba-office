@@ -3,7 +3,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use super::*;
-use crate::test_dir::TestDir;
+use crate::test_dir::{symlink, TestDir};
 
 /// Uses of the file's slot, the table's own included; 0 when the table does not have it.
 fn uses(path: &Path) -> usize {
@@ -130,26 +130,40 @@ fn a_panic_releases_the_lock() {
     assert!(lock_within(&a, Duration::ZERO).is_ok());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_symlink_and_its_target_share_a_lock() {
     let dir = TestDir::new();
     let a = dir.file("a.xlsx", b"a");
     let link = dir.path().join("link.xlsx");
-    std::os::unix::fs::symlink(&a, &link).unwrap();
+    if !symlink(&a, &link) {
+        return;
+    }
     let _held = lock(&a).unwrap();
     assert!(is_locked(&link));
     assert!(matches!(lock(&link), Err(LockError::SameThread(_))));
 }
 
-#[cfg(unix)]
+/// Windows does not tell the case of names apart.
+#[cfg(windows)]
+#[test]
+fn a_name_in_another_case_shares_the_lock() {
+    let dir = TestDir::new();
+    let a = dir.file("Tháng.xlsx", b"a");
+    let _held = lock(&a).unwrap();
+    let same = dir.path().join("tHÁNG.XLSX");
+    assert!(is_locked(&same));
+    assert!(matches!(lock(&same), Err(LockError::SameThread(_))));
+}
+
 #[test]
 fn a_file_keeps_its_lock_when_it_is_created() {
     let dir = TestDir::new();
     let real = dir.path().join("real");
     std::fs::create_dir(&real).unwrap();
     let linked = dir.path().join("linked");
-    std::os::unix::fs::symlink(&real, &linked).unwrap();
+    if !symlink(&real, &linked) {
+        return;
+    }
     // Neither the file nor its folder exists yet, and the path goes through a symlink.
     let new = linked.join("sub").join("new.xlsx");
     let held = lock(&new).unwrap();
