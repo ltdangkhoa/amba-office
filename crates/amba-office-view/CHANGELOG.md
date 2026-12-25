@@ -8,7 +8,7 @@ may break the API. The bytes of the links carry a version of their own.
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-31
+## [0.1.0] - 2026-12-26
 
 The first version.
 

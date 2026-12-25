@@ -198,8 +198,8 @@ Keep pull requests focused: one fix or feature each. Commit messages follow
 [Conventional Commits](https://www.conventionalcommits.org/) (`feat(xlsx): …`, `fix(numfmt): …`,
 `docs: …`).
 
-Maintainers: how this repository is synced with the app and how pull requests are imported is
-described in [docs/MAINTAINING.md](docs/MAINTAINING.md).
+Maintainers: how a change gets in and how a version gets out is described in
+[docs/MAINTAINING.md](docs/MAINTAINING.md).
 
 ## How fidelity is measured
 

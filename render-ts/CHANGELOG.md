@@ -9,7 +9,7 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-31
+## [0.4.0] - 2026-12-26
 
 ### Added
 

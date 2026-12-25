@@ -8,7 +8,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
-## [0.10.0] - 2026-12-31
+## [0.10.0] - 2026-12-26
 
 Two crates are new beside this one: `amba-office-session` (open files, locks, safe writes, undo) and
 `amba-office-view` (the caret in a page of text), both 0.1.0. `amba-office-studio` in the repository

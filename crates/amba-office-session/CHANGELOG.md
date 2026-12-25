@@ -8,7 +8,7 @@ may break the API.
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-31
+## [0.1.0] - 2026-12-26
 
 The first version.
 
