@@ -2,6 +2,7 @@
 //! properties, fields as begin/instruction/separator/result/end, note and comment
 //! references, bookmark and comment-range marks, revisions and object anchors.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use super::fkp::Runs;
@@ -24,7 +25,7 @@ pub(super) struct Ctx<'a> {
     pub stsh: &'a Stsh,
     pub sub: &'a Sub,
     /// Section ends of the main text (exclusive CPs).
-    pub sect_ends: &'a [u32],
+    pub sect_ends: &'a HashSet<u32>,
     /// The `Data` stream, which holds pictures and huge paragraph properties.
     pub data: &'a [u8],
 }

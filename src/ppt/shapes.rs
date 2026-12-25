@@ -56,6 +56,8 @@ pub(crate) struct Ctx<'a> {
     /// Media parts written (`ppt/media/image1.png`, bytes).
     pub media: Vec<(String, Vec<u8>)>,
     media_by_pib: HashMap<u32, Option<String>>,
+    /// Bytes of [`Ctx::media`].
+    media_bytes: usize,
     pub report: Report,
 }
 
@@ -74,6 +76,7 @@ impl<'a> Ctx<'a> {
             limits: Limits::default(),
             media: Vec::new(),
             media_by_pib: HashMap::new(),
+            media_bytes: 0,
             report: Report::default(),
         }
     }
@@ -90,7 +93,13 @@ impl<'a> Ctx<'a> {
                 return Err(("pict", PICT_WHY.into()));
             }
         }
-        let name = match self.store.picture(pib, self.pictures, &self.limits) {
+        let stored = self.pictures.map_or(0, <[u8]>::len);
+        let most = MAX_MEDIA.max(stored.saturating_mul(2));
+        let blip = self
+            .store
+            .picture(pib, self.pictures, &self.limits)
+            .filter(|b| self.media_bytes.saturating_add(b.data.len()) <= most);
+        let name = match blip {
             Some(b) if b.kind == BlipKind::Pict => {
                 return Err((b.kind.extension(), PICT_WHY.into()));
             }
@@ -105,6 +114,7 @@ impl<'a> Ctx<'a> {
                     self.media.len() + 1,
                     b.kind.extension()
                 );
+                self.media_bytes += b.data.len();
                 self.media.push((name.clone(), b.data));
                 Some(name)
             }
@@ -118,6 +128,10 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// Most bytes of pictures written, or twice the bytes of the pictures stored when those are more:
+/// several entries of a damaged file may name one picture.
+const MAX_MEDIA: usize = 256 * 1024 * 1024;
+
 /// Why a PICT picture is a placeholder.
 const PICT_WHY: &str = "PICT is not drawn";
 
@@ -129,6 +143,8 @@ pub(crate) struct Part<'s> {
     pub outline: Vec<TextBlock>,
     /// Relationships: (id, type suffix, target, external).
     pub rels: Vec<(String, &'static str, String, bool)>,
+    /// The place in [`Part::rels`] of each type and target.
+    rel_index: HashMap<(&'static str, String), usize>,
     /// Each written shape's `cNvPr` id with the stream offset of its OfficeArt container,
     /// so a save can find the records behind a pptx shape ([`super::Index`]).
     pub map: Vec<(u32, usize)>,
@@ -142,15 +158,18 @@ impl<'s> Part<'s> {
             styles,
             outline,
             rels: Vec::new(),
+            rel_index: HashMap::new(),
             map: Vec::new(),
             next_id: 2,
         }
     }
 
     pub fn rel(&mut self, kind: &'static str, target: String, external: bool) -> String {
-        if let Some(r) = self.rels.iter().find(|r| r.1 == kind && r.2 == target) {
-            return r.0.clone();
+        let key = (kind, target.clone());
+        if let Some(&at) = self.rel_index.get(&key) {
+            return self.rels[at].0.clone();
         }
+        self.rel_index.insert(key, self.rels.len());
         let id = format!("rId{}", self.rels.len() + 1);
         self.rels.push((id.clone(), kind, target, external));
         id

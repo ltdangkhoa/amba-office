@@ -114,14 +114,17 @@ fn story_start(stories: &[Story], kind: &str) -> Option<Range<u32>> {
         .map(|s| s.cp.clone())
 }
 
-/// Text ranges of a `Plcf*Txt`, absolute, clipped to their story.
+/// Text ranges of a `Plcf*Txt`, absolute, clipped to their story. Each begins where the one
+/// before ended at the earliest, so that no text is read twice.
 pub(super) fn texts(plc: &Plc<'_>, story: &Range<u32>) -> Vec<Range<u32>> {
+    let mut from = story.start;
     plc.cps
         .windows(2)
         .map(|w| {
-            let a = story.start.saturating_add(w[0]).min(story.end);
+            let a = story.start.saturating_add(w[0]).min(story.end).max(from);
             let b = story.start.saturating_add(w[1]).min(story.end);
-            a..b.max(a)
+            from = b.max(a);
+            a..from
         })
         .collect()
 }

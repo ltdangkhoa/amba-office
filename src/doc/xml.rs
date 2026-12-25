@@ -285,12 +285,11 @@ pub(super) fn font_table(m: &Model) -> String {
     const FAMILY: [&str; 6] = ["auto", "roman", "swiss", "modern", "script", "decorative"];
     const PITCH: [&str; 3] = ["default", "fixed", "variable"];
     let mut s = format!("{HEAD}<w:fonts xmlns:w=\"{W}\">");
-    let mut seen = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for (name, k) in m.fonts.iter().zip(&m.font_kinds) {
-        if name.is_empty() || seen.contains(&name) {
+        if name.is_empty() || !seen.insert(name) {
             continue;
         }
-        seen.push(name);
         let _ = write!(s, "<w:font w:name=\"{}\">", esc(name));
         if let Some(a) = &k.alt {
             let _ = write!(s, "<w:altName w:val=\"{}\"/>", esc(a));

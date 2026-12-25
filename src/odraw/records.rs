@@ -122,8 +122,18 @@ pub fn parse_one_lenient<'a>(
     limits: &Limits,
     clamps: &mut Vec<Clamp>,
 ) -> Result<Record<'a>, OdrawError> {
-    let mut count = 0usize;
-    let mut v = parse_level(bytes, base, limits, 0, &mut count, Some(clamps))?;
+    parse_one_counted(bytes, base, limits, clamps, &mut 0)
+}
+
+/// [`parse_one_lenient`] adding the records it met to `count`, up to the limit.
+pub(crate) fn parse_one_counted<'a>(
+    bytes: &'a [u8],
+    base: usize,
+    limits: &Limits,
+    clamps: &mut Vec<Clamp>,
+    count: &mut usize,
+) -> Result<Record<'a>, OdrawError> {
+    let mut v = parse_level(bytes, base, limits, 0, count, Some(clamps))?;
     v.pop()
         .ok_or_else(|| OdrawError::Corrupt("no record at this offset".into()))
 }

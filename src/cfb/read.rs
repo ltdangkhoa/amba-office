@@ -30,6 +30,14 @@ pub struct Compound<'a> {
     repairs: RefCell<Vec<&'static str>>,
 }
 
+/// The deepest storage: one in the root has depth 1. Files of Office programs stay below 10.
+const MAX_DEPTH: usize = 64;
+/// The most bytes the paths of all entries have together.
+const MAX_PATH_BYTES: usize = 16 * 1024 * 1024;
+/// The streams together are at most this many times as large as the file. Those of a sound file
+/// share no sector, so they are smaller than it; in a damaged one some do.
+const MAX_SHARED: u64 = 4;
+
 fn corrupt<T>(msg: &str) -> Result<T, CfbError> {
     Err(CfbError::Corrupt(msg.to_string()))
 }
@@ -42,6 +50,35 @@ fn key(path: &str) -> String {
         .map(str::to_uppercase)
         .collect();
     parts.join("/")
+}
+
+/// How many links each entry of an allocation table has to the end of its chain, itself
+/// included; `u32::MAX` for one that leads into a loop. Entries from `end` on do not exist.
+fn chain_lengths(next: &[u32], end: usize) -> Vec<u32> {
+    let next = &next[..next.len().min(end)];
+    const OPEN: u32 = u32::MAX;
+    // 0: not known yet.
+    let mut lengths = vec![0u32; next.len()];
+    let mut walk = Vec::new();
+    for first in 0..next.len() {
+        let mut at = first;
+        // An entry of this walk is `OPEN` already, so a loop ends here with that length.
+        let mut length = loop {
+            match lengths.get(at) {
+                Some(0) => {}
+                Some(&known) => break known,
+                None => break 0,
+            }
+            lengths[at] = OPEN;
+            walk.push(at);
+            at = next[at] as usize;
+        };
+        while let Some(i) = walk.pop() {
+            length = length.saturating_add(1);
+            lengths[i] = length;
+        }
+    }
+    lengths
 }
 
 impl<'a> Compound<'a> {
@@ -114,7 +151,8 @@ impl<'a> Compound<'a> {
             .collect();
         let capacity = c.sectors as u64 * size as u64;
         c.mini_stream = c.chain(root_start, Some(root_size.min(capacity)), None)?;
-        c.build_listing();
+        c.build_listing()?;
+        c.check_streams()?;
         Ok(c)
     }
 
@@ -137,15 +175,17 @@ impl<'a> Compound<'a> {
             .filter(|&s| s < MAX_REGULAR)
             .collect();
         let mut difat = u32_at(self.data, 0x44);
+        let mut seen = vec![false; self.sectors];
         while difat < MAX_REGULAR {
-            if self.difat_sectors.len() >= self.sectors || self.difat_sectors.contains(&difat) {
-                self.repair("DIFAT chain loops");
-                break;
-            }
-            let Some(sector) = self.sector(difat) else {
+            let slot = seen.get_mut(difat as usize);
+            let (Some(slot), Some(sector)) = (slot, self.sector(difat)) else {
                 self.repair("DIFAT sector past the end of the file");
                 break;
             };
+            if std::mem::replace(slot, true) {
+                self.repair("DIFAT chain loops");
+                break;
+            }
             self.difat_sectors.push(difat);
             fat_sectors.extend(
                 (0..per - 1)
@@ -308,14 +348,15 @@ impl<'a> Compound<'a> {
         out
     }
 
-    fn build_listing(&mut self) {
+    fn build_listing(&mut self) -> Result<(), CfbError> {
         let mut seen = vec![false; self.dir.len()];
         if let Some(r) = seen.first_mut() {
             *r = true;
         }
         let mut listing = vec![(0usize, self.entry_of(0, "/".into()))];
-        let mut stack: Vec<(usize, String)> = vec![(0, String::new())];
-        while let Some((parent, prefix)) = stack.pop() {
+        let mut stack: Vec<(usize, String, usize)> = vec![(0, String::new(), 1)];
+        let mut path_bytes = 0;
+        while let Some((parent, prefix, depth)) = stack.pop() {
             let Some(first) = self
                 .dir
                 .get(parent)
@@ -330,8 +371,21 @@ impl<'a> Compound<'a> {
                     continue;
                 }
                 let path = format!("{prefix}/{}", e.name_string());
+                path_bytes += path.len();
+                if path_bytes > MAX_PATH_BYTES {
+                    return Err(CfbError::Limit(
+                        "the paths of the entries are too long".into(),
+                    ));
+                }
                 listing.push((k, self.entry_of(k, path.clone())));
-                stack.push((k, path));
+                if e.kind == TYPE_STORAGE {
+                    if depth > MAX_DEPTH {
+                        return Err(CfbError::Limit(format!(
+                            "storages nested deeper than {MAX_DEPTH}"
+                        )));
+                    }
+                    stack.push((k, path, depth + 1));
+                }
             }
         }
         // A path order does not depend on how the tree was walked.
@@ -340,6 +394,34 @@ impl<'a> Compound<'a> {
             self.index.entry(key(&e.path)).or_insert(i);
         }
         self.listing = listing;
+        Ok(())
+    }
+
+    /// Bounds what reading every stream once gives, which saving and comparing a file do.
+    fn check_streams(&self) -> Result<(), CfbError> {
+        let sectors = chain_lengths(&self.fat, self.sectors);
+        let minis = chain_lengths(&self.mini_fat, usize::MAX);
+        let mut total = 0u64;
+        for (i, e) in &self.listing {
+            if e.kind != Kind::Stream || e.size == 0 {
+                continue;
+            }
+            let (chains, shift) = match e.size < self.cutoff {
+                true => (&minis, self.mini_shift),
+                false => (&sectors, self.shift),
+            };
+            let start = self.dir[*i].start;
+            let chain = match chains.get(start as usize) {
+                Some(&n) => u64::from(n),
+                // One sector is read before its link is missed.
+                None => u64::from(start < MAX_REGULAR),
+            };
+            total += e.size.min(chain << shift).min(self.data.len() as u64);
+        }
+        if total > MAX_SHARED * self.data.len() as u64 {
+            return Err(CfbError::Limit("the streams share their sectors".into()));
+        }
+        Ok(())
     }
 
     fn entry_of(&self, i: usize, path: String) -> Entry {

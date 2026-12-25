@@ -1,6 +1,10 @@
 //! The compound file writer (version 3, 512-byte sectors).
 
-use super::dir::{link_tree, name_cmp, RawEntry, BLACK, TYPE_ROOT, TYPE_STORAGE, TYPE_STREAM};
+use std::collections::HashMap;
+
+use super::dir::{
+    folded, link_tree, name_cmp, RawEntry, BLACK, TYPE_ROOT, TYPE_STORAGE, TYPE_STREAM,
+};
 use super::read::Compound;
 use super::{CfbError, Kind, DIFAT_SECTOR, END_OF_CHAIN, FAT_SECTOR, FREE, MINI_CUTOFF};
 
@@ -29,6 +33,8 @@ struct Node {
 /// `!`, a duplicate stream) is remembered and returned by [`Writer::finish`].
 pub struct Writer {
     nodes: Vec<Node>,
+    /// The nodes by their parent and their name.
+    index: HashMap<(usize, Vec<u16>), usize>,
     error: Option<CfbError>,
 }
 
@@ -52,6 +58,7 @@ impl Writer {
                 created: 0,
                 modified: 0,
             }],
+            index: HashMap::new(),
             error: None,
         }
     }
@@ -97,12 +104,7 @@ impl Writer {
     }
 
     fn find_child(&self, parent: usize, name: &[u16]) -> Option<usize> {
-        self.nodes
-            .iter()
-            .enumerate()
-            .skip(1)
-            .find(|(_, n)| n.parent == parent && same(&n.name, name))
-            .map(|(i, _)| i)
+        self.index.get(&(parent, folded(name))).copied()
     }
 
     /// The node at `path`, creating storages on the way when `create_dirs`; the last part is
@@ -149,6 +151,8 @@ impl Writer {
             self.fail(CfbError::Limit("more than 65,536 directory entries".into()));
             return None;
         }
+        let at = self.nodes.len();
+        self.index.entry((parent, folded(&name))).or_insert(at);
         self.nodes.push(Node {
             name,
             parent,
@@ -265,21 +269,23 @@ impl Writer {
                 TYPE_STREAM
             };
             e.color = BLACK;
-            e.clsid = node.clsid;
+            // [MS-CFB] 2.6.1: a stream has no class and no times, the root no creation time.
             e.state_bits = node.state_bits;
-            e.created = node.created;
-            e.modified = node.modified;
+            if node.storage {
+                e.clsid = node.clsid;
+                e.modified = node.modified;
+            }
+            if node.storage && i > 0 {
+                e.created = node.created;
+            }
             entries.push(e);
         }
         // Child trees, sorted in directory order.
-        for storage in 0..n {
-            if !self.nodes[storage].storage {
-                continue;
-            }
-            let mut kids: Vec<u32> = (1..n)
-                .filter(|&k| self.nodes[k].parent == storage && k != storage)
-                .map(|k| k as u32)
-                .collect();
+        let mut children = vec![Vec::new(); n];
+        for (k, node) in self.nodes.iter().enumerate().skip(1) {
+            children[node.parent].push(k as u32);
+        }
+        for (storage, mut kids) in children.into_iter().enumerate() {
             kids.sort_by(|&a, &b| {
                 name_cmp(&self.nodes[a as usize].name, &self.nodes[b as usize].name)
             });
@@ -292,7 +298,10 @@ impl Writer {
         let mut large: Vec<usize> = Vec::new();
         let mut mini_start = vec![0u32; n];
         for (i, node) in self.nodes.iter().enumerate().skip(1) {
-            if node.storage || node.data.is_empty() {
+            if node.storage {
+                // [MS-CFB] 2.6.1: all zeroes, which `unused` gives it.
+                continue;
+            } else if node.data.is_empty() {
                 entries[i].start = END_OF_CHAIN;
             } else if node.data.len() < MINI_CUTOFF as usize {
                 mini_start[i] = mini_total as u32;
@@ -447,10 +456,6 @@ impl Writer {
     }
 }
 
-fn same(a: &[u16], b: &[u16]) -> bool {
-    name_cmp(a, b) == std::cmp::Ordering::Equal
-}
-
 fn pad(v: &mut Vec<u8>, to: usize) {
     let rem = v.len() % to;
     if rem != 0 {
@@ -458,7 +463,7 @@ fn pad(v: &mut Vec<u8>, to: usize) {
     }
 }
 
-fn header(
+pub(super) fn header(
     fat_sectors: usize,
     dir_start: u32,
     minifat_start: u32,

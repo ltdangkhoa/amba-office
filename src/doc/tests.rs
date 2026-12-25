@@ -618,3 +618,23 @@ fn legacy_vietnamese_text_keeps_its_font_and_bytes() {
         assert!(xml.contains(enc.text()), "{enc:?}: {xml}");
     }
 }
+
+/// The texts of notes, comments and headers follow each other, so none is read twice.
+#[test]
+fn texts_of_notes_do_not_share_characters() {
+    let table: Vec<u8> = [0u32, 100, 0, 100, 0, 100, 120]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let plc = super::plc::Plc::read(&table, 0, table.len() as u32, 0, "a PLC").unwrap();
+    let texts = super::subdoc::texts(&plc, &(1000..2000));
+    let want = [
+        1000..1100,
+        1100..1100,
+        1100..1100,
+        1100..1100,
+        1100..1100,
+        1100..1120,
+    ];
+    assert_eq!(texts, want);
+}

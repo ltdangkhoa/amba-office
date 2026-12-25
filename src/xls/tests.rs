@@ -389,3 +389,46 @@ fn default_column_widths_reach_the_twin() {
         "{xml}"
     );
 }
+
+/// Every sheet has its own records; a damaged file may name the same ones a few times.
+#[test]
+fn sheets_do_not_all_read_the_same_records() {
+    use super::test_writer as w;
+    let named = |count: usize| {
+        let cells = (0..500).map(|r| w::number(r, 0, 15, 1.0)).collect();
+        let mut sheets = vec![w::sheet("S0", cells)];
+        sheets.extend((1..count).map(|i| w::sheet(&format!("S{i}"), Vec::new())));
+        let mut s = w::stream(&w::standard_globals(), &sheets);
+        let (mut at, mut first) = (0, None);
+        while at + 4 <= s.len() {
+            let id = u16::from_le_bytes([s[at], s[at + 1]]);
+            let len = u16::from_le_bytes([s[at + 2], s[at + 3]]) as usize;
+            if id == 0x0085 {
+                let own: [u8; 4] = s[at + 4..at + 8].try_into().unwrap();
+                let first = *first.get_or_insert(own);
+                s[at + 4..at + 8].copy_from_slice(&first);
+            }
+            at += 4 + len;
+        }
+        w::ole(&s, "Workbook", &[])
+    };
+    assert!(convert(&named(2)).is_ok());
+    assert!(matches!(convert(&named(100)), Err(XlsError::Corrupt(_))));
+}
+
+#[test]
+fn strings_over_many_continue_records_are_read_in_time() {
+    let count = 200_000;
+    let rec = super::records::Record {
+        id: 0x00FC,
+        data: std::borrow::Cow::Owned([1u8, 0, 0, b'a'].repeat(count)),
+        breaks: (1..count).map(|i| i * 4).collect(),
+    };
+    let mut c = super::records::Cursor::of(&rec);
+    let started = std::time::Instant::now();
+    for _ in 0..count {
+        assert_eq!(c.rich_string().0, "a");
+    }
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(3), "{took:?}");
+}

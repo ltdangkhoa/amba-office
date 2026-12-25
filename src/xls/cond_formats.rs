@@ -12,6 +12,7 @@
 //! - the differential format: font colour, bold, italic, underline and strike, the fill and
 //!   the borders.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use super::globals::Book;
@@ -522,19 +523,35 @@ pub(crate) fn wanted(id: u16) -> bool {
     matches!(id, CONDFMT | CF | CONDFMT12 | CF12)
 }
 
+/// The `<dxf>` elements of a workbook, each once.
+#[derive(Default)]
+pub(crate) struct Dxfs {
+    pub list: Vec<String>,
+    index: HashMap<String, usize>,
+}
+
+impl Dxfs {
+    /// The place of `dxf` in the list, added when it is new.
+    fn id(&mut self, dxf: &str) -> usize {
+        if let Some(&id) = self.index.get(dxf) {
+            return id;
+        }
+        self.index.insert(dxf.to_string(), self.list.len());
+        self.list.push(dxf.to_string());
+        self.list.len() - 1
+    }
+}
+
 /// The sheet's `<conditionalFormatting>` elements; formats are added to `dxfs` and
 /// referenced by index.
-pub(crate) fn xml(formats: &[CondFormat], dxfs: &mut Vec<String>) -> String {
+pub(crate) fn xml(formats: &[CondFormat], dxfs: &mut Dxfs) -> String {
     let mut s = String::new();
     for f in formats {
         let _ = write!(s, r#"<conditionalFormatting sqref="{}">"#, f.sqref);
         for r in &f.rules {
             let _ = write!(s, "<cfRule {}", r.attrs);
             if let Some(d) = &r.dxf {
-                let id = dxfs.iter().position(|x| x == d).unwrap_or_else(|| {
-                    dxfs.push(d.clone());
-                    dxfs.len() - 1
-                });
+                let id = dxfs.id(d);
                 let _ = write!(s, r#" dxfId="{id}""#);
             }
             let _ = write!(s, r#" priority="{}""#, r.priority);

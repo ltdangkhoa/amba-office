@@ -144,19 +144,28 @@ fn header(c: &Compound<'_>, bytes: &[u8], r: &mut ValidationReport) {
     }
 }
 
+/// Who has each sector, by the place in a list of names, which are long for a stream.
+struct Owners {
+    names: Vec<String>,
+    of: Vec<Option<u32>>,
+}
+
 /// Marks every sector of a chain in `owner`, reporting cross-links, cycles and bad ends.
 /// Returns the number of sectors in the chain.
 fn claim(
     c: &Compound<'_>,
-    owner: &mut [Option<String>],
+    owner: &mut Owners,
     start: u32,
     who: &str,
     r: &mut ValidationReport,
 ) -> usize {
+    let Owners { names, of } = owner;
+    let me = names.len() as u32;
+    names.push(who.to_string());
     let mut n = 0;
     let mut s = start;
     while s < MAX_REGULAR {
-        let Some(slot) = owner.get_mut(s as usize) else {
+        let Some(slot) = of.get_mut(s as usize) else {
             r.push(
                 Severity::Error,
                 "sector_range",
@@ -164,16 +173,17 @@ fn claim(
             );
             return n;
         };
-        if let Some(other) = slot {
-            let (code, msg) = if other == who {
+        if let Some(other) = *slot {
+            let (code, msg) = if other == me {
                 ("cycle", format!("{who}: chain loops at sector {s}"))
             } else {
+                let other = &names[other as usize];
                 ("cross_link", format!("{who} and {other} share sector {s}"))
             };
             r.push(Severity::Error, code, msg);
             return n;
         }
-        *slot = Some(who.to_string());
+        *slot = Some(me);
         n += 1;
         s = c.fat.get(s as usize).copied().unwrap_or(FREE);
     }
@@ -188,11 +198,14 @@ fn claim(
 }
 
 fn chains(c: &Compound<'_>, r: &mut ValidationReport) {
-    let mut owner: Vec<Option<String>> = vec![None; c.sectors];
-    for (name, ids) in [("FAT", &c.fat_sectors), ("DIFAT", &c.difat_sectors)] {
+    let mut owner = Owners {
+        names: vec!["FAT".into(), "DIFAT".into()],
+        of: vec![None; c.sectors],
+    };
+    for (me, (name, ids)) in (0..).zip([("FAT", &c.fat_sectors), ("DIFAT", &c.difat_sectors)]) {
         for &s in ids {
-            if let Some(slot) = owner.get_mut(s as usize) {
-                if slot.replace(name.to_string()).is_some() {
+            if let Some(slot) = owner.of.get_mut(s as usize) {
+                if slot.replace(me).is_some() {
                     r.push(
                         Severity::Error,
                         "cross_link",
@@ -253,7 +266,7 @@ fn chains(c: &Compound<'_>, r: &mut ValidationReport) {
     }
     // Sectors the FAT marks as in use that no chain claimed.
     for (s, w) in c.fat.iter().enumerate().take(c.sectors) {
-        let claimed = owner.get(s).is_some_and(Option::is_some);
+        let claimed = owner.of.get(s).is_some_and(Option::is_some);
         if *w != FREE && !claimed {
             r.push(
                 Severity::Warning,
@@ -267,7 +280,7 @@ fn chains(c: &Compound<'_>, r: &mut ValidationReport) {
 
 fn mini(c: &Compound<'_>, r: &mut ValidationReport) {
     let unit = 1u64 << c.mini_shift;
-    let mut owner: Vec<Option<String>> = vec![None; c.mini_fat.len()];
+    let mut taken = vec![false; c.mini_fat.len()];
     for (di, e) in &c.listing {
         let Some(raw) = c.dir.get(*di) else { continue };
         if e.kind != Kind::Stream || raw.size == 0 || raw.size >= c.cutoff {
@@ -275,7 +288,7 @@ fn mini(c: &Compound<'_>, r: &mut ValidationReport) {
         }
         let (mut s, mut n) = (raw.start, 0u64);
         while s < MAX_REGULAR {
-            let Some(slot) = owner.get_mut(s as usize) else {
+            let Some(slot) = taken.get_mut(s as usize) else {
                 r.push(
                     Severity::Error,
                     "mini_range",
@@ -283,7 +296,7 @@ fn mini(c: &Compound<'_>, r: &mut ValidationReport) {
                 );
                 break;
             };
-            if slot.is_some() {
+            if std::mem::replace(slot, true) {
                 r.push(
                     Severity::Error,
                     "cross_link",
@@ -291,7 +304,6 @@ fn mini(c: &Compound<'_>, r: &mut ValidationReport) {
                 );
                 break;
             }
-            *slot = Some(e.path.clone());
             if (s as u64 + 1) * unit > c.mini_stream.len() as u64 {
                 r.push(
                     Severity::Error,

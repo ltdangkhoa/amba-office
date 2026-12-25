@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::PptError;
-use crate::odraw::records::{parse_one_lenient, Clamp, Record};
+use crate::odraw::records::{parse_one_counted, Clamp, Record};
 use crate::odraw::{u32_at, Limits};
 
 /// Record types of the `PowerPoint Document` stream ([MS-PPT] 2.13.24).
@@ -55,6 +55,15 @@ const MAX_EDITS: usize = 4096;
 /// Most record headers [`repair`] patches in one stream.
 const MAX_CLAMPS: usize = 10_000;
 
+/// Persist directories, and the records of persist objects, are together at most this many times
+/// as large as the stream. Those of a sound file share nothing, so they are smaller than it; in
+/// a damaged one some do.
+const MAX_SHARED: usize = 4;
+
+fn shared(what: &str) -> PptError {
+    PptError::Limit(format!("the {what} share their bytes"))
+}
+
 /// The live persist objects of a presentation: persist id to stream offset.
 pub(crate) struct Persist<'a> {
     pub stream: &'a [u8],
@@ -91,6 +100,7 @@ impl<'a> Persist<'a> {
         let mut document = None;
         let mut repairs = Vec::new();
         let mut at = start;
+        let mut directories = 0usize;
         while seen.insert(at) {
             if seen.len() > MAX_EDITS {
                 return Err(PptError::Limit(format!("more than {MAX_EDITS} user edits")));
@@ -105,7 +115,14 @@ impl<'a> Persist<'a> {
                 return Err(PptError::Encrypted);
             }
             let mut found = HashMap::new();
-            match read_directory(stream, u32_at(body, 12) as usize, &mut found) {
+            let directory = u32_at(body, 12) as usize;
+            // Counted only as far as it can be read.
+            let len = u32_at(stream, directory.saturating_add(4)) as usize;
+            directories = directories.saturating_add(len.min(stream.len()));
+            if directories > MAX_SHARED * stream.len() {
+                return Err(shared("persist directories"));
+            }
+            match read_directory(stream, directory, &mut found) {
                 Ok(()) => {}
                 Err(PptError::Corrupt(_)) if at == start => return scan(stream),
                 Err(PptError::Corrupt(_)) => {
@@ -134,6 +151,25 @@ impl<'a> Persist<'a> {
         })
     }
 
+    /// Whether `ids`, the slides of a list, name the same objects again and again.
+    pub fn check_repeats(&self, ids: impl Iterator<Item = u32>) -> Result<(), PptError> {
+        let mut seen = HashSet::new();
+        let mut again = 0usize;
+        for id in ids {
+            let Some(&at) = self.offsets.get(&id) else {
+                continue;
+            };
+            if !seen.insert(at) {
+                let len = u32_at(self.stream, at.saturating_add(4)) as usize;
+                again = again.saturating_add(len.min(self.stream.len()));
+            }
+        }
+        if again > MAX_SHARED * self.stream.len() {
+            return Err(shared("slides"));
+        }
+        Ok(())
+    }
+
     /// The record of persist object `id`, parsed with its children.
     pub fn object(&self, id: u32, limits: &Limits) -> Result<Record<'a>, PptError> {
         let at = *self
@@ -149,7 +185,7 @@ impl<'a> Persist<'a> {
 }
 
 /// The persist object at the start of `bytes` (stream offset `at`), parsed with its children.
-/// A container holding opaque data is a leaf ([`parse_one_lenient`]); a record whose length
+/// A container holding opaque data is a leaf ([`parse_one_lenient`](crate::odraw::records::parse_one_lenient)); a record whose length
 /// runs past its container is an error here: [`repair`] fixes those first.
 pub(crate) fn record_at<'a>(
     bytes: &'a [u8],
@@ -157,7 +193,7 @@ pub(crate) fn record_at<'a>(
     limits: &Limits,
 ) -> Result<Record<'a>, PptError> {
     let mut clamps = Vec::new();
-    let rec = lenient_record_at(bytes, at, limits, &mut clamps)?;
+    let rec = lenient_record_at(bytes, at, limits, &mut clamps, &mut 0)?;
     match clamps.first() {
         None => Ok(rec),
         Some((off, _)) => Err(PptError::Corrupt(format!(
@@ -174,6 +210,7 @@ fn lenient_record_at<'a>(
     at: usize,
     limits: &Limits,
     clamps: &mut Vec<Clamp>,
+    count: &mut usize,
 ) -> Result<Record<'a>, PptError> {
     if bytes.len() >= 8 && u16::from_le_bytes([bytes[2], bytes[3]]) == rt::CRYPT_SESSION {
         let end = (u32_at(bytes, 4) as usize)
@@ -189,7 +226,7 @@ fn lenient_record_at<'a>(
             children: Vec::new(),
         });
     }
-    Ok(parse_one_lenient(bytes, at, limits, clamps)?)
+    Ok(parse_one_counted(bytes, at, limits, clamps, count)?)
 }
 
 /// The `PowerPoint Document` stream with its damage repaired, and what was repaired (empty
@@ -212,10 +249,17 @@ pub(crate) fn repair<'s>(
     let mut patched = 0usize;
     for _ in 0..4 {
         let mut clamps = Vec::new();
+        let mut records = 0usize;
         for &at in &offsets {
             if let Some(bytes) = fixed.get(at..) {
                 // A persist object that does not parse at all is skipped by the readers.
-                let _ = lenient_record_at(bytes, at, &limits, &mut clamps);
+                let mut count = 0;
+                let _ = lenient_record_at(bytes, at, &limits, &mut clamps, &mut count);
+                records += count;
+            }
+            // A record has a header of 8 bytes; one of no object is counted too.
+            if records > MAX_SHARED * (stream.len() / 8) + offsets.len() {
+                return Err(shared("persist objects"));
             }
         }
         if clamps.is_empty() {
@@ -243,6 +287,7 @@ pub(crate) fn repair<'s>(
 /// and the newest `DocumentContainer` they reach as the document.
 fn scan(stream: &[u8]) -> Result<Persist<'_>, PptError> {
     let mut offsets = HashMap::new();
+    let mut directories = 0usize;
     for at in (0..stream.len().saturating_sub(8)).rev() {
         let len = u32_at(stream, at + 4) as usize;
         let whole = u16::from_le_bytes([stream[at], stream[at + 1]]) == 0
@@ -250,6 +295,12 @@ fn scan(stream: &[u8]) -> Result<Persist<'_>, PptError> {
             && len >= 8
             && len.is_multiple_of(4)
             && at + 8 + len <= stream.len();
+        if whole {
+            directories += len;
+            if directories > MAX_SHARED * stream.len() {
+                return Err(shared("persist directories"));
+            }
+        }
         let mut found = HashMap::new();
         if !whole || read_directory(stream, at, &mut found).is_err() {
             continue;

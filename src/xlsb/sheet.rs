@@ -254,6 +254,10 @@ fn xf_of(ixfe: u32, budget: &Budget) -> u16 {
     }
 }
 
+/// Most blocks looked at for formulas that name another cell than the first of theirs, which
+/// only a few files have; the cells after that keep their values without the formula.
+const MAX_LOOKUPS: usize = 100_000_000;
+
 /// Decodes every formula; shared and array formulas through their anchor's block.
 fn resolve(
     sheet: &mut Sheet,
@@ -266,10 +270,12 @@ fn resolve(
     let inside = |b: &Block, (r, c): (u32, u32)| {
         (b.range.0..=b.range.1).contains(&r) && (b.range.2..=b.range.3).contains(&c)
     };
+    let mut left = MAX_LOOKUPS;
     for p in pending {
         let ctx = refs.ctx(p.at);
         let decoded = match ptg12::exp_target(&p.rgce, &p.rgcb) {
             Some(anchor) => match blocks.get(&anchor).or_else(|| {
+                left = left.checked_sub(blocks.len())?;
                 blocks
                     .values()
                     .find(|b| inside(b, anchor) && inside(b, p.at))

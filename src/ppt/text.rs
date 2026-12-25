@@ -314,6 +314,7 @@ pub(crate) fn paragraphs(t: &TextBlock) -> Vec<Paragraph> {
     let n = t.text.len();
     let pf_at = spans_index(&t.paras, n + 1);
     let cf_at = spans_index(&t.chars, n + 1);
+    let link_at = links_index(&t.links, n);
     let mut out: Vec<Paragraph> = Vec::new();
     let mut start = 0;
     for end in (0..=n).filter(|&i| i == n || t.text[i] == 0x0D) {
@@ -323,9 +324,9 @@ pub(crate) fn paragraphs(t: &TextBlock) -> Vec<Paragraph> {
         let mut runs: Vec<(String, Cf, Option<u32>)> = Vec::new();
         let mut i = start;
         while i < end {
-            let key = (cf_at[i], link_at(t, i));
+            let key = (cf_at[i], link_at[i]);
             let mut j = i;
-            while j < end && (cf_at[j], link_at(t, j)) == key {
+            while j < end && (cf_at[j], link_at[j]) == key {
                 j += 1;
             }
             let text = String::from_utf16_lossy(&t.text[i..j]);
@@ -346,11 +347,24 @@ pub(crate) fn paragraphs(t: &TextBlock) -> Vec<Paragraph> {
     out
 }
 
-fn link_at(t: &TextBlock, i: usize) -> Option<u32> {
-    t.links
-        .iter()
-        .find(|(b, e, _)| i >= *b && i < *e)
-        .map(|l| l.2)
+/// For each of `n` characters, the id of the first link covering it.
+pub(super) fn links_index(links: &[(usize, usize, u32)], n: usize) -> Vec<Option<u32>> {
+    let mut out = vec![None; n];
+    // The next character without a link, at or after each; shortened on the way.
+    let mut free: Vec<usize> = (0..=n).collect();
+    for &(start, end, id) in links {
+        let mut at = start.min(n);
+        while at < end.min(n) {
+            if free[at] == at {
+                out[at] = Some(id);
+                free[at] = at + 1;
+            }
+            let next = free[at];
+            free[at] = free[next];
+            at = next;
+        }
+    }
+    out
 }
 
 /// For each character position, the index of the span covering it.

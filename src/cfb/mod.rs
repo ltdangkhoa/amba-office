@@ -20,8 +20,9 @@
 //!
 //! Every length and offset read from a file is checked before use: sector chains are bounded
 //! by the number of sectors in the file (a longer chain is a cycle), a stream cannot be
-//! larger than the file, the directory is limited by [`Limits::max_entries`], and the tree
-//! walks are iterative with a visited set. Nothing in this module panics on malformed input;
+//! larger than the file, the directory is limited by [`Limits::max_entries`], storages nest at
+//! most 64 deep, the paths of the entries and the streams together have a limit too, and the
+//! tree walks are iterative with a visited set. Nothing in this module panics on malformed input;
 //! problems are [`CfbError`] values.
 //!
 //! # Leniency and strictness

@@ -13,6 +13,16 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - `docx_layout::TypedAsk::format`: an `end` behind the last character of its text counts on through the
   texts after it. Such a range was refused before. A page can so ask for the lines of text typed under a format, an
   Enter and what is typed behind it, before the file has any of them.
+- `cfb::Compound::open` has two more limits and answers `CfbError::Limit` above them: storages nest at most 64
+  deep, and the paths of all entries have at most 16 MB. Files of Office programs stay below 10 levels.
+- The readers of compound files, `.xls`, `.doc` and `.ppt` refuse a damaged file whose streams, sheets, slides or
+  persist objects are together much larger than the file, because they share their bytes.
+
+### Fixed
+
+- `cfb::Writer` writes the directory entries of storages as the format asks: the first sector is 0, not the end of
+  a chain. A stream has no class and no times, and the root has no creation time.
+- Large tables of compound files, `.xls`, `.doc` and `.ppt` are read in time that grows with their size.
 
 ## [0.10.0] - 2026-12-26
 

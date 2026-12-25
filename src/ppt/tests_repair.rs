@@ -138,3 +138,106 @@ fn a_damaged_current_user_is_written_anew() {
     );
     assert_eq!(texts(&slides(&e.bytes)[0])[0], "Mới");
 }
+
+fn record(ver: u16, t: u16, len: usize) -> Vec<u8> {
+    let mut r = [ver.to_le_bytes(), t.to_le_bytes()].concat();
+    r.extend((len as u32).to_le_bytes());
+    r
+}
+
+fn is_over<T>(r: Result<T, crate::ppt::PptError>) -> bool {
+    matches!(r, Err(crate::ppt::PptError::Limit(_)))
+}
+
+/// `edits` user edits that all name the one persist directory of `ids` ids.
+fn edits_of_one_directory(edits: usize, ids: usize) -> (Vec<u8>, Vec<u8>) {
+    let mut s = record(0, 0x1772, 4 + ids * 4);
+    s.extend(((ids as u32) << 20 | 1).to_le_bytes());
+    s.resize(s.len() + ids * 4, 0);
+    let mut last = 0u32;
+    for _ in 0..edits {
+        let at = s.len() as u32;
+        s.extend(record(0, 0x0FF5, 28));
+        for v in [0, 0, last, 0, 1, 0, 0] {
+            s.extend(v.to_le_bytes());
+        }
+        last = at;
+    }
+    let mut user = record(0, 0x0FF6, 12);
+    for v in [20u32, 0, last] {
+        user.extend(v.to_le_bytes());
+    }
+    (s, user)
+}
+
+#[test]
+fn persist_directories_are_not_larger_in_all_than_the_stream_explains() {
+    let (s, user) = edits_of_one_directory(3, 2000);
+    assert_eq!(Persist::read(&s, &user).unwrap().offsets.len(), 2000);
+    let (s, user) = edits_of_one_directory(200, 2000);
+    assert!(is_over(Persist::read(&s, &user)));
+    // Without an edit they are looked for in the stream.
+    let headers = 500;
+    let mut s = Vec::new();
+    for i in 0..headers {
+        s.extend(record(0, 0x1772, (headers - i - 1) * 8 + 100_000));
+    }
+    s.resize(s.len() + 100_000, 0);
+    assert!(is_over(Persist::read(&s, &[])));
+}
+
+#[test]
+fn persist_objects_are_not_larger_in_all_than_the_stream_explains() {
+    // Every object is a container that starts inside a record of the one before.
+    let objects = 2000usize;
+    let mut s = vec![0; 8];
+    let mut offsets = Vec::new();
+    for i in 0..objects {
+        s.extend(record(0, 1, 8));
+        offsets.push(s.len());
+        s.extend(record(0xF, 0x03E8, (objects - i - 1) * 16));
+    }
+    let directory = s.len() as u32;
+    s.extend(record(0, 0x1772, 4 + objects * 4));
+    s.extend(((objects as u32) << 20 | 1).to_le_bytes());
+    s.extend(offsets.iter().flat_map(|&o| (o as u32).to_le_bytes()));
+    let edit = s.len() as u32;
+    s.extend(record(0, 0x0FF5, 28));
+    for v in [0, 0, 0, directory, 1, 0, 0] {
+        s.extend(v.to_le_bytes());
+    }
+    let mut user = record(0, 0x0FF6, 12);
+    for v in [20u32, 0, edit] {
+        user.extend(v.to_le_bytes());
+    }
+    assert!(is_over(super::persist::repair(&s, &user)));
+}
+
+#[test]
+fn slides_do_not_all_read_the_same_object() {
+    let mut s = record(0xF, 0x03EE, 1000);
+    s.resize(1008, 0);
+    let persist = Persist {
+        stream: &s,
+        offsets: [(1, 0), (2, 0)].into(),
+        document: 1,
+        edit: None,
+        repairs: Vec::new(),
+    };
+    assert!(persist.check_repeats([1, 2, 1, 7].into_iter()).is_ok());
+    let many = [1, 2].into_iter().cycle().take(50);
+    assert!(is_over(persist.check_repeats(many)));
+}
+
+#[test]
+fn a_character_has_the_first_link_that_covers_it() {
+    let links = super::text::links_index;
+    let some = links(&[(2, 4, 7), (0, 6, 8), (3, 9, 9), (5, 1, 1)], 8);
+    assert_eq!(some, [8, 8, 7, 7, 8, 8, 9, 9].map(Some));
+    assert_eq!(links(&[(1, 2, 5)], 3), [None, Some(5), None]);
+    let started = std::time::Instant::now();
+    let many: Vec<_> = (0..100_000).map(|i| (i % 7, 100_000, i as u32)).collect();
+    assert_eq!(links(&many, 100_000)[99_999], Some(0));
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(3), "{took:?}");
+}

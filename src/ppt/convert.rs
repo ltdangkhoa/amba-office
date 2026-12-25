@@ -159,6 +159,9 @@ pub(super) fn convert(
                 .collect()
         })
         .unwrap_or_default();
+    for instance in 0..3 {
+        persist.check_repeats(list(&doc, instance).iter().map(|e| e.persist))?;
+    }
     let links = hyperlinks(&doc);
     let store = doc
         .child(rt::PP_DRAWING_GROUP)

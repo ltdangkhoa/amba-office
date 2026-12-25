@@ -369,6 +369,10 @@ fn put(sheet: &mut Sheet, row: u32, col: u16, xf: u16, value: Value) {
     );
 }
 
+/// Most blocks looked at for formulas that name another cell than the first of theirs, which
+/// only a few files have; the cells after that keep their values without the formula.
+const MAX_LOOKUPS: usize = 100_000_000;
+
 /// Decodes every formula; shared and array formulas through their anchor's block.
 fn resolve(
     sheet: &mut Sheet,
@@ -379,6 +383,7 @@ fn resolve(
     sheet_name: &str,
     report: &mut Report,
 ) {
+    let mut left = MAX_LOOKUPS;
     for p in pending {
         let ctx = formula::Ctx {
             book,
@@ -390,6 +395,7 @@ fn resolve(
                 let inside = |b: &&Block, (r, c): (u32, u16)| {
                     (b.range.0..=b.range.1).contains(&r) && (b.range.2..=b.range.3).contains(&c)
                 };
+                left = left.checked_sub(blocks.len())?;
                 blocks
                     .values()
                     .find(|b| inside(b, anchor) && inside(b, (p.row, p.col)))

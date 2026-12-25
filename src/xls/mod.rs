@@ -197,6 +197,7 @@ pub fn convert(bytes: &[u8]) -> Result<Converted, XlsError> {
         macros_dropped: book.macros,
         ..Report::default()
     };
+    check_shared(&stream, &book.sheets)?;
     let names: Vec<String> = book.sheets.iter().map(|s| s.name.clone()).collect();
     let mut sheets = Vec::with_capacity(book.sheets.len());
     let mut art = pictures::Pictures::default();
@@ -238,6 +239,33 @@ pub fn convert(bytes: &[u8]) -> Result<Converted, XlsError> {
     )
     .map_err(|e| XlsError::Corrupt(e.to_string()))?;
     Ok(Converted { xlsx, report })
+}
+
+/// The records of all sheets are together at most this many times as large as the stream. Those
+/// of a sound file share none, so they are smaller than it; in a damaged one some do.
+const MAX_SHARED: usize = 4;
+
+/// Whether the sheets read the same records again and again.
+fn check_shared(stream: &[u8], sheets: &[globals::SheetMeta]) -> Result<(), XlsError> {
+    let mut left = MAX_SHARED * stream.len();
+    for s in sheets {
+        let (mut at, mut depth) = (s.offset, 0usize);
+        while let Some(h) = at.checked_add(4).and_then(|end| stream.get(at..end)) {
+            let len = 4 + usize::from(u16::from_le_bytes([h[2], h[3]]));
+            left = left
+                .checked_sub(len)
+                .ok_or_else(|| XlsError::Corrupt("the sheets share their records".into()))?;
+            at += len;
+            match u16::from_le_bytes([h[0], h[1]]) {
+                0x0809 => depth += 1,
+                0x000A if depth <= 1 => break,
+                0x000A => depth -= 1,
+                _ if depth == 0 => break,
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A chart sheet as a worksheet holding its chart over the first cells (X2P-F4c); `None`

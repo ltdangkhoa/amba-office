@@ -121,6 +121,11 @@ fn upper(u: u16) -> u16 {
     }
 }
 
+/// `name` in the form in which equal names are the same.
+pub(crate) fn folded(name: &[u16]) -> Vec<u16> {
+    name.iter().map(|&u| upper(u)).collect()
+}
+
 /// [MS-CFB] 2.6.4: shorter names first, then by upper-cased UTF-16 code units.
 pub(crate) fn name_cmp(a: &[u16], b: &[u16]) -> Ordering {
     a.len()

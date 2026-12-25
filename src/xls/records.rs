@@ -186,7 +186,7 @@ impl<'r> Cursor<'r> {
     /// array restarts it with a new option byte that may switch the width.
     pub fn chars(&mut self, cch: usize, mut wide: bool) -> String {
         let mut units: Vec<u16> = Vec::with_capacity(cch);
-        if cch > 0 && self.breaks.contains(&self.pos) {
+        if cch > 0 && self.breaks.binary_search(&self.pos).is_ok() {
             wide = self.u8() & 1 != 0;
         }
         while units.len() < cch {
@@ -196,9 +196,8 @@ impl<'r> Cursor<'r> {
             }
             let limit = self
                 .breaks
-                .iter()
+                .get(self.breaks.partition_point(|&b| b <= self.pos))
                 .copied()
-                .find(|&b| b > self.pos)
                 .unwrap_or(self.data.len());
             let width = if wide { 2 } else { 1 };
             let fit = ((limit - self.pos) / width).min(cch - units.len());

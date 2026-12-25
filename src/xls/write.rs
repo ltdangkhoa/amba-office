@@ -22,7 +22,7 @@ pub fn package(
         extra: Vec::new(),
         base: book.sst.len(),
     };
-    let mut dxfs = Vec::new();
+    let mut dxfs = super::cond_formats::Dxfs::default();
     let sheet_xml: Vec<String> = sheets
         .iter()
         .enumerate()
@@ -36,7 +36,7 @@ pub fn package(
     }
     pack(
         &workbook(book, names),
-        &styles(book, &dxfs),
+        &styles(book, &dxfs.list),
         &shared_strings(book, &strings.extra),
         &sheet_xml,
         &extras,
@@ -471,7 +471,7 @@ fn worksheet(
     sheet: &Sheet,
     selected: bool,
     strings: &mut SharedStrings,
-    dxfs: &mut Vec<String>,
+    dxfs: &mut super::cond_formats::Dxfs,
 ) -> String {
     let mut s = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

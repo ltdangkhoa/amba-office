@@ -2,6 +2,7 @@
 //! the CP range of every story. CPs are kept on each paragraph so the later writer (B5) can
 //! map edits back to the binary.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use super::draw::Art;
@@ -204,7 +205,7 @@ pub(super) struct Parts {
     pub papx: fkp::Runs,
     pub stsh: Stsh,
     pub sub: subdoc::Sub,
-    pub sect_ends: Vec<u32>,
+    pub sect_ends: HashSet<u32>,
     pub sections: Vec<Sep>,
     pub stories: Vec<Story>,
 }
@@ -233,7 +234,7 @@ impl Parts {
             papx,
             stsh,
             sub,
-            sect_ends,
+            sect_ends: sect_ends.into_iter().collect(),
             sections,
             stories,
         })

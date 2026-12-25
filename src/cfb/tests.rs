@@ -574,3 +574,231 @@ fn a_truncated_file_opens_with_what_is_left() {
     }
     assert!(!validate(cut).ok());
 }
+
+/// A file with these directory entries after the root, and `body` as the sectors behind them. The
+/// root's child is entry 1. `body` starts at the sector that `at` is given.
+fn file_of_entries(
+    entries: impl FnOnce(u32) -> Vec<dir::RawEntry>,
+    count: usize,
+    body: &[u8],
+) -> Vec<u8> {
+    let dir_sectors = (count + 1).div_ceil(4);
+    let body_sectors = body.len().div_ceil(512);
+    let mut fat_sectors = 1;
+    while fat_sectors * 128 < dir_sectors + body_sectors + fat_sectors {
+        fat_sectors += 1;
+    }
+    assert!(fat_sectors <= 109);
+    let entries = entries(dir_sectors as u32);
+    assert_eq!(entries.len(), count);
+    let chain = |from: usize, n: usize| {
+        (1..=n).map(move |k| {
+            if k == n {
+                END_OF_CHAIN
+            } else {
+                (from + k) as u32
+            }
+        })
+    };
+    let mut fat: Vec<u32> = chain(0, dir_sectors).collect();
+    fat.extend(chain(dir_sectors, body_sectors));
+    fat.extend(std::iter::repeat_n(FAT_SECTOR, fat_sectors));
+    fat.resize(fat_sectors * 128, FREE);
+    let first_fat = (dir_sectors + body_sectors) as u32;
+    let mut out = write::header(
+        fat_sectors,
+        0,
+        END_OF_CHAIN,
+        0,
+        END_OF_CHAIN,
+        0,
+        first_fat..first_fat + fat_sectors as u32,
+    )
+    .to_vec();
+    let mut root = dir::RawEntry::unused();
+    root.name = "Root Entry".encode_utf16().collect();
+    root.kind = dir::TYPE_ROOT;
+    root.start = END_OF_CHAIN;
+    root.child = 1;
+    for e in std::iter::once(&root).chain(&entries) {
+        out.extend(e.encode());
+    }
+    out.resize(512 + dir_sectors * 512, 0);
+    out.extend(body);
+    out.resize(512 + (dir_sectors + body_sectors) * 512, 0);
+    out.extend(fat.iter().flat_map(|n| n.to_le_bytes()));
+    out
+}
+
+fn long_name(i: usize) -> Vec<u16> {
+    format!("{i:031}").encode_utf16().collect()
+}
+
+/// `depth` storages, each in the one before, and `streams` empty streams in the last.
+fn nested(depth: usize, streams: usize) -> Vec<u8> {
+    let entries = |_| {
+        let entry = |i: usize| {
+            let mut e = dir::RawEntry::unused();
+            e.name = long_name(i);
+            if i <= depth {
+                e.kind = dir::TYPE_STORAGE;
+                e.child = if i < depth + streams {
+                    i as u32 + 1
+                } else {
+                    FREE
+                };
+            } else {
+                e.kind = dir::TYPE_STREAM;
+                e.start = END_OF_CHAIN;
+                e.right = if i < depth + streams {
+                    i as u32 + 1
+                } else {
+                    FREE
+                };
+            }
+            e
+        };
+        (1..=depth + streams).map(entry).collect()
+    };
+    file_of_entries(entries, depth + streams, &[])
+}
+
+fn is_over(b: &[u8]) -> bool {
+    matches!(open(b), Err(CfbError::Limit(_)))
+}
+
+#[test]
+fn storages_are_nested_as_deep_as_real_files_and_more() {
+    let deep = nested(64, 0);
+    assert_eq!(open(&deep).unwrap().entries().count(), 65);
+    assert!(is_over(&nested(65, 0)));
+    assert!(is_over(&nested(3000, 0)));
+}
+
+#[test]
+fn the_paths_of_all_entries_have_a_limit_in_all() {
+    let file = nested(60, 1000);
+    let file = open(&file).unwrap();
+    let paths: usize = file.entries().map(|e| e.path.len()).sum();
+    assert!(paths < 4 << 20, "{paths}");
+    assert!(is_over(&nested(60, 20_000)));
+    // Flat, as many entries as the directory may have fit.
+    assert_eq!(open(&nested(1, 50_000)).unwrap().entries().count(), 50_002);
+}
+
+/// Streams that all begin at the same sector.
+fn sharing(streams: usize, len: usize) -> Vec<u8> {
+    let entries = |start: u32| {
+        let entry = |i: usize| {
+            let mut e = dir::RawEntry::unused();
+            e.name = long_name(i);
+            e.kind = dir::TYPE_STREAM;
+            e.start = start;
+            e.size = len as u64;
+            e.right = if i < streams { i as u32 + 1 } else { FREE };
+            e
+        };
+        (1..=streams).map(entry).collect()
+    };
+    file_of_entries(entries, streams, &bytes_of(len, 3))
+}
+
+#[test]
+fn streams_are_not_larger_in_all_than_a_damaged_file_explains() {
+    let two = sharing(2, 100_000);
+    let file = open(&two).unwrap();
+    for i in 1..=2 {
+        let name = String::from_utf16(&long_name(i)).unwrap();
+        assert_eq!(file.stream(&name).unwrap(), bytes_of(100_000, 3));
+    }
+    assert!(is_over(&sharing(500, 100_000)));
+}
+
+/// Works through what grows with the square of its size when it is done by searching lists.
+#[test]
+fn large_tables_are_read_in_time() {
+    let quick = |what: &str, work: &dyn Fn()| {
+        let started = std::time::Instant::now();
+        work();
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(3), "{what}: {took:?}");
+    };
+    // A DIFAT chain through every sector, of 128 bytes each, that names no FAT sector.
+    let sectors = 400_000;
+    let mut difat = vec![0xFF; (sectors + 4) * 128];
+    difat[..512].copy_from_slice(&write::header(
+        1,
+        0,
+        END_OF_CHAIN,
+        0,
+        0,
+        0,
+        std::iter::empty(),
+    ));
+    difat[0x1E] = 7;
+    le32(&mut difat, 0x44, 3);
+    for s in 3..sectors {
+        le32(&mut difat, (s + 1) * 128 + 124, s as u32 + 1);
+    }
+    quick("DIFAT", &|| assert!(open(&difat).is_err()));
+    let many = nested(1, 40_000);
+    quick("copy", &|| {
+        let copy = Writer::copy_of(&open(&many).unwrap()).unwrap();
+        assert_eq!(
+            open(&copy.finish().unwrap()).unwrap().entries().count(),
+            40_002
+        );
+    });
+}
+
+/// [MS-CFB] 2.6.1: what each kind of directory entry has in the fields that are not its own.
+#[test]
+fn directory_entries_have_the_fields_the_format_asks_for() {
+    let mut w = Writer::new();
+    w.storage("\u{6}Spaces/Info/Empty");
+    w.stream("\u{6}Spaces/Info/a", bytes_of(10, 1));
+    w.stream("\u{6}Spaces/none", Vec::new());
+    w.stream("big", bytes_of(9000, 2));
+    // A storage keeps all it has; a stream has no class and no times, the root no creation.
+    w.attributes("\u{6}Spaces", [9; 16], 5, 111, 222);
+    w.attributes("big", [8; 16], 6, 333, 444);
+    w.attributes("/", [7; 16], 7, 555, 666);
+    let first = w.finish().unwrap();
+    let copy = Writer::copy_of(&open(&first).unwrap()).unwrap();
+    for file in [&first, &copy.finish().unwrap()] {
+        let c = open(file).unwrap();
+        let mut seen = 0;
+        for (i, e) in &c.listing {
+            let raw = &c.dir[*i];
+            let times = (raw.created, raw.modified);
+            // The first of the children, and the root, are black ones of their tree.
+            let black = |i: u32| c.dir[i as usize].color == dir::BLACK;
+            assert!(raw.child == FREE || black(raw.child), "{}", e.path);
+            assert!(*i != 0 || black(0));
+            match raw.kind {
+                dir::TYPE_STORAGE => {
+                    assert_eq!((raw.start, raw.size), (0, 0), "{}", e.path);
+                    let kept = e.path == "/\u{6}Spaces";
+                    assert_eq!(times, if kept { (111, 222) } else { (0, 0) });
+                    assert_eq!(raw.clsid, if kept { [9; 16] } else { [0; 16] });
+                    assert_eq!(raw.state_bits, if kept { 5 } else { 0 });
+                }
+                dir::TYPE_STREAM => {
+                    assert_eq!((raw.clsid, raw.child, times), ([0; 16], FREE, (0, 0)));
+                    assert_eq!(raw.start == END_OF_CHAIN, raw.size == 0, "{}", e.path);
+                }
+                _ => {
+                    assert_eq!((raw.clsid, raw.state_bits), ([7; 16], 7));
+                    assert_eq!(times, (0, 666));
+                }
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 7);
+        assert!(validate(file).is_clean());
+    }
+    // Without a mini stream the root has none to name.
+    let c = Writer::new().finish().unwrap();
+    let c = open(&c).unwrap();
+    assert_eq!((c.dir[0].start, c.dir[0].size), (END_OF_CHAIN, 0));
+}
