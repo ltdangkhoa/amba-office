@@ -383,6 +383,7 @@ fn evaluate_formula_internal(
         error_kind: None,
         sure: false,
         gap: false,
+        gap_elements: Vec::new(),
         doubt: !is_plain(&tokens),
         issue: None,
         scratch: Vec::new(),

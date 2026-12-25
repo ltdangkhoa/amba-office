@@ -22,6 +22,15 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
     `MINUTE`, `SECOND`, `WORKDAY`, `WORKDAY.INTL`, `NETWORKDAYS.INTL`, `ISOWEEKNUM`, `DAYS360`, `YEARFRAC`.
   - Places: `LOOKUP` in a row or a column, `ROW`, `COLUMN`.
 
+### Fixed
+
+- `IFERROR` and the `IS` functions around a function or an operator of a range (`=IFERROR(A1:A9*1,0)`) have no value
+  where a text in the range may be a number or a date for a spreadsheet, as with a single cell. The fallback was
+  given beside "1/2/2025".
+- `NETWORKDAYS` reads its holidays as `NETWORKDAYS.INTL` does: a date as a text (`2026-01-02`) is a holiday, and a
+  text that is no date is an error. Both were left out.
+- A range where one value is needed (`=EDATE(A1:A2,1)`) has no value. When the range had one number, that was taken.
+
 ## [0.10.1] - 2026-12-26
 
 ### Security

@@ -206,9 +206,16 @@ impl Parser<'_> {
         let saved = (self.error_value, self.error_kind, self.sure, self.gap);
         self.error_value = false;
         self.error_kind = None;
+        self.gap = false;
         let out = match f(self) {
             Some(v) => Some(Ok(v)),
-            None if self.error_value => Some(Err(self.error_kind.unwrap_or("#VALUE!"))),
+            None if self.error_value => {
+                let kind = self.error_kind.unwrap_or("#VALUE!");
+                if self.gap && !self.gap_elements.contains(&kind) {
+                    self.gap_elements.push(kind);
+                }
+                Some(Err(kind))
+            }
             None => None,
         };
         (self.error_value, self.error_kind, self.sure, self.gap) = saved;

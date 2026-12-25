@@ -275,3 +275,33 @@ fn wrappers_around_xlookup_are_array_formulas_a_bare_xlookup_is_not() {
     assert_eq!(g.spills.get(&(2, 3)), Some(&(1, 1)));
     assert_eq!(g.spills.get(&(3, 3)), None);
 }
+
+#[test]
+fn a_text_that_may_be_a_number_takes_no_fallback_in_a_range() {
+    use crate::evaluator::try_formula::{column, eval};
+    let cells = &[
+        ("A1", "12"),
+        ("A2", "abc"),
+        ("B1", "12"),
+        ("B2", "1/2/2025"),
+    ];
+    // No value is saved for `-` and for an error with `??`.
+    let none = |shown: &String| shown == "-" || shown.ends_with("??");
+    assert!(none(&eval(cells, "=IFERROR(VALUE(B2),0)")));
+    for f in ["VALUE(X)", "ROUND(X,0)", "ABS(X)", "X*1", "X+1", "-X"] {
+        let of = |list: &str| format!("=IFERROR({},0)", f.replace('X', list));
+        assert_eq!(column(cells, &of("A1:A2"), 2)[1], "0", "{f}");
+        let shown = column(cells, &of("B1:B2"), 2);
+        // The first cell has the formula; without a value it fills no others.
+        let filled = !none(&shown[1]) && !shown[1].is_empty();
+        assert!(none(&shown[0]) && !filled, "{f}: {shown:?}");
+    }
+    for f in ["VALUE(X)", "ROUND(X,0)", "X*1"] {
+        let of = |list: &str| format!("=SUMPRODUCT(--ISNUMBER({}))", f.replace('X', list));
+        assert_eq!(eval(cells, &of("A1:A2")), "1", "{f}");
+        let count = eval(cells, &of("B1:B2"));
+        assert!(none(&count), "{f}: {count}");
+    }
+    // Without a function that answers for it, the array has an error there.
+    assert_eq!(column(cells, "=B1:B2*1", 2)[0], "12");
+}

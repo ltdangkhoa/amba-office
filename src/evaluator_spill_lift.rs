@@ -217,6 +217,9 @@ impl Parser<'_> {
             for j in 0..arr.cols {
                 cells.push(Ok(Val::Bool(match arr.cell(i, j) {
                     Ok(v) => is_of_value(name, &v),
+                    Err(kind) if self.gap_elements.contains(&kind) => {
+                        return self.unknown("an element may have a value in a spreadsheet");
+                    }
                     Err(kind) => is_of_error(name, kind),
                 })));
             }

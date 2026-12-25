@@ -34,6 +34,9 @@ pub(super) struct Parser<'a> {
     /// The error in `error_kind` stands for a value a spreadsheet may well have, by a reason that can
     /// be named: `IFERROR` and the `IS` functions have no value over it.
     pub(super) gap: bool,
+    /// The kinds of the errors that arrays of this formula have where `gap` was set: a function that
+    /// answers for such an error has no value.
+    pub(super) gap_elements: Vec<&'static str>,
     /// Something in the formula leaves room for another error than the spreadsheet's, or none:
     /// no error of it is sure.
     pub(super) doubt: bool,

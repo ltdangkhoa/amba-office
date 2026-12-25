@@ -85,6 +85,11 @@ impl Parser<'_> {
         };
         let fallback = fallback.unwrap_or_else(|| Arr::scalar(Val::Num(0.0)));
         let caught = |c: &Cell| matches!(c, Err(e) if !only_na || *e == "#N/A");
+        let doubtful = |c: &Cell| caught(c) && matches!(c, Err(e) if self.gap_elements.contains(e));
+        let any = (0..value.rows).any(|i| (0..value.cols).any(|j| doubtful(&value.cell(i, j))));
+        if any {
+            return self.unknown("IFERROR: an element may have a value in a spreadsheet");
+        }
         if value.rows * value.cols == 1 {
             return Some(if caught(&value.cell(0, 0)) {
                 fallback
