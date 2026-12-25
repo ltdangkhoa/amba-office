@@ -59,9 +59,19 @@ enum Expect {
     Blank,
 }
 
+/// The day 0 of the workbook, as a number of the 1900 system.
+fn first_day(orig_zip: &[u8]) -> Result<f64, String> {
+    let mut z = ZipArchive::new(Cursor::new(orig_zip)).map_err(|e| e.to_string())?;
+    let at = z.index_for_name("xl/workbook.xml").ok_or("no workbook")?;
+    let book = parse(&read_entry(&mut z, at)?, "xl/workbook.xml")?;
+    let props = book.child("workbookPr");
+    let of_1904 = props.is_some_and(|p| matches!(p.get("date1904"), Some("1" | "true")));
+    Ok(if of_1904 { 1462.0 } else { 0.0 })
+}
+
 /// The last value each op batch writes per cell, as the file holds it; `Err` for a batch the
 /// splice never takes.
-fn expected(ops: &[Op]) -> Result<(String, Wanted), String> {
+fn expected(orig_zip: &[u8], ops: &[Op]) -> Result<(String, Wanted), String> {
     let mut sheet = None;
     let mut out = BTreeMap::new();
     for op in ops {
@@ -80,7 +90,7 @@ fn expected(ops: &[Op]) -> Result<(String, Wanted), String> {
             let e = if let Some(f) = &c.formula {
                 Expect::Formula(clean(f.trim().trim_start_matches('=')).into_owned())
             } else if let Some(d) = &c.date {
-                Expect::Number(crate::xlsx::cells::iso_date_serial(d)?)
+                Expect::Number(crate::xlsx::cells::iso_date_serial(d)? - first_day(orig_zip)?)
             } else {
                 match &c.value {
                     Some(Value::Null) | None => Expect::Blank,
@@ -111,7 +121,7 @@ pub fn verify_cell_patch(
 ) -> GateReport {
     let mut r = GateReport::default();
     let mut ctx = Ctx::default();
-    match expected(ops) {
+    match expected(orig_zip, ops) {
         Ok((sheet, want)) => {
             let held = std::thread::scope(|s| {
                 let held = s.spawn(|| holds_sheet(out_zip, part, out_xml));

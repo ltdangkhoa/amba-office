@@ -21,7 +21,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::verifier::refs::{self, Axis, RefEdit};
 use serde_json::Value;
 
-use super::cells::{check_cell_count, iso_date_serial, CellValue};
+use super::cells::{check_cell_count, CellValue};
+use super::recalc::date_number;
 use super::scope::EditScope;
 use super::{cell_name, parse_range, shared, EResult, Workbook};
 
@@ -152,7 +153,7 @@ fn row_value(wb: &mut Workbook, v: &Value, at: &str) -> EResult<Option<CellValue
                     .map_err(|e| format!("{at}: formula '{f}' is invalid: {e}"))?;
                 Some(CellValue::Formula(wb.canonical_sheet_refs(f)?))
             } else if let Some(d) = o.get("date").and_then(|d| d.as_str()) {
-                Some(CellValue::Number(iso_date_serial(d)?))
+                Some(CellValue::Number(date_number(wb, d)?))
             } else if let Some(x) = o.get("value") {
                 row_value(wb, x, at)?
             } else {

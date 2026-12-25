@@ -272,6 +272,21 @@ pub(super) fn counts_from_1904(wb: &mut Workbook) -> EResult<bool> {
     Ok(props.is_some_and(|p| matches!(p.get("date1904"), Some("1" | "true"))))
 }
 
+/// The number that stands for an ISO date in this workbook.
+pub(super) fn date_number(wb: &mut Workbook, iso: &str) -> EResult<f64> {
+    let n = super::cells::iso_date_serial(iso)?;
+    if !counts_from_1904(wb)? {
+        return Ok(n);
+    }
+    let n = n - crate::evaluator::DAYS_TO_1904 as f64;
+    match n < 0.0 {
+        true => Err(format!(
+            "'{iso}' is before 1904, where this workbook begins"
+        )),
+        false => Ok(n),
+    }
+}
+
 /// The number of a cell stored as an ISO date (`t="d"`); `None` when it is not read, and in a workbook
 /// that counts its days from 1904.
 pub(super) fn date_value(wb: &mut Workbook, v: Option<&str>) -> EResult<Option<f64>> {

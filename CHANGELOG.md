@@ -66,6 +66,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   early: `=YEAR(A1)` over 11 October 1952 was 1948 and is 1952. This goes for all functions of dates, for `TEXT` and for
   dates in texts and criteria. `DATE` of a year before 1904 has no value there. In such a workbook a new pivot
   table has numbers where dates were wrong, and one with dates is not refreshed.
+- A date in `set_cells` and `append_rows` (`{"date": "1952-10-11"}`) was four years and a day too late in a workbook
+  that counts its days from 1904. A date before 1904 is refused there.
 - `cfb::Writer` writes the directory entries of storages as the format asks: the first sector is 0, not the end of
   a chain. A stream has no class and no times, and the root has no creation time.
 - An `.xlsb` with many hyperlinks, notes or shared formulas opens and saves in time that grows with their number;

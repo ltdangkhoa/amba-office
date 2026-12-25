@@ -7,11 +7,12 @@ use crate::verifier::refs::{self, Axis, RefEdit};
 use serde_json::Value;
 
 use super::axis_format::{whole_of, Restyle};
-use super::cells::{check_cell_count, iso_date_serial, CellValue, ERROR_VALUES};
+use super::cells::{check_cell_count, CellValue, ERROR_VALUES};
 use super::chart_xml::Series;
 use super::clear_sheet::covers_sheet;
 use super::objects::{CfRule, Validation};
 use super::ops::{CellSpec, Op, StyleSpec};
+use super::recalc::date_number;
 use super::scope::{EditScope, Obj};
 use super::sheets::clean_sheet_name;
 use super::{fmt_num, parse_range, EResult, Workbook};
@@ -195,7 +196,7 @@ impl Workbook {
                             .map_err(|e| format!("{}: formula '{f}' is invalid: {e}", c.cell))?;
                         CellValue::Formula(self.canonical_sheet_refs(f)?)
                     } else if let Some(d) = &c.date {
-                        CellValue::Number(iso_date_serial(d)?)
+                        CellValue::Number(date_number(self, d)?)
                     } else {
                         match &c.value {
                             None => return Err(format!("{}: give a value, formula or date (\"value\": null clears the cell; use set_format to change formats only)", c.cell)),

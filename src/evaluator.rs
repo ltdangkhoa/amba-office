@@ -199,7 +199,7 @@ pub struct SheetGrid {
 }
 
 /// The number of 1904-01-01, day 0 of the 1904 system, in the 1900 system.
-pub(super) const DAYS_TO_1904: i64 = 1462;
+pub(crate) const DAYS_TO_1904: i64 = 1462;
 
 impl SheetGrid {
     /// What a day number of this workbook lacks to one of the 1900 system.

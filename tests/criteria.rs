@@ -182,3 +182,49 @@ fn a_workbook_that_counts_from_1904() {
         assert_eq!(value(2), Some(CellValue::Number(19521011.0)));
     }
 }
+
+/// A date in an op is the same day in a workbook that counts from 1904, whatever writes it.
+#[test]
+fn a_date_that_is_written_counts_from_1904_as_the_workbook_does() {
+    let mut wb = Workbook::new();
+    let s = wb.add_worksheet().set_name("Data").unwrap();
+    s.write_string(0, 0, "Day").unwrap();
+    s.write_number(1, 0, 1.0).unwrap();
+    let mut p =
+        amba_office::verifier::package::Package::open(wb.save_to_buffer().unwrap()).unwrap();
+    let x = String::from_utf8(p.read("xl/workbook.xml").unwrap()).unwrap();
+    let x = x.replacen("<workbookPr", "<workbookPr date1904=\"1\"", 1);
+    p.write("xl/workbook.xml", x.into_bytes());
+    let input = p.save().unwrap();
+    let day = json!({ "ref": "A3", "date": "1952-10-11" });
+    let set = json!([{ "op": "set_cells", "sheet": "Data", "cells": [day] }]);
+    let rows =
+        json!([{ "op": "append_rows", "sheet": "Data", "rows": [[{ "date": "1952-10-11" }]] }]);
+    let mut written = vec![];
+    for ops in [&set, &rows] {
+        let ops = parse_ops(ops).unwrap();
+        written.push(edit_xlsx_bytes(&input, &ops).unwrap().bytes);
+    }
+    let ops = parse_ops(&set).unwrap();
+    let fast = edit_cells_fast(&input, &ops).unwrap().unwrap();
+    let p = &fast.patch;
+    let gate = amba_office::gate_cells::verify_cell_patch(
+        &input,
+        &fast.bytes,
+        &p.part,
+        &p.orig_xml,
+        &p.xml,
+        &ops,
+        &p.recalculated,
+    );
+    assert!(gate.ok, "{:?}", gate.problems);
+    written.push(fast.bytes);
+    for (i, out) in written.into_iter().enumerate() {
+        let wb = ViewWorkbook::from_bytes(out).unwrap();
+        let s = wb.sheet("Data").unwrap();
+        let cell = s.cell(2, 0).map(|c| c.value);
+        assert_eq!(cell, Some(CellValue::Number(17816.0)), "{i}");
+    }
+    let old = json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "A3", "date": "1903-12-31" }] }]);
+    assert!(edit_xlsx_bytes(&input, &parse_ops(&old).unwrap()).is_err());
+}
