@@ -4,7 +4,7 @@
  * writer's value is seen before Enter replaces it.
  */
 import { computed, nextTick, watch, type Ref } from "vue";
-import { cellA1, inputOf, type KeptText } from "amba-office-render";
+import { cellA1, inputOf, rememberText, type KeptText, type NumberLocale, type OfficeLocale } from "amba-office-render";
 import type { SheetEditor } from "./useSheetEditor";
 import type { useSheetGrid } from "./useSheetGrid";
 
@@ -15,6 +15,8 @@ export interface SheetKeptText {
   /** Its cell, with the sheet's name when another one is shown. */
   at: string;
   value: string;
+  /** The signs its numbers are written with, when they are not today's. */
+  numbers?: NumberLocale;
   /** Back in its cell: Enter writes it. */
   open: boolean;
   /** What another writer put into the cell since; null when nothing did. With `lost`, what the cell holds. */
@@ -31,6 +33,7 @@ export interface SheetKeptText {
 }
 
 export function useSheetKept(o: {
+  locale: () => OfficeLocale;
   editor: SheetEditor;
   grid: Pick<ReturnType<typeof useSheetGrid>, "cellAt" | "cellLoaded" | "isLoaded" | "dataVersion">;
   sheetName: () => string | undefined;
@@ -61,7 +64,7 @@ export function useSheetKept(o: {
     const [k] = kept;
     if (!k) return null;
     const at = cellA1(k.row, k.col);
-    return { at: k.sheet === o.sheetName() ? at : `${k.sheet}!${at}`, value: k.value, open: false, theirs: null, moved: false, lost: k.lost, asked: false, reachable: o.sheetNames().includes(k.sheet), more: kept.length - 1 };
+    return { at: k.sheet === o.sheetName() ? at : `${k.sheet}!${at}`, value: k.value, ...(k.numbers ? { numbers: k.numbers } : {}), open: false, theirs: null, moved: false, lost: k.lost, asked: false, reachable: o.sheetNames().includes(k.sheet), more: kept.length - 1 };
   });
 
   /** What the bar says another writer did, and since when. */
@@ -111,7 +114,12 @@ export function useSheetKept(o: {
   }
 
   /** The clipboard may refuse: then the text is still in the bar. */
-  const copy = () => (shown.value ? navigator.clipboard.writeText(shown.value.value).catch(() => {}) : undefined);
+  const copy = () => {
+    if (!shown.value) return;
+    const { value, numbers } = shown.value;
+    const locale = numbers ? { language: "", numbers } : o.locale();
+    return navigator.clipboard.writeText(value).then(() => rememberText(value, locale)).catch(() => {});
+  };
 
   return { shown, mayReplace, back, discard, copy };
 }

@@ -349,7 +349,7 @@ export function createPasteFlow(o: PasteFlowOptions): PasteFlow {
         o.notify("canvas_paste_denied", undefined, true);
         return false;
       }
-      const own = ownCopyFor(clip.text, clip.html);
+      const own = ownCopyFor(clip.text);
       const sameFile = !!own && o.isSameFile(own);
       // A cut moves only when its own copy is what is pasted and the file is the same.
       // Any other paste ends the cut, values only included (Excel ends a cut on every paste).
@@ -359,7 +359,7 @@ export function createPasteFlow(o: PasteFlowOptions): PasteFlow {
       const found: PasteSource | null = own
         ? sourceFromCopy(own, sameFile, valuesOnly)
         : (() => {
-            const block = blockFromOwnText(clip.text, clip.html) ?? blockFromClipboard(clip.html, clip.text, o.locale());
+            const block = blockFromOwnText(clip.text) ?? blockFromClipboard(clip.html, clip.text, o.locale());
             return block ? { block } : null;
           })();
       if (!found || !found.block.rows || !found.block.cols) {

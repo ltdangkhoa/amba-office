@@ -149,7 +149,7 @@ watch(
 const exact = !host.file.sheetless();
 /** The signs of the person, not those of the language. */
 const statOf = (s: StatsResult, k: StatKey) => statText(s, k, locale.value);
-const { stats, visible, shown: shownStats, toggle } = useSheetStats({
+const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
   edit: host.edit,
   file: host.file,
   geometry: grid.geometry,
@@ -265,7 +265,7 @@ const { stats, visible, shown: shownStats, toggle } = useSheetStats({
       </template>
       <template #dock><PivotFieldPanel v-if="pivots.fields.state.value" :fields="pivots.fields" @done="shell.focusGrid()" /></template>
       <template #footer-end>
-        <SelectionStatsBar v-if="visible && stats" :stats="stats" :shown="shownStats" :stat-text="statOf" @toggle="toggle" @copied="(value: string) => shell.showNotice(t('stats_copied', { value }))" />
+        <SelectionStatsBar v-if="visible && stats" :stats="stats" :shown="shownStats" :stat-text="statOf" @toggle="toggle" @copied="(value: string) => (copied(value), shell.showNotice(t('stats_copied', { value })))" />
       </template>
     </SheetEditor>
     <ContextMenu v-if="menu?.items" :at="menu" :items="menu.items" :label="t('menu')" @close="menu = null" />

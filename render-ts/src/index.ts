@@ -264,6 +264,7 @@ export {
   recallCopy,
   rememberCopy,
   rememberText,
+  shownCell,
   sourceFromCopy,
   type GridCopy,
   type PastePlan,

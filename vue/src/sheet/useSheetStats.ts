@@ -8,7 +8,7 @@
  * Without the host's `readSelectionStats` there is no bar (`visible` stays false).
  */
 import { computed, getCurrentInstance, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from "vue";
-import { cellCount, readShown, tileStats, type CellRect, type CellRef, type SheetGeometry, type StatKey, type StatsResult, type OfficeLocale } from "amba-office-render";
+import { cellCount, readShown, rememberText, tileStats, type CellRect, type CellRef, type SheetGeometry, type StatKey, type StatsResult, type OfficeLocale } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo } from "./sheetEditPorts";
 
 /** How long the selection rests before the stats are computed. */
@@ -54,6 +54,9 @@ export function useSheetStats(o: SheetStatsOptions) {
     }
   }
 
+  /** A stat's text went on the clipboard (`copied` of the bar): a paste of it here is that number. */
+  const copied = (text: string) => rememberText(text, o.locale());
+
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   async function compute() {
@@ -86,7 +89,7 @@ export function useSheetStats(o: SheetStatsOptions) {
   watch(() => [o.ranges(), o.sheetName(), o.fileVersion(), o.locale()], schedule, { immediate: true });
   if (getCurrentInstance()) onBeforeUnmount(() => timer && clearTimeout(timer));
 
-  return { stats, visible, shown, toggle, refresh: compute };
+  return { stats, visible, shown, toggle, copied, refresh: compute };
 }
 
 export type SheetStats = ReturnType<typeof useSheetStats>;

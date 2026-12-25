@@ -299,16 +299,16 @@ describe("a clipboard that refuses", () => {
     expect([t.pasted, t.said(), t.mark()]).toEqual([[], "canvas_paste_denied", "Jan!A1:A1"]);
   });
 
-  it("several ranges, of which the sheet keeps no copy: said as not copied", async () => {
+  it("several ranges: the sheet has their values, and a paste here takes them", async () => {
     const t = await open();
     t.refuse();
     t.select(rect(0, 0));
     t.shell.sel.toggleCell(0, 1);
     expect(t.shell.sel.ranges.value).toHaveLength(2);
     await t.key("c");
-    expect(t.said()).toBe(FAILED);
+    expect(t.said()).toBe(HERE_ONLY);
     await t.paste();
-    expect(t.pasted).toEqual(["Jan!J10=elsewhere"]);
+    expect(t.pasted).toEqual(["Jan!J10='pear,Jan!K10=7"]);
   });
 });
 
@@ -374,7 +374,7 @@ describe("a clipboard that answers late or never", () => {
     t.shell.sel.toggleCell(0, 1);
     await t.key("c");
     await wait(NEVER);
-    expect(t.said()).toBe(FAILED);
+    expect(t.said()).toBe(HERE_ONLY);
   });
 
   it("a rich write that is refused late does not put its text there after all", async () => {

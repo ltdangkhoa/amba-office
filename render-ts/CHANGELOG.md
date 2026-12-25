@@ -29,6 +29,9 @@ may break the API. Changes up to 0.3.0 are in the
   `shortDateOf`, `plainNumberText`, `groupedNumberText` and `readTyped`, the reader the engine has too: one table of cases
   is read by the tests of both.
 - `CellEditor.writes(text)`: whether the open editor, committed, would write what `text` says with today's signs.
+- `rememberText(text, locale)`: a text of the page itself went on the clipboard. A paste of the very same text takes its
+  number and guesses nothing.
+- `GridCopy.cells` and `shownCell`: a copy of several ranges keeps the values of its cells.
 
 ### Changed
 
@@ -36,6 +39,8 @@ may break the API. Changes up to 0.3.0 are in the
   `12.345`), and `12,345` typed there is 12.345 (before 12345). Use it with the engine of the same release.
 - Statistics, filter rules, value lists and the short date follow those signs, not the language of the page.
   A host that gives only a language sees the signs of that language.
+- `rawValue(ref, locale?)` writes a number with the person's signs: "Copy values only" of 12.345 is `12,345` in
+  Vietnamese (before `12.345`, which is 12345 there). Without a locale it has a point as before.
 
 ### Deprecated
 

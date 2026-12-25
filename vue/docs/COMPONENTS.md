@@ -265,7 +265,7 @@ Small views of a spreadsheet grid, each over plain props or a small port:
 <ValidationDropdown :box="cellBox" :items="list" :open="open" :index="i" :view-width="w" :view-height="h"
   @toggle="toggle" @pick="pick" @hover="(n) => (i = n)" />
 <StructureDialog v-if="structure.dialog.value" :structure="structure" @done="grid.focus()" />
-<SelectionStatsBar :stats="stats" :shown="shown" :stat-text="statText" @toggle="toggleStat" />
+<SelectionStatsBar :stats="stats" :shown="shown" :stat-text="statText" @toggle="toggleStat" @copied="(text) => rememberText(text, locale)" />
 ```
 
 The `vd-*`, `canvas-numfmt-*`, `sel-stat*`, `canvas-structure-*`, `canvas-zoom-*` and `resize-*`
@@ -553,7 +553,7 @@ const format = useSheetFormat({
 | `useSheetFormat` | `readCellFormat` and `format`; `previewNumberFormat` for the sample in the code dialog | `OfficeFormatBar` (`controls`, `run`), `NumberFormatDialog` while `customCode` is not null (`previewCode`, `applyCustom`, `closeCustom`) |
 | `useSheetFreeze` | `freeze` | `menuItems()` in the cell menu |
 | `useSheetResize` | `resize`; `resizeDefault` for a drag with the whole sheet selected | `ResizeGuide` (`guide`) |
-| `useSheetStats` | `readSelectionStats` | `SelectionStatsBar` while `visible` (`stats`, `shown`, `toggle`) |
+| `useSheetStats` | `readSelectionStats` | `SelectionStatsBar` while `visible` (`stats`, `shown`, `toggle`, and `copied` for its `@copied`) |
 
 - `useSheetFormat`: each action is one write on every selected range and one undo step. Give its
   `handleKey` the grid's keys (⌘B, ⌘I, ⌘U, ⌘⇧! # $ %, Esc for the painter). The format painter

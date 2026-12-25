@@ -9,6 +9,7 @@ import type { CellRef } from "../grid/cellSource.js";
 import type { CellRect } from "../grid/geometry.js";
 import { cellText } from "../grid/paintText.js";
 import { rangeA1 } from "../grid/sheetLayout.js";
+import { numbersOf, plainNumberText, type OfficeLocale } from "./numberLocale.js";
 import type { StatsGeometry } from "./selectionStats.js";
 import { clampToUsed } from "./selectionModel.js";
 
@@ -126,15 +127,15 @@ export function selectionsTsv(
   return { text: parts.map((p) => p.text).join("\n\n"), truncated: parts.some((p) => p.truncated) };
 }
 
-/** A cell's value without its number format ("Copy values only"). */
-export function rawValue(ref: CellRef | null): string {
+/** A cell's value without its number format ("Copy values only"), a number with the signs of `locale`. */
+export function rawValue(ref: CellRef | null, locale: OfficeLocale = "en"): string {
   if (!ref) return "";
   const v = ref.cell.value;
   switch (v.kind) {
     case "empty":
       return "";
     case "number":
-      return String(v.value);
+      return plainNumberText(v.value, numbersOf(locale));
     case "bool":
       return v.value ? "TRUE" : "FALSE";
     default:

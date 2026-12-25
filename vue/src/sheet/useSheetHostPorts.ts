@@ -14,7 +14,7 @@
 import { onBeforeUnmount, watch, type Ref, type ShallowRef } from "vue";
 import { gridCellText as cellText, type CellRect, type CellRef, type SheetGeometry, type ViewState } from "amba-office-render";
 import { clipboardChanged, clipboardGeneration, clipboardLacksCopy, clipboardTextWanted, clipboardTookCopy, currentCopy, gridCopyIsCurrent, gridHtml, gridWrite, isWholeSheet, SHEET_COLS, SHEET_ROWS } from "amba-office-render";
-import { multiCopyBlock, placeOf, rawValue, rectHas, selectionsTsv } from "amba-office-render";
+import { multiCopyBlock, placeOf, rawValue, rectHas, selectionsTsv, shownCell, type OfficeLocale, type PasteBlockCell } from "amba-office-render";
 import type { SheetMenuItem, SheetMenuRequest, SheetPlace, SheetTextParams } from "./sheetEditPorts";
 import type { useSheetSelection } from "./useSheetSelection";
 import { viewToClient } from "amba-office-render";
@@ -38,7 +38,7 @@ interface Block {
   cells: number;
   html?: () => string | null;
   /** What a paste in this grid takes in place of the text. */
-  own?: { rows: number[]; firstCol: number; refs: Array<Array<CellRef | null>>; valuesOnly: boolean };
+  own?: { rows: number[]; firstCol: number; refs: Array<Array<CellRef | null>>; valuesOnly: boolean; cells?: PasteBlockCell[][] };
 }
 
 export function useSheetHostPorts(o: {
@@ -47,6 +47,8 @@ export function useSheetHostPorts(o: {
   sheetName: () => string | undefined;
   /** The file has no sheets (CSV/TSV): places carry only the range. */
   sheetless?: () => boolean;
+  /** How a person reads the numbers that are copied; US English when absent. */
+  locale?: () => OfficeLocale;
   /** Which file is shown: a copy still being made when another one is shown is not remembered as that one's. */
   fileKey?: () => string;
   sel: ReturnType<typeof useSheetSelection>;
@@ -64,7 +66,7 @@ export function useSheetHostPorts(o: {
   /** The grid's own actions behind the items. */
   actions: { copied: (cells: number) => void; /** Nothing was copied, or not all that was asked for. */ refused?: (why: CopyRefusal, params?: SheetTextParams) => void; find: (text: string) => void; edit: () => void; canEdit: () => boolean; hideEdit?: () => boolean };
   /** The copied block: a paste in this grid recognises its own copy. */
-  copiedBlock?: (c: { text: string; sheet?: string; rows: number[]; firstCol: number; refs: Array<Array<CellRef | null>>; valuesOnly: boolean }) => void;
+  copiedBlock?: (c: { text: string; sheet?: string; rows: number[]; firstCol: number; refs: Array<Array<CellRef | null>>; valuesOnly: boolean; cells?: PasteBlockCell[][] }) => void;
   /**
    * Cut (⌘X); absent: no Cut item. `begin` is called when it is pressed, and its answer, which shows
    * the cut source, once the copy is made. `end`: any copy ends the cut before it.
@@ -270,7 +272,7 @@ export function useSheetHostPorts(o: {
   }
 
   const cellsOf = (r: CellRect) => (r.lastRow - r.firstRow + 1) * (r.lastCol - r.firstCol + 1);
-  const shown = (ref: CellRef | null, values: boolean) => (values ? rawValue(ref) : ref ? cellText(ref, false).replace(/[\t\r\n]+/g, " ") : "");
+  const shown = (ref: CellRef | null, values: boolean) => (values ? rawValue(ref, o.locale?.()) : ref ? cellText(ref, false).replace(/[\t\r\n]+/g, " ") : "");
 
   /** Copies the selection. A copy that fails says so and leaves the clipboard as it was. */
   function copy(values: boolean): Promise<void> {
@@ -304,7 +306,7 @@ export function useSheetHostPorts(o: {
   }
 
   /** Copy of a ⌘-click selection: one block when Excel allows it (same rows or same columns),
-   * plain text only (a paste reads it as typed values); else Excel's refusal. */
+   * plain text only (a paste here takes the values, any other reads it as typed); else Excel's refusal. */
   function copyMulti(values: boolean): Promise<void> {
     const rs = o.sel.usedRanges.value;
     const geo = o.geometry.value;
@@ -313,13 +315,22 @@ export function useSheetHostPorts(o: {
       const block = multiCopyBlock(rs);
       if (!block) return null;
       const lines: string[] = [];
+      const rows: number[] = [];
+      const own: PasteBlockCell[][] = [];
       for (const row of block.rows) {
         if (geo?.rows.hidden(row)) continue;
         const parts: string[] = [];
-        for (const col of block.cols) parts.push(shown(await cell(row, col), values));
+        const kept: PasteBlockCell[] = [];
+        for (const col of block.cols) {
+          const ref = await cell(row, col);
+          parts.push(shown(ref, values));
+          kept.push(shownCell(ref, parts[parts.length - 1]));
+        }
         lines.push(parts.join("\t"));
+        rows.push(row);
+        own.push(kept);
       }
-      return { text: lines.join("\n"), cells };
+      return { text: lines.join("\n"), cells, own: { rows, firstCol: block.cols[0], refs: [], valuesOnly: true, cells: own } };
     });
   }
 

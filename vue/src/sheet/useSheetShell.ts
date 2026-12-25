@@ -379,13 +379,6 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     Object.defineProperty(e, "target", { value: scroller.value, configurable: true });
     return true;
   }
-  /** A number copied out of a formula has a point for its decimals, also in Vietnamese: a paste must not guess it. */
-  function copiedText(e: Event) {
-    const el = e.target;
-    if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) || !el.value.startsWith("=")) return;
-    const copied = el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0);
-    if (copied) rememberText(copied, "en");
-  }
   function onPaste(e: ClipboardEvent) {
     // The field takes no pasted text: cells are pasted, or nothing.
     if (ofWaitingField(e)) e.preventDefault();
@@ -421,6 +414,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
       view,
       sheetName,
       sheetless: file.sheetless,
+      locale: () => host.locale(),
       fileKey: () => file.key(),
       sel,
       scroller,
@@ -528,7 +522,15 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
   }
 
   /** The typed text the file did not take (`SheetKeptBar`). */
-  const kept = useSheetKept({ editor, grid, sheetName, sheetNames, activeSheetIndex, focusGrid });
+  const kept = useSheetKept({ locale: () => host.locale(), editor, grid, sheetName, sheetNames, activeSheetIndex, focusGrid });
+
+  /** A text copied out of a field of the sheet: a number in it has the person's signs, which a paste must not guess. */
+  function copiedText(e: Event) {
+    const el = e.target;
+    const field = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement;
+    const copied = field ? el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0) : (document.getSelection()?.toString() ?? "");
+    if (copied) rememberText(copied, host.locale());
+  }
 
   return {
     host,
@@ -566,6 +568,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     ready,
     goTo,
     focusGrid,
+    copiedText,
     /** Paints now, without waiting for the frame. */
     flush: grid.flush,
     onHover: (cell: GridCell | null) => tools.hover?.(cell),
@@ -611,7 +614,6 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     },
     onKeyDown: (e: KeyboardEvent) => keys.onKeyDown(e, ofWaitingField(e)),
     onPaste,
-    copiedText,
     get copySelection() {
       return keys.copySelection;
     },
