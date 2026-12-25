@@ -9,6 +9,15 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
+### Fixed
+
+- A cell copied in another program, whose text is that of the last copy in the grid, is pasted as what it is: its number
+  and format come from its own HTML. `12,345` for 12345 was pasted as 12.345 when the grid had copied that before.
+  The HTML that `gridHtml` writes for the copy of `rememberCopy` carries a name for it, and `recallCopy` and `ownCopyFor` take the clipboard's HTML as a second
+  argument.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

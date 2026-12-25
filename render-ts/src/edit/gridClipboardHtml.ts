@@ -28,6 +28,20 @@ export interface GridHtmlInput {
   colPx: (col: number) => number;
 }
 
+/** The names of the grid's own copies by their `refs`, and whether `gridHtml` wrote them. */
+const names = new WeakMap<object, { name: string; written: boolean }>();
+/** Gives the copy with these `refs` a name that no other one has, in any window. */
+export function nameCopy(refs: object) {
+  if (!names.has(refs)) names.set(refs, { name: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`, written: false });
+}
+/** The name in the HTML of the copy with these `refs`; null when `gridHtml` wrote none. */
+export function writtenName(refs: object): string | null {
+  const own = names.get(refs);
+  return own?.written ? own.name : null;
+}
+/** The name of the grid's copy in clipboard HTML; null when it has none. */
+export const nameInHtml = (html: string): string | null => /<table[^>]*\sdata-grid-copy="([^"]*)"/i.exec(html)?.[1] ?? null;
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 function styleOf(ref: CellRef | null): string {
@@ -51,7 +65,9 @@ export function gridHtml(i: GridHtmlInput): string {
   const firstRow = i.rows[0];
   const lastRow = i.rows[i.rows.length - 1];
   const clip = (m: Merge) => ({ r0: Math.max(m.firstRow, firstRow), r1: Math.min(m.lastRow, lastRow), c0: Math.max(m.firstCol, i.firstCol), c1: Math.min(m.lastCol, i.lastCol) });
-  const out: string[] = ['<meta charset="utf-8"><table style="border-collapse:collapse"><colgroup>'];
+  const own = names.get(i.refs);
+  if (own) own.written = true;
+  const out: string[] = [`<meta charset="utf-8"><table${own ? ` data-grid-copy="${own.name}"` : ""} style="border-collapse:collapse"><colgroup>`];
   for (const c of cols) out.push(`<col style="width:${Math.round(i.colPx(c))}px">`);
   out.push("</colgroup><tbody>");
   i.rows.forEach((row, ri) => {

@@ -7,6 +7,7 @@ import type { CellRect } from "../grid/geometry.js";
 import { createEditHistory } from "./editHistory.js";
 import type { PasteTransport, SpreadsheetCutSource, SpreadsheetPasteResult } from "./editTransport.js";
 import { clipboardChanged } from "./gridClipboardOwner.js";
+import { gridHtml } from "./gridClipboardHtml.js";
 import { rememberCopy, type GridCopy } from "./pastePlan.js";
 import { createPasteFlow, cutRefusalKey, PASTE_EVENT_MS, readClipboardApi, type ClipboardData, type PasteFlowOptions } from "./pasteFlow.js";
 import type { SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
@@ -141,6 +142,33 @@ function ownCopy(over: Partial<GridCopy> = {}): GridCopy {
   rememberCopy(c);
   return c;
 }
+
+/** What pasting this clipboard writes: the number the cell gets, else its text. */
+async function pasted(html: string | null, text: string) {
+  const t = setup({ locale: () => "vi" });
+  t.flow.onPaste(pasteEvent(html, text));
+  await settle();
+  return t.transport.pastes.flatMap((p) => p.cells.map((c) => c.raw ?? c.value));
+}
+
+describe("the same text on the clipboard, from here or from another program", () => {
+  const NAMED = '<table><tr><td x:num="12345">12,345</td></tr></table>';
+  beforeEach(() => rememberCopy(null));
+  afterEach(() => rememberCopy(null));
+
+  it("a grid copy is known by the name its HTML carries", async () => {
+    const copied = () => ownCopy({ text: "12,345", refs: [[ref(1, 2, { kind: "number", value: 12.345 }, null, "12,345")]] });
+    const html = (c: GridCopy) => gridHtml({ rows: c.rows, firstCol: 2, lastCol: 2, refs: c.refs, texts: [["12,345"]], merges: [], colPx: () => 64 });
+    const other = html(copied());
+    const own = html(copied());
+    expect(await pasted(NAMED, "12,345")).toEqual([12.345]); // nothing else was copied since
+    clipboardChanged();
+    expect(await pasted(own, "12,345")).toEqual([12.345]);
+    expect(await pasted(null, "12,345")).toEqual([12.345]);
+    expect(await pasted(NAMED, "12,345")).toEqual([12345]);
+    expect(await pasted(other, "12,345")).toEqual(["12,345"]);
+  });
+});
 
 describe("paste flow", () => {
   beforeEach(() => rememberCopy(null));

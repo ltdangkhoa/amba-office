@@ -345,7 +345,7 @@ export function createPasteFlow(o: PasteFlowOptions): PasteFlow {
         o.notify("canvas_paste_denied", undefined, true);
         return false;
       }
-      const own = ownCopyFor(clip.text);
+      const own = ownCopyFor(clip.text, clip.html);
       const sameFile = !!own && o.isSameFile(own);
       // A cut moves only when its own copy is what is pasted and the file is the same.
       // Any other paste ends the cut, values only included (Excel ends a cut on every paste).

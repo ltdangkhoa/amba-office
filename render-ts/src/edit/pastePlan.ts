@@ -12,7 +12,8 @@ import type { CellRef } from "../grid/cellSource.js";
 import type { CellRect } from "../grid/geometry.js";
 import { inputOf } from "./cellInput.js";
 import type { PasteBlock, PasteBlockCell } from "./clipboardParse.js";
-import { clipboardChanged, clipboardLacksCopy, clipboardTextWanted, copyBeatsClipboard, markGridCopy } from "./gridClipboardOwner.js";
+import { clipboardChanged, clipboardLacksCopy, clipboardTextWanted, copyBeatsClipboard, gridCopyIsCurrent, markGridCopy } from "./gridClipboardOwner.js";
+import { nameCopy, nameInHtml, writtenName } from "./gridClipboardHtml.js";
 import type { SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
 
 /** Cells one paste may write (the command's cap). */
@@ -40,6 +41,7 @@ const norm = (t: string) => t.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
 
 export function rememberCopy(c: GridCopy | null) {
   lastCopy = c;
+  if (c) nameCopy(c.refs);
   if (c) markGridCopy();
   else clipboardChanged();
 }
@@ -49,17 +51,28 @@ export function currentCopy(): GridCopy | null {
   return lastCopy;
 }
 
-/** The grid's own copy when the clipboard still holds its text. */
-export function recallCopy(text: string | null | undefined): GridCopy | null {
-  return lastCopy && text != null && norm(text) === norm(lastCopy.text) ? lastCopy : null;
+/**
+ * Whether the clipboard's `html` is that of `copy`, by the name it carries. Where it has none, the
+ * clipboard may have dropped it: ours as long as nothing else can have been copied. A copy without HTML
+ * of `gridHtml` is known by its text alone.
+ */
+function isHtmlOf(copy: GridCopy, html: string): boolean {
+  const own = writtenName(copy.refs);
+  return own === null || (nameInHtml(html) ?? (gridCopyIsCurrent() ? own : null)) === own;
+}
+
+/** The grid's own copy when the clipboard still holds its text, and no `html` of another copy. */
+export function recallCopy(text: string | null | undefined, html?: string | null): GridCopy | null {
+  if (!lastCopy || text == null || norm(text) !== norm(lastCopy.text)) return null;
+  return !html || isHtmlOf(lastCopy, html) ? lastCopy : null;
 }
 
 /**
  * The grid's own copy when it is what a paste of `text`, the clipboard's, means: the clipboard has it,
- * or refused it and still holds what it held then.
+ * or refused it and still holds what it held then. `html`: what the clipboard has beside the text.
  */
-export function ownCopyFor(text: string | null): GridCopy | null {
-  const own = recallCopy(text);
+export function ownCopyFor(text: string | null, html?: string | null): GridCopy | null {
+  const own = recallCopy(text, html);
   if (own || !lastCopy) return own;
   if (text && clipboardTextWanted()) clipboardLacksCopy(text);
   return copyBeatsClipboard(text, (a, b) => norm(a) === norm(b)) ? lastCopy : null;
