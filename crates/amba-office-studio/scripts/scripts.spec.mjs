@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkImports, problemsIn } from "./check-imports.mjs";
+import { emptyInRelease, markersIn, sourceProblems, ungated } from "./check-release.mjs";
 import { hashOf, satisfies } from "./pack.mjs";
 import { fileArguments } from "./start.mjs";
 
@@ -27,6 +28,33 @@ describe("check-imports", () => {
 
   it("finds nothing in the studio itself", () => {
     expect(checkImports()).toEqual([]);
+  });
+});
+
+describe("check-release", () => {
+  const gate = '#[cfg(all(debug_assertions, feature = "qa"))]';
+
+  it("finds a use of the tests without its attribute", () => {
+    expect(ungated("lib.rs", "    qa::qa_fixture,")).toHaveLength(1);
+    expect(ungated("lib.rs", "pub mod qa;")).toHaveLength(1);
+    expect(ungated("lib.rs", `${gate}\nlet a = 1;\namba_office_qa::x();`)).toHaveLength(1);
+    expect(ungated("lib.rs", "#[cfg(debug_assertions)]\ncrate::qa::dialog();")).toHaveLength(1);
+  });
+
+  it("allows one with it, and comments", () => {
+    expect(ungated("lib.rs", `${gate}\npub mod qa;`)).toEqual([]);
+    expect(ungated("lib.rs", `${gate}\nif let Some(a) =\n    crate::qa::dialog() {}`)).toEqual([]);
+    expect(ungated("lib.rs", "// see qa::dialog")).toEqual([]);
+  });
+
+  it("wants the crate of the tests empty, and no word of it in the program", () => {
+    expect(emptyInRelease("#![cfg(debug_assertions)]\n//! x")).toBe(true);
+    expect(emptyInRelease("//! x\n#![cfg(debug_assertions)]\n")).toBe(false);
+    expect(markersIn(Buffer.from("..qa_fixture.."))).toEqual(["qa_fixture"]);
+  });
+
+  it("finds nothing in the studio itself", () => {
+    expect(sourceProblems()).toEqual([]);
   });
 });
 

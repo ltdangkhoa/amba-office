@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import { documentErrorText, isStudioError, language, slideT } from "../i18n";
 import { commands } from "./commands";
 import { deckCommands as deck, type DeckEdit } from "./deckCommands";
+import { isHeld, showSlides } from "./devHook";
 import { dialog, ZoomCluster } from "./documentParts";
 import { elsewhereText } from "./elsewhere";
 import { sayError, type OpenFile } from "./files";
@@ -98,6 +99,7 @@ export function slidePort(o: { file: OpenFile; closing: DocumentClosing; watchWr
     useBusy: () => ({
       busy: computed(
         () =>
+          isHeld(file.id) ||
           false,
       ),
     }),
@@ -111,5 +113,6 @@ export function slidePort(o: { file: OpenFile; closing: DocumentClosing; watchWr
     barEnd: null,
     drop: null,
     extras: () => ({ marks: ref([]), flashedSlides: ref([]), menuItems: () => [], history: { view: ref(null), close: () => {}, undo: () => {} } }),
+    debug: import.meta.env.DEV ? showSlides : undefined,
   };
 }

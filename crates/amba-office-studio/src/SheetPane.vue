@@ -9,6 +9,7 @@ import { ComputedValueChip, delayedFlag, SheetDrawingLinkDialog, SheetEditor, Sh
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useCellTools } from "./host/cellTools";
 import { commands } from "./host/commands";
+import { showGrid } from "./host/devHook";
 import { onFinish, type OpenFile } from "./host/files";
 import { shellPort, useTyping } from "./host/shellPort";
 import { dark } from "./host/theme";
@@ -123,6 +124,9 @@ watch(typing.unsaved, (on) => (file.unsaved = on));
 watch(tabsError, (why) => (file.unread = why !== null));
 
 onBeforeUnmount(onFinish(file.id, typing.finish, typing.waits));
+let hideGrid = () => {};
+onMounted(() => (hideGrid = showGrid(shell, cellTools.drawing)));
+onBeforeUnmount(() => hideGrid());
 
 function focus() {
   if (editor.editing.value) shell.editorView.input.value?.focus({ preventScroll: true });

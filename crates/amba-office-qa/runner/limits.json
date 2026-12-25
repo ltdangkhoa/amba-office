@@ -1,0 +1,8 @@
+{
+  "w-agent-run-keys": 1200,
+  "w-busy-keys": 1200,
+  "w-hunt3-perf": 1800,
+  "w-hunt3-soak": 1200,
+  "w3-type-sweep": 1200,
+  "x-edit-sweep": 9000
+}

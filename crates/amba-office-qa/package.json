@@ -1,0 +1,18 @@
+{
+  "name": "amba-office-qa",
+  "version": "0.0.0",
+  "private": true,
+  "description": "QA harness that drives a Tauri app with the amba-office editors from inside its own page.",
+  "type": "module",
+  "files": [
+    "web"
+  ],
+  "exports": {
+    "./*": "./web/*.ts"
+  },
+  "peerDependencies": {
+    "@tauri-apps/api": "^2",
+    "amba-office-render": "*",
+    "amba-office-vue": "*"
+  }
+}

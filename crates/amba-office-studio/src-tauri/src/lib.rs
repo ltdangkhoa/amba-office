@@ -38,6 +38,9 @@ mod objects;
 mod pivots;
 mod ports;
 mod printing;
+// The tests in the running app: debug builds only, and idle outside a QA run.
+#[cfg(all(debug_assertions, feature = "qa"))]
+pub mod qa;
 mod replace;
 mod slide_edits;
 mod slides;
@@ -80,6 +83,11 @@ mod tables_tests;
 mod unlock_tests;
 #[cfg(test)]
 mod watch_tests;
+// The documents of the tests exist in debug builds only.
+#[cfg(all(test, debug_assertions, feature = "qa"))]
+mod slide_tests;
+#[cfg(all(test, debug_assertions, feature = "qa"))]
+mod word_tests;
 #[cfg(test)]
 mod xlsx_copy_tests;
 
@@ -535,6 +543,10 @@ fn ask_to_close(window: &WebviewWindow, studio: &Arc<Studio>) {
 
 /// The page shows itself and nothing else.
 fn own_page(url: &tauri::Url) -> bool {
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    if qa::own_page(url) {
+        return true;
+    }
     match url.scheme() {
         "tauri" | "about" => true,
         "http" | "https" => matches!(url.host_str(), Some("localhost" | "tauri.localhost")),
@@ -550,7 +562,11 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(&title);
         });
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    let window = qa::hidden(app, window);
     let window = window.build()?;
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    amba_office_qa::window::after_build(&window);
     Ok(window)
 }
 
@@ -624,11 +640,15 @@ fn set_up(app: &AppHandle) -> std::result::Result<(), Box<dyn std::error::Error>
 /// Runs the app until its window is closed.
 pub fn run() {
     let level = tracing::Level::WARN;
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    let level = qa::log_level(level);
     tracing_subscriber::fmt()
         .with_max_level(level)
         .with_writer(std::io::stderr)
         .init();
     let context = tauri::generate_context!();
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    let context = qa::own_page_server(context);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .enable_macos_default_menu(false)
@@ -728,6 +748,66 @@ pub fn run() {
             studio_font,
             studio_licences,
             studio_close_ready,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::input_method::qa_input_method,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::commands::qa_config,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::commands::qa_snapshot,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::commands::qa_keep_file,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::commands::qa_file_bytes,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::commands::qa_guard,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::commands::qa_log,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::commands::qa_relaunch,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::perf::qa_tile_timings,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::perf::qa_spans,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_fixture,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_finish,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_memory,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_pdf_bytes,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_dialog_answer,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_opened_links,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_target,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_outside,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_lock_folder,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_list,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_revisions,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_hold,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_crash_next_write,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_close_window,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_office_check,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_zip_part,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_cell_format,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_has_converter,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_xlsb_readers,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_xlsx_readers,
         ])
         .setup(|app| set_up(app.handle()))
         .build(context);
@@ -738,10 +818,14 @@ pub fn run() {
             std::process::exit(1);
         }
     };
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    let app = qa::before_run(app);
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             // Made to quit, by the Dock or a logout: a write in progress still lands.
             app.state::<Arc<Studio>>().writes.wait(QUIT_WAIT);
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::closed();
         }
     });
 }

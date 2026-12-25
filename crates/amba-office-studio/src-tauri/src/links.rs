@@ -25,6 +25,10 @@ pub fn checked(address: &str) -> Result<Url> {
 #[tauri::command(async)]
 pub fn studio_open_link(address: String) -> Result<()> {
     let url = checked(&address)?;
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    if crate::qa::opened(&url) {
+        return Ok(());
+    }
     tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
         .map_err(|e| StudioError::failed("open_link", e.to_string()))
 }

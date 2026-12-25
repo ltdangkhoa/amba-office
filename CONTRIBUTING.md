@@ -67,6 +67,23 @@ When you change a binary format on purpose, regenerate its golden file (for tile
 existing readers would misread the new bytes, and describe the change in the module docs and
 the changelog.
 
+## Scenarios in the running app
+
+Unit tests do not see a click that lands on the wrong cell. For that, the sample app in
+`crates/amba-office-studio` has scenarios: each opens the real app, hidden, on files it makes itself,
+types and clicks in it, and compares the files on the disk. A change to one of the editors should run
+the scenarios it touches:
+
+```bash
+node crates/amba-office-studio/qa/run.mjs --scenario dialogs
+```
+
+It needs a Mac or a Windows PC with somebody logged in, Node 24 and Rust. The report, with a
+screenshot for each step on the Mac, goes to `crates/amba-office-studio/qa-report/`. CI does not run
+the scenarios, because they need a system with a window server, so say in the pull request which ones
+you ran. The list of the scenarios and the options are in the
+[README of the studio](crates/amba-office-studio/README.md#tests-in-the-running-app).
+
 ## Coding standards
 
 - **Format** with `cargo fmt`. **Lint** with `cargo clippy -p amba-office --tests` and fix
@@ -99,7 +116,7 @@ request runs:
 | `test` | `cargo test --workspace` on Linux, macOS and Windows with default features; on Linux also the root crate with `--no-default-features --features fallback-fonts,pdf,legacy` |
 | `doc` | `cargo doc --workspace --no-deps --all-features` with `RUSTDOCFLAGS=-D warnings` (allowed to fail until the documentation bar is met) |
 | `wasm` | `cargo check -p amba-office-view --target wasm32-unknown-unknown` |
-| `studio` | the example app: its page is packed, type-checked, tested and built, its Rust side linted and tested |
+| `studio` | the example app: its page is packed, type-checked, tested and built, its Rust side linted and tested, with the QA crate its scenarios use; a release build has nothing of them |
 | `msrv` | builds the crates and their tests with the toolchain named by `rust-version` |
 | `deny` | `cargo-deny`: licences, advisories, bans and sources, configured in [`deny.toml`](deny.toml) |
 | `semver` | `cargo-semver-checks` against the last release on crates.io (from 0.1) |
@@ -120,7 +137,7 @@ cargo +1.89 check --workspace --all-features --lib --tests   # MSRV; rustup tool
 
 The page packages and the studio have their checks in their own folders: `npx vitest run` and the type
 check in `render-ts/` and `vue/`; in `crates/amba-office-studio/`, `node scripts/pack.mjs` and then
-`npm test`.
+`npm test`, `npm run check:release`.
 
 ### Licences of dependencies
 

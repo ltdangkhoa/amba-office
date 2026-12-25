@@ -14,6 +14,10 @@ fn local(path: FilePath) -> Option<PathBuf> {
 
 /// The files the person chose; empty when they cancelled. Not on the main thread.
 pub fn open(window: &WebviewWindow) -> Result<Vec<PathBuf>, StudioError> {
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    if let Some(answer) = crate::qa::dialog() {
+        return answer;
+    }
     let dialog = window.dialog().file().set_parent(window);
     // The first one is chosen when the dialog opens.
     let picked = dialog
@@ -72,6 +76,10 @@ fn ask(
     name: &str,
     format: &str,
 ) -> Result<Option<PathBuf>, StudioError> {
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    if let Some(answer) = crate::qa::dialog() {
+        return answer.map(|paths| paths.into_iter().next());
+    }
     let mut dialog = window
         .dialog()
         .file()

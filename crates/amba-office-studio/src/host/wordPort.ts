@@ -4,6 +4,7 @@ import { cellMenuLabels } from "amba-office-vue/sheet";
 import type { WordPort, WordTextKey } from "amba-office-vue/word";
 import { computed, ref } from "vue";
 import { documentErrorText, isStudioError, sheetT, wordT } from "../i18n";
+import { isHeld, showWord } from "./devHook";
 import { useDocumentClosing } from "./documentClosing";
 import { dialog, ZoomCluster } from "./documentParts";
 import { elsewhereText } from "./elsewhere";
@@ -45,6 +46,7 @@ export function useWordPort(file: OpenFile, kept: () => boolean): WordPort<WordT
     useBusy: () => ({
       busy: computed(
         () =>
+          isHeld(file.id) ||
           false,
       ),
     }),
@@ -59,5 +61,6 @@ export function useWordPort(file: OpenFile, kept: () => boolean): WordPort<WordT
     ZoomCluster,
     barEnd: null,
     extras: () => ({ marksFor: () => [], menuItems: () => [], history: { view: ref(null), close: () => {}, undo: () => {} } }),
+    debug: import.meta.env.DEV ? showWord : undefined,
   };
 }

@@ -38,6 +38,8 @@ function filesBelow(dir) {
 /** Everything wrong in the studio at `root`. The scripts may leave it. */
 export function checkImports(root = STUDIO) {
   const files = ["src", "src-tauri"].flatMap((dir) => filesBelow(join(root, dir)));
+  // The runner of the tests may leave it, as the scripts.
+  files.push(...filesBelow(join(root, "qa")).filter((f) => f !== join(root, "qa/run.mjs")));
   const top = ["index.html", "vite.config.ts", "tsconfig.json"].map((name) => join(root, name));
   return [...files, ...top].flatMap((path) => problemsIn(root, path, readFileSync(path, "utf8")));
 }

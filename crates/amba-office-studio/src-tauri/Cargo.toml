@@ -17,9 +17,17 @@ path = "src/main.rs"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+default = ["qa"]
+# The tests in the running app (`qa/`). Every use of it needs debug assertions too, so a release has
+# none of it.
+qa = ["dep:amba-office-qa"]
+
 [dependencies]
 amba-office = { version = "0.10.0", path = "../../.." }
 amba-office-session = { version = "0.1.0", path = "../../amba-office-session" }
+# Empty without debug assertions; every use of it is debug-only.
+amba-office-qa = { path = "../../amba-office-qa", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tauri = { version = "2", features = [] }
@@ -38,6 +46,7 @@ amba-office = { version = "0.10.0", path = "../../..", features = ["test-support
 rust_xlsxwriter = { version = "0.105", default-features = false }
 
 [workspace]
+members = ["../../amba-office-qa"]
 
 # As in the root of the repository: laying out pages is slow without it.
 [profile.dev.package."*"]
@@ -45,3 +54,10 @@ opt-level = 1
 
 [profile.dev.package.amba-office]
 opt-level = 2
+
+# For measuring (`qa/run.mjs --profile perf`): a release with debug assertions, because the tests in the
+# running app exist only with them.
+[profile.perf]
+inherits = "release"
+debug-assertions = true
+overflow-checks = false

@@ -1,0 +1,8 @@
+{
+  // The harness and every scenario of `amba-office-qa`, also those the studio does not run, as
+  // `scripts/pack.mjs` installed them.
+  "extends": "../tsconfig.json",
+  "include": ["../node_modules/amba-office-qa/web/**/*.ts"],
+  // It reads files with node, whose types are not installed here.
+  "exclude": ["../node_modules/amba-office-qa/web/storedZip.spec.ts"]
+}

@@ -9,6 +9,7 @@ import { cellMenuLabels, type SheetCellActions, type SheetEditTransport, type Sh
 import { computed, ref, watch } from "vue";
 import { language, sheetT, t } from "../i18n";
 import { commands } from "./commands";
+import { isHeld } from "./devHook";
 import { editTransport } from "./editTransport";
 import { elsewhereText, noteWrite } from "./elsewhere";
 import { copyAsXlsx, saveCopy, say, type Closing, type OpenFile, type Waiting } from "./files";
@@ -81,6 +82,7 @@ export function shellPort(o: {
     fileVersion: () => (o.ready() ? (file.outside ?? "first") : undefined),
     // One person, one app: nobody else writes through the studio.
     busy: () =>
+      isHeld(file.id) ||
       o.cleaning(),
     locked: () => false,
     readOnlyFormat: () => file.readOnly !== null,

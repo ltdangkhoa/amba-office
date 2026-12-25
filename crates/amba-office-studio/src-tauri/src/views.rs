@@ -207,6 +207,8 @@ pub fn tile(
         rows: a.rows,
         cols: a.cols,
     };
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    let started = std::time::Instant::now();
     let read = |v| s.session.tile(&t, sheet.into(), area, locale, v);
     let bytes = match read(version) {
         Err(SessionError::Conflict { .. }) => {
@@ -216,6 +218,8 @@ pub fn tile(
         }
         read => read?,
     };
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    amba_office_qa::perf::record_tile(a.row, a.col, started.elapsed(), bytes.len());
     Ok(bytes)
 }
 

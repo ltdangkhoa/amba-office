@@ -21,6 +21,9 @@ export const PACKAGES = [
   { name: "amba-office-vue", dir: join(OFFICE, "vue"), build: false },
 ];
 
+/** For the tests in the running app, which `qa/` holds. `start.mjs` does without it. */
+export const QA_PACKAGE = { name: "amba-office-qa", dir: resolve(STUDIO, "../amba-office-qa"), build: false };
+
 const say = (text) => console.log(`[studio] ${text}`);
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
@@ -119,5 +122,5 @@ export function packAll(packages = PACKAGES) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  packAll();
+  packAll([...PACKAGES, QA_PACKAGE]);
 }

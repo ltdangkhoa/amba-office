@@ -133,7 +133,8 @@ jobs:
   studio:
     name: studio (amba-office-studio)
     # The example app: its page on the packages as npm would deliver them, with the specs of the
-    # page, and its Rust side. Nothing is started. Linux only; the files it writes go through
+    # page, and its Rust side, with the QA crate of its scenarios. Nothing is started: the scenarios
+    # need a Mac with a window server. Linux only; the files it writes go through
     # amba-office-session, which the test job runs on three systems.
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -153,12 +154,15 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev
       - run: node scripts/pack.mjs
       - run: npm run check:imports
+      - run: npm run check:release
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -p amba-office-studio --check
-      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -p amba-office-studio -p amba-office-qa --check
+      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
+      # A use of the tests that a release would have does not resolve here.
+      - run: cargo check --locked --release --manifest-path src-tauri/Cargo.toml
 
   render-ts:
     name: render-ts (amba-office-render)

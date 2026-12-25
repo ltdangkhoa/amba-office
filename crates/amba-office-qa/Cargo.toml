@@ -1,0 +1,42 @@
+[package]
+name = "amba-office-qa"
+version = "0.0.0"
+edition = "2021"
+description = "Host side of the QA harness for Tauri apps that embed the amba-office editors. Empty in a release build."
+readme = "README.md"
+# In this repository only: never a released crate.
+publish = false
+# One build with the studio, the app it tests here.
+workspace = "../amba-office-studio/src-tauri"
+
+[lib]
+name = "amba_office_qa"
+
+# Same versions and features as the app, so both share one build of each.
+[dependencies]
+amba-office = { path = "../.." }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tracing = "0.1"
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+# A second reader of the workbooks the editors write.
+calamine = "0.39"
+# `zlib`: the fixtures' bytes depend on the compressor.
+rust_xlsxwriter = { version = "0.105", default-features = false, features = ["zlib"] }
+# The picture of a fixture.
+tiny-skia = "0.11"
+
+[dev-dependencies]
+# The caret model over the pages of every Word fixture (`tests/text_model.rs`).
+amba-office = { path = "../..", features = ["test-support"] }
+amba-office-session = { path = "../amba-office-session" }
+amba-office-view = { path = "../amba-office-view" }
+unicode-normalization = "0.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The answer of the webview snapshot, with a time limit.
+tokio = { version = "1", features = ["sync", "time"] }
+libc = "0.2"
+objc2 = "0.6.4"
+block2 = { version = "0.6", default-features = false, features = ["alloc"] }

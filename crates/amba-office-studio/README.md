@@ -105,7 +105,8 @@ the window or press Ctrl-C to stop. The page is served on port 1450.
 | `src/host` | the page's side of the commands: ports for the grid and the editors, what is typed, fonts, theme |
 | `src` | the page |
 | `specs` | the tests of the editors in their panes: they use a test kit from the source of `amba-office-vue`, which the package does not deliver |
-| `scripts` | packing, starting, and the check that nothing is imported from outside |
+| `scripts` | packing, starting, and the checks that nothing is imported from outside and that a release has nothing of the tests |
+| `qa` | the tests in the running app: the runner, the page's side and the scenarios |
 
 The Rust side also has the commands for `.doc` and `.ppt` files, for a new deck and for the pictures
 of a deck. The page does not offer them yet.
@@ -116,7 +117,43 @@ sources in this repository, not on the last published versions. `scripts/pack.mj
 packages gets.
 
 Checks, in this folder and after `node scripts/pack.mjs`: `npm run typecheck`, `npm test`,
-`npm run build`, `npm run check:imports`.
+`npm run build`, `npm run check:imports`, `npm run check:release`.
+
+### Tests in the running app
+
+A scenario opens the real studio on files it makes itself, types and clicks in it, and compares the
+files on the disk. When you change an editor or the studio, run the scenarios that touch what you
+changed. One command, from this folder:
+
+```bash
+node qa/run.mjs --scenario dialogs
+```
+
+- **It needs** a Mac or a Windows PC with somebody logged in, and what starting the studio needs: Node 24 and
+  Rust. It installs the page's packages and builds a debug app by itself; the first time takes some
+  minutes. Linux is not supported, and CI does not run the scenarios, because they need a system
+  with a window server.
+- **You see no window.** The app stays hidden, takes no focus and uses neither your keyboard nor your
+  clipboard. Its home folder is a scratch folder, which is removed at the end. Screenshots are taken
+  on the Mac only.
+- **The report** is in `qa-report/<scenario>/<time>/`: `report.json`, a screenshot for each step and
+  `app.log`. The command ends with 0 when no step failed. Git ignores the folder.
+- **The scenarios** are listed in `qa/scenarios.ts`, by name: `x-` for sheets, `w` for documents, `p`
+  and `slide` for decks, and the studio's own at the end. Start with `dialogs`, `everyday-edits`,
+  `word-everyday` and `deck-everyday`. Run one at a time.
+- `--no-build` uses the app that is already built, `--steps id,id` runs only some steps, and `--port`
+  changes the port of the page server (1451). The other options are in the
+  [README of `amba-office-qa`](../amba-office-qa/README.md), the crate with the harness, the fixtures
+  and the scenarios that any app with these editors can run.
+
+`qa/differences.ts` names the steps the studio skips, each with the reason; the report shows them as
+skipped. Some steps read a saved file with a second program too, one that converts workbooks and is
+called as `program from to`. They are skipped unless you give its path:
+`--env STUDIO_QA_CONVERTER=/path/to/it`.
+
+`grid-open-perf` and `grid-scroll-perf` measure speed, and their limits were measured on one
+Mac: on another machine add `--env QA_BUDGETS=report`, which notes the limits only. `x-edit-sweep` takes up to
+two and a half hours.
 
 The fonts come from the `amba-office` crate and are listed with their licences under "About".
 

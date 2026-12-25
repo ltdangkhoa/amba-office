@@ -46,6 +46,8 @@ impl EventSink for Sink {
 
 pub fn ports(store: Arc<dyn RevisionStore>, sink: Sink) -> Ports {
     let guard: Arc<dyn BusyGuard> = Arc::new(AlwaysFree);
+    #[cfg(all(debug_assertions, feature = "qa"))]
+    let (store, guard) = crate::qa::with_faults(store, guard);
     Ports::new(ChartFonts::default())
         .with_revisions(store)
         .with_busy(guard)

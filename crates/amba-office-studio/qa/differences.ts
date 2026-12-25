@@ -1,0 +1,35 @@
+const NO_DOC = "the studio opens .docx documents only, no .doc";
+/** Every step of a scenario, `id-1` to `id-count`. */
+function skipped(id: string, count: number, why: string): Record<string, string> {
+  return Object.fromEntries(Array.from({ length: count }, (_, i) => [`${id}-${i + 1}`, why]));
+}
+
+/**
+ * What the studio cannot do of the shared scenarios: the step, and why. The report shows each as
+ * skipped with this reason. A line goes away when the studio has the tool.
+ */
+export const DIFFERENCES: Readonly<Record<string, string>> = {
+  ...skipped("wde", 14, NO_DOC),
+  ...skipped("wdt", 9, NO_DOC),
+  "wni-4": "the studio opens no pictures, and the step leaves the document for one",
+  "x-pdf-1": "the studio has no file header with a menu: its PDF button is in the bar, and the other steps press it",
+  "x-toolbar-1": "the studio has no file header with a menu and a PDF export",
+  "x-xlsb-open-3": "the studio has no written references to the cells of a file",
+};
+
+/** Skipped too when the run is not given a program that converts workbooks (`STUDIO_QA_CONVERTER`). */
+const NO_CONVERTER = "a second reader needs a program that converts workbooks: give its path in STUDIO_QA_CONVERTER";
+export const WITHOUT_CONVERTER: Readonly<Record<string, string>> = {
+  "x-bctc-16": NO_CONVERTER,
+  "x-pivot-create-7": NO_CONVERTER,
+  "x-pivot-refresh-3": NO_CONVERTER,
+  "x-xlsb-edit-6": NO_CONVERTER,
+  "x-xlsb-rich-8": NO_CONVERTER,
+  "x-xlsb-structure-6": NO_CONVERTER,
+};
+
+/** Skipped too when there is no pdf.js next to the studio. */
+const NO_PDF_READER = "the written PDF is read with pdf.js, which is not installed here";
+export const WITHOUT_PDF_READER: Readonly<Record<string, string>> = Object.fromEntries(
+  ["x-pdf-2", "x-pdf-3", "x-pdf-5", "x-pdf-7", "x-pdf-11", "x-pdf-12", "x-pdf-13", "x-pdf-8", "x-pdf-text-4", "x-pdf-text-5", "x-pdf-text-8", "unc-5"].map((id) => [id, NO_PDF_READER]),
+);

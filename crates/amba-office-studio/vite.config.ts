@@ -1,5 +1,6 @@
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, type UserConfig } from "vite";
+import { testRun } from "./qa/vite.mjs";
 
 const config: UserConfig = {
   plugins: [vue()],
@@ -13,5 +14,7 @@ const config: UserConfig = {
   // scripts/pack.mjs replaces these; a pre-bundled copy would stay behind.
   optimizeDeps: { exclude: ["amba-office-render", "amba-office-vue"] },
 };
+
+if (process.env.AMBA_QA === "1") Object.assign(config, testRun(config, process.env));
 
 export default defineConfig(config);

@@ -2,6 +2,7 @@
 import { clampZoom, type SheetGridPort, type SheetZoomStore } from "amba-office-vue/sheet";
 import { errorText } from "../i18n";
 import { commands, onSheetComplete, type StudioFile } from "./commands";
+import { gridPerf } from "./devHook";
 import { onFontsLoaded, preloadFonts, requestFonts } from "./fonts";
 
 /** The grid shows a failed read as text. */
@@ -27,6 +28,7 @@ export function gridPort(file: Pick<StudioFile, "id" | "name" | "folder">): Shee
         if (e.id === id) cb(e);
       }),
     fonts: { preload: preloadFonts, onLoaded: onFontsLoaded, request: requestFonts },
+    perf: gridPerf(file),
   };
 }
 
