@@ -30,7 +30,10 @@ may break the API. Changes up to 0.3.0 are in the
   is read by the tests of both.
 - `CellEditor.writes(text)`: whether the open editor, committed, would write what `text` says with today's signs.
 - `rememberText(text, locale)`: a text of the page itself went on the clipboard. A paste of the very same text takes its
-  number and guesses nothing.
+  number and guesses nothing. Not so with a table beside it, and not for a text that can be two numbers (`12,345`) once the window was
+  left: these are read as text from outside.
+- `GridCopy.id`, `newCopyId()` and `GridHtmlInput.copy`, all optional to use: the HTML of a copy carries its name. `recallCopy` and
+  `ownCopyFor` take the clipboard's HTML as a second argument.
 - `GridCopy.cells` and `shownCell`: a copy of several ranges keeps the values of its cells.
 - `storedFormula`: a typed formula with `;` between its arguments in the form of the file, as the engine does it.
   `CellEditor.input` gives that form.
@@ -43,6 +46,11 @@ may break the API. Changes up to 0.3.0 are in the
   A host that gives only a language sees the signs of that language.
 - `rawValue(ref, locale?)` writes a number with the person's signs: "Copy values only" of 12.345 is `12,345` in
   Vietnamese (before `12.345`, which is 12345 there). Without a locale it has a point as before.
+
+### Fixed
+
+- A cell copied in another program, whose text is that of the last copy in the grid, is pasted as what it is: its number
+  and format come from its own HTML.
 
 ### Deprecated
 

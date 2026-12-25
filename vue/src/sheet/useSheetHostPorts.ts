@@ -14,7 +14,7 @@
 import { onBeforeUnmount, watch, type Ref, type ShallowRef } from "vue";
 import { gridCellText as cellText, type CellRect, type CellRef, type SheetGeometry, type ViewState } from "amba-office-render";
 import { clipboardChanged, clipboardGeneration, clipboardLacksCopy, clipboardTextWanted, clipboardTookCopy, currentCopy, gridCopyIsCurrent, gridHtml, gridWrite, isWholeSheet, SHEET_COLS, SHEET_ROWS } from "amba-office-render";
-import { multiCopyBlock, placeOf, rawValue, rectHas, selectionsTsv, shownCell, type OfficeLocale, type PasteBlockCell } from "amba-office-render";
+import { multiCopyBlock, newCopyId, placeOf, rawValue, rectHas, selectionsTsv, shownCell, type OfficeLocale, type PasteBlockCell } from "amba-office-render";
 import type { SheetMenuItem, SheetMenuRequest, SheetPlace, SheetTextParams } from "./sheetEditPorts";
 import type { useSheetSelection } from "./useSheetSelection";
 import { viewToClient } from "amba-office-render";
@@ -38,7 +38,7 @@ interface Block {
   cells: number;
   html?: () => string | null;
   /** What a paste in this grid takes in place of the text. */
-  own?: { rows: number[]; firstCol: number; refs: Array<Array<CellRef | null>>; valuesOnly: boolean; cells?: PasteBlockCell[][] };
+  own?: { rows: number[]; firstCol: number; refs: Array<Array<CellRef | null>>; valuesOnly: boolean; cells?: PasteBlockCell[][]; id: string };
 }
 
 export function useSheetHostPorts(o: {
@@ -298,8 +298,9 @@ export function useSheetHostPorts(o: {
           refs.push(rowRefs);
           texts.push(rowRefs.map((ref) => shown(ref, values)));
         }
-        const html = () => (geo && rows.length ? gridHtml({ rows, firstCol: r.firstCol, lastCol: r.lastCol, refs, texts, merges: geo.mergesIn(r.firstRow, r.lastRow, r.firstCol, r.lastCol), colPx: (c) => geo.cols.offset(c + 1) - geo.cols.offset(c) }) : null);
-        return { text: texts.map((t) => t.join("\t")).join("\n"), cells, html, own: { rows, firstCol: r.firstCol, refs, valuesOnly: values } };
+        const id = newCopyId();
+        const html = () => (geo && rows.length ? gridHtml({ copy: id, rows, firstCol: r.firstCol, lastCol: r.lastCol, refs, texts, merges: geo.mergesIn(r.firstRow, r.lastRow, r.firstCol, r.lastCol), colPx: (c) => geo.cols.offset(c + 1) - geo.cols.offset(c) }) : null);
+        return { text: texts.map((t) => t.join("\t")).join("\n"), cells, html, own: { rows, firstCol: r.firstCol, refs, valuesOnly: values, id } };
       },
       mark,
     );
@@ -330,7 +331,7 @@ export function useSheetHostPorts(o: {
         rows.push(row);
         own.push(kept);
       }
-      return { text: lines.join("\n"), cells, own: { rows, firstCol: block.cols[0], refs: [], valuesOnly: true, cells: own } };
+      return { text: lines.join("\n"), cells, own: { rows, firstCol: block.cols[0], refs: [], valuesOnly: true, cells: own, id: newCopyId() } };
     });
   }
 

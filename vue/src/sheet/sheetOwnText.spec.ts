@@ -20,6 +20,10 @@ afterEach(() => {
   rememberCopy(null);
 });
 
+class Item {
+  constructor(readonly data: Record<string, string>) {}
+}
+
 /** A1 12.345, C1 the same by a formula, E1 a date in words, G1 a text of digits. */
 async function open() {
   const cells = [
@@ -36,7 +40,10 @@ async function open() {
   const paste = async (_s: string, list: SpreadsheetPasteCell[]) => ((pasted = list), { fileVersion: "v1", revisionId: null, cells: list.length });
   const host = { ...memory.host, edit: { ...memory.host.edit, paste } };
   let clip = "";
-  vi.stubGlobal("navigator", { userAgent: "", platform: "", clipboard: { writeText: async (t: string) => void (clip = t), readText: async () => clip } });
+  let rich = "";
+  vi.stubGlobal("navigator", { userAgent: "", platform: "", clipboard: { writeText: async (t: string) => void (clip = t), readText: async () => clip, write: async ([i]: Item[]) => void ([clip, rich] = [i.data["text/plain"], i.data["text/html"]]) } });
+  vi.stubGlobal("Blob", class { constructor(parts: string[]) { return Object(parts[0]); } });
+  vi.stubGlobal("ClipboardItem", Item);
   let shell!: SheetShell;
   const Host = defineComponent({
     setup() {
@@ -56,7 +63,8 @@ async function open() {
   const field = w.find(".canvas-overlay textarea").element as HTMLTextAreaElement;
   const t = {
     shell, field,
-    clip: () => clip,
+    clip: () => String(clip),
+    html: () => String(rich),
     /** ⌘C, or "Copy values only". */
     copy: async (cols: number[], values = false) => {
       shell.sel.selectRect(rect(0, cols[0]));
@@ -65,11 +73,11 @@ async function open() {
       await settle();
     },
     /** ⌘V of plain text at J10. */
-    paste: async (text = clip) => {
+    paste: async (text = clip, html = "") => {
       shell.sel.selectRect(rect(9, 9));
       shell.focusGrid();
       const e = new Event("paste", { bubbles: true, cancelable: true });
-      Object.defineProperty(e, "clipboardData", { value: { getData: (k: string) => (k === "text/plain" ? text : "") } });
+      Object.defineProperty(e, "clipboardData", { value: { getData: (k: string) => String(k === "text/plain" ? text : html) } });
       field.dispatchEvent(e);
       await settle();
       return pasted.map((c) => c.raw ?? c.value);
@@ -104,6 +112,16 @@ describe("a number copied here and pasted here as plain text", () => {
     t.shell.editor.cancel();
     await settle();
     expect(await t.paste("12,345")).toEqual([12.345]);
+  });
+
+  it("the HTML beside it says whose copy it is", async () => {
+    const t = await open();
+    const foreign = '<table><tr><td x:num="12345">12,345</td></tr></table>';
+    await t.copy([2], true);
+    expect(await t.paste("12,345", foreign)).toEqual([12.345]); // nothing else was copied since
+    window.dispatchEvent(new Event("blur"));
+    expect(await t.paste("12,345", t.html())).toEqual([12.345]);
+    expect(await t.paste("12,345", foreign)).toEqual([12345]);
   });
 
   it("another text is from elsewhere and stays a guess of the host", async () => {

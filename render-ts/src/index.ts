@@ -261,6 +261,7 @@ export {
   currentCopy,
   MAX_PASTE_CELLS,
   planPaste,
+  newCopyId,
   ownCopyFor,
   recallCopy,
   rememberCopy,

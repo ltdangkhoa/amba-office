@@ -8,7 +8,6 @@ import type { CellRect } from "../grid/geometry.js";
 import { createEditHistory } from "./editHistory.js";
 import type { PasteTransport, SpreadsheetCutSource, SpreadsheetPasteResult } from "./editTransport.js";
 import { clipboardChanged } from "./gridClipboardOwner.js";
-import { gridHtml } from "./gridClipboardHtml.js";
 import { rememberCopy, rememberText, type GridCopy } from "./pastePlan.js";
 import { createPasteFlow, cutRefusalKey, PASTE_EVENT_MS, readClipboardApi, type ClipboardData, type PasteFlowOptions } from "./pasteFlow.js";
 import type { SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
@@ -145,40 +144,40 @@ function ownCopy(over: Partial<GridCopy> = {}): GridCopy {
 }
 
 /** What pasting this clipboard writes: the number the cell gets, else its text. */
-async function pasted(html: string | null, text: string) {
-  const t = setup({ locale: () => "vi" });
+async function pasted(html: string | null, text: string, locale: PasteFlowOptions["locale"] = () => "vi") {
+  const t = setup({ locale });
   t.flow.onPaste(pasteEvent(html, text));
   await settle();
   return t.transport.pastes.flatMap((p) => p.cells.map((c) => c.raw ?? c.value));
 }
+const NAMED = '<table><tr><td x:num="12345">12,345</td></tr></table>';
 
 describe("the same text on the clipboard, from here or from another program", () => {
-  const NAMED = '<table><tr><td x:num="12345">12,345</td></tr></table>';
   beforeEach(() => rememberCopy(null));
   afterEach(() => rememberCopy(null));
 
-  it("a number copied out of a text of the page is that number, until something else may have been copied", async () => {
-    rememberText("1.234", "en");
-    expect(await pasted(null, "1.234")).toEqual([1.234]);
-    expect(await pasted('<table><tr><td x:num="1234">1.234</td></tr></table>', "1.234")).toEqual([1234]);
-    clipboardChanged();
-    expect(await pasted(null, "1.234")).toEqual(["1.234"]);
-    rememberText("1,234", "vi");
-    expect(await pasted(null, "1,234")).toEqual([1.234]);
-    for (const text of ["0912345678", "1,234", "A1*2"]) rememberText(text, "en"), expect(await pasted(null, text)).toEqual([text.startsWith("0") ? `'${text}` : text]);
+  it("a text copied out of a field gives way to a table that names its number", async () => {
+    rememberText("12,345", "vi");
+    expect(await pasted(NAMED, "12,345")).toEqual([12345]);
+    // HTML without a table names nothing.
+    expect(await pasted("<span>12,345</span>", "12,345")).toEqual([12.345]);
+  });
+
+  it("once the window was left, a text that can be two numbers is read as one from outside", async () => {
+    for (const text of ["12,345", "1,5", "0,125"]) rememberText(text, "vi"), clipboardChanged(), expect(await pasted(null, text)).toEqual([{ "12,345": "12,345", "1,5": 1.5, "0,125": 0.125 }[text]]);
+    rememberText("12,345", "vi");
+    expect(await pasted(null, "12,345")).toEqual([12.345]);
   });
 
   it("a grid copy is known by the name its HTML carries", async () => {
-    const copied = () => ownCopy({ text: "12,345", refs: [[ref(1, 2, { kind: "number", value: 12.345 }, null, "12,345")]] });
-    const html = (c: GridCopy) => gridHtml({ rows: c.rows, firstCol: 2, lastCol: 2, refs: c.refs, texts: [["12,345"]], merges: [], colPx: () => 64 });
-    const other = html(copied());
-    const own = html(copied());
-    expect(await pasted(NAMED, "12,345")).toEqual([12.345]); // nothing else was copied since
+    const own = { text: "12,345", refs: [[ref(1, 2, { kind: "number", value: 12.345 }, null, "12,345")]], id: "a" };
+    const html = (id: string) => `<meta charset="utf-8"><table data-grid-copy="${id}"><tr><td>12,345</td></tr></table>`;
+    ownCopy(own);
     clipboardChanged();
-    expect(await pasted(own, "12,345")).toEqual([12.345]);
+    expect(await pasted(html("a"), "12,345")).toEqual([12.345]);
     expect(await pasted(null, "12,345")).toEqual([12.345]);
     expect(await pasted(NAMED, "12,345")).toEqual([12345]);
-    expect(await pasted(other, "12,345")).toEqual(["12,345"]);
+    expect(await pasted(html("b"), "12,345")).toEqual(["12,345"]);
   });
 });
 

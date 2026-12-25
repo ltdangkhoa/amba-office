@@ -11,9 +11,10 @@
 import type { CellRef } from "../grid/cellSource.js";
 import type { CellRect } from "../grid/geometry.js";
 import { inputOf } from "./cellInput.js";
-import { numbersOf, readTyped, type NumberLocale, type OfficeLocale } from "./numberLocale.js";
+import { NUMBERS_EN_US, NUMBERS_VI_VN, numbersOf, readTyped, type NumberLocale, type OfficeLocale } from "./numberLocale.js";
 import type { PasteBlock, PasteBlockCell } from "./clipboardParse.js";
-import { clipboardChanged, clipboardLacksCopy, clipboardTextWanted, copyBeatsClipboard, markGridCopy } from "./gridClipboardOwner.js";
+import { COPY_ID } from "./gridClipboardHtml.js";
+import { clipboardChanged, clipboardGeneration, clipboardLacksCopy, clipboardTextWanted, copyBeatsClipboard, gridCopyIsCurrent, markGridCopy } from "./gridClipboardOwner.js";
 import type { SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
 
 /** Cells one paste may write (the command's cap). */
@@ -36,11 +37,16 @@ export interface GridCopy {
   valuesOnly: boolean;
   /** The values of a copy whose cells are no block of the sheet (several ranges), in place of `refs`. */
   cells?: PasteBlockCell[][];
+  /** The name its HTML carries (`GridHtmlInput.copy`, `newCopyId`): HTML with another name, or with none, is of another copy. */
+  id?: string;
 }
 
+/** A name for a copy that no other one has, in any window. */
+export const newCopyId = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
 let lastCopy: GridCopy | null = null;
-/** A text copied out of a field or a bar of the page, with the signs of its numbers. */
-let lastText: { text: string; numbers: NumberLocale } | null = null;
+/** A text copied out of a field or a bar of the page, with the signs of its numbers and `clipboardGeneration()` of then. */
+let lastText: { text: string; numbers: NumberLocale; at: number } | null = null;
 const norm = (t: string) => t.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
 
 export function rememberCopy(c: GridCopy | null) {
@@ -56,12 +62,23 @@ export function rememberCopy(c: GridCopy | null) {
  */
 export function rememberText(text: string, locale: OfficeLocale) {
   rememberCopy(null);
-  lastText = { text: norm(text), numbers: numbersOf(locale) };
+  lastText = { text: norm(text), numbers: numbersOf(locale), at: clipboardGeneration() };
 }
 
-/** The cell of a pasted number that is the page's own text (`rememberText`); null for any other text. */
-export function blockFromOwnText(text: string | null): PasteBlock | null {
-  if (!lastText || text === null || norm(text) !== lastText.text) return null;
+/** Whether `text` is one number with a decimal comma and another one with a decimal point. */
+function twoNumbers(text: string): boolean {
+  const [comma, point] = [readTyped(text, NUMBERS_VI_VN), readTyped(text, NUMBERS_EN_US)];
+  return comma !== null && point !== null && comma !== point;
+}
+
+/**
+ * The cell of a pasted number that is the page's own text (`rememberText`); null for any other text. A
+ * table in the clipboard's `html` is of another program. Without one the same text may be too, once the
+ * window was left or something else was copied: a text that can be two numbers is then not taken for ours.
+ */
+export function blockFromOwnText(text: string | null, html?: string | null): PasteBlock | null {
+  if (!lastText || text === null || norm(text) !== lastText.text || /<table[\s>]/i.test(html ?? "")) return null;
+  if (lastText.at !== clipboardGeneration() && twoNumbers(text)) return null;
   const raw = readTyped(text, lastText.numbers);
   return raw === null ? null : { rows: 1, cols: 1, cells: [[{ value: text, raw }]], merges: [], styled: false };
 }
@@ -71,17 +88,28 @@ export function currentCopy(): GridCopy | null {
   return lastCopy;
 }
 
-/** The grid's own copy when the clipboard still holds its text. */
-export function recallCopy(text: string | null | undefined): GridCopy | null {
-  return lastCopy && text != null && norm(text) === norm(lastCopy.text) ? lastCopy : null;
+/**
+ * Whether the clipboard's `html` is that of `copy`, by the name it carries. Where it has none, the
+ * clipboard may have dropped it: ours as long as nothing else can have been copied.
+ */
+function isHtmlOf(copy: GridCopy, html: string): boolean {
+  const id = COPY_ID.exec(html)?.[1];
+  return id === undefined ? gridCopyIsCurrent() : id === copy.id;
+}
+
+/** The grid's own copy when the clipboard still holds its text, and no `html` of another copy. */
+export function recallCopy(text: string | null | undefined, html?: string | null): GridCopy | null {
+  if (!lastCopy || text == null || norm(text) !== norm(lastCopy.text)) return null;
+  // A copy without a name is known by its text alone.
+  return !html || lastCopy.id === undefined || isHtmlOf(lastCopy, html) ? lastCopy : null;
 }
 
 /**
  * The grid's own copy when it is what a paste of `text`, the clipboard's, means: the clipboard has it,
- * or refused it and still holds what it held then.
+ * or refused it and still holds what it held then. `html`: what the clipboard has beside the text.
  */
-export function ownCopyFor(text: string | null): GridCopy | null {
-  const own = recallCopy(text);
+export function ownCopyFor(text: string | null, html?: string | null): GridCopy | null {
+  const own = recallCopy(text, html);
   if (own || !lastCopy) return own;
   if (text && clipboardTextWanted()) clipboardLacksCopy(text);
   return copyBeatsClipboard(text, (a, b) => norm(a) === norm(b)) ? lastCopy : null;

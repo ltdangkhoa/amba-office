@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CellRef } from "../grid/cellSource.js";
 import { DEFAULT_STYLE } from "../grid/cellSource.js";
 import { blockFromHtml } from "./clipboardParse.js";
-import { gridHtml } from "./gridClipboardHtml.js";
+import { COPY_ID, gridHtml } from "./gridClipboardHtml.js";
 
 const cell = (text: string, style: Partial<CellRef["style"]> = {}, align: CellRef["cell"]["align"] = "left"): CellRef => ({
   cell: { row: 0, col: 0, flags: 0, style: 0, value: { kind: "text", value: text }, text, formula: null, color: null, align, fill: null, edit: null } as CellRef["cell"],
@@ -11,6 +11,12 @@ const cell = (text: string, style: Partial<CellRef["style"]> = {}, align: CellRe
 });
 
 describe("gridHtml", () => {
+  it("carries the name of its copy", () => {
+    const html = (copy?: string) => gridHtml({ copy, rows: [0], firstCol: 0, lastCol: 0, refs: [[null]], texts: [["x"]], merges: [], colPx: () => 64 });
+    expect(COPY_ID.exec(html("a-1"))?.[1]).toBe("a-1");
+    expect(COPY_ID.exec(html())).toBeNull();
+  });
+
   it("writes column widths, formats, escaped text and line breaks", () => {
     const out = gridHtml({
       rows: [0, 1],
