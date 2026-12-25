@@ -17,6 +17,13 @@ may break the API. Changes up to 0.2.0 are in the
 - The number fields of `FilterRuleForm` are text fields (`inputmode="decimal"`): a browser's number field reads the
   signs of the browser. A model gets the text as it was typed.
 
+### Added
+
+- `PasswordPrompt`: `name` shows the file's name, `autofocus` and `focus()` put the focus into the field, and
+  `cancelled` is emitted on Cancel and Esc. `unlock` gets an `AbortSignal` as its second argument, aborted when
+  the person cancels, and a slow check says that it is still working. Two texts more:
+  `office_password_checking` and `office_password_damaged`; a host with its own `text` gets both keys.
+
 ### Changed
 
 - **A number copied in the sheet and pasted into it is the number of the cell**, also as plain text, from several ranges,
@@ -28,6 +35,8 @@ may break the API. Changes up to 0.2.0 are in the
 - A formula may be typed with `;` between its arguments; the cell gets it with `,`.
 - A number in a cell is shown for editing and typed with the person's signs: 12.345 opens as `12,345` in Vietnamese
   (before `12.345`). A text that was typed before the signs changed is still written as it was meant.
+- `PasswordPrompt` shows a note without a field when no password can open the file: an encryption that is not
+  supported, a file that is damaged or over a limit.
 
 ## [0.3.1] - 2026-12-26
 

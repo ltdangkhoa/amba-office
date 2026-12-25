@@ -338,18 +338,30 @@ The `grid-overlay`, `cut-ants`, `note-*`, `canvas-note-*`, `cell-history*`, `old
 ## Password prompt
 
 `PasswordPrompt` asks for the password of a protected file, of any format. Props: `unlock`, the host's
-call that opens the file with a password, and optionally `text`, the host's own texts of the
-`office_password_*` keys. It emits `unlocked`; the host then reads the file again.
+call that opens the file with a password, and optionally `name`, the file's name shown in the box,
+`autofocus`, and `text`, the host's own texts of the `office_password_*` keys. It emits `unlocked`; the
+host then reads the file again. It emits `cancelled` on Cancel and Esc, and `focus()` puts the focus
+into the field.
 
 ```vue
-<PasswordPrompt :key="file.path" :unlock="(password) => host.unlock(file.path, password)" @unlocked="reload" />
+<PasswordPrompt
+  :key="file.path"
+  :name="file.name"
+  autofocus
+  :unlock="(password, signal) => host.unlock(file.path, password, signal)"
+  @unlocked="reload"
+/>
 ```
 
 - The password goes to `unlock` and nowhere else: not into an event, a log or an error text. The field is
   emptied on every submit, on Cancel and when the prompt goes. Keep it that way on the host's side.
 - `unlock` rejects with an `Error` or a string while the file stays closed. Its text is not shown; with
-  `crypto_wrong_password` or `crypto_unsupported` in it the prompt says that, else that the file could not
-  be opened.
+  `crypto_wrong_password` in it the prompt says that and waits for another one. With `crypto_unsupported`,
+  `crypto_limit` or `crypto_corrupt` no password helps: the prompt becomes a note that says so, without a
+  field. Else it says that the file could not be opened.
+- `unlock` gets an `AbortSignal` too. It is aborted when the person cancels or the prompt goes; hand it on to
+  what computes the key. The prompt does not wait for the answer of a try that was stopped.
+- After 0.4 seconds the prompt says that it is still working.
 - Cancel leaves a short note with a button that asks again.
 - The `key` per file keeps what is half typed for one file from being offered for the next.
 

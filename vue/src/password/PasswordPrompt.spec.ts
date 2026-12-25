@@ -7,7 +7,7 @@ import { PasswordPrompt, provideOfficeI18n } from "..";
 import source from "./PasswordPrompt.vue?raw";
 
 const SECRET = "s3cret-Ünique";
-const unlock = vi.fn<(password: string) => Promise<unknown>>();
+const unlock = vi.fn<(password: string, signal: AbortSignal) => Promise<unknown>>();
 let w: VueWrapper;
 const mountPrompt = (props: object = {}) => (w = mount(PasswordPrompt, { props: { unlock, ...props }, attachTo: document.body }));
 const $ = (id: string) => w.find(`[data-testid='office-password-${id}']`);
@@ -36,11 +36,14 @@ describe("the password prompt", () => {
     expect(unlock).not.toHaveBeenCalled();
     await submit();
     await $("prompt").trigger("submit");
-    expect(unlock.mock.calls).toEqual([[SECRET]]);
-    expect([input().value, input().disabled, w.emitted("unlocked")]).toEqual(["", true, undefined]);
+    expect(unlock.mock.calls.map((c) => c[0])).toEqual([SECRET]);
+    expect([input().value, input().readOnly, w.emitted("unlocked")]).toEqual(["", true, undefined]);
     done();
     await flushPromises();
     expect(w.emitted("unlocked")).toEqual([[]]);
+    // A try that has its answer is not cancelled any more.
+    w.unmount();
+    expect(unlock.mock.calls[0][1].aborted).toBe(false);
   });
 
   it("turns its loading icon while the file is being opened", async () => {
@@ -54,7 +57,6 @@ describe("the password prompt", () => {
 
   it.each([
     [new Error("crypto_wrong_password: no"), "Wrong password. Try again."],
-    ["crypto_unsupported: agile", "This file's kind of password protection is not supported yet."],
     [{ any: "thing" }, "This file could not be opened."],
   ])("says why the file stays closed, in its own words", async (refusal, said) => {
     mountPrompt();
@@ -65,6 +67,77 @@ describe("the password prompt", () => {
     await submit();
     expect($("error").exists()).toBe(false);
     expect(w.emitted("unlocked")).toHaveLength(1);
+  });
+
+  it.each([
+    ["crypto_unsupported: agile", "This file's kind of password protection is not supported yet."],
+    ["crypto_limit: rounds", "This file's kind of password protection is not supported yet."],
+    [new Error("crypto_corrupt: hmac"), "This file is damaged and cannot be opened."],
+  ])("a file that no password opens has no field", async (refusal, said) => {
+    mountPrompt({ name: "Lương.xlsx" });
+    unlock.mockRejectedValueOnce(refusal);
+    await submit();
+    expect($("prompt").exists() || $("input").exists()).toBe(false);
+    expect($("closed").attributes("role")).toBe("alert");
+    expect($("closed").text()).toContain("Lương.xlsx");
+    expect($("error").text()).toBe(said);
+  });
+
+  it("after a wrong password the empty field has the focus and is told as wrong", async () => {
+    mountPrompt({ autofocus: true });
+    expect(document.activeElement).toBe(input());
+    unlock.mockRejectedValueOnce("crypto_wrong_password");
+    ($("submit").element as HTMLElement).focus();
+    await submit();
+    expect(document.activeElement).toBe(input());
+    expect([input().value, input().readOnly, input().getAttribute("aria-invalid")]).toEqual(["", false, "true"]);
+    expect(document.getElementById(input().getAttribute("aria-describedby")!)!.textContent).toContain("Wrong password");
+  });
+
+  it("names the file to everybody", () => {
+    mountPrompt({ name: "Lương.xlsx" });
+    const ids = $("prompt").attributes("aria-labelledby")!.split(" ");
+    expect(ids.map((i) => document.getElementById(i)!.textContent)).toEqual(["Password-protected file", "Lương.xlsx"]);
+  });
+
+  it("says that it works when that takes long; Cancel and Esc stop it and no late answer counts", async () => {
+    vi.useFakeTimers();
+    try {
+      for (const end of [() => $("cancel").trigger("click"), () => $("input").trigger("keydown", { key: "Escape" })]) {
+        let done!: () => void;
+        unlock.mockReturnValueOnce(new Promise<void>((r) => (done = r)));
+        mountPrompt();
+        await submit();
+        const signal = unlock.mock.lastCall![1];
+        expect($("status").text()).toBe("");
+        await vi.advanceTimersByTimeAsync(500);
+        expect($("status").text()).toBe("Checking the password…");
+        expect($("prompt").attributes("aria-busy")).toBe("true");
+        expect(signal.aborted).toBe(false);
+        await end();
+        await flushPromises();
+        expect(signal.aborted).toBe(true);
+        expect(document.activeElement).toBe($("retry").element);
+        done();
+        await flushPromises();
+        expect([w.emitted("cancelled"), w.emitted("unlocked")]).toEqual([[[]], undefined]);
+        await $("retry").trigger("click");
+        await flushPromises();
+        expect(document.activeElement).toBe(input());
+        expect(input().readOnly).toBe(false);
+        w.unmount();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops the try when it goes", async () => {
+    unlock.mockReturnValue(new Promise(() => {}));
+    mountPrompt();
+    await submit();
+    w.unmount();
+    expect(unlock.mock.lastCall![1].aborted).toBe(true);
   });
 
   it("Cancel leaves a note that asks again, with an empty field", async () => {
@@ -110,7 +183,7 @@ describe("the password prompt", () => {
     }
     const all = JSON.stringify([seen, events, warned.map(String), logs.map((l) => l.mock.calls.map(String)), stored.mock.calls]);
     expect(all).not.toContain(SECRET);
-    expect(unlock.mock.calls).toEqual([[SECRET], [SECRET], [SECRET]]);
+    expect(unlock.mock.calls.map((c) => c[0])).toEqual([SECRET, SECRET, SECRET]);
   });
 
   it("closed while the host still tries it, it tells nobody", async () => {
