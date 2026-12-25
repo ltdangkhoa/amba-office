@@ -20,9 +20,14 @@ function afterBrackets(s: string, from: number): number {
   return s.length;
 }
 
-/** The parentheses around each sign, null for what is stored as it is typed. */
+/** What a call has before its parenthesis: a name, or the call that gives the function (`LAMBDA(x,x)(1,5)`). */
+const CALLED = /[\p{Alphabetic}\p{N}_.)]\p{White_Space}*$/u;
+
+/** The calls of a function around each sign, null for what is stored as it is typed. */
 function depthsOf(s: string): Array<number | null> {
   const depths = new Array<number | null>(s.length).fill(null);
+  /** For each open parenthesis whether it is a call. */
+  const open: boolean[] = [];
   let depth = 0;
   for (let i = 0; i < s.length; ) {
     VERBATIM.lastIndex = i;
@@ -31,8 +36,10 @@ function depthsOf(s: string): Array<number | null> {
       i = skip;
       continue;
     }
-    if (s[i] === "(") depth++;
-    else if (s[i] === ")") depth = Math.max(0, depth - 1);
+    if (s[i] === "(") {
+      open.push(CALLED.test(s.slice(0, i)));
+      if (open[open.length - 1]) depth++;
+    } else if (s[i] === ")" && open.pop()) depth--;
     depths[i++] = depth;
   }
   return depths;
@@ -48,8 +55,12 @@ const AFTER = /^\d+(?:[eE][+-]?\d|(?![\p{L}\p{N}_.$\\:!]))/u;
  * `formula`, typed with the signs `n`, as it is stored. The stored form has no `;` but in braces, texts and
  * names, so one elsewhere says that the formula is typed in the local form: it stands between arguments, and
  * where the decimal sign is a comma, a comma in a number is that sign (`=IF(A1;1,5;2)` is `=IF(A1,1.5,2)`).
- * Without a `;` a comma in a function stands between arguments (`=ROUND(1,5)`), and one outside every
- * parenthesis is a decimal sign (`=A1*1,5`). A stored formula, and a text that is no formula, come back as they are.
+ * Without a `;` a comma in a call of a function stands between arguments (`=ROUND(1,5)`), and one outside every
+ * call is a decimal sign (`=A1*1,5`, `=A1*(1+0,5)`). A stored formula, and a text that is no formula, come back as they are.
+ *
+ * A point is never converted, as a stored formula that is opened again has points for its decimals: `=A1*1.000` is A1
+ * times 1, also for a person who groups thousands with a point. Only decimals behind it say that its points group
+ * (`=A1*1.234,5` is `=A1*1234.5`).
  */
 export function storedFormula(formula: string, n: NumberLocale): string {
   if (!formula.startsWith("=") || !/[;,]/.test(formula)) return formula;
