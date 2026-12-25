@@ -105,8 +105,8 @@ fn replace() {
             ("=REPLACE(\"abc\",1,-1,\"x\")", "#VALUE!"),
             ("=REPLACE(\"abc\",\"x\",1,\"y\")", "#VALUE! ?"),
             ("=REPLACE(B1,1,1,\"y\")", "#DIV/0!"),
-            ("=REPLACE(\"a😀b\",1,1,\"x\")", "x😀b"),
             // How many characters an emoji counts for is not the same in every workbook.
+            ("=REPLACE(\"a😀b\",1,1,\"x\")", "-"),
             ("=REPLACE(\"a😀b\",1,2,\"x\")", "-"),
             ("=REPLACE(\"a😀b\",3,1,\"x\")", "-"),
             ("=REPLACE(\"abc\",1,1)", "-"),
@@ -165,11 +165,11 @@ fn search_and_find() {
             ("=SEARCH(\"~a\",\"~a\")", "-"),
             ("=FIND(\"?\",\"a?b\")", "2"),
             ("=FIND(\"*\",\"ab\")", "#VALUE!"),
-            // Before an emoji a position is certain, behind it not.
-            ("=FIND(\"a\",\"a😀b\")", "1"),
-            ("=FIND(\"😀\",\"a😀b\")", "2"),
+            ("=FIND(\"a\",\"a😀b\")", "-"),
+            ("=FIND(\"😀\",\"a😀b\")", "-"),
+            ("=FIND(\"😀\",\"ab\")", "#VALUE!"),
             ("=FIND(\"b\",\"a😀b\")", "-"),
-            ("=FIND(\"z\",\"a😀b\")", "#VALUE!"),
+            ("=FIND(\"z\",\"a😀b\")", "-"),
             ("=SEARCH(\"a?\",\"a😀b\")", "-"),
             ("=SEARCH(\"a\",\"a\",)", "-"),
             ("=SEARCH(\"a\")", "-"),
@@ -286,4 +286,48 @@ fn a_long_text_is_searched_in_time() {
     assert_eq!(eval(cells, "=LEN(SUBSTITUTE(A1,\"aa\",\"b\"))"), "16000");
     assert_eq!(eval(cells, "=SUBSTITUTE(A1,\"a\",A1)"), "#VALUE! ?");
     assert!(begin.elapsed().as_secs() < 5, "{:?}", begin.elapsed());
+}
+
+/// Some workbooks count an emoji as two characters and others as one; every other text has one length.
+#[test]
+fn only_a_text_with_an_emoji_has_no_length() {
+    let none = [
+        "=LEN(\"a😀\")",
+        "=LEFT(\"a😀\",1)",
+        "=RIGHT(\"😀a\",1)",
+        "=MID(\"a😀b\",1,1)",
+        "=SEARCH(\"a\",\"a😀\")",
+        "=LEN(\"𠀀\")",
+        "=LEN(A1)",
+        "=IF(LEN(A1)>1,1,2)",
+        "=SUMPRODUCT(LEN(A1:A2))",
+    ];
+    // The text of A2 has its accents in the letters, that of A3 behind them.
+    let cells = &[
+        ("A1", "hi 👋"),
+        ("A2", "Nguyễn Thị Ánh"),
+        ("A3", "Nguye\u{302}\u{303}n"),
+        ("A4", "数量€"),
+    ];
+    let shown: Vec<String> = none.iter().map(|f| eval(cells, f)).collect();
+    assert!(shown.iter().all(|v| v == "-"), "{shown:?}");
+    check(
+        cells,
+        &[
+            ("=LEN(A2)", "14"),
+            ("=LEFT(A2,6)", "Nguyễn"),
+            ("=RIGHT(A2,3)", "Ánh"),
+            ("=MID(A2,8,3)", "Thị"),
+            ("=FIND(\"Ánh\",A2)", "12"),
+            ("=SEARCH(\"thị\",A2)", "8"),
+            ("=REPLACE(A2,12,3,\"Đức\")", "Nguyễn Thị Đức"),
+            ("=LEN(A3)", "8"),
+            ("=LEN(A4)", "3"),
+            ("=LEFT(A4,2)", "数量"),
+            // What does not count characters is not touched.
+            ("=SUBSTITUTE(A1,\"hi\",\"ho\")", "ho 👋"),
+            ("=A1&\"!\"", "hi 👋!"),
+            ("=TRIM(A1)", "hi 👋"),
+        ],
+    );
 }

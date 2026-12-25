@@ -30,6 +30,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - `NETWORKDAYS` reads its holidays as `NETWORKDAYS.INTL` does: a date as a text (`2026-01-02`) is a holiday, and a
   text that is no date is an error. Both were left out.
 - A range where one value is needed (`=EDATE(A1:A2,1)`) has no value. When the range had one number, that was taken.
+- `LEN`, `LEFT`, `RIGHT` and `MID`, and the new `FIND`, `SEARCH` and `REPLACE`, have no value for a text with an
+  emoji or another character outside the basic plane: some workbooks count it as two characters and others as one,
+  and `=LEN("a😀")` was always 2. All other texts, Vietnamese and Chinese among them, are counted as before.
 
 ## [0.10.1] - 2026-12-26
 

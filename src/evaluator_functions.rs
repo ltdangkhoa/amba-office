@@ -235,7 +235,7 @@ impl Parser<'_> {
                 if count < 0.0 {
                     return self.excel_error("negative length");
                 }
-                let chars: Vec<char> = t.chars().collect();
+                let chars = self.counted(name, &t)?;
                 let k = (count as usize).min(chars.len());
                 let s: String = if name == "LEFT" {
                     chars[..k].iter().collect()
@@ -250,8 +250,10 @@ impl Parser<'_> {
                 if start < 1.0 || count < 0.0 {
                     return self.excel_error("MID start or length out of range");
                 }
+                let chars = self.counted(name, &t)?;
                 Some(Val::Text(
-                    t.chars()
+                    chars
+                        .into_iter()
                         .skip(start as usize - 1)
                         .take(count as usize)
                         .collect(),
@@ -259,7 +261,7 @@ impl Parser<'_> {
             }
             "LEN" => {
                 let t = self.scalar_text(args.first())?;
-                num(t.chars().count() as f64)
+                num(self.counted(name, &t)?.len() as f64)
             }
             "TRIM" => {
                 let t = self.scalar_text(args.first())?;

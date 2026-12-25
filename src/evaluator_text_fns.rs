@@ -3,8 +3,8 @@
 //!
 //! Where spreadsheets are known to differ, or it is not known what they answer, there is no value:
 //!
-//! - a position behind a character outside the basic plane (an emoji): it counts as two characters in
-//!   some workbooks and as one in others;
+//! - a length of or a position in a text with a character outside the basic plane (an emoji), here and in
+//!   `LEN`, `LEFT`, `RIGHT` and `MID`: it counts as two characters in some workbooks and as one in others;
 //! - a text with letters composed (`é`) as well as decomposed (`e` and an accent), when it matters
 //!   whether the two are the same;
 //! - `CHAR` and `CODE` above 127, but for the space that does not break (160): they depend on the
@@ -132,6 +132,15 @@ impl Parser<'_> {
         None
     }
 
+    /// The characters of a text whose length or a position in it counts; `None` with an emoji among
+    /// them, which is one character or two by the version of the workbook.
+    pub(super) fn counted(&mut self, name: &str, text: &str) -> Option<Vec<char>> {
+        match text.chars().any(is_astral) {
+            true => self.unknown(&format!("{name} of a text with an emoji")),
+            false => Some(text.chars().collect()),
+        }
+    }
+
     /// A text as a result.
     fn text(&mut self, name: &str, out: String) -> Option<Val> {
         if out.encode_utf16().count() > MAX_TEXT {
@@ -184,12 +193,9 @@ impl Parser<'_> {
                 if start < 1.0 || count < 0.0 {
                     return self.sure_error("#VALUE!", "REPLACE: start or length out of range");
                 }
-                let chars: Vec<char> = text.chars().collect();
+                let chars = self.counted(name, &text)?;
                 let from = (start as usize - 1).min(chars.len());
                 let to = from.saturating_add(count as usize).min(chars.len());
-                if chars[..to].iter().any(|c| is_astral(*c)) {
-                    return self.unknown("REPLACE: a position behind an emoji");
-                }
                 let mut out: String = chars[..from].iter().collect();
                 out.push_str(&new);
                 out.extend(&chars[to..]);
@@ -306,17 +312,17 @@ impl Parser<'_> {
             return self.sure_error("#VALUE!", &format!("{name}: the start is below 1"));
         }
         let from = start as usize - 1;
-        let chars: Vec<char> = match wild {
-            true => text.chars().map(lower).collect(),
-            false => text.chars().collect(),
-        };
+        let mut chars = self.counted(name, text)?;
+        if wild {
+            chars.iter_mut().for_each(|c| *c = lower(*c));
+        }
         let Some(signs) = signs(find, wild) else {
             return self.unknown("SEARCH: a ~ before what is no wildcard");
         };
         let place = signs.iter().any(|s| *s != Sign::Run);
         if !place {
             // Nothing to look for is found at the start.
-            return match from < chars.len() && !chars[..from].iter().any(|c| is_astral(*c)) {
+            return match from < chars.len() {
                 true => Some(Val::Num(start.trunc())),
                 false => self.unknown(&format!("{name}: nothing to look for")),
             };
@@ -326,20 +332,9 @@ impl Parser<'_> {
         if (!find.is_ascii() && forms_differ(find, text)) || (marks && any) {
             return self.unknown(&format!("{name}: letters composed and decomposed"));
         }
-        let pairs = chars.iter().any(|c| is_astral(*c));
-        if pairs && any {
-            return self.unknown("SEARCH: a ? beside an emoji");
-        }
         let Some((at, end)) = find_signs(&signs, &chars, from) else {
-            // With pairs, the start may be nearer to the front than it is here.
-            return match pairs && from > 0 && find_signs(&signs, &chars, 0).is_some() {
-                true => self.unknown(&format!("{name}: a position behind an emoji")),
-                false => self.sure_error("#VALUE!", &format!("{name}: not found")),
-            };
+            return self.sure_error("#VALUE!", &format!("{name}: not found"));
         };
-        if chars[..at].iter().any(|c| is_astral(*c)) {
-            return self.unknown(&format!("{name}: a position behind an emoji"));
-        }
         // The letter that is found has an accent behind it, so it is another one.
         if chars.get(end).is_some_and(|c| end > at && is_mark(*c)) {
             return self.unknown(&format!("{name}: a letter with an accent of its own"));
