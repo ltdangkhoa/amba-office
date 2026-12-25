@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use amba_office::text::FontLibrary;
 use amba_office::xlsx::ops::Op;
@@ -317,6 +318,16 @@ impl Desk {
         assert_eq!(self.names(), [name], "nothing else in the folder");
         assert!(kept.iter().all(|k| k.info.kind == DocKind::Workbook));
     }
+}
+
+/// Writes over the file at `path` as another program does, and gives it a later time. Written
+/// within one step of the file system's clock, two files of one size have the same version, which
+/// some systems make likely in a test.
+pub(crate) fn write_outside(path: &Path, bytes: impl AsRef<[u8]>) {
+    let time = std::fs::metadata(path).unwrap().modified().unwrap();
+    std::fs::write(path, bytes).unwrap();
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(time + Duration::from_secs(2)).unwrap();
 }
 
 /// The workbook opens with every sheet, and its package passes the checks of the verifier.

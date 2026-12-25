@@ -16,8 +16,13 @@ const LAYOUT: char = '@';
 ///
 /// A viewer keeps the version it read and sends it back with an edit, so an edit made on an old
 /// view is refused. Treat the text as opaque. What this crate writes always gets a version of its
-/// own. Another program's write of the same size within the resolution of the file system's clock
-/// is not noticed; [`struct@Hash`] compares the content.
+/// own. Another program's write of the same size can leave the version as it was, when it falls
+/// within the resolution of the file system's clock or sets the time back. A session that read
+/// the file for a view, or wrote it, compares the content too before it writes on such a version,
+/// and answers a [`Conflict`](crate::SessionError::Conflict). Of a package it compares the list of
+/// parts, with the size and the CRC-32 of each: only a part made to have the checksum of the old
+/// one would pass. Without such a note of the session, equal versions prove nothing about the
+/// content; [`struct@Hash`] does.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Version(String);
 

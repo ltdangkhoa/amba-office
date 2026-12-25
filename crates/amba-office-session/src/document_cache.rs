@@ -25,6 +25,7 @@ use crate::document_links::{Generations, KeptLinks};
 use crate::document_typed::{KeptTyped, TypedViews};
 use crate::error::read_error;
 use crate::kept_lines::KeptLines;
+use crate::seen;
 use crate::session::version_of;
 use crate::{Limits, OpenError, Ports, SessionError, SessionEvent, ShownLayout, Version};
 
@@ -128,7 +129,7 @@ pub fn check_layable(path: &Path, max: u64) -> Result<(), SessionError> {
 
 /// The document at `path` as a `.docx` package; a `.doc` is converted in memory.
 pub fn read_package(path: &Path) -> Result<Vec<u8>, SessionError> {
-    let bytes = std::fs::read(path).map_err(read_error)?;
+    let bytes = seen::read(path).map_err(read_error)?;
     if extension(path) == "doc" {
         twin(&bytes)
     } else {

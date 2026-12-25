@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 
 use crate::atomic::fault;
 use crate::test_dir::TestDir;
-use crate::test_store::{refusal, Desk};
+use crate::test_store::{refusal, write_outside, Desk};
 use crate::{
     check_document_edit, lock, typing_burst, unlock, Actor, Amendment, DocKind, DocumentOptions,
     DocumentOutcome, Hash, Holder, Limits, NewRevision, OpenError, Ports, Precondition, Recorded,
@@ -272,7 +272,7 @@ fn a_change_from_outside_is_never_written_over() {
     let foreign = mini("<w:p><w:r><w:t>Theirs</w:t></w:r></w:p>");
     let d = Desk::new("a.docx", mini(HELLO));
     let seen = d.version();
-    std::fs::write(&d.path, &foreign).unwrap();
+    write_outside(&d.path, &foreign);
     let old = types_at(&d.session, &d.target, ("Hello", "Hi"), None, seen);
     assert!(is_conflict(old));
     assert!(d.bytes() == foreign && d.host.kept.lock().unwrap().is_empty());
@@ -282,7 +282,7 @@ fn a_change_from_outside_is_never_written_over() {
     let rev = revision(types(&d, "Hello", "Hello a", Some("b1")));
     let ours = Hash::of(&d.bytes());
     let (path, theirs) = (d.path.clone(), foreign.clone());
-    fault::on_rename(move || std::fs::write(path, theirs).unwrap());
+    fault::on_rename(move || write_outside(&path, theirs));
     assert!(is_conflict(types(&d, "Hello a", "Hello ab", Some("b1"))));
     assert!(d.bytes() == foreign);
     assert!(is_conflict(undo(&d, &rev)), "the undo would lose theirs");

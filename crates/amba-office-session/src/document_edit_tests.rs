@@ -17,7 +17,7 @@ use crate::document_review::{
     review_request, Byline, CommentAction, ReplaceParagraph, ReviewAction, ReviewTarget,
 };
 use crate::document_text::{within, ParaTarget, PasteRun, Restore, Span, TextPlace, TypedText};
-use crate::test_store::{refusal, Desk};
+use crate::test_store::{refusal, write_outside, Desk};
 use crate::{
     Actor, DocKind, DocumentEdit, DocumentEditError, DocumentOutcome, Hash, Holder, Precondition,
     RevisionId, SessionError, Version, WriteMeta,
@@ -592,7 +592,7 @@ fn a_file_changed_just_before_the_swap_is_kept() {
         let d = Desk::new("a.docx", original);
         let theirs = mini("<w:p><w:r><w:t>Someone else</w:t></w:r></w:p>");
         let (path, bytes) = (d.path.clone(), theirs.clone());
-        fault::on_rename(move || std::fs::write(path, bytes).unwrap());
+        fault::on_rename(move || write_outside(&path, bytes));
         let lost = write(&d, &now(&d));
         assert!(
             matches!(

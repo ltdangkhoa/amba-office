@@ -16,7 +16,7 @@ use amba_office::text::FontLibrary;
 use super::*;
 use crate::document_cache::SHOWN_VERSIONS;
 use crate::test_dir::TestDir;
-use crate::test_store::{host_session, refusal, Desk, Host};
+use crate::test_store::{host_session, refusal, write_outside, Desk, Host};
 use crate::{
     unlock, Actor, DocumentOptions, FontSource, Limits, OpenError, Ports, Precondition,
     SessionEvent, WriteMeta,
@@ -276,7 +276,7 @@ fn older_versions_keep_no_lines() {
 
 /// Writes the document as another program does, and answers the update from `held`.
 fn write_and_update(d: &Desk, bytes: Vec<u8>, held: &PageLayout) -> (PageLayout, Vec<u32>) {
-    std::fs::write(&d.path, bytes).unwrap();
+    write_outside(&d.path, bytes);
     let base = ShownLayout::from(held);
     let update = d.session.document_update(&d.target, &base).unwrap();
     let PageUpdate::Delta { changed, .. } = &update else {
@@ -532,7 +532,7 @@ fn a_layout_has_the_version_that_was_read() {
     let d = Desk::new("a.docx", mini(&paragraph("Một")));
     let old = d.version();
     let docs = d.session.documents();
-    std::fs::write(&d.path, long_docx()).unwrap();
+    write_outside(&d.path, long_docx());
     let now = d.version();
     assert_ne!(now, old);
 
@@ -577,7 +577,7 @@ fn a_page_whose_lines_alone_changed_is_a_changed_page() {
     assert_eq!(old.fragments[0].text_range, Some((0, 4)));
     assert_eq!(old.fragments[0].own_text.as_deref(), Some("345x"));
     let held = ShownLayout::from(&old);
-    std::fs::write(&d.path, page("34567")).unwrap();
+    write_outside(&d.path, page("34567"));
     let update = d.session.document_update(&d.target, &held).unwrap();
     let PageUpdate::Delta { changed, .. } = &update else {
         panic!("a difference from the layout held")
@@ -624,7 +624,7 @@ fn a_page_names_what_is_kept_together() {
     };
     assert_eq!(named(&old), [(None, None), (None, Some(true))]);
     let held = ShownLayout::from(&old);
-    std::fs::write(&d.path, page("<w:keepLines/>")).unwrap();
+    write_outside(&d.path, page("<w:keepLines/>"));
     let update = d.session.document_update(&d.target, &held).unwrap();
     let PageUpdate::Delta { changed, .. } = &update else {
         panic!("a difference from the layout held")
@@ -679,7 +679,7 @@ fn a_file_changed_outside_is_a_conflict_and_then_laid_out_again() {
     let d = Desk::new("a.docx", long_docx());
     let old = d.session.document_layout(&d.target, &viewer()).unwrap();
     let held = ShownLayout::from(&old);
-    std::fs::write(&d.path, mini(&paragraph("Nội dung khác"))).unwrap();
+    write_outside(&d.path, mini(&paragraph("Nội dung khác")));
     match d.session.document_page(&d.target, 0, &held) {
         Err(SessionError::Conflict { current, .. }) => assert_eq!(current, Some(d.version())),
         other => panic!("{other:?}"),

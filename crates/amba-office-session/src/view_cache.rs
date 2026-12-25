@@ -13,6 +13,7 @@ use amba_office::xlsx::view::{SheetHead, ViewWorkbook};
 use crate::csv_view::CsvView;
 use crate::error::read_error;
 use crate::held;
+use crate::seen;
 use crate::{legacy_sheet, Limits, OpenError, SessionError, SheetCharts};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -75,6 +76,7 @@ fn read_workbook(path: &Path) -> Result<ViewWorkbook, SessionError> {
     let wb = if legacy {
         ViewWorkbook::from_bytes(legacy_sheet::read_xlsx(path)?)
     } else {
+        seen::note_package(path);
         ViewWorkbook::open(path)
     };
     wb.map_err(|e| OpenError::Unreadable(e).into())

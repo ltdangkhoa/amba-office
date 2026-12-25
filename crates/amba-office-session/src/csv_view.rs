@@ -191,7 +191,7 @@ impl CsvView {
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_lowercase();
-        let text = decode_text(std::fs::read(path).map_err(read_error)?);
+        let text = decode_text(crate::seen::read(path).map_err(read_error)?);
         Ok(Self::from_text(text, &ext))
     }
 

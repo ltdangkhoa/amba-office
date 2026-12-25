@@ -28,6 +28,7 @@ use crate::document_links::{is_current, other_layout};
 use crate::error::read_error;
 use crate::held;
 use crate::lock::{lock, lock_within, FileLock};
+use crate::seen;
 use crate::view_cache::ViewCache;
 use crate::{
     atomic, typing_burst, Actor, Amendment, BusyPhase, DocKind, Hash, NewRevision, RevisionId,
@@ -304,7 +305,20 @@ impl Session {
             (Precondition::Any, _) | (Precondition::MustNotExist, None) => {}
             (Precondition::MustNotExist, Some((_, v))) => return Err(exists(Some(v.clone()))),
             (_, None) => return Err(SessionError::NotFound),
-            (Precondition::Version(want), Some((_, v))) => check_base(&file, v, want)?,
+            (Precondition::Version(want), Some((bytes, v))) => {
+                check_base(&file, v, want)?;
+                if seen::differs(&file, v, bytes) {
+                    // The views of this version show the content from before, so the next
+                    // question reads the file again. That content is then the one of the version.
+                    seen::forget(&file);
+                    self.drop_views(path);
+                    self.drop_views(&file);
+                    return Err(SessionError::conflict(
+                        Some(v.clone()),
+                        "another program changed its content and left its time and size",
+                    ));
+                }
+            }
             (Precondition::Hash(want), Some((bytes, v))) => {
                 let hash = Hash::of(bytes);
                 if hash != *want {
@@ -486,6 +500,7 @@ impl Writing<'_> {
         views.invalidate(&self.target.path);
         views.invalidate(&self.file);
         if let Some(v) = &version {
+            seen::wrote(&self.file, v, &made.bytes);
             keep(views, &self.file, v, made.patch);
         }
         self.tell(SessionEvent::Written {

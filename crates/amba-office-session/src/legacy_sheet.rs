@@ -42,7 +42,7 @@ pub fn read_xlsx(path: &Path) -> Result<Vec<u8>, OpenError> {
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default();
-    let bytes = std::fs::read(path).map_err(|e| OpenError::Unreadable(e.to_string()))?;
+    let bytes = crate::seen::read(path).map_err(|e| OpenError::Unreadable(e.to_string()))?;
     to_xlsx(ext, &bytes)
 }
 

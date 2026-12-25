@@ -12,7 +12,7 @@ use amba_office::docx_layout::{TextLine, TypedRange};
 use super::*;
 use crate::document_format::{FormatChange, Span};
 use crate::document_text::{TextPlace, TypedText};
-use crate::test_store::{refusal, Desk};
+use crate::test_store::{refusal, write_outside, Desk};
 use crate::{Actor, LayoutAsk, Limits, Ports, SessionEvent, WriteMeta};
 
 const PARAGRAPHS: u32 = 60;
@@ -183,7 +183,7 @@ fn another_version_is_a_conflict() {
     // Written by another program: what is kept is of the version before.
     lines(&d, &ask(3, 1, &[&new], (0, 1)));
     let other = docx();
-    std::fs::write(&d.path, &other[..]).unwrap();
+    write_outside(&d.path, &other[..]);
     let typed = lines(&d, &ask(3, 1, &[&new], (0, 1)));
     type_in(&d, 3, &old, &new, 1);
     on_the_pages(&d, 3, &typed);
@@ -382,7 +382,7 @@ fn writes_while_a_question_reads_are_not_lost() {
             }
             if other {
                 text = line(3);
-                std::fs::write(&d.path, docx()).unwrap();
+                write_outside(&d.path, docx());
             }
             go.send(()).unwrap();
             assert_eq!(question.join().unwrap().grows(), 0.0, "{case}");

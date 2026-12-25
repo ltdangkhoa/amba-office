@@ -12,6 +12,7 @@ use amba_office::pptx_layout::{layout_pptx, SlideDeck, SlideOptions};
 use crate::deck::package_of;
 use crate::deck_lines::slide_lines;
 use crate::error::read_error;
+use crate::seen;
 use crate::{Limits, OpenError, Ports, SessionError, SessionEvent, Version};
 
 /// A drawn deck, from [`Session::drawn_deck`](crate::Session::drawn_deck).
@@ -84,7 +85,7 @@ pub fn check_drawable(path: &Path, max: u64) -> Result<(), SessionError> {
 
 /// The deck at `path` as a `.pptx` package; a `.ppt` is converted in memory.
 pub fn read_package(path: &Path) -> Result<Vec<u8>, SessionError> {
-    package_of(path, std::fs::read(path).map_err(read_error)?)
+    package_of(path, seen::read(path).map_err(read_error)?)
 }
 
 impl DeckCache {

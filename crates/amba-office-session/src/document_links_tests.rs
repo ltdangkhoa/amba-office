@@ -7,7 +7,7 @@ use amba_office::docx::test_support::mini;
 use super::*;
 use crate::kept_lines::KEPT_TEXTS;
 use crate::page_layout::PageLayout;
-use crate::test_store::{host_session, refusal, Desk};
+use crate::test_store::{host_session, refusal, write_outside, Desk};
 use crate::{Actor, DocumentOptions, LayoutAsk, Limits, PageUpdate, Precondition, WriteMeta};
 
 const PARAGRAPHS: u32 = 300;
@@ -342,7 +342,7 @@ fn an_update_names_the_pages_with_other_links() {
             4 => texts.extend((0..60).map(line)),
             _ => texts.truncate(200),
         }
-        std::fs::write(&d.path, docx(&texts)).unwrap();
+        write_outside(&d.path, docx(&texts));
         let (newer, changed, relinked) = update(&d, &held);
         said.push((changed.len(), relinked.len()));
         held = newer;
@@ -585,7 +585,7 @@ fn the_text_of_a_page_is_made_once_for_all_links() {
     let old = laid();
     let last = texts[150].pop().unwrap();
     texts[150] += if last == '.' { "!" } else { "." };
-    std::fs::write(&d.path, docx(&texts)).unwrap();
+    write_outside(&d.path, docx(&texts));
     let (newer, changed, _) = update(&d, &held);
     assert_eq!(changed.len(), 1, "{changed:?}");
     let around = once(laid().lines.made());

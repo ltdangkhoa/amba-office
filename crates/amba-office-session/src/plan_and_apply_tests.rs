@@ -9,7 +9,7 @@ use amba_office::xlsx::view::ViewWorkbook;
 
 use crate::plan_fill::plan_fill;
 use crate::race_tests::{agent_sets, book, number, set};
-use crate::test_store::{refusal, Desk};
+use crate::test_store::{refusal, write_outside, Desk};
 use crate::{
     Actor, BusyPhase, CellArea, OpsOptions, SessionError, Stage, Version, WriteMeta, WriteOutcome,
 };
@@ -84,7 +84,7 @@ fn a_file_changed_since_it_was_read_is_not_planned_on() {
     let d = Desk::new("a.xlsx", book());
     let seen = d.version();
     d.view();
-    std::fs::write(&d.path, &theirs).unwrap();
+    write_outside(&d.path, &theirs);
     assert_eq!(conflict(write(&d, &seen, plan)), Some(d.version()));
     assert!(!planned.get(), "the plan did not run");
     assert!(d.bytes() == theirs);
@@ -99,7 +99,7 @@ fn a_file_another_program_changes_during_the_plan_is_kept() {
     let d = Desk::new("a.xlsx", book());
     let out = write(&d, &d.version(), |wb| {
         let ops = fill_down(wb);
-        std::fs::write(&d.path, &theirs).unwrap();
+        write_outside(&d.path, &theirs);
         ops
     });
     assert_eq!(conflict(out), Some(d.version()));

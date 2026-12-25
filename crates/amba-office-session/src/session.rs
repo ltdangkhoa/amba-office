@@ -159,14 +159,19 @@ impl Session {
     /// Drops what is kept of a file and, when it was open, emits [`SessionEvent::Closed`]. A
     /// file that is not open is not an error. Never waits for a write.
     pub fn close(&self, t: &Target) {
-        self.inner.views.invalidate(&t.path);
-        self.inner.documents.release(&t.path);
-        self.inner.decks.invalidate(&t.path);
+        self.drop_views(&t.path);
         if self.open_files().remove(&t.path) {
             self.emit(SessionEvent::Closed {
                 path: t.path.clone(),
             });
         }
+    }
+
+    /// Drops what is kept of the file at `path`, whatever its version.
+    pub(crate) fn drop_views(&self, path: &Path) {
+        self.inner.views.invalidate(path);
+        self.inner.documents.release(path);
+        self.inner.decks.invalidate(path);
     }
 
     /// The geometry of a sheet.
