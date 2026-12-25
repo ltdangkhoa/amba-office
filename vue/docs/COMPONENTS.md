@@ -574,7 +574,7 @@ const format = useSheetFormat({
   order are stable, and the bar's `data-testid`s are made of them (`fb-bold`, `fb-number-percent`).
 - `useSheetFreeze` takes the choices made by `useSheetFrozenView(sheetName)`. Make that before the
   grid and pass its `frozenView` to it: a file that cannot be written is frozen in this view only.
-- `useSheetResize` listens on the `scroller` itself. Pass its `replay` to the shell as
+- `useSheetResize` listens on the `scroller` itself. With `locale` the size in its label has the person's decimal sign. Pass its `replay` to the shell as
   `replayResize`, for undo and redo. `label` words the tip (`canvas_resize_width`,
   `canvas_resize_height`).
 - `useSheetStats` shows the stats of the loaded tiles at once and the host's exact ones after the
