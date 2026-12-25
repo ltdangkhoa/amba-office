@@ -60,6 +60,7 @@ fn sent(first: u32, n: u32, row: u32, col: u32) -> Vec<PasteCell> {
         style: None,
         style_from: Some(format!("S!C{}", first + i + 1)),
         from: None,
+        numbers: None,
     };
     (0..n).map(cell).collect()
 }

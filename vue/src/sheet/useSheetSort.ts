@@ -16,7 +16,7 @@
  * `saving`.
  */
 import { computed, shallowRef, type Ref } from "vue";
-import { createSortRange, type CellRect, type GridCell } from "amba-office-render";
+import { createSortRange, type CellRect, type GridCell, type OfficeLocale } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo, SheetMenuItem, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import { fileMark, watchCells, type SheetStructureEditor } from "./useSheetStructure";
 
@@ -28,7 +28,7 @@ export interface SheetSortOptions {
   /** With `key`, a write that waited for an answer is refused once another file is shown. */
   file: Pick<SheetFileInfo, "has"> & Partial<Pick<SheetFileInfo, "key">>;
   sheetName: () => string | undefined;
-  locale: () => string;
+  locale: () => OfficeLocale;
   selection: () => CellRect;
   active: () => GridCell;
   text: (key: SheetTextKey, params?: SheetTextParams) => string;

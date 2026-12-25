@@ -78,15 +78,9 @@ fn a_pasted_formula_is_stored_like_a_typed_one() {
         (Some([0, 1]), "=ROUND(A1,1)", "ROUND(A2,1)"),
     ] {
         let d = desk();
-        let cells = [PasteCell {
-            row: 1,
-            col: 1,
-            value: value.into(),
-            raw: None,
-            style: None,
-            style_from: None,
-            from,
-        }];
+        let mut cell = PasteCell::new(1, 1, value);
+        cell.from = from;
+        let cells = [cell];
         let ops = plan_paste(&d.view(), &Paste::new("Data", &cells, VI))
             .unwrap()
             .ops;

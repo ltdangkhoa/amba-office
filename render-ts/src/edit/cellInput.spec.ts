@@ -31,25 +31,7 @@ describe("inputOf", () => {
 });
 
 describe("editedInput", () => {
-  it("keeps the decimal point of a number that is edited, in Vietnamese", () => {
-    for (const [opened, typed, written] of [
-      ["12.34", "12.345", "12.3450"],
-      ["12.3456", "12.345", "12.3450"],
-      ["12.3450", "12.345", "12.3450"],
-      ["-999.1250", "-999.126", "-999.1260"],
-      ["12.3450%", "12.346%", "12.3460%"],
-      // The decimal sign of the language put in, and a kept text with it edited again.
-      ["12.3450", "12,346", "12,3460"],
-      ["12,3460", "12,347", "12,3470"],
-    ]) {
-      expect(editedInput(typed, opened, "vi")).toBe(written);
-      expect(editedInput(typed, opened, "en")).toBe(typed);
-    }
-  });
-
-  it("leaves everything else as typed", () => {
-    // Opened on a whole number, a text, nothing, or a typed text whose point means thousands.
-    for (const opened of ["1234", "abc", "", "1.234", "15/03/2023"]) for (const typed of ["12.345", "12,345"]) expect(editedInput(typed, opened, "vi")).toBe(typed);
-    for (const typed of ["12.3460", "0.125", "1234.567", "1.234.567", "=A1*1.234", "'1.234", "12"]) expect(editedInput(typed, "12.3450", "vi")).toBe(typed);
+  it("gives the text back: the decimal sign of the person is read as nothing else", () => {
+    for (const typed of ["12.345", "12,345", "=A1*1.234", "'1.234"]) expect(editedInput(typed, "12,34", "vi")).toBe(typed);
   });
 });

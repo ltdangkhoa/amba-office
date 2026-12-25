@@ -23,7 +23,8 @@ const first = ref<HTMLSelectElement | null>(null);
 const modes = computed(() => (props.kind === "number" ? props.model.numberModes : props.model.dateModes));
 const ops = computed(() => (props.kind === "number" ? props.model.numberOps : props.model.dateOps));
 const rule = computed(() => props.model.ruleOf(props.kind, draft.value));
-const inputType = computed(() => (props.kind === "date" ? "date" : "number"));
+/** A number is typed as text: a number field reads the signs of the browser, not those of the person. */
+const inputType = computed(() => (props.kind === "date" ? "date" : "text"));
 const label = (o: FilterModeOption | FilterOpOption) => t(ruleLabel(o.key), "params" in o ? o.params : undefined);
 
 function ok() {
@@ -80,6 +81,7 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
         <input
           v-model="draft.conds[0].val"
           :type="inputType"
+          :inputmode="kind === 'number' ? 'decimal' : undefined"
           :class="[FIELD, val]"
           data-testid="canvas-filter-rule-val1"
           :aria-label="t('filter_rule_value')"
@@ -98,6 +100,7 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
         <input
           v-model="draft.conds[1].val"
           :type="inputType"
+          :inputmode="kind === 'number' ? 'decimal' : undefined"
           :class="[FIELD, val]"
           data-testid="canvas-filter-rule-val2"
           :aria-label="t('filter_rule_value')"

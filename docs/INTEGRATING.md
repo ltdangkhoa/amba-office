@@ -134,6 +134,21 @@ assert_eq!(format(Value::Number(1234.5), "#,##0.00", &vi).text, "1.234,50");
 assert_eq!(format(Value::Number(46000.0), "dd/mm/yyyy", &vi).text, "09/12/2025");
 ```
 
+The signs of numbers and dates are data beside the language, for a person whose region is not that of
+the page:
+
+```rust
+use amba_office::numfmt::{format, FormatOptions, Locale, NumberLocale, Value};
+
+let locale = Locale::EnUs.with_numbers(NumberLocale::VI_VN);
+let opts = FormatOptions { locale, ..Default::default() };
+assert_eq!(format(Value::Number(1234.5), "#,##0.00", &opts).text, "1.234,50");
+```
+
+A page gives the editors the same as `{ language, numbers }`, and its host passes on what they send:
+the locale as it is, and `numbers` of each written or pasted cell. Take the user's own setting first,
+then the region of the computer, then US English. JSON of a program, format codes and formulas keep `.`.
+
 <details>
 <summary><b>Read a window of a sheet with its styles</b></summary>
 

@@ -67,8 +67,9 @@
 //!      code point. The character is not in the display text;
 //!    - flag bit 7: `str` editor text of a number, what the in-cell editor and the formula
 //!      bar show instead of the raw value (a date in the locale's short date, `12.5%`, a
-//!      number that would be read as another one; see `numfmt::NumFormat::edit_text`), and the
-//!      plain digits in a text cell. Without it the editor shows the raw number.
+//!      number with decimals where the decimal sign is a comma; see
+//!      `numfmt::NumFormat::edit_text`), and the plain digits in a text cell. Without it the
+//!      editor shows the raw number.
 //!
 //!    Flags: bits 0–1 alignment of the value when the style says `general` (0 left, 1 right,
 //!    2 center), bit 2 has formula, bit 3 a conditional format applied (the style record is

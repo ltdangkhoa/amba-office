@@ -1,5 +1,6 @@
 // The number and date rule form of a filter column: the draft read from the column's rule, and
 // the rule it writes back.
+import { NUMBERS_EN_US, type OfficeLocale } from "./numberLocale.js";
 import { describe, expect, it } from "vitest";
 import type { FilterColumn } from "./editTransport.js";
 import { dateToSerial, FILTER_DATE_MODES, FILTER_NUMBER_MODES, filterRuleDraft, filterRuleOf, serialToDate } from "./filterRule.js";
@@ -55,6 +56,22 @@ describe("filterRule", () => {
     expect(filterRuleOf("date", { ...filterRuleDraft("date"), conds: [{ op: "equal", val: "2026-13-45x" }, { op: "", val: "" }] })).toBeNull();
     // A number input may hand back a number.
     expect(filterRuleOf("number", { ...d, conds: [{ op: "equal", val: 7 as unknown as string }, { op: "", val: "x" }] })).toEqual({ custom: { and: false, conds: [{ op: "equal", val: "7" }] } });
+  });
+
+  it("numbers are typed and shown with the signs of the person; the file keeps a dot", () => {
+    const swiss: OfficeLocale = { language: "en", numbers: { ...NUMBERS_EN_US, group: "’" } };
+    const rule = (val: string, locale?: OfficeLocale) => {
+      const r = filterRuleOf("number", { ...filterRuleDraft("number"), conds: [{ op: "equal", val }, { op: "", val: "" }] }, locale);
+      return r?.custom?.conds[0].val ?? null;
+    };
+    expect([rule("1,234", "vi"), rule("1.234", "vi"), rule("1.234,5", "vi")]).toEqual(["1.234", "1234", "1234.5"]);
+    expect([rule("1,234", "en"), rule("1.234", "en"), rule("1.234")]).toEqual(["1234", "1.234", "1.234"]);
+    expect([rule("1’234.5", swiss), rule("1,234", swiss)]).toEqual(["1234.5", null]);
+    const stored = col({ custom: { and: false, conds: [{ op: "greaterThan", val: "1.234" }] } });
+    expect(filterRuleDraft("number", stored, "vi").conds[0].val).toBe("1,234");
+    expect(filterRuleDraft("number", stored, "en").conds[0].val).toBe("1.234");
+    // Opened and written back, the rule is the same.
+    for (const l of ["vi", "en", swiss]) expect(filterRuleOf("number", filterRuleDraft("number", stored, l), l)).toEqual({ custom: stored.custom });
   });
 
   it("offers custom, top 10 and the averages for numbers; custom, date buckets, quarters and months for dates", () => {

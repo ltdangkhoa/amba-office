@@ -1,10 +1,11 @@
 // A cell's text whose write is refused because another writer changed the file: it waits in the bar
 // once the user has gone on, else it is back in its cell; only Enter writes it. Through the real
 // editor over a workbook in memory that other writers change too.
+import { NUMBERS_EN_US, NUMBERS_VI_VN } from "amba-office-render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { cellA1 } from "amba-office-render";
-import { defineComponent, h, nextTick } from "vue";
+import { defineComponent, h, nextTick, ref } from "vue";
 import SheetEditor from "./SheetEditor.vue";
 import { memoryShell, recordingContext } from "./sheetPort.testkit";
 import { useSheetShell, type SheetShell } from "./useSheetShell";
@@ -32,7 +33,7 @@ async function settle() {
   }
 }
 
-async function open(validate?: (value: string) => boolean | Promise<boolean>, locale = "en") {
+async function open(validate?: (value: string) => boolean | Promise<boolean>, locale: string | (() => string) = "en") {
   const sheets = [
     { name: "Jan", cells: [...["Item", "pen", "cup", "jar", "box", "tin", "end"].map((value, row) => ({ row, col: 0, value })), { row: 1, col: 1, value: "old" }, { row: 5, col: 1, value: "far" }] },
     { name: "Feb", cells: [{ row: 0, col: 0, value: "f" }] },
@@ -46,15 +47,18 @@ async function open(validate?: (value: string) => boolean | Promise<boolean>, lo
     return res;
   };
   const writes: string[] = [];
+  /** The signs each write says for itself. */
+  const signs: unknown[] = [];
   /** Holds the next write until the returned function is called. */
   let gate: Promise<void> | null = null;
   let fail: unknown = null;
   const host = {
     ...memory.host,
-    locale: () => locale,
+    locale: typeof locale === "string" ? () => locale : locale,
     edit: {
       ...edit,
-      async writeCells(sheet: string, cells: Array<{ row: number; col: number; value: string }>, base: string) {
+      async writeCells(sheet: string, cells: Array<{ row: number; col: number; value: string; numbers?: unknown }>, base: string) {
+        signs.push(cells[0].numbers);
         writes.push(cells.map((c) => `${sheet}!${cellA1(c.row, c.col)}=${c.value}`).join());
         const wait = gate;
         gate = null;
@@ -99,7 +103,7 @@ async function open(validate?: (value: string) => boolean | Promise<boolean>, lo
   };
   const find = (id: string) => w!.find(`[data-testid='canvas-kept${id}']`);
   return {
-    shell, sheets, writes, type, at, find,
+    shell, sheets, writes, signs, type, at, find,
     key: async (k: string) => (press(k), settle()),
     /** Someone else writes B2 (or another cell). */
     outside: (value: string, row = 1, col = 1) => real("Jan", [{ row, col, value }]),
@@ -130,16 +134,16 @@ async function open(validate?: (value: string) => boolean | Promise<boolean>, lo
 }
 
 describe("a decimal number in the Vietnamese editor", () => {
-  /** B2 opened with F2 on 12.34; `range` of its text is selected and `text` comes in. */
+  /** B2 opened with F2 on 12.34, as a host shows it; `range` of its text is selected and `text` comes in. */
   async function edited(range: [number, number], text: string, inputType: string) {
     const t = await open(undefined, "vi");
     t.shell.sel.select(1, 1);
-    await t.outside("12.34");
+    await t.outside("12,34");
     await t.shell.grid.reload();
     await settle();
     await t.key("F2");
     const el = w!.find("[data-testid='canvas-cell-editor']").element as HTMLTextAreaElement;
-    expect(el.value).toBe("12.34");
+    expect(el.value).toBe("12,34");
     el.setSelectionRange(...range);
     el.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, data: text, inputType }));
     el.setRangeText(text, el.selectionStart, el.selectionEnd, "end");
@@ -148,55 +152,46 @@ describe("a decimal number in the Vietnamese editor", () => {
     return t.writes;
   }
 
-  it("an edit keeps its point, typed or pasted", async () => {
-    expect(await edited([5, 5], "5", "insertText")).toEqual(["Jan!B2=12.3450"]);
+  it("an edit is written as it stands, typed or pasted", async () => {
+    expect(await edited([5, 5], "5", "insertText")).toEqual(["Jan!B2=12,345"]);
     w?.unmount();
-    expect(await edited([1, 5], ".234", "insertFromPaste")).toEqual(["Jan!B2=1.2340"]);
+    expect(await edited([1, 5], ",234", "insertFromPaste")).toEqual(["Jan!B2=1,234"]);
   });
 
-  it("the field's own undo brings the number back, and typing goes on in it", async () => {
-    const t = await open(undefined, "vi");
-    await t.outside("12.34");
-    await t.shell.grid.reload();
-    await settle();
-    await t.key("F2");
-    const el = w!.find("[data-testid='canvas-cell-editor']").element as HTMLTextAreaElement;
-    const input = (value: string, inputType: string) => {
-      el.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType }));
-      el.value = value;
-      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType }));
-      return t.shell.editor.input();
-    };
-    el.select();
-    expect(input("12.345", "insertText")).toBe("12.345");
-    expect(input("12.34", "historyUndo")).toBe("12.34");
-    expect(input("12.345", "insertText")).toBe("12.3450");
-  });
-
-  it("a new number over all of it is read as typed, typed or pasted", async () => {
+  it("a new number over all of it is written as typed, typed or pasted", async () => {
     expect(await edited([0, 5], "1.234", "insertText")).toEqual(["Jan!B2=1.234"]);
     w?.unmount();
     expect(await edited([0, 5], "1.234", "insertFromPaste")).toEqual(["Jan!B2=1.234"]);
   });
-});
 
-describe("the bar over a decimal number", () => {
-  it("asks nothing when only the zero that keeps the decimal point differs", async () => {
+  it("a text that came back after the signs changed is written as it was meant", async () => {
+    const locale = ref("vi");
+    const t = await open(undefined, () => locale.value);
+    await t.outside("theirs", 3, 3);
+    await t.refused("1.234");
+    expect([t.cell(), t.bar()]).toEqual([["B2", "1.234"], "canvas_kept_open B2"]);
+    locale.value = "en";
+    await settle();
+    expect(t.cell()).toEqual(["B2", "1.234"]);
+    expect(t.shell.editor.owed()).toEqual([{ sheet: "Jan", row: 1, col: 1, value: "1.234", numbers: NUMBERS_VI_VN }]);
+    // The same digits, but another number by now.
+    expect([t.shell.editor.writes("1.234"), t.shell.editor.writes("1234")]).toEqual([false, true]);
+    await t.key("Enter");
+    expect(t.writes).toEqual(["Jan!B2=1.234", "Jan!B2=1.234"]);
+    expect(t.signs).toEqual([undefined, NUMBERS_VI_VN]);
+  });
+
+  it("the bar asks nothing when the other writer wrote the same number", async () => {
     const t = await open(undefined, "vi");
-    await t.outside("12.34");
+    await t.outside("12,34");
     await t.shell.grid.reload();
     await settle();
     await t.key("F2");
-    t.shell.editor.draft.value = "12.345";
-    expect(t.shell.editor.input()).toBe("12.3450");
-    // The other writer wrote the same number.
-    await t.outside("12.3450");
-    // As a real host shows that number.
-    const b2 = t.sheets[0].cells.find((c) => c.row === 1 && c.col === 1)!;
-    b2.value = "12.3450";
+    t.shell.editor.draft.value = "12,345";
+    await t.outside("12,345");
     await t.key("Enter");
     await settle();
-    expect([t.read(), t.bar()]).toEqual(["12.3450", null]);
+    expect([t.read(), t.bar()]).toEqual(["12,345", null]);
   });
 });
 
@@ -379,7 +374,7 @@ describe("a cell's text while another writer changes the file", () => {
     const t = await open();
     await t.outside("theirs");
     await t.refused("mine");
-    const owed = [{ sheet: "Jan", row: 1, col: 1, value: "mine" }];
+    const owed = [{ sheet: "Jan", row: 1, col: 1, value: "mine", numbers: NUMBERS_EN_US }];
     expect(t.shell.editor.owed()).toEqual(owed);
     // Also when it reads as the cell did before.
     t.shell.editor.draft.value = "old";

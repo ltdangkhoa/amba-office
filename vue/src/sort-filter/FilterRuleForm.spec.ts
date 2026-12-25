@@ -82,6 +82,13 @@ describe("FilterRuleForm", () => {
     w.unmount();
   });
 
+  it("a number is typed as text: the model reads the signs, not the browser", () => {
+    const w = mount(FilterRuleForm, { props: { kind: "number", model: ruleModel } });
+    for (const n of [1, 2]) expect(w.get(`[data-testid="canvas-filter-rule-val${n}"]`).attributes()).toMatchObject({ type: "text", inputmode: "decimal" });
+    const date = mount(FilterRuleForm, { props: { kind: "date", model: ruleModel } });
+    expect(date.get('[data-testid="canvas-filter-rule-val1"]').attributes("inputmode")).toBeUndefined();
+  });
+
   it("number: top 10 writes the model's top10 rule", async () => {
     const w = mount(FilterRuleForm, { props: { kind: "number", model: ruleModel }, attachTo: document.body });
     await w.get('[data-testid="canvas-filter-rule-mode"]').setValue("top10");

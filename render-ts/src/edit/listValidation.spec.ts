@@ -1,5 +1,6 @@
 // List validation, headless, over a fake transport: the active cell's rule, the list's keys,
 // picking, the check of typed values against `errorStyle`, the cache and the pure rules.
+import { NUMBERS_VI_VN, type OfficeLocale } from "./numberLocale.js";
 import { describe, expect, it, vi } from "vitest";
 import { IDLE_WAIT_MS } from "./editHistory.js";
 import type { ListValidationTransport, SpreadsheetValidationList } from "./editTransport.js";
@@ -43,7 +44,7 @@ const baseOptions = (): Omit<ListValidationOptions, "transport"> => ({
 });
 
 function setup(found: SpreadsheetValidationList | null | (() => Promise<SpreadsheetValidationList | null>) = rule(), over: Partial<ListValidationOptions> = {}) {
-  const reads: Array<[string, number, number, string | undefined]> = [];
+  const reads: Array<[string, number, number, OfficeLocale | undefined]> = [];
   const written: string[] = [];
   const moves: Array<string | null | undefined> = [];
   const notes: Array<[string, string]> = [];
@@ -535,9 +536,9 @@ describe("createListValidation", () => {
   });
 
   it("a value missing from a truncated list is checked against the whole source by the host", async () => {
-    const asked: Array<[string, number, number, string, string | undefined]> = [];
+    const asked: Array<[string, number, number, string, OfficeLocale | undefined]> = [];
     const inSource = new Set(["sku-1500"]);
-    const listAccepts = (sheet: string, row: number, col: number, value: string, locale?: string) => {
+    const listAccepts = (sheet: string, row: number, col: number, value: string, locale?: OfficeLocale) => {
       asked.push([sheet, row, col, value, locale]);
       return Promise.resolve(inSource.has(value.toLowerCase()));
     };
@@ -652,15 +653,16 @@ describe("a check the user did not wait for", () => {
 
 describe("numbers in a list, in Vietnamese", () => {
   // As the host answers for 12.345, 12.346, 24999.75 shown with one decimal, and a date.
-  const numbers = rule({ items: ["12,345", "12,346", "24.999,8", "05/01/2026", "Khác"], values: ["12.3450", "12.3460", "24999.75", "46027", "Khác"] });
+  const numbers = rule({ items: ["12,345", "12,346", "24.999,8", "05/01/2026", "Khác"], values: ["12,345", "12,346", "24999,75", "46027", "Khác"] });
 
   it("a typed number is compared by its value", () => {
-    const ok = (value: string, locale = "vi") => listVerdict(numbers, value, locale).kind === "ok";
-    // As an edit is written, with a decimal comma, a price by its number and as shown, a date, a text.
-    for (const v of ["12.3450", "12.3460", "12,3460", "24999.75", "24.999,8", "05/01/2026", "46027", "khác"]) expect([v, ok(v)]).toEqual([v, true]);
+    const ok = (value: string, locale: OfficeLocale = "vi") => listVerdict(numbers, value, locale).kind === "ok";
+    // With a decimal comma, also with a zero more, a price by its number and as shown, a date, a text.
+    for (const v of ["12,345", "12,346", "12,3460", "24999,75", "24.999,75", "24.999,8", "05/01/2026", "46027", "khác"]) expect([v, ok(v)]).toEqual([v, true]);
     // 12346, 12345 and others: not in the list, however the items look.
-    for (const v of ["12.346", "12,345", "12345", "12.3470", "24999.7", "46028"]) expect([v, ok(v)]).toEqual([v, false]);
-    expect([ok("12.346", "en"), ok("12.3460", "en")]).toEqual([true, true]);
+    for (const v of ["12.346", "12.345", "12345", "12,347", "24999,7", "46028"]) expect([v, ok(v)]).toEqual([v, false]);
+    // The signs count, not the language beside them.
+    expect([ok("12,3450", { language: "en", numbers: NUMBERS_VI_VN }), ok("12.345", { language: "en", numbers: NUMBERS_VI_VN })]).toEqual([true, false]);
   });
 
   it("in a text cell the digits are picked and checked as they stand", () => {
@@ -672,7 +674,7 @@ describe("numbers in a list, in Vietnamese", () => {
   });
 
   it("the list opens on the cell's number", () => {
-    expect(["12.3460", "24999.75", "46027", "Khác", "7"].map((v) => listIndexOf(numbers, v, "vi"))).toEqual([1, 2, 3, 4, 0]);
+    expect(["12,346", "24999,75", "46027", "Khác", "7"].map((v) => listIndexOf(numbers, v, "vi"))).toEqual([1, 2, 3, 4, 0]);
     // Texts that read as the same number.
     expect(listIndexOf(rule({ items: ["1.1", "1.10"], values: ["1.1", "1.10"] }), "1.10", "vi")).toBe(1);
     // A percentage cell shows the same number otherwise.
@@ -683,8 +685,8 @@ describe("numbers in a list, in Vietnamese", () => {
     const t = setup(numbers, { locale: () => "vi" });
     await t.v.refresh();
     await t.v.pick(0);
-    expect(t.written).toEqual(["12.3450"]);
-    expect(await t.v.allows("S", 2, 1, "12.3460")).toBe(true);
+    expect(t.written).toEqual(["12,345"]);
+    expect(await t.v.allows("S", 2, 1, "12,346")).toBe(true);
     expect(await t.v.allows("S", 2, 1, "12.346")).toBe(false);
   });
 });

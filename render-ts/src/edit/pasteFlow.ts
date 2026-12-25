@@ -23,6 +23,7 @@
  * Framework-free: the state (`pasting`, `cutMark`) is plain data replaced on every change and
  * announced through `onChange`; notices, the selection and the clipboard read are callbacks.
  */
+import { numbersOf, sameNumbers, type OfficeLocale } from "./numberLocale.js";
 import type { PivotRefusalInfo } from "./pivotRefusal.js";
 import type { CellRect } from "../grid/geometry.js";
 import { blockFromClipboard } from "./clipboardParse.js";
@@ -167,7 +168,7 @@ export interface PasteFlowOptions {
   /** How often this session moved or changed cells (`WritePlaceOptions.cellsMoved`): the cut ends when its own are. */
   cellsMoved?: (sheet: string, cells?: CellRect) => number;
   /** The viewer's language: clipboard numbers are read in it. */
-  locale: () => string;
+  locale: () => OfficeLocale;
   /** The selection the paste lands on. */
   selection: () => CellRect;
   /** Selects the pasted area (only when its sheet is shown). */
@@ -269,7 +270,10 @@ export function createPasteFlow(o: PasteFlowOptions): PasteFlow {
       if (key) o.notify(key, undefined, true);
       return !!key;
     };
-    const send = () => o.writer.send((base) => o.transport.paste(sheet, cells, merges, valuesOnly, base, cutFrom), undefined, refused);
+    const signs = numbersOf(o.locale());
+    // A redo after the setting changed says how its texts were meant.
+    const meant = () => (sameNumbers(signs, numbersOf(o.locale())) ? cells : cells.map((c) => ({ ...c, numbers: signs })));
+    const send = () => o.writer.send((base) => o.transport.paste(sheet, meant(), merges, valuesOnly, base, cutFrom), undefined, refused);
     const res = await send();
     if (!res) return false;
     const select = () => sheet === o.sheetName() && o.selectRect(area);

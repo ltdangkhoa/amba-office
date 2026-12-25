@@ -16,6 +16,7 @@
  * Framework-free: the status is a key with params for the host to translate; the state is
  * announced through `onChange`.
  */
+import type { OfficeLocale } from "./numberLocale.js";
 import { busyNow } from "./busyNow.js";
 import type { Cell } from "../grid/paintMarks.js";
 import type { ReplaceOptions, ReplaceResult, ReplaceTransport } from "./editTransport.js";
@@ -98,7 +99,7 @@ export interface CellReplaceOptions {
   /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
   fileMark?: () => string;
   /** The grid's language (values are matched as shown in it). */
-  locale: () => string;
+  locale: () => OfficeLocale;
   active: () => Cell;
   /** Whether the file may be edited at all. */
   editable: () => boolean;
@@ -173,7 +174,9 @@ export function createCellReplace(o: CellReplaceOptions): CellReplace {
     const opts = options();
     const withText = s.replacement;
     const at = cell ? { row: cell.row, col: cell.col } : null;
-    const send = () => o.writer.send((base) => o.transport.replace(sheet, find, withText, opts, at, base, o.locale()));
+    // A redo reads both texts as they were meant.
+    const locale = o.locale();
+    const send = () => o.writer.send((base) => o.transport.replace(sheet, find, withText, opts, at, base, locale));
     const res = await send();
     if (!res) return null;
     set({ status: replaceStatusOf(res, o.cap ?? REPLACE_CAP) });

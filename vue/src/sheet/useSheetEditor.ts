@@ -16,7 +16,7 @@
  * refs and hands them the host's writes and the side effects.
  */
 import { computed, shallowRef, watch } from "vue";
-import type { CellRect, CellRef } from "amba-office-render";
+import type { CellRect, CellRef, OfficeLocale } from "amba-office-render";
 import type { EditPreview as OverlayBatch, PendingCell as PendingInput } from "amba-office-render";
 import { type CellEditorVerdict, createCellEditor, createEditHistory, isBinarySaveRefusal, type EditingCell, type EditorMode, type GridCell, type ResizeStep } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo, SheetTableCall, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
@@ -32,7 +32,7 @@ export interface SheetEditorOptions {
   active: () => GridCell;
   cellAt: (row: number, col: number) => CellRef | null;
   /** The language typed numbers are read in. */
-  locale?: () => string;
+  locale?: () => OfficeLocale;
   /** Moves the selection after a commit. */
   move: (dr: number, dc: number) => void;
   /**
@@ -204,6 +204,7 @@ export function useSheetEditor(o: SheetEditorOptions) {
     draft,
     typedOver: session.typedOver,
     input: session.input,
+    writes: session.writes,
     mode,
     origin,
     kept,

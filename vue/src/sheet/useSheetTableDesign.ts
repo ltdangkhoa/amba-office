@@ -18,7 +18,7 @@
  * `sheetTableItems` builds the cell menu's other table entries (insert and delete rows and columns).
  */
 import { getCurrentInstance } from "vue";
-import { isWholeSheet, rangeA1, rectOf, tableAt, type CellRect, type GridCell, type TableStyleOptions } from "amba-office-render";
+import { isWholeSheet, rangeA1, rectOf, tableAt, type CellRect, type GridCell, type TableStyleOptions, type OfficeLocale } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo, SheetMenuItem, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import { sheetQuestions, type SheetQuestions } from "./sheetQuestions";
 import type { SheetGridTable, SheetTableEdit, TableDesignWrites } from "./useSheetTableEdit";
@@ -62,7 +62,7 @@ export interface SheetTableDesignOptions {
   /** The host's dialogs; absent: the package's. */
   ask?: SheetQuestions;
   sheetName: () => string | undefined;
-  locale: () => string;
+  locale: () => OfficeLocale;
   selection: () => CellRect;
   active: () => GridCell;
   text: SheetText;

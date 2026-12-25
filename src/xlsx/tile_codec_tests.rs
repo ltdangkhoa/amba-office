@@ -142,7 +142,7 @@ fn golden_tile_round_trips() {
     assert_eq!(b2.value, DecodedValue::Number(1234.5));
     assert_eq!(b2.text.as_deref(), Some("1.234,50"));
     assert_eq!(b2.flags & CELL_ALIGN_MASK, 1);
-    assert_eq!(b2.edit, None, "a plain number edits as itself");
+    assert_eq!(b2.edit.as_deref(), Some("1234,5"));
     // The date's editor text is the vi-VN short date, not the serial.
     let c2 = cell(1, 2);
     assert_eq!(c2.value, DecodedValue::Number(45000.0));
@@ -294,6 +294,9 @@ fn a_decimal_number_has_an_editor_text_that_reads_as_itself() {
     };
     let some = |t: &str| Some(t.to_string());
     // In a text cell the plain digits: what is typed there stays text.
-    assert_eq!(edits(Locale::ViVn), [some("12.3450"), None, some("12.345")]);
+    assert_eq!(
+        edits(Locale::ViVn),
+        [some("12,345"), some("12,34"), some("12.345")]
+    );
     assert_eq!(edits(Locale::EnUs), [None, None, some("12.345")]);
 }

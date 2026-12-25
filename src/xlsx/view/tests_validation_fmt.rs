@@ -60,7 +60,7 @@ fn list_items_keep_the_number_format_of_the_source_cells() {
 }
 
 /// A list with the number 12.345 and the text `12,345`: in vi-VN both show the same, and typing it gives
-/// the text.
+/// the number, which is in the list with or without the text.
 #[test]
 fn a_text_of_a_list_that_looks_like_one_of_its_numbers_is_accepted() {
     let has = |with_text: bool| {
@@ -77,11 +77,10 @@ fn a_text_of_a_list_that_looks_like_one_of_its_numbers_is_accepted() {
         wb.validation_list_contains_in("S", 0, 0, "12,345", vi)
             .unwrap()
     };
-    assert_eq!((has(true), has(false)), (Some(true), Some(false)));
+    assert_eq!((has(true), has(false)), (Some(true), Some(true)));
 }
 
-/// In vi-VN 12.345 is shown as `12,345` and typed as `12.3450`; both `12.345` and `12,345` are
-/// typed for 12345.
+/// In vi-VN 12.345 is shown and typed as `12,345`; `12.345` is typed for 12345.
 #[test]
 fn a_decimal_number_of_a_list_is_picked_and_checked_by_its_value() {
     let mut w = Writer::new();
@@ -101,7 +100,7 @@ fn a_decimal_number_of_a_list_is_picked_and_checked_by_its_value() {
     let vi = crate::numfmt::Locale::ViVn;
     let v = wb.validation_list_in("S", 0, 0, vi).unwrap().unwrap();
     assert_eq!(v.items, ["12,345", "-999,125", "12,345%", "1234"]);
-    assert_eq!(v.values, ["12.3450", "-999.1250", "0.12345", "1234"]);
+    assert_eq!(v.values, ["12,345", "-999,125", "0,12345", "1234"]);
     let en = wb.validation_list("S", 0, 0).unwrap().unwrap();
     assert_eq!(en.values, ["12.345", "-999.125", "0.12345", "1234"]);
     let has = |v: &str| {
@@ -110,16 +109,11 @@ fn a_decimal_number_of_a_list_is_picked_and_checked_by_its_value() {
             .unwrap()
     };
     for typed in [
-        "12.3450",
-        "12,3450",
-        "-999.1250",
-        "12.3450%",
-        "0.12345",
-        "1.234",
+        "12,345", "12,3450", "-999,125", "12,345%", "0,12345", "1.234",
     ] {
         assert!(has(typed), "{typed}");
     }
-    for typed in ["12.345", "12,345", "12345", "12.346", "12,345%"] {
+    for typed in ["12.345", "12345", "12,346", "12.345%"] {
         assert!(!has(typed), "{typed}");
     }
     assert_eq!(

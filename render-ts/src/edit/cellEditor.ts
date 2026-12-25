@@ -23,16 +23,20 @@ import { cellA1 } from "../grid/sheetLayout.js";
 import { caretAction, CARET_KEYS } from "./editorCaret.js";
 import { goesOn, type CellEditorKey } from "./cellEditorKeys.js";
 import { EDIT_SESSION_ATTR, type CellEditor, type CellEditorOptions, type CellEditorState, type CellEditorVerdict, type Commit, type EditingCell, type EditMove, type EditorOrigin, type EditorTextField, type KeptText, type OwedCellText } from "./cellEditorTypes.js";
-import { editedInput, inputOf, staysText } from "./cellInput.js";
+import { inputOf } from "./cellInput.js";
 import { closeFormula } from "./formulaRefs.js";
 import { editErrorOf } from "./editTransport.js";
 import { IDLE_WAIT_MS, type CommitResult, type CommitTurn, type EditHistory, type EditStep } from "./editHistory.js";
+import { numbersOf, plainNumberText, readTyped, sameNumbers, type NumberLocale } from "./numberLocale.js";
 import { createQueuedPreview } from "./queuedPreview.js";
 import { createTextTracks, sameInput, touched, type TextTrack, type TrackedText } from "./textTracks.js";
 
 export { EDIT_SESSION_ATTR } from "./cellEditorTypes.js";
 export type { CellEditor, CellEditorOptions, CellEditorState, CellEditorVerdict, EditingCell, EditMove, EditorMode, EditorOrigin, EditorTextField, KeptText, OwedCellText } from "./cellEditorTypes.js";
 export { goesOn, standbyIgnores, standbyKey, type CellEditorKey } from "./cellEditorKeys.js";
+
+/** A typed text with the signs it was typed with. */
+type Typed = { value: string; numbers?: NumberLocale };
 
 const STEPS: Record<Exclude<EditMove, null>, [number, number]> = { down: [1, 0], up: [-1, 0], right: [0, 1], left: [0, -1] };
 const ARROWS: Record<string, Exclude<EditMove, null>> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
@@ -62,11 +66,11 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
   /** The write in flight belongs to a commit and moves no cell. */
   let cellsStay = false;
   /** Texts written since the shown layout was read: a formula shows its old value until the reload. */
-  let written = { version: undefined as string | undefined, texts: new Map<string, string>() };
+  let written = { version: undefined as string | undefined, texts: new Map<string, Typed>() };
   /** The layout shown when the last text was written is older than it. */
   let behind = false;
-  /** The open cell's track; `at` where another version of the sheet put it, `back` the text that came back into it, `over` when a new text took the place of what it showed (`new`: at some time), `undo` when the next draft comes from the field's undo, `text` when what is typed there stays text, `lost` when nobody knew its cell and the user went to one. */
-  let mine: { id?: number; track: TextTrack; at?: { sheet: string; row: number; col: number }; back?: string; lost?: boolean; over?: boolean; new?: boolean; undo?: boolean; text?: boolean } | null = null;
+  /** The open cell's track; `at` where another version of the sheet put it, `back` the text that came back into it, `numbers` the signs its text is written with, `lost` when nobody knew its cell and the user went to one. */
+  let mine: { id?: number; track: TextTrack; at?: { sheet: string; row: number; col: number }; back?: string; lost?: boolean; numbers?: NumberLocale } | null = null;
   const listeners = new Set<(s: CellEditorState) => void>();
 
   function set(patch: Partial<CellEditorState>) {
@@ -81,13 +85,35 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
   /** The texts whose cell is this one for certain: the address of a lost one says nothing. */
   const of = (list: Commit[], c: { row: number; col: number }, sheet = o.sheetName()) => list.filter((x) => !x.track.lost && x.file === o.file?.() && x.sheet === sheet && x.cell.row === c.row && x.cell.col === c.col);
 
+  /** The signs a number is typed with now; undefined when the host does not say. */
+  const signs = () => (o.locale ? numbersOf(o.locale()) : undefined);
+  /** `numbers`, where they are not the signs of now: the write says how its text is meant. */
+  const otherSigns = (numbers: NumberLocale | undefined) => {
+    const now = signs();
+    return numbers && now && !sameNumbers(numbers, now) ? { numbers } : {};
+  };
+  /** `text` as it is typed with the signs of now. */
+  function inputNow({ value, numbers }: Typed): string {
+    const now = signs();
+    const n = now && otherSigns(numbers).numbers ? readTyped(value, numbers!) : null;
+    return n === null ? value : plainNumberText(n, now!);
+  }
+  /** Whether a typed text puts into a cell what `input`, a text with the signs of now, does. */
+  function sameTyped(t: Typed, input: string): boolean {
+    const value = closeFormula(t.value);
+    if (!otherSigns(t.numbers).numbers || value.startsWith("=")) return sameInput(value, input);
+    const a = readTyped(value, t.numbers!);
+    // A date with other signs can be another day: in doubt no.
+    return a === null ? sameInput(value, input) && !/\d/.test(value) : a === readTyped(input, signs()!);
+  }
+
   /** The cell's input. The tiles may still hold the one before a commit. */
   function inputAt(row: number, col: number): string {
     const sheet = o.sheetName();
     const last = of(commits, { row, col }).pop();
-    if (last) return last.value;
+    if (last) return inputNow(last);
     const text = h.layoutBehind() && written.version === h.baseVersion() ? written.texts.get(placeOf(sheet, { row, col })) : undefined;
-    return text ?? inputOf(o.cellAt(row, col));
+    return text ? inputNow(text) : inputOf(o.cellAt(row, col));
   }
 
   /** What the commits on their way to a cell replace. */
@@ -110,7 +136,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
       draft: initial ?? original,
       mode: initial === undefined ? "edit" : "enter",
     });
-    mine = { track: tracks.start(o.sheetName() ?? "", a, [original, ...replaced(a)]), over: initial !== undefined, new: initial !== undefined, text: staysText(o.cellAt(a.row, a.col), original) };
+    mine = { track: tracks.start(o.sheetName() ?? "", a, [original, ...replaced(a)]), numbers: signs() };
     openedEarly = commits.length ? s.editing : null;
     conflictsThen = h.conflicts();
     outsideThen = h.outsideChanges();
@@ -119,18 +145,10 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
 
   /** What the open editor writes. Like Excel, open parentheses are closed on commit. */
   function input(): string {
-    const value = closeFormula(s.draft);
-    return !s.editing || mine?.over || mine?.text ? value : editedInput(value, mine?.back ?? s.editing.original, o.locale?.() ?? "");
+    return closeFormula(s.draft);
   }
 
   function setDraft(draft: string) {
-    if (mine) {
-      // Emptied: what follows is a new text. Only the field's own undo brings the number back that was
-      // there: typing can pass through the same text (12.3 on the way to 12.345).
-      if (mine.undo) mine.over = !!mine.new && draft !== s.editing?.original;
-      else if (draft === "") mine.over = mine.new = true;
-      mine.undo = false;
-    }
     set({ draft });
   }
 
@@ -155,7 +173,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
 
   function setKept(list: Commit[]) {
     kept = list;
-    set({ kept: list.map((c) => ({ id: c.id, sheet: c.sheet, row: c.cell.row, col: c.cell.col, value: c.value, original: c.original, waits: !!c.waits, lost: !!c.track.lost })) });
+    set({ kept: list.map((c) => ({ id: c.id, sheet: c.sheet, row: c.cell.row, col: c.cell.col, value: c.value, original: c.original, waits: !!c.waits, lost: !!c.track.lost, ...(c.numbers ? { numbers: c.numbers } : {}) })) });
   }
   const keptOf = (t: KeptText) => kept.find((c) => c.id === t.id);
 
@@ -210,7 +228,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     outsideThen = c.byRule ? c.outside : h.outsideChanges();
     // From here on the cell the user went to is followed.
     const lost = asked && !!c.track.lost;
-    mine = { id: c.id, track: lost ? tracks.accepted(c.track) : c.track, back: c.value, lost, text: staysText(o.cellAt(c.cell.row, c.cell.col)) };
+    mine = { id: c.id, track: lost ? tracks.accepted(c.track) : c.track, back: c.value, lost, numbers: c.numbers };
     set({ origin: "cell", editing: { row: c.cell.row, col: c.cell.col, original: c.original, sheet: c.sheet, kept: true, byRule: c.byRule, ...marks(c.track), asked }, draft: c.value, mode: "edit" });
     return true;
   }
@@ -233,8 +251,8 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     dropCheck();
     set({ editing: null });
     if (mine?.lost) mine.track.lost = true;
-    if (e.lost || sheet !== o.sheetName() || value !== inputAt(e.row, e.col)) {
-      setKept([{ id: mine?.id ?? ++ids, conflicts: h.conflicts(), file: o.file?.(), sheet, cell: e, value, original: e.original, track: mine?.track ?? tracks.start(sheet, e), typed: true, stays: false, waits: true, grow: null, after: null, waited: false, verdict: null, started: true, refused: true, outside: outsideThen }, ...kept]);
+    if (e.lost || sheet !== o.sheetName() || !sameTyped({ value, numbers: mine?.numbers }, inputAt(e.row, e.col))) {
+      setKept([{ id: mine?.id ?? ++ids, conflicts: h.conflicts(), file: o.file?.(), sheet, cell: e, value, numbers: mine?.numbers, original: e.original, track: mine?.track ?? tracks.start(sheet, e), typed: true, stays: false, waits: true, grow: null, after: null, waited: false, verdict: null, started: true, refused: true, outside: outsideThen }, ...kept]);
     }
     reopenKept();
     return true;
@@ -243,7 +261,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
   // ─── The sheet is read again under a text ───
 
   const marks = (t: TextTrack) => ({ theirs: t.lost ? undefined : t.theirs, moved: t.shifted, lost: t.lost });
-  const same = (value: string, t: TextTrack) => !t.lost && t.theirs !== undefined && sameInput(closeFormula(value), t.theirs);
+  const same = (text: Typed, t: TextTrack) => !t.lost && t.theirs !== undefined && sameTyped(text, t.theirs);
 
   function texts(): TrackedText[] {
     const list: TrackedText[] = [];
@@ -262,7 +280,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     history: h,
     sheetName: o.sheetName,
     texts,
-    ownText: (sheet, row, col) => (behind ? written.texts.get(placeOf(sheet, { row, col })) : undefined),
+    ownText: (sheet, row, col) => (behind ? written.texts.get(placeOf(sheet, { row, col }))?.value : undefined),
     spillAnchor: o.spillAnchor,
     grounded: o.grounded,
     changed: followed,
@@ -277,7 +295,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
   /** Some texts have another cell now, or another writer's value in it. */
   function followed() {
     // The file has it already.
-    if (kept.length) setKept(kept.filter((c) => !same(c.value, c.track)));
+    if (kept.length) setKept(kept.filter((c) => !same(c, c.track)));
     const e = s.editing;
     const m = mine;
     if (!e || !m) return;
@@ -289,7 +307,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     if (!at && now.theirs === e.theirs && !now.moved === !e.moved && !now.lost === !e.lost && now.asked === e.asked) return;
     // An Enter whose check is still running was given before this could be seen.
     if (only) dropCheck();
-    if (back !== undefined && s.draft === back && same(back, track)) {
+    if (back !== undefined && s.draft === back && same({ value: back, numbers: m.numbers }, track)) {
       set({ editing: null });
       return reopenKept();
     }
@@ -310,7 +328,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
   });
 
   /** The undo step of a written commit: reverts the write's revision, or writes the inputs back. */
-  function stepOf(sheet: string, cell: EditingCell, value: string, res: NonNullable<Awaited<ReturnType<EditHistory["write"]>>>): EditStep {
+  function stepOf(sheet: string, { cell, value, numbers }: Commit, res: NonNullable<Awaited<ReturnType<EditHistory["write"]>>>): EditStep {
     const cells = res.cells.map((c) => ({
       row: c.row,
       col: c.col,
@@ -318,6 +336,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
       after: c.value,
       ...(c.previousFormat ? { beforeFormat: c.previousFormat } : {}),
       ...(c.previousPlain ? { beforePlain: true } : {}),
+      ...(numbers ? { numbers } : {}),
     }));
     // Undo reverts the edit's revision, so the file is exactly what it was: the format and
     // height a line break changed, a dynamic array the typed cell was part of, cached values the
@@ -328,14 +347,14 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     const replay = async (side: "before" | "after") => {
       if (side === "before") {
         const id = revision!;
-        const shown = sheet === o.sheetName() ? o.preview?.(cells.map((c) => ({ row: c.row, col: c.col, value: c.before }))) : undefined;
+        const shown = sheet === o.sheetName() ? o.preview?.(cells.map((c) => ({ row: c.row, col: c.col, value: c.before, ...otherSigns(numbers) }))) : undefined;
         // One revert path: the history's transport names the file at undo time. A host that
         // shows another file clears the history first, so that is the file of the edit.
         const undone = !!(await h.revert(id, shown));
         if (undone) for (const c of cells) o.onEdited?.({ sheet, row: c.row, col: c.col, value: c.before });
         return undone;
       }
-      const again = await h.write(sheet, [{ row: cell.row, col: cell.col, value }]);
+      const again = await h.write(sheet, [{ row: cell.row, col: cell.col, value, ...otherSigns(numbers) }]);
       if (again?.revisionId) revision = again.revisionId;
       if (again) for (const c of again.cells) o.onEdited?.({ sheet, row: c.row, col: c.col, value: c.value });
       return !!again;
@@ -433,14 +452,14 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     // The file may have been read again since the text was typed.
     if (e.kept && shown) {
       const now = inputAt(e.row, e.col);
-      e = { ...e, original: sameInput(value, now) ? value : now };
+      e = { ...e, original: sameTyped({ value, numbers: mine?.numbers }, now) ? value : now };
     }
     // Tab on a table's last cell: the table gains a row after the write (Excel).
     const grow = move === "right" && shown ? (o.tableRowAtTab?.(e.row, e.col) ?? null) : null;
     if (move && shown && !grow) o.move(...STEPS[move]);
     if (value === e.original && !grow) return reopenKept();
     const waits = h.state().commits > 0 || h.state().saving;
-    const c: Commit = { id: mine?.id ?? ++ids, conflicts: h.conflicts(), file, sheet, cell: e, value, original: e.original, track, typed: check, stays: !move && !left && shown && isActive(e), grow, after: shown && !waits ? followUps(e, value) : null, waited: waits, verdict, started: false, refused: false, outside: outsideThen };
+    const c: Commit = { id: mine?.id ?? ++ids, conflicts: h.conflicts(), file, sheet, cell: e, value, numbers: mine?.numbers, original: e.original, track, typed: check, stays: !move && !left && shown && isActive(e), grow, after: shown && !waits ? followUps(e, value) : null, waited: waits, verdict, started: false, refused: false, outside: outsideThen };
     // Typed anew over a text its rule had refused: that one was never on its way.
     const bad = of(kept, c.cell, sheet).find((k) => k.byRule && !touched(k.track));
     if (bad) {
@@ -510,7 +529,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     if (touched(c.track) || tracks.open(c.track)) {
       // Its cell was changed while it waited for its turn: the user has not seen that.
       c.refused = true;
-      if (same(value, c.track)) c.dropped = true;
+      if (same(c, c.track)) c.dropped = true;
       else o.notify?.("canvas_edit_conflict");
       return "refused";
     }
@@ -524,7 +543,7 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     }
     const base = h.baseVersion();
     const fresh = !h.layoutBehind() || written.version !== base;
-    const res = await staying(() => h.write(sheet, [{ row: cell.row, col: cell.col, value }], queued.send(c)));
+    const res = await staying(() => h.write(sheet, [{ row: cell.row, col: cell.col, value, ...otherSigns(c.numbers) }], queued.send(c)));
     if (!res) {
       c.refused = true;
       return "refused";
@@ -536,9 +555,9 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     // Another file is shown since: its history and tables are not this commit's.
     if (!here()) return false;
     written = { version: res.fileVersion, texts: fresh ? new Map() : written.texts };
-    written.texts.set(placeOf(sheet, cell), value);
+    written.texts.set(placeOf(sheet, cell), { value, numbers: c.numbers });
     behind = h.layoutBehind();
-    h.record(stepOf(sheet, cell, value, res));
+    h.record(stepOf(sheet, c, res));
     for (const e of res.cells) o.onEdited?.({ sheet, row: e.row, col: e.col, value: e.value });
     const after = shown && sheet === o.sheetName() ? followUps(cell, value) : c.after;
     const expand = after?.expand ?? null;
@@ -555,13 +574,14 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
 
   function owed(): OwedCellText[] {
     type Owed = { id: number; track?: TextTrack } & OwedCellText;
-    const texts: Owed[] = commits.filter((c) => c.typed && !c.landed && !c.dropped && c.value !== c.original).map((c) => ({ id: c.id, track: c.track, sheet: c.sheet, row: c.cell.row, col: c.cell.col, value: c.value }));
+    const plain = ({ sheet, row, col, value, numbers }: OwedCellText): OwedCellText => ({ sheet, row, col, value, ...(numbers ? { numbers } : {}) });
+    const texts: Owed[] = commits.filter((c) => c.typed && !c.landed && !c.dropped && c.value !== c.original).map((c) => ({ id: c.id, track: c.track, sheet: c.sheet, row: c.cell.row, col: c.cell.col, value: c.value, numbers: c.numbers }));
     const e = s.editing;
     const sheet = e?.sheet ?? o.sheetName();
-    if (e && sheet && (e.kept || s.draft !== e.original)) texts.push({ id: mine?.id ?? ids + 1, track: mine?.track, sheet, row: e.row, col: e.col, value: input() });
+    if (e && sheet && (e.kept || s.draft !== e.original)) texts.push({ id: mine?.id ?? ids + 1, track: mine?.track, sheet, row: e.row, col: e.col, value: input(), numbers: mine?.numbers });
     // Of the texts on their way to a cell the newest counts. One that waits is none of them.
     const last = texts.filter((t) => t.track?.lost || !texts.some((n) => n.id > t.id && !n.track?.lost && n.sheet === t.sheet && n.row === t.row && n.col === t.col));
-    return [...kept.map((c) => ({ sheet: c.sheet, row: c.cell.row, col: c.cell.col, value: c.value })), ...last.map(({ sheet, row, col, value }) => ({ sheet, row, col, value }))];
+    return [...kept.map((c) => plain({ sheet: c.sheet, row: c.cell.row, col: c.cell.col, value: c.value, numbers: c.numbers })), ...last.map(plain)];
   }
 
   function forget() {
@@ -694,16 +714,13 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
       return () => listeners.delete(fn);
     },
     setDraft,
-    typedOver(byUndo) {
-      if (!s.editing || !mine) return;
-      if (byUndo) mine.undo = true;
-      else mine.over = mine.new = true;
-    },
+    typedOver() {},
     input,
+    writes: (text) => sameTyped({ value: input(), numbers: mine?.numbers }, text),
     setMode: (mode) => set({ mode }),
     setEditing(editing) {
       if (editing !== s.editing) dropCheck();
-      if (editing !== s.editing) mine = editing && { track: tracks.start(editing.sheet ?? o.sheetName() ?? "", editing) };
+      if (editing !== s.editing) mine = editing && { track: tracks.start(editing.sheet ?? o.sheetName() ?? "", editing), numbers: signs() };
       set({ editing });
     },
     open,

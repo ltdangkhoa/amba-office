@@ -1,5 +1,6 @@
 // The grid closes, or shows another file, while a committed text is still being checked by the
 // real list validation: the text is written once allowed, or the user is told.
+import { NUMBERS_EN_US } from "amba-office-render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createListValidation, type ListConfirm, type ListConfirmAnswer, type SpreadsheetValidationList } from "amba-office-render";
@@ -120,7 +121,7 @@ describe("closing while a text is being checked", () => {
     t.close();
     await t.answer();
     expect([t.alerts, t.seen.edited]).toEqual([[], []]);
-    expect(t.shell.editor.owed()).toEqual([{ sheet: "Jan", row: 3, col: 0, value: "Blue" }]);
+    expect(t.shell.editor.owed()).toEqual([{ sheet: "Jan", row: 3, col: 0, value: "Blue", numbers: NUMBERS_EN_US }]);
   });
 
   it("the user had gone on: both texts are written", async () => {

@@ -1,5 +1,6 @@
 // The sort, headless, over a fake file and a real edit history: the plan (busy while it runs),
 // the quick sort and its undo step, the "Sort…" dialog, refusals, read-only and the menu entries.
+import type { OfficeLocale } from "./numberLocale.js";
 import { describe, expect, it } from "vitest";
 import type { CellRect } from "../grid/geometry.js";
 import { createEditHistory } from "./editHistory.js";
@@ -12,7 +13,7 @@ const rect = (firstRow: number, firstCol: number, lastRow = firstRow, lastCol = 
 function setup(over: Partial<SortRangeOptions> = {}) {
   let version = 1;
   const calls = {
-    plans: [] as Array<[string, SheetRange, number, number, string | undefined]>,
+    plans: [] as Array<[string, SheetRange, number, number, OfficeLocale | undefined]>,
     sorts: [] as Array<[string, SheetRange, number, boolean, boolean, string]>,
     reverts: [] as Array<[string, string]>,
   };

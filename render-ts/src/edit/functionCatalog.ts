@@ -9,6 +9,7 @@
  *
  * Argument spelling: `[name]` is optional, `name…` repeats.
  */
+import { languageOf, type OfficeLocale } from "./numberLocale.js";
 export interface FnEntry {
   name: string;
   rank?: number;
@@ -194,6 +195,6 @@ export function findFunction(name: string): FnEntry | undefined {
   return BY_NAME.get(name.toUpperCase());
 }
 
-export function describeFunction(f: FnEntry, locale: string): string {
-  return locale === "vi" ? f.vi : f.en;
+export function describeFunction(f: FnEntry, locale: OfficeLocale): string {
+  return languageOf(locale) === "vi" ? f.vi : f.en;
 }

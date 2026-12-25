@@ -22,7 +22,7 @@
  * keeps the watch of the readout and builds the bar's controls.
  */
 import { computed, getCurrentInstance, onBeforeUnmount, shallowRef, watch } from "vue";
-import { createCellFormat, type CellRect, type GridCell, type SpreadsheetCellFormat } from "amba-office-render";
+import { createCellFormat, type CellRect, type GridCell, languageOf, type OfficeLocale, type SpreadsheetCellFormat } from "amba-office-render";
 import { modKey, type FormatControl } from "../format-bar";
 import { sheetFormatControls } from "./sheetFormatControls";
 import type { SheetEditTransport, SheetFileInfo, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
@@ -34,7 +34,7 @@ export interface SheetFormatOptions {
   edit: Pick<SheetEditTransport, "readCellFormat" | "previewNumberFormat" | "format" | "revertOwnerEdit">;
   file: Pick<SheetFileInfo, "has" | "key">;
   sheetName: () => string | undefined;
-  locale: () => string;
+  locale: () => OfficeLocale;
   active: () => GridCell;
   selection: () => CellRect;
   /** Every selected range (⌘-click); absent: only `selection`. An action covers all of them. */
@@ -101,7 +101,7 @@ export function useSheetFormat(o: SheetFormatOptions) {
   const visible = computed(() => core.visible());
   const disabled = computed(() => core.disabled());
 
-  watch(() => [o.file.key(), o.sheetName(), o.active().row, o.active().col, o.fileVersion()], () => core.schedule(), { immediate: true });
+  watch(() => [o.file.key(), o.sheetName(), o.active().row, o.active().col, o.fileVersion(), JSON.stringify(o.locale())], () => core.schedule(), { immediate: true });
 
   // The code dialog is about the selection of its sheet: with another sheet or file in view it closes.
   // The painter's source cells are on that sheet too: it lets go.
@@ -112,7 +112,7 @@ export function useSheetFormat(o: SheetFormatOptions) {
   watchCells(o.editor, core.cellsChanged);
 
   const controls = computed<FormatControl[]>(() =>
-    sheetFormatControls(format.value, o.text, modKey(), o.locale()).map((c) => (c.id === "painter" && c.kind === "button" ? { ...c, active: !!painter.value, dblValue: "lock" } : c)),
+    sheetFormatControls(format.value, o.text, modKey(), languageOf(o.locale())).map((c) => (c.id === "painter" && c.kind === "button" ? { ...c, active: !!painter.value, dblValue: "lock" } : c)),
   );
 
   /** Format shortcuts on the grid; true when handled (the default is then prevented). */

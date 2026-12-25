@@ -223,7 +223,7 @@ export interface QaHost<P extends QaPlace = QaPlace> {
   /** Reads a PDF the app wrote, with the app's own reader. */
   pdfInfo?(bytes: Uint8Array): Promise<QaPdf>;
 
-  /** Shows the app in another language, by its code; returns the one before. */
+  /** Shows the app in another language, by its code, with the signs its numbers have; returns the one before. */
   setLanguage(code: string): string;
   /** The app has no file header: the zoom picker sits in the format bar. */
   zoomInBar?: boolean;

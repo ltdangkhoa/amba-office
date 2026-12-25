@@ -1,4 +1,5 @@
 /** The types of the cell editor session (`cellEditor.ts`). */
+import type { NumberLocale, OfficeLocale } from "./numberLocale.js";
 import type { CellRef, CellSource } from "../grid/cellSource.js";
 import type { CellEditorKey } from "./cellEditorKeys.js";
 import type { EditHistory, EditNoticeKey, EditPreview, PendingCell } from "./editHistory.js";
@@ -51,10 +52,12 @@ export interface KeptText {
   readonly waits: boolean;
   /** Its address may be another cell's by now (`EditingCell.lost`). */
   readonly lost: boolean;
+  /** The signs its numbers are typed with, when the host said them (`CellEditorOptions.locale`). */
+  readonly numbers?: NumberLocale;
 }
 
-/** A typed text the file does not have. */
-export type OwedCellText = Pick<KeptText, "sheet" | "row" | "col" | "value">;
+/** A typed text the file does not have. Whoever stores one stores its `numbers`: `1.234` is two numbers. */
+export type OwedCellText = Pick<KeptText, "sheet" | "row" | "col" | "value" | "numbers">;
 
 /** The session's state; a new object after every change. */
 export interface CellEditorState {
@@ -95,8 +98,11 @@ export interface CellEditorOptions<K extends CellEditorKey = CellEditorKey> {
   active: () => { row: number; col: number };
   /** A cell's data (the editor opens on its input, `inputOf`). */
   cellAt: (row: number, col: number) => CellRef | null;
-  /** The language typed numbers are read in: a decimal number that is edited keeps its point (`editedInput`). Absent: as typed. */
-  locale?: () => string;
+  /**
+   * How numbers are typed. An editor keeps the signs it opened with, and its write, its undo and redo
+   * and its kept text say them when they are others by then (`SpreadsheetCellInput.numbers`).
+   */
+  locale?: () => OfficeLocale;
   /** Whether this file can be edited at all (a writable workbook, not locked). */
   editable: () => boolean;
   /** Read-only for now (default: `history.readOnly()`): no editor opens. */
@@ -155,14 +161,12 @@ export interface CellEditor<K extends CellEditorKey = CellEditorKey> {
   onChange(fn: (s: CellEditorState) => void): () => void;
   /** Sets the draft (the editor's input event, a formula hint, a pointed reference). */
   setDraft(draft: string): void;
-  /**
-   * The next input takes the place of the whole draft (all of it is selected): it is a new text, no edit
-   * of the number that was there. `byUndo`: it comes from the field's own undo or redo, which can bring
-   * the number back.
-   */
+  /** @deprecated since 0.5: an edited number is read as a typed one is. It does nothing. */
   typedOver(byUndo?: boolean): void;
   /** What a commit would write for the draft. */
   input(): string;
+  /** Whether a commit would put into the cell what `text`, written with the signs of now, does. */
+  writes(text: string): boolean;
   setMode(mode: EditorMode): void;
   /** Replaces the session (null drops it without a commit or a focus change, e.g. a new file). */
   setEditing(editing: EditingCell | null): void;
@@ -238,6 +242,8 @@ export interface Commit {
   sheet: string;
   cell: EditingCell;
   readonly value: string;
+  /** The signs `value` was typed with. */
+  readonly numbers?: NumberLocale;
   readonly track: TextTrack;
   /** What its cell holds in the file, as far as known. */
   original: string;

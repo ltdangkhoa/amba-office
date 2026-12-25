@@ -1,6 +1,7 @@
 // The headless paste flow over a fake transport, a fake clipboard and a real edit history: the
 // paste key and the native event, values only, tiling, the grid's own copy, the clipboard read,
 // refusals and notices, the undo step, and cut (mark, move, refusals, cancel).
+import { NUMBERS_VI_VN } from "./numberLocale.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_STYLE, type CellRef } from "../grid/cellSource.js";
 import type { CellRect } from "../grid/geometry.js";
@@ -425,6 +426,16 @@ describe("paste flow", () => {
     await t.flow.paste(false, { html: null, text: "a" });
     expect(t.history.state().undoStack).toHaveLength(0);
     expect(t.historyNotices).toEqual(["canvas_edit_failed"]);
+  });
+
+  it("a redo after the signs changed says how its texts were meant", async () => {
+    let locale = "vi";
+    const t = setup({ locale: () => locale });
+    await t.flow.paste(false, { html: null, text: "1.234" });
+    await t.history.undo();
+    locale = "en";
+    await t.history.redo();
+    expect(t.transport.pastes.map((p) => p.cells)).toEqual([[{ row: 2, col: 1, value: "1.234" }], [{ row: 2, col: 1, value: "1.234", numbers: NUMBERS_VI_VN }]]);
   });
 
   it("undo and redo select the area only while its sheet is shown", async () => {

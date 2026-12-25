@@ -1,13 +1,13 @@
 //! A number in a cell keeps its value: what the editor shows for it, typed back, and what a copy of
-//! it pastes are the same number, in every language the grid can have.
+//! it pastes are the same number, with the signs of every place.
 
 use rust_xlsxwriter::{Format, Workbook};
 use serde_json::json;
 
+use super::number_signs_tests::places;
 use super::*;
 use crate::plan_paste::{plan_paste, Paste, PasteCell};
 
-const LOCALES: [Locale; 2] = [Locale::EnUs, Locale::ViVn];
 const CODES: [&str; 6] = [
     "General",
     "#,##0.00",
@@ -74,7 +74,7 @@ fn typed_back(table: &StyleTable, xf: u32, n: f64) -> (String, Option<f64>) {
 fn assert_kept(numbers: &[f64], rows: &[u32]) {
     let wb = book();
     let s = wb.sheet("Data").unwrap();
-    for locale in LOCALES {
+    for (place, locale) in places() {
         let table = wb.style_table(locale).unwrap();
         let mut wrong = Vec::new();
         for &row in rows {
@@ -84,8 +84,7 @@ fn assert_kept(numbers: &[f64], rows: &[u32]) {
                 if back != Some(n) {
                     wrong.push(format!(
                         "{} {}: {n} is edited as {text} and read as {back:?}",
-                        locale.tag(),
-                        CODES[row as usize]
+                        place, CODES[row as usize]
                     ));
                 }
             }
@@ -167,7 +166,7 @@ fn a_copied_number_is_pasted_bit_for_bit() {
     ];
     numbers.extend(decimals().into_iter().step_by(40));
     numbers.extend(any().into_iter().step_by(40));
-    for locale in LOCALES {
+    for (place, locale) in places() {
         let table = wb.style_table(locale).unwrap();
         for row in 0..CODES.len() as u32 {
             let xf = s.cell(row, 0).unwrap().style;
@@ -177,7 +176,7 @@ fn a_copied_number_is_pasted_bit_for_bit() {
                 for text in [shown, format!("{n}")] {
                     for values in [false, true] {
                         let got = pasted(&wb, locale, &text, n, row, values);
-                        let what = (locale.tag(), CODES[row as usize], &text, values);
+                        let what = (place, CODES[row as usize], &text, values);
                         assert_eq!(got.to_bits(), n.to_bits(), "{what:?}: {got}");
                     }
                 }
@@ -195,10 +194,10 @@ fn a_number_in_a_text_cell_is_edited_as_its_digits() {
     s.write_number_with_format(0, 0, 12.345, &text).unwrap();
     let wb = ViewWorkbook::from_bytes(book.save_to_buffer().unwrap()).unwrap();
     let xf = wb.sheet("Data").unwrap().cell(0, 0).unwrap().style;
-    for locale in LOCALES {
+    for (place, locale) in places() {
         let table = wb.style_table(locale).unwrap();
         let shown = input_of(&CellValue::Number(12.345), None, &table, xf);
-        assert_eq!(shown, "12.345");
+        assert_eq!(shown, "12.345", "{place}");
         let class = table.num_format(xf).input_class();
         let (spec, format) = cell_spec("A1", &shown, &table.format_options(), class);
         assert_eq!((&spec["value"], format), (&json!("12.345"), None));
@@ -213,12 +212,12 @@ fn a_number_in_a_text_cell_is_edited_as_its_digits() {
 #[test]
 fn an_error_value_is_pasted_as_one_and_its_text_as_a_text() {
     let wb = book();
-    for locale in LOCALES {
+    for (place, locale) in places() {
         let table = wb.style_table(locale).unwrap();
         let opts = table.format_options();
         for error in ["#N/A", "#DIV/0!", "#REF!"] {
             let shown = input_of(&CellValue::Error(error), None, &table, 0);
-            assert_eq!(shown, error);
+            assert_eq!(shown, error, "{place}");
             let (spec, _) = cell_spec("A1", &shown, &opts, InputClass::General);
             assert_eq!(spec, json!({ "ref": "A1", "value": error, "error": true }));
             let text = input_of(&CellValue::Text(error), None, &table, 0);

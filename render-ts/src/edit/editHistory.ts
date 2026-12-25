@@ -18,6 +18,7 @@
  */
 import type { CellRect } from "../grid/geometry.js";
 import type { PivotRefusalInfo } from "./pivotRefusal.js";
+import type { NumberLocale } from "./numberLocale.js";
 import { editErrorOf, type EditTransport, type SpreadsheetCellEditResult, type SpreadsheetCellInput } from "./editTransport.js";
 
 /** Sizes before and after a resize: stored column widths, row heights in points (null: automatic). */
@@ -30,8 +31,9 @@ export interface ResizeStep {
 export interface EditStep {
   sheet: string;
   /** `beforeFormat`: the number format undo sets back (a typed date made a General cell a date).
-   * `beforePlain`: `before` is a formula that was stored plain, and goes back as one. */
-  cells: Array<{ row: number; col: number; before: string; after: string; beforeFormat?: string; beforePlain?: boolean }>;
+   * `beforePlain`: `before` is a formula that was stored plain, and goes back as one.
+   * `numbers`: the signs both texts are written with. */
+  cells: Array<{ row: number; col: number; before: string; after: string; beforeFormat?: string; beforePlain?: boolean; numbers?: NumberLocale }>;
   /** A column/row resize (`cells` is then empty): replayed through the host's `replayResize`. */
   resize?: ResizeStep;
   /** The sheet this step renamed. */
@@ -54,6 +56,8 @@ export interface PendingCell {
   row: number;
   col: number;
   value: string;
+  /** The signs `value` was typed with; absent: those of the grid. */
+  numbers?: NumberLocale;
 }
 
 /** The host's optimistic overlay of one write. */
@@ -622,7 +626,7 @@ export function createEditHistory(o: EditHistoryOptions): EditHistory {
         step.sheet,
         step.cells.map((c) => {
           const back = side === "before" ? c : null;
-          return { row: c.row, col: c.col, value: c[side], ...(back?.beforeFormat ? { format: back.beforeFormat } : {}), ...(back?.beforePlain ? { plain: true } : {}) };
+          return { row: c.row, col: c.col, value: c[side], ...(back?.beforeFormat ? { format: back.beforeFormat } : {}), ...(back?.beforePlain ? { plain: true } : {}), ...(c.numbers ? { numbers: c.numbers } : {}) };
         }),
       )
     )?.cells;

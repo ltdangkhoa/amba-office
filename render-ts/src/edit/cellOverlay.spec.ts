@@ -2,7 +2,8 @@
 // source, and when they go (a reload that holds them, a refusal, a clear).
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_STYLE, type CellRef, type CellSource } from "../grid/cellSource.js";
-import { staysText } from "./cellInput.js";
+import { inputOf } from "./cellInput.js";
+import { NUMBERS_VI_VN } from "./numberLocale.js";
 import { createCellOverlay, optimisticCell } from "./cellOverlay.js";
 
 function ref(row: number, col: number, text: string, style = DEFAULT_STYLE, styleIndex = 0): CellRef {
@@ -47,22 +48,14 @@ describe("optimisticCell", () => {
     });
   });
 
-  it("a write under way stays a text only in a cell that is one in the file", () => {
-    const number = (edit: string): CellRef => {
-      const r = ref(0, 0, "12,345");
-      return { ...r, cell: { ...r.cell, value: { kind: "number", value: 12.345 }, edit } };
-    };
-    const after = (base: CellRef | null, ...typed: string[]) => typed.reduce<CellRef | null>((b, t) => optimisticCell(b, 0, 0, t), base);
-    // `1,5` typed in an ordinary cell is a number in Vietnamese, though it shows as a text until then.
-    expect(staysText(after(null, "1,5"))).toBe(false);
-    expect(staysText(after(number("12.3450"), "1,5"))).toBe(false);
-    expect(staysText(after(ref(0, 0, "old"), "1,5"))).toBe(false);
-    // The digits of a text cell, also after two writes; and a text that looks like a number.
-    expect(staysText(after(number("12.345"), "12.346"))).toBe(true);
-    expect(staysText(after(number("12.345"), "a", "12.346"))).toBe(true);
-    expect(staysText(after(ref(0, 0, "12.345"), "12.346"))).toBe(true);
-    // Its own text from the file, as before.
-    expect(staysText(ref(0, 0, "old"))).toBe(true);
+  it("a number typed with the signs of the person shows as that number, and an editor on it shows what was typed", () => {
+    const vi = (text: string) => optimisticCell(null, 0, 0, text, NUMBERS_VI_VN)!;
+    expect(vi("12,345").cell).toMatchObject({ value: { kind: "number", value: 12.345 }, align: "right", text: "12,345" });
+    expect(vi("1.234,5").cell.value).toEqual({ kind: "number", value: 1234.5 });
+    expect(vi("12.345").cell.value).toEqual({ kind: "number", value: 12345 });
+    for (const typed of ["12,345", "12.345", "7"]) expect(inputOf(vi(typed))).toBe(typed);
+    // The same text with a comma between thousands.
+    expect(optimisticCell(null, 0, 0, "12,345")!.cell.value).toEqual({ kind: "number", value: 12345 });
   });
 
   it("a line break turns wrapping on (once)", () => {

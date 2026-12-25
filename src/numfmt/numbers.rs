@@ -71,7 +71,7 @@ impl From<NumberLocale> for Wire {
 }
 
 /// `c` with all spaces between digits as one sign, and both apostrophes as one.
-pub(super) fn plain_sign(c: char) -> char {
+pub(crate) fn plain_sign(c: char) -> char {
     match c {
         '\u{a0}' | '\u{202f}' | '\u{2009}' => ' ',
         '’' => '\'',

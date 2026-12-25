@@ -361,18 +361,15 @@ fn a_decimal_number_stays_one_when_a_part_of_it_is_replaced() {
         entire_cell: true,
         ..part
     };
-    assert_eq!(one(0, "12", "13", part).as_deref(), Some("13.3450"));
-    assert_eq!(one(0, "45", "4", part).as_deref(), Some("12.34"));
-    assert_eq!(one(1, "999", "998", part).as_deref(), Some("-998.1250"));
-    assert_eq!(one(2, "12", "13", part).as_deref(), Some("13.3450%"));
-    // Found by its own digits, and replaced by a number written the same way.
-    assert_eq!(
-        one(0, "12.345", "13.345", whole).as_deref(),
-        Some("13.3450")
-    );
-    // With a comma, the decimal sign of the language.
-    assert_eq!(one(0, ".", ",", part).as_deref(), Some("12,3450"));
-    // A whole number has no decimal point: the new text is read as typed.
+    assert_eq!(one(0, "12", "13", part).as_deref(), Some("13,345"));
+    assert_eq!(one(0, "45", "4", part).as_deref(), Some("12,34"));
+    assert_eq!(one(1, "999", "998", part).as_deref(), Some("-998,125"));
+    assert_eq!(one(2, "12", "13", part).as_deref(), Some("13,345%"));
+    // Found as the editor shows it, and replaced by a number typed the same way.
+    assert_eq!(one(0, "12,345", "13,345", whole).as_deref(), Some("13,345"));
+    assert_eq!(one(0, "12.345", "13,345", whole), None);
+    // The new text is read as typed: with a dot between thousands.
+    assert_eq!(one(0, ",", ".", part).as_deref(), Some("12.345"));
     assert_eq!(one(3, "12", "1.234", whole).as_deref(), Some("1.234"));
     // In a text cell the result is a text, without a zero more.
     assert_eq!(one(4, "12", "13", part).as_deref(), Some("13.345"));
@@ -381,9 +378,9 @@ fn a_decimal_number_stays_one_when_a_part_of_it_is_replaced() {
         look_in: LookIn::Values,
         ..part
     };
-    assert_eq!(one(0, "12", "13", shown).as_deref(), Some("13.3450"));
-    assert_eq!(one(1, "999", "998", shown).as_deref(), Some("-998.1250"));
-    assert_eq!(one(2, "12", "13", shown).as_deref(), Some("13.3450%"));
+    assert_eq!(one(0, "12", "13", shown).as_deref(), Some("13,345"));
+    assert_eq!(one(1, "999", "998", shown).as_deref(), Some("-998,125"));
+    assert_eq!(one(2, "12", "13", shown).as_deref(), Some("13,345%"));
     assert_eq!(one(3, "12", "1.234", shown).as_deref(), Some("1.234"));
     assert_eq!(one(4, "12", "13", shown).as_deref(), Some("13,345"));
 }
@@ -424,8 +421,8 @@ fn a_shown_number_is_replaced_by_the_signs_it_is_shown_with() {
     assert_eq!(one(2, "1.", "2.").as_deref(), Some("2.234,5"));
     assert_eq!(one(2, ",5", "").as_deref(), Some("1.234"));
     assert_eq!(one(3, "1.", "2.").as_deref(), Some("2.234"));
-    // This one is typed for 1234.
-    assert_eq!(one(4, "2", "234").as_deref(), Some("1.2340"));
+    // `1.234` would be 1234 here.
+    assert_eq!(one(4, "2", "234").as_deref(), Some("1,234"));
     // A date is typed as it is shown.
     assert_eq!(one(5, "2026", "2027").as_deref(), Some("05/01/2027"));
 }
@@ -522,17 +519,17 @@ fn a_part_of_a_shown_number_keeps_the_digits_it_hides() {
         assert_eq!(s.hits.len(), 1, "{find} is found in row {row}");
         replaced(&s, row, 0).map(str::to_string)
     };
-    assert_eq!(one(0, "1", "2").as_deref(), Some("2234.5678"));
-    assert_eq!(one(0, "1.", "2.").as_deref(), Some("2234.5678"));
-    assert_eq!(one(0, "23", "").as_deref(), Some("14.5678"));
-    assert_eq!(one(1, "1", "2").as_deref(), Some("-2234.5678"));
-    assert_eq!(one(1, "-", "").as_deref(), Some("1234.5678"));
+    assert_eq!(one(0, "1", "2").as_deref(), Some("2234,5678"));
+    assert_eq!(one(0, "1.", "2.").as_deref(), Some("2234,5678"));
+    assert_eq!(one(0, "23", "").as_deref(), Some("14,5678"));
+    assert_eq!(one(1, "1", "2").as_deref(), Some("-2234,5678"));
+    assert_eq!(one(1, "-", "").as_deref(), Some("1234,5678"));
     assert_eq!(
         one(3, "2026", "2027").as_deref(),
         Some("05/01/2027 18:00:00")
     );
     assert_eq!(one(6, "3", "4").as_deref(), Some("0,4"));
-    assert_eq!(one(7, "1", "2").as_deref(), Some("2234.5678"));
+    assert_eq!(one(7, "1", "2").as_deref(), Some("2234,5678"));
     // The last digit is a rounded one; and what is shown can be another number than the cell's.
     assert_eq!(one(0, "57", "60"), None);
     assert_eq!(one(0, ",57", ""), None);

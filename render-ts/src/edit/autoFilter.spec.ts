@@ -1,6 +1,7 @@
 // The AutoFilter, headless, over a fake file and a real edit history: the reads, the toggle and
 // its notice, the ▾ buttons, the popover (values, ticks, OK, rule, clear, sort), refusals, the
 // key, the menu entry and the undo steps.
+import type { OfficeLocale } from "./numberLocale.js";
 import { describe, expect, it } from "vitest";
 import { SheetGeometry, type Box, type CellRect, type ViewState } from "../grid/geometry.js";
 import type { SheetLayoutJson } from "../grid/sheetLayout.js";
@@ -25,8 +26,8 @@ function setup(over: Partial<AutoFilterOptions> = {}) {
   let version = 1;
   const calls = {
     reads: [] as string[],
-    values: [] as Array<[string, number, string | undefined, string | undefined]>,
-    writes: [] as Array<[string, FilterAction, string, string | undefined, string | undefined]>,
+    values: [] as Array<[string, number, OfficeLocale | undefined, string | undefined]>,
+    writes: [] as Array<[string, FilterAction, string, OfficeLocale | undefined, string | undefined]>,
     reverts: [] as Array<[string, string]>,
     sorts: [] as SortSpec[],
   };

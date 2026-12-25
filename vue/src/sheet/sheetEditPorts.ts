@@ -18,6 +18,7 @@ import type {
   StructureNoticeKey,
   StructureWhatKey,
   TableEditNoticeKey,
+  OfficeLocale,
 } from "amba-office-render";
 import type { AutoFilterMenuKey, AutoFilterNoticeKey, NumberCheckNoticeKey, NumberCheckTipKey, ReplaceStatusKey, SortMenuKey, SortNoticeKey } from "amba-office-render";
 import type {
@@ -376,7 +377,7 @@ export type SheetEditTransport = Required<
   /** For `useSheetPdfExport`. In the same way; without `savePageSetup` it offers no "save to file". */
   Partial<SheetPdfCalls> & {
     /** The stats of `areas` (0-based, inclusive) over the whole sheet, in the sheet's formats (reads only). */
-    readSelectionStats?(sheet: string, areas: SpreadsheetArea[], locale: string): Promise<SpreadsheetSelectionStats>;
+    readSelectionStats?(sheet: string, areas: SpreadsheetArea[], locale: OfficeLocale): Promise<SpreadsheetSelectionStats>;
   };
 
 /** The cells a search page found. */
@@ -393,7 +394,7 @@ export interface SheetFindCells {
 export type SheetFindPage = (
   sheet: string | null,
   query: string,
-  locale: string,
+  locale: OfficeLocale,
   page: { from: [number, number] | null; limit: number; searchId: string },
 ) => Promise<SheetFindCells>;
 
@@ -484,7 +485,7 @@ export interface SheetShellPort {
   text(key: SheetTextKey, params?: SheetTextParams): string;
   /** The text of a refused binary save (`message` as the host refused it), or null for the general one. */
   refusalText(message: string): string | null;
-  locale(): string;
+  locale(): OfficeLocale;
   /** On a Mac ⌘ adds a range or a reference, elsewhere Ctrl. */
   mac: boolean;
   dark(): boolean;

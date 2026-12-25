@@ -11,7 +11,7 @@
 //!   [`Outcome::Skipped`]: it is listed as a match but never written.
 //! - A number whose new text still reads as a number (as typing it would) is written as one;
 //!   otherwise the cell becomes text, as in Excel. Text cells stay text.
-//! - In `Values`, the new text of a number is read by the signs of the display: `1.500` is 1500 in
+//! - In `Values`, the new text of a number is read by the signs of the person: `1.500` is 1500 in
 //!   vi-VN and `13,345` is 13.345. A part of it is replaced in the number of the cell, with the
 //!   digits or the time its format hides. Where that gives no certain number, the cell is
 //!   [`Outcome::Skipped`].
@@ -22,7 +22,7 @@ use crate::verifier::refs;
 use serde::{Deserialize, Serialize};
 
 use crate::numfmt::{
-    decimal_point_kept, parse_grouped_number, parse_input, typed_number, FormatOptions, InputClass,
+    plain_sign, read_date_time, read_input, typed_number, FormatOptions, InputClass, InputSource,
 };
 use crate::xlsx::paint::paint_cell;
 use crate::xlsx::style_table::StyleTable;
@@ -184,49 +184,53 @@ pub fn replace_in_text(text: &str, find: &str, with: &str, o: &Options) -> Optio
 /// Whether typing `s` into a cell stores a number or a boolean (the owner edit's own reading).
 fn reads_as_typed(s: &str, opts: &FormatOptions) -> bool {
     let t = s.trim();
-    if t.eq_ignore_ascii_case("true")
+    t.eq_ignore_ascii_case("true")
         || t.eq_ignore_ascii_case("false")
-        || parse_grouped_number(t, opts).is_some()
-    {
-        return true;
-    }
-    let plain = !t.is_empty()
-        && t.chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E'));
-    (plain && t.parse::<f64>().is_ok_and(f64::is_finite)) || parse_input(t, opts).is_some()
+        || read_input(t, InputSource::Typed, opts).is_some()
 }
 
 /// Whether typing `s` into a cell stores a date or a time.
 fn reads_as_date(s: &str, opts: &FormatOptions) -> bool {
-    !s.contains('%') && parse_grouped_number(s, opts).is_none() && parse_input(s, opts).is_some()
+    typed_number(s, opts)
+        .is_some_and(|n| read_date_time(s.trim(), opts).is_some_and(|d| d.value == n))
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Formula,
     Text,
-    /// A number by its own digits, with a decimal point.
-    Decimal,
     /// A number by what the cell shows.
     Shown,
     Typed,
 }
 
-/// The number that `text`, a changed text of a cell's number format, shows. There one sign is always
-/// the decimal one and the other stands between thousands (`13,345` is 13.345 in vi-VN and `1.500` is
-/// 1500), unlike in typed text. `None` for a date and for signs that stand otherwise.
+/// The sign between thousands, as [`plain_sign`] writes it.
+fn group_sign(opts: &FormatOptions) -> Option<char> {
+    opts.locale.numbers().group().map(plain_sign)
+}
+
+/// The number that `text`, a changed text of a cell's number format, shows with the signs of the
+/// person (`13,345` is 13.345 in vi-VN and `1.500` is 1500). `None` for a date and for signs that
+/// stand otherwise.
 fn shown_number(text: &str, opts: &FormatOptions) -> Option<f64> {
+    let text: String = text.chars().map(plain_sign).collect();
     let digit = |c: char| c.is_ascii_digit();
     let (from, to) = (text.find(digit)?, text.rfind(digit)? + 1);
     let point = opts.locale.decimal();
-    let group = if point == ',' { '.' } else { ',' };
     let core = &text[from..to];
     let (int, decimals) = core.split_once(point).unwrap_or((core, ""));
-    let mut groups = int.split(group);
-    let head = groups.next()?;
-    let grouped = groups.all(|g| g.len() == 3) && (!int.contains(group) || head.len() <= 3);
-    let int = int.replace(group, "");
-    if !grouped || !int.chars().chain(decimals.chars()).all(digit) {
+    let int = match group_sign(opts).filter(|&g| int.contains(g)) {
+        Some(g) => {
+            let mut groups = int.split(g);
+            let head = groups.next()?;
+            if head.len() > 3 || !groups.all(|g| g.len() == 3) {
+                return None;
+            }
+            int.replace(g, "")
+        }
+        None => int.to_string(),
+    };
+    if !int.chars().chain(decimals.chars()).all(digit) {
         return None;
     }
     let minus = if text[..from].contains(['-', '(']) {
@@ -243,10 +247,15 @@ fn digits15(n: f64) -> String {
     format!("{:.14e}", n.abs())
 }
 
-/// Whether both texts have a point or comma, with other numbers of digits on either side of it.
-fn moves_a_sign(find: &str, with: &str) -> bool {
+/// Whether `c` can stand in a number: a point, a comma, or what stands between thousands.
+fn is_sign(c: char, opts: &FormatOptions) -> bool {
+    matches!(c, '.' | ',') || Some(plain_sign(c)) == group_sign(opts)
+}
+
+/// Whether both texts have such a sign, with other numbers of digits on either side of it.
+fn moves_a_sign(find: &str, with: &str, opts: &FormatOptions) -> bool {
     let sides = |t: &str| {
-        t.split_once(['.', ','])
+        t.split_once(|c| is_sign(c, opts))
             .map(|(l, r)| (l.chars().count(), r.chars().count()))
     };
     let (Some(old), Some(new)) = (sides(find), sides(with)) else {
@@ -269,14 +278,12 @@ fn number_of_part(
     let opts = &table.format_options();
     // The signs between thousands count only where the replacement has one itself: `1.2340`, from
     // `1.234` with `40` for `4`, is 12340.
-    let group = if opts.locale.decimal() == ',' {
-        '.'
-    } else {
-        ','
-    };
-    let plain = |t: &str| match signs {
-        true => t.to_string(),
-        false => t.replace(group, ""),
+    let group = group_sign(opts).filter(|_| !signs);
+    let plain = |t: &str| -> String {
+        t.chars()
+            .map(plain_sign)
+            .filter(|c| Some(*c) != group)
+            .collect()
     };
     let (a, b) = (plain(old), plain(new));
     let digit = |c: char| c.is_ascii_digit();
@@ -342,11 +349,7 @@ fn candidate(
         CellValue::Text(s) => Some((s.to_string(), Kind::Text)),
         CellValue::Number(n) => {
             let (text, kind) = match look_in {
-                LookIn::Formulas => {
-                    let text = table.find_text(cell.style, n);
-                    let decimal = text.contains('.');
-                    (text, if decimal { Kind::Decimal } else { Kind::Typed })
-                }
+                LookIn::Formulas => (table.find_text(cell.style, n), Kind::Typed),
                 LookIn::Values | LookIn::Both => {
                     let shown = paint_cell(table, sheet, cell).formatted?;
                     (shown.text, Kind::Shown)
@@ -407,14 +410,7 @@ fn outcome(new: String, kind: Kind, table: &StyleTable, style: u32, wb: &ViewWor
                 _ => Outcome::Skipped,
             }
         }
-        Kind::Decimal | Kind::Typed if reads_as_typed(&new, opts) => {
-            let number = match kind {
-                // 12.345 with 13 for 12 is 13.345, also where that is typed for 13345.
-                Kind::Decimal => decimal_point_kept(&new, opts),
-                _ => None,
-            };
-            Outcome::Replace(number.unwrap_or(new))
-        }
+        Kind::Typed if reads_as_typed(&new, opts) => Outcome::Replace(new),
         _ => Outcome::Replace(format!("'{new}")),
     }
 }
@@ -457,10 +453,11 @@ pub fn scan(
             };
             let outcome = match cell.value {
                 CellValue::Number(n) if kind == Kind::Shown && !whole(&text, find, o) => {
-                    let signs = find.contains(['.', ',']) || with.contains(['.', ',']);
+                    let opts = &table.format_options();
+                    let signs = find.chars().chain(with.chars()).any(|c| is_sign(c, opts));
                     let digits = new.contains(|c: char| c.is_ascii_digit());
                     let part = (text.as_str(), new.as_str());
-                    let number = (!moves_a_sign(find, with))
+                    let number = (!moves_a_sign(find, with, opts))
                         .then(|| number_of_part(&cell, n, part, signs, &sheet, table));
                     match number.flatten() {
                         Some(n) => number_text(new, n, table, cell.style),

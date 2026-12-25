@@ -20,6 +20,7 @@
  * `onChange`; menu labels and notices are keys for the host to translate; the popover's DOM is
  * the host's.
  */
+import type { OfficeLocale } from "./numberLocale.js";
 import { busyNow } from "./busyNow.js";
 import type { Box, CellRect, ViewState } from "../grid/geometry.js";
 import type { AutoFilterState, AutoFilterTransport, FilterAction, FilterColumn, FilterRule, FilterValues, SheetFiltersState, SheetRange } from "./editTransport.js";
@@ -227,7 +228,7 @@ export interface AutoFilterOptions {
   /** How often this session moved cells of a sheet (`WritePlaceOptions.cellsMoved`). */
   cellsMoved?: (sheet: string) => number;
   /** The viewer's language: the values are read and written in it. */
-  locale: () => string;
+  locale: () => OfficeLocale;
   /** The file version shown; no read without one. */
   fileVersion: () => string | undefined;
   /** The selection a filter turned on starts from. */

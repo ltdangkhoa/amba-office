@@ -1,4 +1,5 @@
 // Stats of a multi-range selection from the loaded tiles, and the bar's texts.
+import { NUMBERS_VI_VN } from "./numberLocale.js";
 import { describe, expect, it } from "vitest";
 import type { CellRef } from "../grid/cellSource.js";
 import type { CellRect } from "../grid/geometry.js";
@@ -52,6 +53,8 @@ describe("selection stats", () => {
     const { geo, cell } = sheet();
     const s = tileStats(geo, [rect(0, 1, 1, 1)], cell, "vi");
     expect(statText(s, "average", "vi")).toBe("1,5");
+    // The signs of the person, whatever language the page is in.
+    expect(statText(s, "average", { language: "en", numbers: NUMBERS_VI_VN })).toBe("1,5");
     const text = tileStats(geo, [rect(0, 0, 3, 0)], cell, "en");
     expect([statText(text, "count", "en"), statText(text, "sum", "en")]).toEqual(["1", null]);
   });

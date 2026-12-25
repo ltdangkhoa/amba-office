@@ -4,6 +4,7 @@
  * `dynamicFilter`). Dates are typed as `yyyy-mm-dd` and written as serial numbers (1900 date
  * system), as Excel stores them. Labels are keys for the host to translate.
  */
+import { numbersOf, plainNumberText, readTyped, type OfficeLocale } from "./numberLocale.js";
 import type { CustomOp, FilterColumn, FilterRule } from "./editTransport.js";
 
 /** The labels' keys of the form's operators and modes (`canvas_filter_dyn_quarter`/`_month` take `{ n }`). */
@@ -126,15 +127,20 @@ export function serialToDate(n: number): string {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
-/** The form's starting state for `column` (its current rule, if it has one). */
-export function filterRuleDraft(kind: FilterRuleKind, column?: FilterColumn | null): FilterRuleDraft {
+/**
+ * The form's starting state for `column` (its current rule, if it has one), numbers with the signs of
+ * `locale`. The file keeps them with a `.`.
+ */
+export function filterRuleDraft(kind: FilterRuleKind, column?: FilterColumn | null, locale?: OfficeLocale): FilterRuleDraft {
+  const signs = numbersOf(locale);
+  const typed = (n: number, val: string) => (val.trim() && Number.isFinite(n) ? plainNumberText(n, signs) : val);
   const d: FilterRuleDraft = { mode: "custom", and: true, conds: [{ op: kind === "number" ? "greaterThan" : "equal", val: "" }, { op: "", val: "" }], top: true, percent: false, n: "10" };
   if (!column) return d;
   if (column.custom?.conds.length) {
     d.and = column.custom.and;
     column.custom.conds.slice(0, 2).forEach((c, i) => {
       const n = Number(c.val);
-      d.conds[i] = { op: c.op, val: kind === "date" && c.val.trim() && Number.isFinite(n) ? serialToDate(n) : c.val };
+      d.conds[i] = { op: c.op, val: kind === "date" && c.val.trim() && Number.isFinite(n) ? serialToDate(n) : typed(n, c.val) };
     });
   } else if (column.top10) {
     d.mode = "top10";
@@ -148,8 +154,9 @@ export function filterRuleDraft(kind: FilterRuleKind, column?: FilterColumn | nu
   return d;
 }
 
-/** The rule the form writes, or null while it is incomplete. */
-export function filterRuleOf(kind: FilterRuleKind, d: FilterRuleDraft): FilterRule | null {
+/** The rule the form writes, or null while it is incomplete; its numbers are typed with the signs of `locale`. */
+export function filterRuleOf(kind: FilterRuleKind, d: FilterRuleDraft, locale?: OfficeLocale): FilterRule | null {
+  const signs = numbersOf(locale);
   if (d.mode === "top10") {
     const n = Number(String(d.n ?? "").trim() || NaN);
     if (!Number.isFinite(n) || n <= 0 || n > 500) return null;
@@ -162,7 +169,6 @@ export function filterRuleOf(kind: FilterRuleKind, d: FilterRuleDraft): FilterRu
       if (i === 0) return null;
       continue;
     }
-    // A number input's v-model may hand back a number.
     const raw = String(c.val ?? "").trim();
     let val: string;
     if (kind === "date") {
@@ -170,8 +176,8 @@ export function filterRuleOf(kind: FilterRuleKind, d: FilterRuleDraft): FilterRu
       if (s === null) return null;
       val = String(s);
     } else {
-      const n = Number(raw);
-      if (!raw || !Number.isFinite(n)) return null;
+      const n = readTyped(raw, signs);
+      if (n === null) return null;
       val = String(n);
     }
     conds.push({ op: c.op, val });

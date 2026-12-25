@@ -190,9 +190,21 @@ mod tests {
         }
     }
 
+    /// A typed amount is read by the signs of the person, whatever mark it has.
     #[test]
-    fn parse_input_takes_the_marks_too() {
-        let t = parse_input("1.000.000 ₫", &opts(Locale::ViVn)).unwrap();
-        assert_eq!((t.value, t.format.as_str()), (1_000_000.0, VND));
+    fn a_mark_does_not_change_the_signs_of_a_typed_amount() {
+        let read = |s: &str, l| parse_input(s, &opts(l)).map(|t| (t.value, t.format));
+        let is = |n: f64, f: &str| Some((n, f.to_string()));
+        assert_eq!(read("1.000.000 ₫", Locale::ViVn), is(1_000_000.0, VND));
+        assert_eq!(read("5.000 ₫", Locale::ViVn), is(5000.0, VND));
+        assert_eq!(read("5.000 ₫", Locale::EnUs), is(5.0, VND));
+        assert_eq!(read("€1.234", Locale::EnUs), is(1.234, EUR));
+        assert_eq!(read("€1.234", Locale::ViVn), is(1234.0, EUR));
+        assert_eq!(read("$1,234", Locale::EnUs), is(1234.0, USD));
+        assert_eq!(read("$1,234", Locale::ViVn), is(1.234, USD));
+        // One clear reading only.
+        assert_eq!(read("$1,234.50", Locale::ViVn), is(1234.5, USD));
+        assert_eq!(read("1.234,50 €", Locale::EnUs), is(1234.5, EUR));
+        assert_eq!(read("$12.5", Locale::ViVn), is(12.5, USD));
     }
 }

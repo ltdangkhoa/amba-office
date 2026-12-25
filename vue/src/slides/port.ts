@@ -7,6 +7,7 @@
  * Every read and write goes to the file shown when it starts: the view asks `host()` for each
  * one and keeps none, so a write that waited never lands in the wrong file.
  */
+import type { OfficeLocale } from "amba-office-render";
 import { inject, provide, type Component, type InjectionKey, type Ref } from "vue";
 import type { DocumentClosing, DocumentDialog, DocumentFile, DocumentHostMark, DocumentMenuItem, DocumentPlaceHistory } from "../document/host";
 import type {
@@ -34,9 +35,9 @@ import type {
 /** The reads of one file. Slides are 1-based except where said. A refusal rejects with a `SlideViewError`. */
 export interface SlideReads {
   /** `locale`: the language of the labels of what is drawn as a stand-in (charts, objects). */
-  layout(locale?: string): Promise<PptxSlideLayout>;
+  layout(locale?: OfficeLocale): Promise<PptxSlideLayout>;
   /** The display list bytes of 0-based `slide` of `version`. */
-  slide(slide: number, version: string, locale?: string): Promise<ArrayBuffer | Uint8Array>;
+  slide(slide: number, version: string, locale?: OfficeLocale): Promise<ArrayBuffer | Uint8Array>;
   /** The deck's layouts and which one each slide has. */
   layouts(): Promise<SlideLayouts>;
   chartData(slide: number, shapeId: number): Promise<SlideChartRead>;
@@ -143,7 +144,7 @@ export interface SlidePort<K extends string = string> {
   /** The host's texts. */
   t: (key: K, params?: Record<string, string | number>) => string;
   /** The language of the texts; another one draws the deck again. */
-  locale(): string;
+  locale(): OfficeLocale;
   /** Whether another writer holds the file now. Call it in setup. */
   useBusy(): { busy: Ref<boolean> };
   closing: DocumentClosing;

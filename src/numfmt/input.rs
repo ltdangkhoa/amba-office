@@ -2,8 +2,9 @@
 //!
 //! - [`NumFormat::edit_text`]: what the in-cell editor and the formula bar show for a number,
 //!   instead of the raw serial: a date in the locale's short date, a date and time with the
-//!   locale's long time, a time of day alone, a percentage as `12.5%`.
-//! - [`parse_input`]: the reverse; a typed date, date and time, time or percentage becomes
+//!   locale's long time, a time of day alone, a percentage as `12.5%`, a number with the decimal
+//!   sign of the person.
+//! - [`read_input`]: the reverse; a typed number, date, date and time, time or percentage becomes
 //!   the number Excel stores, with the format a `General` cell that receives it takes. A
 //!   date takes the locale's short date written out (`dd/mm/yyyy` in vi-VN, `m/d/yyyy` in
 //!   en-US), not built-in id 14, so the file shows the date as typed in any Excel.
@@ -13,9 +14,9 @@
 
 use chrono::{Datelike, NaiveDate};
 
-use super::currency::{split_mark, Currency};
 use super::parse::{DtPart, Kind, System, Tok};
-use super::{format, DateOrder, FormatOptions, Locale, NumFormat, Value, HASHES};
+use super::read::{digits, guess_grouped, read_number, InputSource};
+use super::{format, DateOrder, FormatOptions, NumFormat, Value, HASHES};
 
 /// What a cell's number format does to typed input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,25 +62,22 @@ impl NumFormat {
     }
 
     /// The editor text of the number `n` in a cell with this format, or `None` when the raw
-    /// number is what the editor shows (plain number formats, values no date can show).
+    /// number (`format!("{n}")`) is what the editor shows: a whole number, a plain number where the
+    /// decimal sign is `.`, a number in a text cell.
     ///
-    /// Typed back, it is the same number: in vi-VN `12.345` is typed for 12345, so the editor
-    /// shows 12.345 as `12.3450`.
+    /// Typed back ([`read_input`] with the same signs), it is the same number: 12.345 is `12,345`
+    /// in vi-VN.
     pub fn edit_text(&self, n: f64, opts: &FormatOptions) -> Option<String> {
-        let own = self.own_text(n, opts);
-        if !n.is_finite() || self.input_class() == InputClass::Text {
-            return own;
-        }
-        match own {
-            Some(t) => Some(decimal_point_kept(&t, opts).unwrap_or(t)),
-            None => decimal_point_kept(&format!("{n}"), opts),
-        }
+        self.own_text(n, opts).or_else(|| {
+            let signs = opts.locale.numbers();
+            let plain = n.is_finite() && self.input_class() != InputClass::Text;
+            (plain && signs.decimal() != '.' && n.fract() != 0.0).then(|| signs.plain(n))
+        })
     }
 
-    /// The text a search finds the number `n` by: that of the editor without the zero that
-    /// [`edit_text`](NumFormat::edit_text) can add.
+    /// The text a search finds the number `n` by: that of the editor.
     pub fn find_text(&self, n: f64, opts: &FormatOptions) -> String {
-        self.own_text(n, opts).unwrap_or_else(|| format!("{n}"))
+        self.edit_text(n, opts).unwrap_or_else(|| format!("{n}"))
     }
 
     fn own_text(&self, n: f64, opts: &FormatOptions) -> Option<String> {
@@ -87,7 +85,11 @@ impl NumFormat {
             return None;
         }
         match self.input_class() {
-            InputClass::Percent => Some(format!("{}%", round15(n * 100.0))),
+            InputClass::Percent => {
+                let text = round15(n * 100.0);
+                let decimal = opts.locale.decimal().to_string();
+                Some(format!("{}%", text.replace('.', &decimal)))
+            }
             InputClass::DateTime => self.date_edit_text(n, opts),
             _ => None,
         }
@@ -131,20 +133,6 @@ impl NumFormat {
     }
 }
 
-/// `text`, a number with a decimal point (`12.345`, `-1.234%`), with a zero more where typing it
-/// would read the point as one between thousands. `None` where it is read as it stands. In vi-VN
-/// the decimal sign can be a comma too (`12,345` is typed for 12345 as well).
-pub(crate) fn decimal_point_kept(text: &str, opts: &FormatOptions) -> Option<String> {
-    let (n, percent) = match text.strip_suffix('%') {
-        Some(n) => (n, "%"),
-        None => (text, ""),
-    };
-    let comma = opts.locale == Locale::ViVn && !n.contains('.');
-    let (int, decimals) = n.split_once(if comma { ',' } else { '.' })?;
-    let plain = digits(int.strip_prefix('-').unwrap_or(int)) && digits(decimals);
-    (plain && parse_grouped_number(text, opts).is_some()).then(|| format!("{n}0{percent}"))
-}
-
 /// The number a cell gets when `text` is typed into it; `None` when it gets a text. A code with a
 /// leading zero (`0123`) is none here.
 pub(crate) fn typed_number(text: &str, opts: &FormatOptions) -> Option<f64> {
@@ -152,15 +140,7 @@ pub(crate) fn typed_number(text: &str, opts: &FormatOptions) -> Option<f64> {
     if t.len() > 1 && t.starts_with('0') && digits(t) {
         return None;
     }
-    let numeric = t
-        .chars()
-        .all(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E'));
-    if parse_grouped_number(t, opts).is_none() && numeric {
-        if let Some(n) = t.parse().ok().filter(|n: &f64| n.is_finite()) {
-            return Some(n);
-        }
-    }
-    parse_input(t, opts).map(|n| n.value)
+    read_input(t, InputSource::Typed, opts).map(|n| n.value)
 }
 
 /// `x` with at most 15 significant digits (Excel's precision), shortest form.
@@ -174,29 +154,44 @@ fn round15(x: f64) -> String {
     }
 }
 
-/// A typed date (`dd/mm/yyyy` in vi-VN, `m/d/yyyy` in en-US, either with `/` or `-`, one- or
-/// two-digit day and month, two- or four-digit year, or ISO `yyyy-mm-dd`, each with an
-/// optional time), time of day (`14:30`, `2:30:15 PM`) or percentage (`12.5%`), as the
-/// number Excel stores; `None` for anything else, including impossible dates (31/02/2026).
+/// The number a cell gets for `text`, and the format a `General` cell takes for it (`General` for a
+/// plain number); `None` when it gets a text.
+///
+/// - A number with the signs of the person ([`Locale::numbers`](super::Locale::numbers)): `1.234,5`
+///   in vi-VN, also in parentheses (`(1.234)` is negative), with a percent sign, or with a currency
+///   mark (`₫`, `đ`, `VND`, `$`, `€`) before or after it. All spaces count as one sign, and so do
+///   both apostrophes. Where these signs give none, a text that is a number in one single way still
+///   is it (`12.5` and `1,234,567` in vi-VN); `1,234` is none where a comma is neither sign.
+///   What is [`InputSource::Pasted`] can have a foreign group of three: `454,800`.
+/// - A date in the person's order (with `/`, `-` or their own separator, one- or two-digit day and
+///   month, two- or four-digit year) or ISO `yyyy-mm-dd`, with an optional time. It takes
+///   [`NumberLocale::short_date`](super::NumberLocale::short_date) written out.
+/// - A time of day: `14:30`, `2:30:15 PM`.
+///
+/// ```
+/// use amba_office::numfmt::{read_input, FormatOptions, InputSource, Locale};
+///
+/// let vi = FormatOptions { locale: Locale::ViVn, ..Default::default() };
+/// let read = |t, from| read_input(t, from, &vi).map(|n| n.value);
+/// assert_eq!(read("12,345", InputSource::Typed), Some(12.345));
+/// assert_eq!(read("1.234", InputSource::Typed), Some(1234.0));
+/// assert_eq!(read("454,800", InputSource::Pasted), Some(454_800.0));
+/// ```
+pub fn read_input(text: &str, source: InputSource, opts: &FormatOptions) -> Option<TypedNumber> {
+    let t = text.trim();
+    read_number(t, source, opts.locale.numbers()).or_else(|| read_date_time(t, opts))
+}
+
+/// [`read_input`] of a typed text, without the plain numbers that `str::parse` reads alike (`12.5`):
+/// `None` for them, as for a text.
 pub fn parse_input(input: &str, opts: &FormatOptions) -> Option<TypedNumber> {
-    let t = input.trim();
-    if let Some(n) = parse_grouped_number(t, opts) {
-        return Some(n);
-    }
-    if let Some(p) = t.strip_suffix('%') {
-        let p = p.trim_end();
-        let numeric = !p.is_empty()
-            && p.chars()
-                .all(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'));
-        // Not `/ 100.0`, which can miss the nearest number by one bit.
-        let n = format!("{p}e-2").parse().ok();
-        let n: f64 = n.filter(|n: &f64| numeric && n.is_finite())?;
-        let format = if p.contains('.') { "0.00%" } else { "0%" };
-        return Some(TypedNumber {
-            value: n,
-            format: format.into(),
-        });
-    }
+    let read = read_input(input, InputSource::Typed, opts)?;
+    let plain = read.format == "General" && input.trim().parse() == Ok(read.value);
+    (!plain).then_some(read)
+}
+
+/// A date, a date with a time, or a time of day.
+pub(crate) fn read_date_time(t: &str, opts: &FormatOptions) -> Option<TypedNumber> {
     let short_date = opts.locale.numbers().short_date();
     if let Some((frac, fmt)) = parse_time(t, opts) {
         return Some(TypedNumber {
@@ -224,149 +219,40 @@ pub fn parse_input(input: &str, opts: &FormatOptions) -> Option<TypedNumber> {
     }
 }
 
-/// Whether `s` is one to three digits (not starting with `0`: `0,500` is a fraction and
-/// `012,345` a code) followed by at least `min_groups` groups of `sep` and three digits.
-fn grouped(s: &str, sep: char, min_groups: usize) -> bool {
-    let mut parts = s.split(sep);
-    let first = parts.next().unwrap_or("");
-    if !(1..=3).contains(&first.len()) || first.starts_with('0') || !digits(first) {
-        return false;
-    }
-    let mut groups = 0;
-    for p in parts {
-        if p.len() != 3 || !digits(p) {
-            return false;
-        }
-        groups += 1;
-    }
-    groups >= min_groups
-}
-
-fn digits(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
-}
-
-/// A typed or pasted number with thousands grouping, as LibreOffice reads it; the one place
-/// the cell editor and paste both use. `1,234,567.5` (comma groups, `.` decimal),
-/// `1.234.567,5` (dot groups, `,` decimal), `(1,234)` as -1234, a trailing `%`, and in vi-VN
-/// a decimal comma (`12,5`). `None` for anything else (plain numbers, codes such as `0123`,
-/// dates), which the caller reads as before.
+/// A number with thousands grouping, a currency mark or a decimal comma, read by its own look as a
+/// pasted one is ([`InputSource::Pasted`]); typing reads it more strictly, see [`read_input`].
+/// `None` for anything else, also for plain numbers, which `str::parse` reads.
 ///
-/// - Comma groups and two or more dot groups are thousands in every locale.
-/// - A single group of three digits is ambiguous: `1.234` is thousands in vi-VN and a decimal
-///   in en-US; `1,234` is thousands in both (a 3-digit decimal comma is rare, and `454,800`
-///   pasted from the web or a PDF must stay 454800 in the Vietnamese UI).
-/// - `1.234,5` (dot groups with a decimal comma) is read in vi-VN, or with two or more groups.
-/// - A first group that starts with `0` is never grouping (`0,500`, `012,345`).
+/// - Comma groups and two or more dot groups are thousands in every locale: `1,234,567.5`,
+///   `1.234.567,5`, also `454,800` in vi-VN.
+/// - `1.234` is thousands where a dot stands between them (vi-VN); `12,5` is a number where a comma
+///   is the decimal sign. A first group that starts with `0` is never grouping (`012,345`).
+/// - `(1,234)` is -1234; a trailing `%` and a currency mark are taken off first. With a mark a
+///   plain amount (`$12.5`, `5đ`) is a number too, and `₫` and `€` write numbers the European way
+///   (`.` groups, `,` decimal) in any locale. Text around the mark stays text (`5đ khác`).
 ///
-/// - A currency mark (`₫`, `đ`, `VND`, `vnđ` in any case; `$`; `€`), before or after the number
-///   with or without a space, is taken off first (`1.000.000 ₫`, `₫1,000`, `$1,234.50`,
-///   `1.234,50 €`, `-$5`, `($5)`). With a mark a plain amount (`$12.5`, `5đ`) is a number too,
-///   and `₫` and `€` write numbers the European way (`.` groups, `,` decimal) in any locale.
-///   Text around the mark stays text (`5đ khác`).
-///
-/// The format is `#,##0` (with the decimals) for grouped numbers, `General` for a vi-VN
-/// decimal comma, a percentage format, or the currency's format (`#,##0 ₫`, `$#,##0.00`,
-/// `#,##0.00 €`) for an amount with a mark.
+/// The format is `#,##0` (with the decimals) for grouped numbers, `General` for a decimal comma, a
+/// percentage format, or the currency's (`#,##0 ₫`, `$#,##0.00`, `#,##0.00 €`).
 pub fn parse_grouped_number(input: &str, opts: &FormatOptions) -> Option<TypedNumber> {
-    let mut body = input.trim();
-    let paren = body.strip_prefix('(').and_then(|b| b.strip_suffix(')'));
-    if let Some(b) = paren {
-        body = b.trim();
-    }
-    let percent = body.ends_with('%');
-    if percent {
-        body = body.trim_end_matches('%').trim_end();
-    }
-    let mut neg = paren.is_some();
-    if let Some(b) = body.strip_prefix('-') {
-        neg = !neg;
-        body = b;
-    }
-    let mut currency: Option<Currency> = None;
-    let unmarked: String;
-    if !percent {
-        if let Some((c, rest)) = split_mark(body) {
-            currency = Some(c);
-            unmarked = rest;
-            body = unmarked.trim();
-            if let Some(b) = body.strip_prefix('-') {
-                neg = !neg;
-                body = b;
-            }
-        }
-    }
-    // Dot groups with a decimal comma: the Vietnamese way, and the mark's of `₫` and `€`.
-    let vi = opts.locale == Locale::ViVn || currency.is_some_and(Currency::european);
-    let head = |sep: char| body.split(sep).next().unwrap_or("");
-    let (int, frac, thousands): (String, Option<&str>, bool) =
-        if body.contains(',') && body.contains('.') && grouped(head('.'), ',', 1) {
-            // `1,234.5`
-            let (i, f) = body.split_once('.')?;
-            (i.replace(',', ""), Some(f), true)
-        } else if grouped(body, ',', 1) {
-            (body.replace(',', ""), None, true)
-        } else if body.contains(',')
-            && (grouped(head(','), '.', 2) || (vi && grouped(head(','), '.', 1)))
-        {
-            // `1.234.567,5`, and `1.234,5` in vi-VN
-            let (i, f) = body.split_once(',')?;
-            (i.replace('.', ""), Some(f), true)
-        } else if grouped(body, '.', 2) || (vi && grouped(body, '.', 1)) {
-            (body.replace('.', ""), None, true)
-        } else if let Some((i, f)) = body
-            .split_once(',')
-            .filter(|(i, f)| vi && digits(i) && digits(f) && (i == &"0" || !i.starts_with('0')))
-        {
-            (i.to_string(), Some(f), false)
-        } else if paren.is_some() && digits(body) {
-            (body.to_string(), None, false)
-        } else if let Some((i, f)) = currency.and(plain_amount(body, vi)) {
-            (i.to_string(), f, false)
-        } else {
-            return None;
-        };
-    if !digits(&int) || frac.is_some_and(|f| !digits(f)) {
-        return None;
-    }
-    let hundredths = if percent { "e-2" } else { "" };
-    let mut value: f64 = format!("{int}.{}{hundredths}", frac.unwrap_or("0"))
-        .parse()
-        .ok()
-        .filter(|n: &f64| n.is_finite())?;
-    if neg {
-        value = -value;
-    }
-    let decimals = frac.map_or(0, str::len).min(15);
-    let format = if percent {
-        if decimals > 0 { "0.00%" } else { "0%" }.to_string()
-    } else if let Some(c) = currency {
-        c.format().to_string()
-    } else if thousands {
-        match decimals {
-            0 => "#,##0".to_string(),
-            d => format!("#,##0.{}", "0".repeat(d)),
-        }
-    } else {
-        "General".to_string()
-    };
-    Some(TypedNumber { value, format })
+    guess_grouped(input, opts.locale.numbers())
 }
 
-/// A plain amount next to a currency mark: digits with an optional `.` decimal (or `,` when
-/// `comma` is set), as `12.5` or `5`; the integer part and the fraction.
-fn plain_amount(body: &str, comma: bool) -> Option<(&str, Option<&str>)> {
-    let (i, f) = match body.split_once(['.', ',']) {
-        Some((i, f)) if body.contains('.') || comma => (i, Some(f)),
-        Some(_) => return None,
-        None => (body, None),
-    };
-    (digits(i) && f.is_none_or(digits)).then_some((i, f))
+/// A typed year of four digits, or of one or two (`29` is 2029, `30` is 1930).
+fn year(s: &str) -> Option<i32> {
+    let y: i32 = s.parse().ok()?;
+    match s.len() {
+        4 => Some(y),
+        1 | 2 => Some(if y < 30 { 2000 + y } else { 1900 + y }),
+        _ => None,
+    }
 }
 
-/// The serial day of a typed date, in the locale's order or ISO.
+/// The serial day of a typed date, in the person's order or ISO.
 fn parse_date(s: &str, opts: &FormatOptions) -> Option<f64> {
-    let sep = s.chars().find(|c| matches!(c, '/' | '-'))?;
+    let own = opts.locale.numbers();
+    let sep = s
+        .chars()
+        .find(|c| matches!(c, '/' | '-') || *c == own.date_sep())?;
     let parts: Vec<&str> = s.split(sep).collect();
     if parts.len() != 3
         || parts
@@ -379,23 +265,22 @@ fn parse_date(s: &str, opts: &FormatOptions) -> Option<f64> {
     let (y, m, d) = if parts[0].len() == 4 {
         (num(0)? as i32, num(1)?, num(2)?)
     } else {
-        let (m, d) = if opts.locale.numbers().date_order() == DateOrder::Dmy {
-            (num(1)?, num(0)?)
-        } else {
-            (num(0)?, num(1)?)
-        };
-        let y = match parts[2].len() {
-            4 => num(2)? as i32,
-            1 | 2 => {
-                let y = num(2)? as i32;
-                if y < 30 {
-                    2000 + y
-                } else {
-                    1900 + y
-                }
+        let (a, b) = (num(0)?, num(1)?);
+        let (m, d) = match own.date_order() {
+            DateOrder::Dmy => (b, a),
+            DateOrder::Mdy => (a, b),
+            // `25-12-09`.
+            DateOrder::Ymd if parts[2].len() < 3 => {
+                return serial(year(parts[0])?, b, num(2)?, opts.date1904).map(|n| n as f64)
             }
-            _ => return None,
+            // The year last is not their way: only where one of the two can be no month.
+            DateOrder::Ymd => match (a > 12, b > 12) {
+                (true, false) => (b, a),
+                (false, true) => (a, b),
+                _ => return None,
+            },
         };
+        let y = year(parts[2])?;
         (y, m, d)
     };
     serial(y, m, d, opts.date1904).map(|n| n as f64)
@@ -549,9 +434,10 @@ mod tests {
             edit("h:mm AM/PM", 52_200.0 / 86_400.0, &EN).as_deref(),
             Some("2:30:00 PM")
         );
-        assert_eq!(edit("0.0%", 0.125, &VI).as_deref(), Some("12.5%"));
+        assert_eq!(edit("0.0%", 0.125, &VI).as_deref(), Some("12,5%"));
+        assert_eq!(edit("0.0%", 0.125, &EN).as_deref(), Some("12.5%"));
         assert_eq!(edit("0%", 0.07, &EN).as_deref(), Some("7%"));
-        // Plain numbers, General and text formats: the raw number.
+        // Whole numbers and text formats: the raw number.
         for code in ["General", "#,##0.00", "@", "0.00E+00"] {
             assert_eq!(edit(code, 46000.0, &VI), None, "{code}");
         }
@@ -627,46 +513,137 @@ mod tests {
         assert_eq!(day("13/31/2025", &EN), None);
     }
 
-    /// Typing the editor's text gives the number again, in every language of the grid: each number of
-    /// one to three digits with three decimals, and percentages of them.
+    /// The signs of `tests/fixtures/typed_numbers.json`, by the name of their column.
+    fn table() -> (serde_json::Value, Vec<(String, FormatOptions)>) {
+        let text = include_str!("../../tests/fixtures/typed_numbers.json");
+        let table: serde_json::Value = serde_json::from_str(text).unwrap();
+        let places = table["columns"].as_array().unwrap()[1..]
+            .iter()
+            .map(|c| {
+                let name = c.as_str().unwrap();
+                let signs = serde_json::from_value(table["signs"][name].clone()).unwrap();
+                let locale = Locale::EnUs.with_numbers(signs);
+                let opts = FormatOptions {
+                    locale,
+                    ..FormatOptions::default()
+                };
+                (name.to_string(), opts)
+            })
+            .collect();
+        (table, places)
+    }
+
+    fn read(text: &str, opts: &FormatOptions) -> Option<f64> {
+        read_input(text, InputSource::Typed, opts).map(|n| n.value)
+    }
+
+    /// The table that the page's reader reads too.
     #[test]
-    fn a_decimal_point_is_never_read_as_one_between_thousands() {
-        let general = NumFormat::parse("General");
-        let percent = NumFormat::parse("0.000%");
-        let read = |t: &str, o: &FormatOptions| {
-            parse_input(t, o).map_or_else(|| t.parse::<f64>().unwrap(), |n| n.value)
-        };
-        let all = (1..=999_999i32).chain((-999_999..=0).step_by(7));
-        for (opts, step) in [(VI, 1), (EN, 97)] {
-            for thousandths in all.clone().step_by(step) {
-                let n: f64 = format!("{thousandths}e-3").parse().unwrap();
-                let text = general.edit_text(n, &opts).unwrap_or(format!("{n}"));
-                assert_eq!(read(&text, &opts), n, "{thousandths} is edited as {text}");
-                let part: f64 = format!("{thousandths}e-5").parse().unwrap();
-                let text = percent.edit_text(part, &opts).unwrap();
-                assert_eq!(
-                    read(&text, &opts),
-                    part,
-                    "{thousandths} is edited as {text}"
-                );
+    fn typed_numbers_are_read_by_the_signs_of_the_person() {
+        let (table, places) = table();
+        for case in table["cases"].as_array().unwrap() {
+            let text = case[0].as_str().unwrap();
+            for (i, (place, opts)) in places.iter().enumerate() {
+                let number = case[i + 1].as_f64();
+                // `1.2.3` is a date where a dot stands between its parts.
+                if number.is_none() && read_date_time(text.trim(), opts).is_some() {
+                    continue;
+                }
+                assert_eq!(read(text, opts), number, "{text:?} in {place}");
             }
         }
-        assert_eq!(edit("General", 12.345, &VI).as_deref(), Some("12.3450"));
-        assert_eq!(edit("0.00", -999.125, &VI).as_deref(), Some("-999.1250"));
-        assert_eq!(edit("0.0%", 0.12345, &VI).as_deref(), Some("12.3450%"));
-        assert_eq!(edit("dd/mm/yyyy", -1.234, &VI).as_deref(), Some("-1.2340"));
-        // Read as they stand: nothing is added. Text stays what it is.
-        for (code, n) in [
-            ("General", 0.125),
-            ("General", 1234.567),
-            ("General", 12.34),
-            ("@", 12.345),
-        ] {
-            assert_eq!(edit(code, n, &VI), None, "{code} {n}");
+    }
+
+    /// Typing the editor's text gives the number again, with the signs of every place: each number of
+    /// one to three digits with three decimals, and percentages of them.
+    #[test]
+    fn what_an_editor_shows_is_read_back_as_the_same_number() {
+        let general = NumFormat::parse("General");
+        let percent = NumFormat::parse("0.000%");
+        let grouped = NumFormat::parse("#,##0.000");
+        let all = (1..=999_999i32).chain((-999_999..=0).step_by(7));
+        for (place, opts) in table().1 {
+            for thousandths in all.clone().chain((1_000_000..99_999_999).step_by(9_973)) {
+                let n: f64 = format!("{thousandths}e-3").parse().unwrap();
+                let text = general.edit_text(n, &opts).unwrap_or(format!("{n}"));
+                assert_eq!(
+                    read(&text, &opts),
+                    Some(n),
+                    "{n} is edited as {text} in {place}"
+                );
+                if thousandths % 13 == 0 {
+                    let part: f64 = format!("{thousandths}e-5").parse().unwrap();
+                    let text = percent.edit_text(part, &opts).unwrap();
+                    assert_eq!(read(&text, &opts), Some(part), "{part}: {text} in {place}");
+                    // So is what a cell shows.
+                    let text = grouped.format(Value::Number(n), &opts).text;
+                    assert_eq!(
+                        read(&text, &opts),
+                        Some(n),
+                        "{n} is shown as {text} in {place}"
+                    );
+                }
+            }
+            for code in ["dd/mm/yyyy", "m/d/yyyy h:mm"] {
+                for n in [1.0, 60.0, 61.0, 46000.0, 46022.25] {
+                    let text = edit(code, n, &opts).unwrap();
+                    assert_eq!(read(&text, &opts), Some(n), "{n}: {text} in {place}");
+                }
+            }
         }
+        assert_eq!(edit("General", 12.345, &VI).as_deref(), Some("12,345"));
+        assert_eq!(edit("0.00", -999.125, &VI).as_deref(), Some("-999,125"));
+        assert_eq!(edit("0.0%", 0.12345, &VI).as_deref(), Some("12,345%"));
+        assert_eq!(edit("dd/mm/yyyy", -1.234, &VI).as_deref(), Some("-1,234"));
+        assert_eq!(edit("General", 1234.567, &VI).as_deref(), Some("1234,567"));
+        // The raw number. Text stays what it is.
+        assert_eq!(edit("General", 1234.0, &VI), None);
+        assert_eq!(edit("@", 12.345, &VI), None);
         assert_eq!(edit("General", 12.345, &EN), None);
-        assert_eq!(general.find_text(12.345, &VI), "12.345");
-        assert_eq!(percent.find_text(0.12345, &VI), "12.345%");
+        assert_eq!(general.find_text(12.345, &VI), "12,345");
+        assert_eq!(percent.find_text(0.12345, &VI), "12,345%");
+    }
+
+    #[test]
+    fn typed_dates_have_the_order_and_the_separator_of_the_person() {
+        let (_, places) = table();
+        let of = |name: &str| places.iter().find(|p| p.0 == name).unwrap().1;
+        let day = |s: &str, o: &FormatOptions| {
+            read_input(s, InputSource::Typed, o).map(|t| (t.value, t.format))
+        };
+        let swiss = Some((46000.0, "dd.mm.yyyy".to_string()));
+        for s in ["09.12.2025", "9.12.25", "9/12/2025", "2025-12-09"] {
+            assert_eq!(day(s, &of("de-CH")), swiss, "{s}");
+        }
+        assert_eq!(day("9.12.2025", &VI), None);
+        let swedish = Some((46000.0, "yyyy-mm-dd".to_string()));
+        for s in ["2025-12-09", "25-12-09", "2025/12/9"] {
+            assert_eq!(day(s, &of("sv")), swedish, "{s}");
+        }
+        // The year last: read where only one of the two can be the month.
+        let new_year = Some((46022.0, "yyyy-mm-dd".to_string()));
+        assert_eq!(day("31/12/2025", &of("sv")), new_year);
+        assert_eq!(day("12/31/2025", &of("sv")), new_year);
+        assert_eq!(day("9/12/2025", &of("sv")), None);
+    }
+
+    /// Text from the clipboard: a foreign group of three is one of thousands, as it always was.
+    #[test]
+    fn a_pasted_number_with_other_signs_is_read_by_its_look() {
+        let (_, places) = table();
+        let of = |name: &str| places.iter().find(|p| p.0 == name).unwrap().1;
+        let pasted =
+            |s: &str, o: &FormatOptions| read_input(s, InputSource::Pasted, o).map(|n| n.value);
+        assert_eq!(pasted("454,800", &VI), Some(454_800.0));
+        assert_eq!(read("454,800", &VI), Some(454.8));
+        assert_eq!(pasted("1.234", &VI), Some(1234.0));
+        assert_eq!(pasted("12,5", &VI), Some(12.5));
+        assert_eq!(pasted("1.234", &EN), Some(1.234));
+        assert_eq!(pasted("12,5", &EN), None);
+        assert_eq!(pasted("1,234", &of("de-CH")), Some(1234.0));
+        assert_eq!(pasted("1\u{2019}234.5", &of("de-CH")), Some(1234.5));
+        assert_eq!(pasted("1\u{202f}234,5", &of("fr")), Some(1234.5));
+        assert_eq!(pasted("1.234", &of("fr")), Some(1.234));
     }
 
     fn grouped_num(s: &str, o: &FormatOptions) -> Option<(f64, String)> {

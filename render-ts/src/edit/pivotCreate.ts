@@ -16,6 +16,7 @@
  * Framework-free: the dialog is plain state announced through `onChange`; labels and notices are
  * keys for the host to translate.
  */
+import type { OfficeLocale } from "./numberLocale.js";
 import { busyNow } from "./busyNow.js";
 import { colLetters } from "../grid/sheetLayout.js";
 import type { PivotAggName, PivotCreateInput, PivotCreateTransport, SheetRect } from "./editTransport.js";
@@ -100,7 +101,7 @@ export interface PivotCreateOptions {
   selection: () => SheetRect;
   active: () => { row: number; col: number };
   /** The viewer's language: the plan reads header texts in it. */
-  locale: () => string;
+  locale: () => OfficeLocale;
   /** Whether the file may be edited at all (no entry otherwise). */
   editable: () => boolean;
   /** Read-only for now (another writer at work, a refused write's pause). */

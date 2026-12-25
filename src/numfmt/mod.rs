@@ -41,14 +41,19 @@ mod input;
 mod locale;
 mod numbers;
 mod parse;
+mod read;
 mod render;
 
 use serde::{Deserialize, Serialize};
 
-pub(crate) use input::{decimal_point_kept, typed_number};
-pub use input::{parse_grouped_number, parse_input, InputClass, TypedNumber, SHORT_DATE_CODE};
+pub use input::{
+    parse_grouped_number, parse_input, read_input, InputClass, TypedNumber, SHORT_DATE_CODE,
+};
+pub(crate) use input::{read_date_time, typed_number};
 pub use locale::{Language, Locale};
+pub(crate) use numbers::plain_sign;
 pub use numbers::{DateOrder, NumberLocale};
+pub use read::InputSource;
 
 use crate::color::Rgba;
 use parse::{Cmp, Kind, Section, System};

@@ -24,6 +24,7 @@ import {
   type ArgumentHint,
   type HintEntry,
   type HintTable,
+  type OfficeLocale,
 } from "amba-office-render";
 import type { SheetEditor } from "./useSheetEditor";
 
@@ -31,7 +32,7 @@ export function useSheetFormulaHints(o: {
   editor: SheetEditor;
   /** The cell editor's textarea. */
   input: Ref<HTMLTextAreaElement | null>;
-  locale: () => string;
+  locale: () => OfficeLocale;
   /** The shown sheet, the file (`SheetFileInfo.key`) and its Excel tables (the layout's): the hint list completes them. */
   sheet?: () => string | undefined;
   file?: () => string;

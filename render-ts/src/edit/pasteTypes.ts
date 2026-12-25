@@ -7,6 +7,8 @@
  */
 
 /** A border line of a pasted format. */
+import type { NumberLocale } from "./numberLocale.js";
+
 export interface PasteBorderLine {
   style: string;
   color?: string;
@@ -39,6 +41,8 @@ export interface SpreadsheetPasteCell {
   styleFrom?: string;
   /** `[row, col]` the formula was copied from. */
   from?: [number, number];
+  /** The signs `value` is written with, when they are not those of the grid any more (`SpreadsheetCellInput.numbers`). */
+  numbers?: NumberLocale;
 }
 
 /** A rectangle of cells, 0-based and inclusive. */

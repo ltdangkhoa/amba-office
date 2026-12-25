@@ -9,12 +9,37 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
+### Breaking
+
+- Where a host gives or gets a `locale`, its type is `OfficeLocale`: a tag as before, or
+  `{ language, numbers }`. The editors hand it to the transport as the host gave it; a transport passes it
+  on to the engine as it is, which reads both.
+- `SpreadsheetCellInput.numbers`, `PasteCell.numbers` and `EditStep.cells[].numbers`, optional: the signs a text was typed
+  with, when they are not today's. **A transport must send `numbers` on to the session**: without it
+  a redo after the signs changed can write another number.
+- `OwedCellText.numbers` and `KeptText.numbers`: a host that keeps such texts keeps the signs with them.
+
 ### Added
 
 - `FUNCTION_CATALOG` describes 74 more functions, those the crate calculates from its next version on. Two of
   them, `NA` and `PI`, take no argument: their `args` is empty.
 - `FnEntry.rank`, optional: common functions such as `SUM`, `IF` and `VLOOKUP` come first in the suggestions,
   the others in the order of the alphabet.
+- `NumberLocale`, `OfficeLocale`, `NUMBERS_EN_US`, `NUMBERS_VI_VN`, `numbersOf`, `languageOf`, `sameNumbers`,
+  `shortDateOf`, `plainNumberText`, `groupedNumberText` and `readTyped`, the reader the engine has too: one table of cases
+  is read by the tests of both.
+- `CellEditor.writes(text)`: whether the open editor, committed, would write what `text` says with today's signs.
+
+### Changed
+
+- **A number is shown for editing, typed and read with the person's signs**: 12.345 opens as `12,345` in Vietnamese (before
+  `12.345`), and `12,345` typed there is 12.345 (before 12345). Use it with the engine of the same release.
+- Statistics, filter rules, value lists and the short date follow those signs, not the language of the page.
+  A host that gives only a language sees the signs of that language.
+
+### Deprecated
+
+- `editedInput` gives its text back and `CellEditor.typedOver` does nothing: a text has one reading now.
 
 ## [0.4.1] - 2026-12-26
 

@@ -169,6 +169,18 @@ describe("createCellReplace", () => {
     expect(await step.replay!("after")).toBe(false);
   });
 
+  it("a redo reads both texts with the signs they were typed with", async () => {
+    let locale = "vi";
+    const s = setup({ locale: () => locale });
+    await opened(s);
+    s.replace.setReplacement("1.234");
+    await s.replace.replaceAll();
+    locale = "en";
+    await s.steps[0].replay!("before");
+    await s.steps[0].replay!("after");
+    expect(api.replace.mock.calls.map((c) => c.at(-1))).toEqual(["vi", "vi"]);
+  });
+
   it("says what was skipped and when the cap was hit; nothing written records no undo", async () => {
     const s = setup();
     await opened(s);

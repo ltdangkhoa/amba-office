@@ -228,6 +228,19 @@ export { editorRect, editorTextWidth, type EditorDom, type EditorRect, type Edit
 
 // ─── Clipboard and paste: clipboard parsing, the grid's HTML copy, its own-copy tracking, paste placement ───
 export { editedInput, inputOf } from "./edit/cellInput.js";
+export {
+  groupedNumberText,
+  languageOf,
+  NUMBERS_EN_US,
+  NUMBERS_VI_VN,
+  numbersOf,
+  plainNumberText,
+  readTyped,
+  sameNumbers,
+  shortDateOf,
+  type NumberLocale,
+  type OfficeLocale,
+} from "./edit/numberLocale.js";
 export type { PasteBorderLine, PasteStyle, SpreadsheetArea, SpreadsheetPasteCell } from "./edit/pasteTypes.js";
 export {
   blockFromClipboard,

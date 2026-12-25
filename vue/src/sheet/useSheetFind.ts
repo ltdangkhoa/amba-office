@@ -24,7 +24,7 @@
  */
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { cellsOfFlat, createCellFind, findTotalText, type FindAnswer, type FindPageAnswer, type GridCell } from "amba-office-render";
-import type { FindMarks } from "amba-office-render";
+import type { FindMarks, OfficeLocale } from "amba-office-render";
 import type { SheetFileInfo, SheetSearchPort } from "./sheetEditPorts";
 
 /** The first page's cells (shown while the rest is searched), later pages' and the cap ("N+" past it). */
@@ -45,7 +45,7 @@ export type HostPageSearch = ((query: string, from: unknown, signal: AbortSignal
  * a search (the replace row's options): one page, a capped answer kept as "N+".
  */
 export function hostFindPages(
-  o: { file: Pick<SheetFileInfo, "has">; search: SheetSearchPort; sheetName: () => string | undefined; locale: () => string },
+  o: { file: Pick<SheetFileInfo, "has">; search: SheetSearchPort; sheetName: () => string | undefined; locale: () => OfficeLocale },
   oneShot: () => ((query: string) => Promise<FindAnswer>) | null = () => null,
 ): HostPageSearch {
   const ids = new WeakMap<AbortSignal, string>();

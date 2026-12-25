@@ -4,7 +4,7 @@
  * writer's value is seen before Enter replaces it.
  */
 import { computed, nextTick, watch, type Ref } from "vue";
-import { cellA1, inputOf, sameInput, type KeptText } from "amba-office-render";
+import { cellA1, inputOf, type KeptText } from "amba-office-render";
 import type { SheetEditor } from "./useSheetEditor";
 import type { useSheetGrid } from "./useSheetGrid";
 
@@ -45,7 +45,7 @@ export function useSheetKept(o: {
     return grid.isLoaded(row, col) ? inputOf(grid.cellAt(row, col)) : null;
   }
   /** The text itself is there already: nothing to say, and Enter writes nothing. */
-  const others = (theirs: string | null) => (theirs !== null && sameInput(theirs, (void editor.draft.value, editor.input())) ? null : theirs);
+  const others = (theirs: string | null) => (theirs !== null && (void editor.draft.value, editor.writes(theirs)) ? null : theirs);
 
   const shown = computed<SheetKeptText | null>(() => {
     const e = editor.editing.value;

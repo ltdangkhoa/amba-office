@@ -340,7 +340,8 @@ impl ViewWorkbook {
                     return false;
                 }
                 // An item of the rule itself is text, shown as it is written.
-                let digits = number.filter(|_| as_text && shown != value).map(fmt_num);
+                let own = |n: &f64| shown != value || locale.numbers().plain(*n) == value;
+                let digits = number.filter(|n| as_text && own(n)).map(fmt_num);
                 items.shown.push(shown);
                 items.values.push(digits.unwrap_or(value));
                 true
@@ -522,13 +523,9 @@ impl ViewWorkbook {
                 return Ok(set.clone());
             }
         }
-        let opts = FormatOptions {
-            date1904: self.date1904,
-            locale,
-        };
         let mut set = ListSet::default();
         let found = self.each_source_value(index, source, 0, locale, |shown, _, number| {
-            set.insert(&shown, number, &opts);
+            set.insert(&shown, number);
             true
         })?;
         let set = found.then(|| Arc::new(set));
@@ -544,27 +541,16 @@ impl ViewWorkbook {
 }
 
 /// The values of one list source for membership checks: the shown texts folded to lower case,
-/// and the bits of its numbers. `misread` are the shown texts that are typed for another number,
-/// `texts` those of the cells without a number.
+/// and the bits of its numbers.
 #[derive(Debug, Default)]
 pub(super) struct ListSet {
     shown: HashSet<String>,
     numbers: HashSet<u64>,
-    misread: HashSet<String>,
-    texts: HashSet<String>,
 }
 
 impl ListSet {
-    fn insert(&mut self, shown: &str, number: Option<f64>, opts: &FormatOptions) {
-        if let Some(n) = number {
-            self.numbers.insert(bits(n));
-            // `12,345` is how 12.345 is shown in vi-VN, but typed it is a thousand times that.
-            if typed_number(shown, opts).is_some_and(|t| t.abs() > 100.0 * n.abs()) {
-                self.misread.insert(shown.to_lowercase());
-            }
-        } else {
-            self.texts.insert(shown.to_lowercase());
-        }
+    fn insert(&mut self, shown: &str, number: Option<f64>) {
+        self.numbers.extend(number.map(bits));
         self.shown.insert(shown.to_lowercase());
     }
 
@@ -581,8 +567,7 @@ impl ListSet {
             let n = text.parse().ok().filter(|n| fmt_num(*n) == text);
             return shown || n.is_some_and(|n| self.numbers.contains(&bits(n)));
         }
-        shown && (!self.misread.contains(&low) || self.texts.contains(&low))
-            || typed_number(text, opts).is_some_and(|n| self.numbers.contains(&bits(n)))
+        shown || typed_number(text, opts).is_some_and(|n| self.numbers.contains(&bits(n)))
     }
 }
 

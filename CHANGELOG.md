@@ -8,6 +8,16 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Breaking
+
+- `numfmt::Locale` is a struct: a `Language` with the signs of numbers and dates beside it
+  (`NumberLocale`). `Locale::EnUs` and `Locale::ViVn` still name the two there were, so passing one is
+  written as before; a `match` on them asks `Locale::language()` now. JSON of a language alone is still
+  a tag such as `"vi-VN"`; with other signs it is `{"language": …, "numbers": …}`.
+- `Locale::group()` gives an `Option<char>`: `None` for a person who groups nothing.
+- `SlideOptions` and `DeckPdfOptions` have a field `numbers`, the signs of numbers on charts; `None` takes
+  those of the language.
+
 ### Added
 
 - 74 worksheet functions are calculated that had no value before. Where it is not certain what a spreadsheet
@@ -21,6 +31,35 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   - Payments and time: `PMT`, `PV`, `FV`, `NPER`, `NPV`, `IRR`, `SLN`, `IPMT`, `PPMT`, `TIME`, `HOUR`,
     `MINUTE`, `SECOND`, `WORKDAY`, `WORKDAY.INTL`, `NETWORKDAYS.INTL`, `ISOWEEKNUM`, `DAYS360`, `YEARFRAC`.
   - Places: `LOOKUP` in a row or a column, `ROW`, `COLUMN`.
+- `numfmt::NumberLocale`: the decimal and the grouping sign, the order of a short date and the sign
+  between its parts. `Locale::with_numbers` puts them beside a language, so that an English page can show
+  `1.234,5`. `NumberLocale::from_signs` takes what a system says of its region.
+- `numfmt::read_input` with `InputSource::Typed` or `InputSource::Pasted`: a number by the signs of the person.
+  `parse_input` is the reader of typed text.
+
+### Changed
+
+- **Typed numbers are read by the person's signs, not by guessing.** The text for editing has the same signs, so
+  it reads back as the same number. With US English signs all but amounts with a currency mark is as it was:
+
+  | Signs | Typed | Before | Now |
+  |---|---|---|---|
+  | `1.234,5` (Vietnamese) | `12,345` | 12345 | 12.345 |
+  | `1.234,5` (Vietnamese) | `1.234` | 1234 | 1234 |
+  | `1.234,5` (Vietnamese) | `12.5`, `1,234,567` | 12.5, 1234567 | the same: only one reading |
+  | `1.234,5` (Vietnamese) | `$1,234` | 1234 | 1.234 |
+  | `1,234.5` (US English) | `€1.234`, `5.000 ₫` | 1234, 5000 | 1.234, 5 |
+  | `1,234.5` (US English) | `1,234` | 1234 | 1234 |
+
+  | 12.345 | Before | Now |
+  |---|---|---|
+  | shown for editing in Vietnamese | `12.345` | `12,345` |
+
+  Pasted numbers are read as before, and the person's own grouping sign is read too. The three
+  kinds of space are one sign, so are `'` and `’`, and `−` (U+2212) is a minus. Format codes, formulas, files
+  of comma-separated values and all that a program passes as a number keep `.` for the decimals.
+- Find and replace look for and write the text of the cell editor: in Vietnamese `12,34` is found in 12.345,
+  `12.34` is not.
 
 ### Fixed
 

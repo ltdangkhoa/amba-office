@@ -7,6 +7,7 @@
  * Every call takes the base version (the file version the caller last read or wrote) and
  * resolves with the new `fileVersion`, or rejects with a `SpreadsheetCellEditError`.
  */
+import type { NumberLocale, OfficeLocale } from "./numberLocale.js";
 import type { SheetCellPoint } from "../grid/sheetDrawings.js";
 import type { PasteStyle, SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
 
@@ -30,6 +31,11 @@ export interface SpreadsheetCellInput {
   format?: string;
   /** `value` is a formula that was stored plain, put back by an undo: not typed, it stays plain. */
   plain?: boolean;
+  /**
+   * The signs `value` is written with, when they are not those of the grid any more: a text typed or
+   * undone after the setting changed. A host passes it on as it is; the engine reads the cell by it.
+   */
+  numbers?: NumberLocale;
 }
 
 /** What a cell write did. */
@@ -871,34 +877,34 @@ export interface EditTransport {
    * block and whether its first row looks like headers; null when there is nothing to sort
    * (reads only). `locale` reads the header texts.
    */
-  planSort?(sheet: string, selection: SheetRange, row: number, col: number, locale?: string): Promise<SortPlan | null>;
+  planSort?(sheet: string, selection: SheetRange, row: number, col: number, locale?: OfficeLocale): Promise<SortPlan | null>;
   /** Sorts the rows of `range` by `keyCol` (whole rows move with their values, formulas and formats); `header` keeps the first row. */
   sort?(sheet: string, range: SheetRange, keyCol: number, descending: boolean, header: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /** Reads every filter of `sheet`: its AutoFilter and its Excel tables (reads only). */
   readFilters?(sheet: string): Promise<SheetFiltersState>;
   /** The shown values of column `col` of the sheet's filter, or of the Excel table `table`'s (reads only). */
-  readFilterValues?(sheet: string, col: number, locale?: string, table?: string): Promise<FilterValues>;
+  readFilterValues?(sheet: string, col: number, locale?: OfficeLocale, table?: string): Promise<FilterValues>;
   /** Changes the sheet's filter, or the Excel table `table`'s; rows that do not pass are hidden. */
-  filter?(sheet: string, action: FilterAction, baseVersion: string, locale?: string, table?: string): Promise<SpreadsheetStructureResult>;
+  filter?(sheet: string, action: FilterAction, baseVersion: string, locale?: OfficeLocale, table?: string): Promise<SpreadsheetStructureResult>;
   /** The list validation of cell (row, col) of `sheet` (0-based), or null for a cell without one (reads only). `locale` formats the source values. */
-  readValidationList?(sheet: string, row: number, col: number, locale?: string): Promise<SpreadsheetValidationList | null>;
+  readValidationList?(sheet: string, row: number, col: number, locale?: OfficeLocale): Promise<SpreadsheetValidationList | null>;
   /**
    * Whether `value`, typed into cell (row, col) of `sheet`, is one of the values of the cell's
    * list rule, checked against the whole source (a `truncated` list offers only its first
    * values); the shown texts match whatever the case, the underlying values as they are. Null
    * for a cell without a list rule (reads only). `locale` is `readValidationList`'s.
    */
-  listAccepts?(sheet: string, row: number, col: number, value: string, locale?: string): Promise<boolean | null>;
+  listAccepts?(sheet: string, row: number, col: number, value: string, locale?: OfficeLocale): Promise<boolean | null>;
   /** The format of cell (row, col) of `sheet` (0-based) for the format bar (reads only). */
-  readCellFormat?(sheet: string, row: number, col: number, locale?: string): Promise<SpreadsheetCellFormat>;
+  readCellFormat?(sheet: string, row: number, col: number, locale?: OfficeLocale): Promise<SpreadsheetCellFormat>;
   /** Applies `action` to every area (0-based, inclusive) of `sheet` as one owner edit. */
   format?(sheet: string, areas: SpreadsheetArea[], action: FormatAction, baseVersion: string): Promise<SpreadsheetFormatResult>;
   /** Cell (row, col) of `sheet` under the number format `code` (reads only; an empty cell formats a sample). */
-  previewNumberFormat?(sheet: string, row: number, col: number, code: string, locale?: string): Promise<SpreadsheetNumberPreview>;
+  previewNumberFormat?(sheet: string, row: number, col: number, code: string, locale?: OfficeLocale): Promise<SpreadsheetNumberPreview>;
   /** The cells of `sheet` (null: the first sheet) whose shown text or formula contains `query` (reads only). */
-  find?(sheet: string | null, query: string, locale?: string): Promise<SpreadsheetFindResult>;
+  find?(sheet: string | null, query: string, locale?: OfficeLocale): Promise<SpreadsheetFindResult>;
   /** The cells of `sheet` a replace of `query` with `options` would change, and the count over its scope (reads only). */
-  replaceFind?(sheet: string, query: string, options: ReplaceOptions, locale?: string): Promise<ReplaceMatches>;
+  replaceFind?(sheet: string, query: string, options: ReplaceOptions, locale?: OfficeLocale): Promise<ReplaceMatches>;
   /** Replaces `query` with `replacement` in `cell` of `sheet`, or in every match when `cell` is null, as one owner edit. */
   replace?(
     sheet: string,
@@ -907,7 +913,7 @@ export interface EditTransport {
     options: ReplaceOptions,
     cell: { row: number; col: number } | null,
     baseVersion: string,
-    locale?: string,
+    locale?: OfficeLocale,
   ): Promise<ReplaceResult>;
   /** Freezes the top `rows` and the left `cols` of `sheet` (`0, 0` unfreezes) as one owner edit. */
   freeze?(sheet: string, rows: number, cols: number, baseVersion: string): Promise<SpreadsheetStructureResult>;

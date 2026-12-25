@@ -32,7 +32,7 @@ export function createQueuedPreview(o: {
     for (const c of wanted) {
       if (shown.has(c)) continue;
       const { row, col } = c.cell;
-      shown.set(c, { row, col, preview: o.preview([{ row, col, value: c.value }]) });
+      shown.set(c, { row, col, preview: o.preview([{ row, col, value: c.value, ...(c.numbers ? { numbers: c.numbers } : {}) }]) });
     }
   }
 

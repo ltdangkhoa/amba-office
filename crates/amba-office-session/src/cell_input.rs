@@ -1,7 +1,9 @@
 //! What a text typed into a cell means: a formula, a number, a date, a text. The rules of a
 //! person typing into a grid, for the numbers and dates of their language.
 
-use amba_office::numfmt::{parse_grouped_number, parse_input, FormatOptions, InputClass, Locale};
+use amba_office::numfmt::{
+    read_input, FormatOptions, InputClass, InputSource, Locale, NumberLocale,
+};
 use amba_office::xlsx::cells::ERROR_VALUES;
 use amba_office::xlsx::kept_runs::KeptRuns;
 use amba_office::xlsx::style_table::{Font, StyleTable};
@@ -34,6 +36,10 @@ pub struct CellEdit {
     /// array is stored as one.
     #[serde(default)]
     pub plain: bool,
+    /// The signs `value` is written with, when they are not those of the batch: a text typed or
+    /// undone after the person changed them. [`EditedCell::previous`] is written with them too.
+    #[serde(default)]
+    pub numbers: Option<NumberLocale>,
 }
 
 impl CellEdit {
@@ -45,6 +51,7 @@ impl CellEdit {
             value: value.into(),
             format: None,
             plain: false,
+            numbers: None,
         }
     }
 }
@@ -107,6 +114,17 @@ pub fn cell_spec(
     opts: &FormatOptions,
     class: InputClass,
 ) -> (Value, Option<String>) {
+    cell_spec_from(at, input, opts, class, InputSource::Typed)
+}
+
+/// [`cell_spec`] of an input that is typed or pasted.
+pub(crate) fn cell_spec_from(
+    at: &str,
+    input: &str,
+    opts: &FormatOptions,
+    class: InputClass,
+    source: InputSource,
+) -> (Value, Option<String>) {
     if let Some(f) = input.strip_prefix('=').filter(|f| !f.trim().is_empty()) {
         let f = stored_formula(f, opts.locale.decimal());
         return (json!({ "ref": at, "formula": f }), None);
@@ -133,26 +151,13 @@ pub fn cell_spec(
     if ERROR_VALUES.contains(&error.as_str()) {
         return (json!({ "ref": at, "value": error, "error": true }), None);
     }
-    // Grouped numbers (`1.000.000`, `454,800`) before the plain parse, which reads `1.234` as
-    // 1.234.
-    if let Some(g) = parse_grouped_number(t, opts) {
-        return (
-            json!({ "ref": at, "value": g.value }),
-            general.then_some(g.format),
-        );
-    }
-    let numeric = !t.is_empty()
-        && t.chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E'));
-    match t.parse::<f64>() {
-        Ok(n) if numeric && n.is_finite() => (json!({ "ref": at, "value": n }), None),
-        _ => match parse_input(t, opts) {
-            Some(typed) => (
-                json!({ "ref": at, "value": typed.value }),
-                general.then_some(typed.format),
-            ),
-            None => (json!({ "ref": at, "value": input }), None),
-        },
+    match read_input(t, source, opts) {
+        // A plain number leaves the cell its format.
+        Some(read) => (
+            json!({ "ref": at, "value": read.value }),
+            Some(read.format).filter(|f| general && f != "General"),
+        ),
+        None => (json!({ "ref": at, "value": input }), None),
     }
 }
 
@@ -284,8 +289,7 @@ pub(crate) fn typed(
     edits: &[CellEdit],
     locale: Locale,
 ) -> Result<Typed, String> {
-    let table = wb.style_table(locale)?;
-    let opts = table.format_options();
+    let batch = wb.style_table(locale)?;
     let mut out = Typed {
         ops: Vec::new(),
         grow: Default::default(),
@@ -296,6 +300,11 @@ pub(crate) fn typed(
     for e in edits {
         let cell = s.cell(e.row, e.col);
         let xf = cell.as_ref().map_or(0, |c| c.style);
+        let table = match e.numbers {
+            Some(n) if n != locale.numbers() => wb.style_table(locale.with_numbers(n))?,
+            _ => batch.clone(),
+        };
+        let opts = table.format_options();
         let class = table.num_format(xf).input_class();
         let previous_plain =
             cell.as_ref().is_some_and(|c| c.formula.is_some()) && !s.holds_array(e.row, e.col);
@@ -363,6 +372,10 @@ pub(crate) fn typed(
 #[cfg(test)]
 #[path = "typed_formula_tests.rs"]
 mod typed_formula_tests;
+
+#[cfg(test)]
+#[path = "number_signs_tests.rs"]
+mod number_signs_tests;
 
 #[cfg(test)]
 #[path = "stored_value_tests.rs"]

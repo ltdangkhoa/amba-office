@@ -388,7 +388,7 @@ const host: SheetGridPort = {
 const grid = useSheetGrid({
   host,
   sheetName: () => props.sheet,
-  locale: () => "en",
+  locale: () => "en", // or { language: "en", numbers }: the signs of the person's region
   showFormulas: () => false,
   fileVersion: () => undefined,
   selection: () => null,

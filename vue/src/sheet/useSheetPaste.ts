@@ -23,7 +23,7 @@
  * into Vue refs.
  */
 import { computed, shallowRef } from "vue";
-import type { CellRect } from "amba-office-render";
+import type { CellRect, OfficeLocale } from "amba-office-render";
 import { createPasteFlow, readClipboardApi, type GridCopy } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo, SheetOwnCopyPort, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import type { SheetEditor } from "./useSheetEditor";
@@ -37,7 +37,7 @@ export function useSheetPaste(o: {
   file?: Partial<Pick<SheetFileInfo, "key">>;
   ownCopy: SheetOwnCopyPort;
   sheetName: () => string | undefined;
-  locale: () => string;
+  locale: () => OfficeLocale;
   selection: () => CellRect;
   selectRect: (r: CellRect) => void;
   notify: (key: SheetTextKey, params?: SheetTextParams, warn?: boolean) => void;

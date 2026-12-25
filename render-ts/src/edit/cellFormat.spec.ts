@@ -1,6 +1,7 @@
 // The cell format, headless: the bar's rules (presets, entries, actions, the readout patch) and
 // its state over a fake transport and writer (readout, late answers, writes with undo, the
 // painter, the custom code dialog, the keys).
+import { NUMBERS_VI_VN } from "./numberLocale.js";
 import { describe, expect, it } from "vitest";
 import {
   BORDER_PRESETS,
@@ -251,6 +252,7 @@ function setup(over: Partial<CellFormatOptions> = {}, read: (row: number, col: n
 describe("shortDateCode", () => {
   it("gives Excel's short date per locale; Vietnamese keeps dd/mm/yyyy", () => {
     expect(shortDateCode("vi")).toBe("dd/mm/yyyy");
+    expect(shortDateCode({ language: "en-US", numbers: { ...NUMBERS_VI_VN, dateSep: "." } })).toBe("dd.mm.yyyy");
     expect(shortDateCode("vi-VN")).toBe("dd/mm/yyyy");
     expect(shortDateCode("en")).toBe("m/d/yyyy");
     expect(shortDateCode("en-US")).toBe("m/d/yyyy");

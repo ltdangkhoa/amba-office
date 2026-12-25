@@ -26,6 +26,7 @@
  * Framework-free: labels are keys for the host to translate; the host builds its own bar
  * controls from these rules and the state (announced through `onChange`).
  */
+import { numbersOf, shortDateOf, type OfficeLocale } from "./numberLocale.js";
 import { busyNow } from "./busyNow.js";
 import { cutText } from "../wholeText.js";
 import type { CellRect } from "../grid/geometry.js";
@@ -148,10 +149,12 @@ const SHORT_DATES: Record<string, string> = {
 };
 
 /**
- * The short date code of `locale` (Excel's "Short Date" for it): a known locale from the table,
+ * The short date code of `locale` (Excel's "Short Date" for it): with the signs of a person their
+ * order and separator; of a language alone a known locale from the table,
  * else the order and separator `Intl` gives for the locale, else `DATE_SEED`.
  */
-export function shortDateCode(locale: string | undefined): string {
+export function shortDateCode(locale: OfficeLocale | undefined): string {
+  if (typeof locale === "object") return shortDateOf(numbersOf(locale));
   const tag = (locale ?? "").trim().toLowerCase().replace(/_/g, "-");
   if (!tag) return DATE_SEED;
   const known = SHORT_DATES[tag] ?? SHORT_DATES[tag.split("-")[0]];
@@ -363,7 +366,7 @@ export interface CellFormatOptions {
   /** How often this session moved cells of a sheet (`WritePlaceOptions.cellsMoved`). */
   cellsMoved?: (sheet: string) => number;
   /** The grid's language (the readout and the preview format in it). */
-  locale: () => string;
+  locale: () => OfficeLocale;
   /** The active cell (its format is read). */
   active: () => { row: number; col: number };
   /** The selection (the painter's source). */

@@ -15,6 +15,7 @@
  * numbers with the locale's thousands separators become plain numbers. Dates, times and
  * percentages are read by Rust in the viewer's locale, like typed input.
  */
+import { numbersOf, readTyped, shortDateOf, type OfficeLocale } from "./numberLocale.js";
 import type { PasteBorderLine, PasteStyle, SpreadsheetArea } from "./pasteTypes.js";
 
 export interface PasteBlockCell {
@@ -39,24 +40,12 @@ export interface PasteBlock {
 
 // ─── Values ───
 
-const DAY_FIRST = /^vi/i;
-
-/** `1,234.5` (en) or `1.234,5` (vi) as `1234.5`; null when it is not such a number. */
-export function localeNumber(text: string, locale: string): string | null {
-  const t = text.trim().replace(/ /g, " ");
-  const vi = DAY_FIRST.test(locale);
-  const [group, dec] = vi ? ["\\.", ","] : [",", "\\."];
-  const neg = /^\((.*)\)$/.exec(t);
-  const body = neg ? neg[1] : t;
-  const re = new RegExp(`^([-+]?)(\\d{1,3}(?:${group}\\d{3})+|\\d+)(?:${dec}(\\d+))?$`);
-  const m = re.exec(body);
-  if (!m) return null;
-  const grouped = m[2].length > 3 && !/^\d+$/.test(m[2]);
-  // A bare "1,5" in vi is a decimal; a bare "12" is no grouping change at all.
-  if (!grouped && !m[3]) return null;
-  const int = m[2].replace(/[.,\s]/g, "");
-  const sign = neg ? "-" : m[1] === "-" ? "-" : "";
-  return `${sign}${int}${m[3] ? `.${m[3]}` : ""}`;
+/** `1,234.5` (en) or `1.234,5` (vi) as `1234.5`, by the signs of `locale`; null when it is not such a number. */
+export function localeNumber(text: string, locale: OfficeLocale): string | null {
+  const t = text.trim();
+  if (/[%e]/i.test(t) || /^[-+]?\d+$/.test(t)) return null;
+  const value = readTyped(t, numbersOf(locale));
+  return value === null ? null : String(value);
 }
 
 /**
@@ -65,7 +54,7 @@ export function localeNumber(text: string, locale: string): string | null {
  * `1.000.000`, `(1,234)`, `12,5%`) goes to Rust unchanged: it reads them in the viewer's locale
  * (`parse_grouped_number`), the same rules as typing into a cell.
  */
-export function inputOfText(text: string, _locale: string): string {
+export function inputOfText(text: string, _locale: OfficeLocale): string {
   if (text.startsWith("=") || text.startsWith("'")) return `'${text}`;
   if (/^0\d+$/.test(text.trim())) return `'${text.trim()}`;
   return text;
@@ -125,7 +114,7 @@ export function parseTsv(text: string): string[][] {
 }
 
 /** `shown`: keep the cells' text as written (Word's table paste), not as typing into a cell reads it. */
-export function blockFromTsv(text: string, locale: string, shown = false): PasteBlock | null {
+export function blockFromTsv(text: string, locale: OfficeLocale, shown = false): PasteBlock | null {
   const rows = parseTsv(text);
   if (!rows.length) return null;
   const cols = Math.max(...rows.map((r) => r.length));
@@ -190,13 +179,13 @@ function styleRules(doc: Document): Map<string, string> {
 }
 
 /** Excel's `mso-number-format` value as a format code (`"\#\,\#\#0\.00"` → `#,##0.00`). */
-export function msoNumberFormat(v: string, locale: string): string | null {
+export function msoNumberFormat(v: string, locale: OfficeLocale): string | null {
   let s = v.trim();
   if (s.startsWith('"') && s.endsWith('"')) s = s.slice(1, -1);
   s = s.replace(/\\(.)/g, "$1");
   const named: Record<string, string> = {
     general: "General",
-    "short date": DAY_FIRST.test(locale) ? "dd/mm/yyyy" : "m/d/yyyy",
+    "short date": shortDateOf(numbersOf(locale)),
     "medium date": "dd-mmm-yy",
     "long date": "dddd, mmmm dd, yyyy",
     "short time": "h:mm",
@@ -232,7 +221,7 @@ function borderLine(v: string | undefined): PasteBorderLine | undefined | null {
 const GENERIC_FONTS = new Set(["sans-serif", "serif", "monospace", "cursive", "fantasy", "system-ui", "arial unicode ms"]);
 
 /** A cell's declarations (rules for `td`, its classes, its own `style`) as a pasted format. */
-function styleOf(d: Record<string, string>, td: Element, locale: string): PasteStyle {
+function styleOf(d: Record<string, string>, td: Element, locale: OfficeLocale): PasteStyle {
   const st: PasteStyle = {};
   const weight = d["font-weight"];
   if (weight && (/bold/.test(weight) || parseInt(weight, 10) >= 600)) st.bold = true;
@@ -295,7 +284,7 @@ function textOf(td: Element): string {
 
 const numberCell = (text: string): PasteBlockCell => ({ value: text, raw: Number(text) });
 
-function valueOf(td: Element, locale: string, shown = false): PasteBlockCell {
+function valueOf(td: Element, locale: OfficeLocale, shown = false): PasteBlockCell {
   if (shown) return { value: textOf(td) };
   const num = td.getAttribute("x:num");
   if (num !== null && num.trim() !== "" && Number.isFinite(Number(num))) return numberCell(num.trim());
@@ -348,7 +337,7 @@ function columnWidths(table: Element, trs: Element[], cols: number): number[] | 
 }
 
 /** The first table of a clipboard `text/html` as a block; null when it has none. */
-export function blockFromHtml(html: string, locale: string, shown = false): PasteBlock | null {
+export function blockFromHtml(html: string, locale: OfficeLocale, shown = false): PasteBlock | null {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const table = doc.querySelector("table");
   if (!table) return null;
@@ -393,7 +382,7 @@ export function blockFromHtml(html: string, locale: string, shown = false): Past
 }
 
 /** The block a clipboard holds: HTML when it has a table, else TSV text. */
-export function blockFromClipboard(html: string | null | undefined, text: string | null | undefined, locale: string, shown = false): PasteBlock | null {
+export function blockFromClipboard(html: string | null | undefined, text: string | null | undefined, locale: OfficeLocale, shown = false): PasteBlock | null {
   if (html) {
     const b = blockFromHtml(html, locale, shown);
     if (b) return b;

@@ -3,7 +3,7 @@
  * file may have changed since that layout was read: the host then marks the block, and the grid
  * shows it, reads the layout again, and places no text by it (`sound`).
  */
-import { createTileClient, TILE_FLAG_OTHER_VERSION, tileCellSource, type CellSource, type Tile, type TileClient, type TileClientOptions } from "amba-office-render";
+import { createTileClient, TILE_FLAG_OTHER_VERSION, tileCellSource, type CellSource, type Tile, type TileClient, type TileClientOptions, type OfficeLocale } from "amba-office-render";
 import type { SheetSource } from "./sheetPorts";
 
 /** A layout is read again at once. When its cells are of another version, too, after this; each time in vain doubles it. */
@@ -34,7 +34,7 @@ export function createSheetTiles(o: {
   let inARow = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  function open(file: SheetSource, sheet: string | null, locale: string, version: string | undefined, options: Omit<TileClientOptions, "fetchTile">): SheetTiles {
+  function open(file: SheetSource, sheet: string | null, locale: OfficeLocale, version: string | undefined, options: Omit<TileClientOptions, "fetchTile">): SheetTiles {
     const others = new WeakSet<Tile>();
     const client = createTileClient({
       ...options,

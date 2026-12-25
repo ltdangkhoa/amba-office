@@ -8,7 +8,7 @@
  * Without the host's `readSelectionStats` there is no bar (`visible` stays false).
  */
 import { computed, getCurrentInstance, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from "vue";
-import { cellCount, readShown, tileStats, type CellRect, type CellRef, type SheetGeometry, type StatKey, type StatsResult } from "amba-office-render";
+import { cellCount, readShown, tileStats, type CellRect, type CellRef, type SheetGeometry, type StatKey, type StatsResult, type OfficeLocale } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo } from "./sheetEditPorts";
 
 /** How long the selection rests before the stats are computed. */
@@ -22,7 +22,7 @@ export interface SheetStatsOptions {
   ranges: () => CellRect[];
   cell: { loaded: (row: number, col: number) => boolean; at: (row: number, col: number) => CellRef | null };
   sheetName: () => string | undefined;
-  locale: () => string;
+  locale: () => OfficeLocale;
   /** The stats are counted again when it changes. Without an exact read that has to be `SheetGrid.dataVersion`: the grid gets cells after they were selected. */
   fileVersion: () => unknown;
   /** The host can read this file's cells; false (a CSV, say) keeps the stats of the loaded tiles. */

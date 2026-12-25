@@ -3,7 +3,7 @@
  * fonts and, for measuring only, timing and memory hooks. The controller keeps no file name,
  * no transport and no storage of its own.
  */
-import type { GridPerfSink, PerfLayout, SheetDrawingsJson, SheetLayoutJson, Tile, TileRequest } from "amba-office-render";
+import type { GridPerfSink, PerfLayout, SheetDrawingsJson, SheetLayoutJson, Tile, TileRequest, OfficeLocale } from "amba-office-render";
 
 /** A sheet's layout with the sheet it is of; `fileVersion` names the file version it was read from. */
 export type SheetLayoutData = SheetLayoutJson & { sheetIndex: number; fileVersion?: string };
@@ -17,8 +17,8 @@ export interface SheetSource {
    * `mark_other_version`). The grid then reads the layout again. A host that ignores the version may
    * have a typed text placed by the cells of a newer file in the rows of an older one.
    */
-  tile(sheet: string | null, r: TileRequest, locale: string, version?: string): Promise<ArrayBuffer | Uint8Array>;
-  drawings(sheet: string | null, locale: string): Promise<SheetDrawingsJson>;
+  tile(sheet: string | null, r: TileRequest, locale: OfficeLocale, version?: string): Promise<ArrayBuffer | Uint8Array>;
+  drawings(sheet: string | null, locale: OfficeLocale): Promise<SheetDrawingsJson>;
 }
 
 /**

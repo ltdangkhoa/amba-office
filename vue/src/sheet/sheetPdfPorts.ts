@@ -2,6 +2,7 @@
  * What the PDF dialog asks of its host: how a print job falls into pages, one page of it to look at,
  * the export itself, and the page setup written into the file. Sizes are in points, margins in inches.
  */
+import type { OfficeLocale } from "amba-office-render";
 
 /** Which sheets to print. */
 export type SheetPdfSheets = { kind: "all" } | { kind: "named"; names: string[] };
@@ -62,14 +63,14 @@ export interface SheetPrintLayout {
 /** The calls of the PDF dialog. The first three show the tool, the last one its "save to file". */
 export interface SheetPdfCalls {
   /** Pages and page sizes of a job (reads only). */
-  printLayout(sheets: SheetPdfSheets, overrides: SheetPrintOverrides | undefined, locale: string): Promise<SheetPrintLayout>;
+  printLayout(sheets: SheetPdfSheets, overrides: SheetPrintOverrides | undefined, locale: OfficeLocale): Promise<SheetPrintLayout>;
   /** Page `page` of the job, from 0, as a display list (reads only). */
-  printPage(sheets: SheetPdfSheets, overrides: SheetPrintOverrides, locale: string, page: number): Promise<ArrayBuffer | Uint8Array>;
+  printPage(sheets: SheetPdfSheets, overrides: SheetPrintOverrides, locale: OfficeLocale, page: number): Promise<ArrayBuffer | Uint8Array>;
   /**
    * Writes the PDF where the host decides; the workbook stays as it is. `path` is what the host's
    * `onExported` gets. Null: the person gave up (a save dialog), and the dialog stays open.
    */
-  exportPdf(sheets: SheetPdfSheets, overrides: SheetPrintOverrides, locale: string): Promise<SheetPdfFile | null>;
+  exportPdf(sheets: SheetPdfSheets, overrides: SheetPrintOverrides, locale: OfficeLocale): Promise<SheetPdfFile | null>;
   /** Writes the page setup of `sheets` into the file as one owner edit. */
   savePageSetup(sheets: string[], overrides: SheetPrintOverrides, baseVersion: string): Promise<{ fileVersion: string; revisionId: string | null }>;
 }

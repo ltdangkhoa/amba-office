@@ -6,7 +6,7 @@
  * the port in `sheetPorts.ts`.
  */
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from "vue";
-import { warmOrder, type TileClient, type Viewport } from "amba-office-render";
+import { warmOrder, type TileClient, type Viewport, type OfficeLocale } from "amba-office-render";
 import { autofitTextWidth, decodeCharts, fitFrozen, LIGHT_PALETTE, loadChartImages, paintFrame, resolveChartFont, SheetGeometry, tileCellSource, type CellRect, type CellSource, type FindMarks, type GridChart, type GridContext as Ctx2D, type Palette, type TileStyle, type ViewState } from "amba-office-render";
 import { createCellOverlay, type PendingCell as PendingInput } from "amba-office-render";
 import { MeasureCache, fontFor } from "amba-office-render";
@@ -22,7 +22,7 @@ export interface SheetGridOptions {
   /** The host's side: file reads, fonts, measuring. */
   host: SheetGridPort;
   sheetName: () => string | undefined;
-  locale: () => string;
+  locale: () => OfficeLocale;
   showFormulas: () => boolean;
   /** The host's file version (mtime and size): a change makes the grid check the file. */
   fileVersion: () => string | number | undefined;
@@ -116,7 +116,7 @@ export function useSheetGrid(o: SheetGridOptions) {
   let lastViewportKey = "";
   let loadSeq = 0;
   /** Committed values shown until the reloaded tiles hold them. */
-  const overlay = createCellOverlay();
+  const overlay = createCellOverlay(() => o.locale());
   /** The last layout read from the host, and the sizes painted over it (`previewSizes`). */
   let hostLayout: SheetLayoutData | null = null;
   type SizeEntry = { cols: Map<number, number>; rows: Map<number, number>; settled: boolean };

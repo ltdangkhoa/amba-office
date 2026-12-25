@@ -9,7 +9,7 @@
  * there is no entry.
  */
 import { computed, shallowRef } from "vue";
-import { createPivotCreate, type CellRect, type GridCell } from "amba-office-render";
+import { createPivotCreate, type CellRect, type GridCell, type OfficeLocale } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo, SheetMenuItem, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import { fileMark, type SheetStructureEditor } from "./useSheetStructure";
 
@@ -22,7 +22,7 @@ export interface SheetPivotCreateOptions {
   sheetName: () => string | undefined;
   selection: () => CellRect;
   active: () => GridCell;
-  locale: () => string;
+  locale: () => OfficeLocale;
   /** Shows a sheet once the tab list has the file's new sheets. */
   showSheet: (name: string) => Promise<void>;
   /** Opens the field panel on the new pivot (`useSheetPivotFields`). */

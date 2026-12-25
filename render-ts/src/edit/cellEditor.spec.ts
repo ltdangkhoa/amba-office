@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CellRef } from "../grid/cellSource.js";
 import { createCellEditor, EDIT_SESSION_ATTR, standbyIgnores, standbyKey, type CellEditorKey, type CellEditorOptions, type EditorTextField } from "./cellEditor.js";
 import { BUSY_MS, createEditHistory, type EditHistoryOptions } from "./editHistory.js";
+import { NUMBERS_VI_VN, numbersOf, plainNumberText, type OfficeLocale } from "./numberLocale.js";
 import { isBinarySaveRefusal, type SpreadsheetCellEditResult, type SpreadsheetCellInput } from "./editTransport.js";
 import { initialSelection, moveSelection, selectionIsRange, type SelectionAxis, type SelectionGeometry, type SelectionState } from "./selectionModel.js";
 
@@ -764,25 +765,37 @@ describe("binary save refusals", () => {
   });
 });
 
-describe("a decimal number in Vietnamese", () => {
+describe("a decimal number and the signs of the person", () => {
   const numberCell = (value: number, edit?: string): CellRef => ({ cell: { value: { kind: "number", value }, text: "", formula: null, edit } }) as unknown as CellRef;
-  const open12 = (locale = "vi") => setup({ cells: { "0,0": numberCell(12.345, locale === "vi" ? "12.3450" : undefined), "0,1": numberCell(12.34) }, editor: { locale: () => locale } });
-  const written = (t: ReturnType<typeof open12>) => t.transport.writes.map((w) => w.cells[0].value);
+  /** A1 holds 12.345, B1 12.34, as the host writes them for an editor. */
+  const open12 = (locale: OfficeLocale = "vi") => {
+    const text = (n: number) => (numbersOf(locale).decimal === "," ? plainNumberText(n, numbersOf(locale)) : undefined);
+    const lang = { now: locale };
+    const t = setup({ cells: { "0,0": numberCell(12.345, text(12.345)), "0,1": numberCell(12.34, text(12.34)) }, editor: { locale: () => lang.now } });
+    return { ...t, lang };
+  };
+  const written = (t: Pick<ReturnType<typeof open12>, "transport">) => t.transport.writes.map((w) => w.cells[0].value);
 
-  it("an edit of it keeps the decimal point", async () => {
+  it("an edit of it is written as it stands", async () => {
     const t = open12();
     t.ed.open();
-    expect(t.ed.state().draft).toBe("12.3450");
+    expect(t.ed.state().draft).toBe("12,345");
+    t.ed.setDraft("12,346");
+    expect(t.ed.input()).toBe("12,346");
+    await t.ed.commit();
+    expect(written(t)).toEqual(["12,346"]);
+    // A dot stands between thousands, also in an edit: nothing is guessed from what was there.
+    t.ed.open();
     t.ed.setDraft("12.346");
     await t.ed.commit();
-    expect(written(t)).toEqual(["12.3460"]);
+    expect(written(t)).toEqual(["12,346", "12.346"]);
   });
 
-  it("only the zero taken away is no change", async () => {
+  it("nothing changed is no write", async () => {
     const t = open12();
     t.ed.open();
-    t.ed.setDraft("12.345");
-    expect(t.ed.input()).toBe("12.3450");
+    t.ed.setDraft("12,34");
+    t.ed.setDraft("12,345");
     await t.ed.commit();
     expect(written(t)).toEqual([]);
   });
@@ -794,56 +807,19 @@ describe("a decimal number in Vietnamese", () => {
     expect(written(t)).toEqual([]);
   });
 
-  it("a new text is read as typed: over the cell, over all of the open text, and after emptying it", async () => {
+  it("a new text is read as an edited one is: over the cell, over all of the open text, after emptying it", async () => {
     const t = open12();
     t.ed.open("1");
-    t.ed.setDraft("1.234");
+    t.ed.setDraft("1,234");
     await t.ed.commit();
     t.ed.open();
-    t.ed.typedOver();
-    t.ed.setDraft("1.235");
+    t.ed.setDraft("1,235");
     await t.ed.commit();
     t.ed.open();
     t.ed.setDraft("");
-    t.ed.setDraft("1.236");
+    t.ed.setDraft("1,236");
     await t.ed.commit();
-    expect(written(t)).toEqual(["1.234", "1.235", "1.236"]);
-  });
-
-  it("the field's own undo brings the number back, and it is edited again", async () => {
-    const t = open12();
-    t.ed.open();
-    t.ed.typedOver();
-    t.ed.setDraft("1.234");
-    t.ed.typedOver(true);
-    t.ed.setDraft("12.3450");
-    t.ed.setDraft("12.346");
-    expect(t.ed.input()).toBe("12.3460");
-    // And its redo the new text.
-    t.ed.typedOver(true);
-    t.ed.setDraft("1.234");
-    expect(t.ed.input()).toBe("1.234");
-  });
-
-  /** Opens B1 (12.34, or `cell`), then each step is the field's text after a key. */
-  const keys = async (cell: number, first: string | undefined, ...steps: string[]) => {
-    const t = setup({ cells: { "0,0": numberCell(cell) }, editor: { locale: () => "vi" } });
-    t.ed.open(first);
-    for (const s of steps) t.ed.setDraft(s);
-    await t.ed.commit();
-    return written(t);
-  };
-
-  it("typed key by key over the cell, it is a new number also when it passes through the old one", async () => {
-    expect(await keys(12.3, "1", "12", "12.", "12.3", "12.34", "12.345")).toEqual(["12.345"]);
-    expect(await keys(1.2, "1", "1.", "1.2", "1.23", "1.234")).toEqual(["1.234"]);
-  });
-
-  it("edited key by key, it stays decimal also when it passes through the old one", async () => {
-    expect(await keys(12.34, undefined, "12.3", "12.34", "12.345")).toEqual(["12.3450"]);
-    expect(await keys(12.34, undefined, "12.345", "12.34", "12.346")).toEqual(["12.3460"]);
-    // Emptied on the way: a new number.
-    expect(await keys(1.2, undefined, "1.", "1", "", "1", "1.", "1.2", "1.23", "1.234")).toEqual(["1.234"]);
+    expect(written(t)).toEqual(["1,234", "1,235", "1,236"]);
   });
 
   it("in a text cell an edit keeps exactly what is typed", async () => {
@@ -875,5 +851,57 @@ describe("a decimal number in Vietnamese", () => {
     t.ed.setDraft("12.346");
     await t.ed.commit();
     expect(written(t)).toEqual(["12.346"]);
+  });
+
+  const cells = (t: Pick<ReturnType<typeof open12>, "transport">) => t.transport.writes.map((w) => w.cells[0]);
+
+  it("a setting changed while the cell is edited: the text is written with the signs it was typed with", async () => {
+    const t = open12("vi");
+    t.ed.open();
+    t.ed.setDraft("1.234");
+    t.lang.now = "en";
+    await t.ed.commit();
+    expect(cells(t)).toEqual([{ row: 0, col: 0, value: "1.234", numbers: NUMBERS_VI_VN }]);
+    // One opened after the change has the signs of now, which the host knows.
+    t.ed.open("7");
+    t.ed.setDraft("7.125");
+    await t.ed.commit();
+    expect(cells(t)[1]).toEqual({ row: 0, col: 0, value: "7.125" });
+  });
+
+  it("undo and redo write a text with its own signs, whatever the setting is by then", async () => {
+    const t = open12("vi");
+    t.transport.withRevision = false;
+    t.transport.previous.set("0,0", { previous: "12,345" });
+    t.ed.open();
+    t.ed.setDraft("1.234");
+    await t.ed.commit();
+    t.lang.now = "en";
+    await t.history.undo();
+    await t.history.redo();
+    expect(cells(t).slice(1)).toEqual([
+      { row: 0, col: 0, value: "12,345", numbers: NUMBERS_VI_VN },
+      { row: 0, col: 0, value: "1.234", numbers: NUMBERS_VI_VN },
+    ]);
+  });
+
+  it("an undo by revision, then a redo after the setting changed", async () => {
+    const t = open12("vi");
+    t.ed.open();
+    t.ed.setDraft("1.234");
+    await t.ed.commit();
+    t.lang.now = "en";
+    await t.history.undo();
+    expect(t.transport.reverts).toHaveLength(1);
+    await t.history.redo();
+    expect(cells(t).at(-1)).toEqual({ row: 0, col: 0, value: "1.234", numbers: NUMBERS_VI_VN });
+  });
+
+  it("a text that waits says its signs", () => {
+    const t = open12("vi");
+    t.ed.open();
+    t.ed.setDraft("1.234");
+    t.lang.now = "en";
+    expect(t.ed.owed()).toEqual([{ sheet: "S", row: 0, col: 0, value: "1.234", numbers: NUMBERS_VI_VN }]);
   });
 });

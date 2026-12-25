@@ -17,7 +17,7 @@
  * shell's `replace` tool.
  */
 import { computed, ref, shallowRef } from "vue";
-import { createCellReplace, replaceScopeKey, type GridCell } from "amba-office-render";
+import { createCellReplace, replaceScopeKey, type GridCell, type OfficeLocale } from "amba-office-render";
 import type { ReplaceLookIn, ReplaceWithin } from "../find";
 import type { SheetEditTransport, SheetFileInfo, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import type { useSheetFind } from "./useSheetFind";
@@ -33,7 +33,7 @@ export interface SheetReplaceOptions {
   /** Cells one "Replace all" writes at most: the host's own cap, for the status. */
   cap?: number;
   sheetName: () => string | undefined;
-  locale: () => string;
+  locale: () => OfficeLocale;
   active: () => GridCell;
   text: (key: SheetTextKey, params?: SheetTextParams) => string;
 }

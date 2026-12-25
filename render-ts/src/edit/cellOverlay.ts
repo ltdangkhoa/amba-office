@@ -11,15 +11,14 @@
 import { DEFAULT_STYLE, type CellRef, type CellSource } from "../grid/cellSource.js";
 import type { TileCell } from "../grid/tileCodec.js";
 import type { EditPreview, PendingCell } from "./editHistory.js";
-
-const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+import { NUMBERS_EN_US, numbersOf, readTyped, type NumberLocale, type OfficeLocale } from "./numberLocale.js";
 
 /**
  * How `input` shows until the file's tile arrives: as typed, aligned like Excel would (numbers
  * right, TRUE/FALSE centred, text left); the cell keeps its style. A formula's result is not
- * known here: null (the tile's value stays until the reload).
+ * known here: null (the tile's value stays until the reload). `numbers`: the signs it was typed with.
  */
-export function optimisticCell(base: CellRef | null, row: number, col: number, input: string): CellRef | null {
+export function optimisticCell(base: CellRef | null, row: number, col: number, input: string, numbers: NumberLocale = NUMBERS_EN_US): CellRef | null {
   if (input.startsWith("=")) return null;
   const t = input.trim();
   const cell: TileCell = { row, col, flags: 0, style: base?.cell.style ?? 0, value: { kind: "empty" }, text: null, formula: null, color: null, align: "left", fill: null };
@@ -27,10 +26,13 @@ export function optimisticCell(base: CellRef | null, row: number, col: number, i
   // Over another write under way: the cell under that one.
   const was = base?.was === undefined ? base : base.was;
   if (input === "") return { cell, style, was };
-  if (NUMBER.test(t)) {
-    cell.value = { kind: "number", value: Number(t) };
+  const number = readTyped(t, numbers);
+  if (number !== null) {
+    cell.value = { kind: "number", value: number };
     cell.align = "right";
     cell.text = t;
+    // An editor on it shows what was typed, with the signs that it has.
+    if (t !== String(number)) cell.edit = t;
   } else if (/^(true|false)$/i.test(t)) {
     cell.value = { kind: "bool", value: t.toUpperCase() === "TRUE" };
     cell.align = "center";
@@ -64,7 +66,8 @@ export interface CellOverlay {
 
 type Batch = { version: string | null; afterSeq: number };
 
-export function createCellOverlay(): CellOverlay {
+/** `locale`: how the person of the grid types numbers, for the values that do not say it. */
+export function createCellOverlay(locale?: () => OfficeLocale): CellOverlay {
   const cells = new Map<string, { ref: CellRef; batch: Batch }>();
   const batches = new Set<Batch>();
   const key = (r: number, c: number) => `${r}:${c}`;
@@ -78,7 +81,7 @@ export function createCellOverlay(): CellOverlay {
     const b: Batch = { version: null, afterSeq: Infinity };
     batches.add(b);
     for (const i of inputs) {
-      const ref = optimisticCell(base(i.row, i.col), i.row, i.col, i.value);
+      const ref = optimisticCell(base(i.row, i.col), i.row, i.col, i.value, i.numbers ?? numbersOf(locale?.()));
       if (ref) cells.set(key(i.row, i.col), { ref, batch: b });
     }
     changed();

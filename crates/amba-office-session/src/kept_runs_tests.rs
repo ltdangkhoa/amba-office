@@ -95,6 +95,7 @@ fn a_copy_takes_the_formats_along_and_adds_no_string() {
         style: None,
         style_from: Some("Data!A1".into()),
         from: None,
+        numbers: None,
     };
     let paste = |value: &str, values_only: bool| {
         let cells = [cell(value)];

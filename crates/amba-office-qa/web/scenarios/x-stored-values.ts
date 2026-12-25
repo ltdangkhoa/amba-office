@@ -1,9 +1,10 @@
 /**
- * A number in a cell keeps its value in Vietnamese, where typing reads `12.345` as 12345. Three
+ * A number in a cell keeps its value in Vietnamese, where `12,345` is 12.345 and `12.345` is 12345. Three
  * numbers (12.345, -999.125 and 0.12345 as a percentage) are typed with a decimal comma into the
  * empty column E of the synthetic `grid-xlsx` (sheet "Grid", text in A1:C20), then copied to F, cut
  * from F to G, edited with F2, undone and redone, typed over, and replaced. In `dropdown-xlsx`
- * (sheet "Nhập": C2 takes the values of H2:H4) such a number is picked from a cell's list. Every check
+ * (sheet "Nhập": C2 takes the values of H2:H4) such a number is picked from a cell's list. Last, the signs
+ * change while a number is being typed. Every check
  * reads the number in the file, not the text on the screen.
  */
 import { byTestId, press, testId, typeInto, waitFor, click, sleep } from "../dom";
@@ -18,9 +19,9 @@ const LIST = "desk/Danh sach.xlsx";
 const [E, F, G] = [4, 5, 6];
 /** Row (0-based), what is typed first, its number, the text F2 shows, that text with a digit changed, its number. */
 const NUMBERS = [
-  { row: 1, typed: "12,3450", value: 12.345, shown: "12.3450", edited: "12.346", after: 12.346 },
-  { row: 2, typed: "-999,1250", value: -999.125, shown: "-999.1250", edited: "-999.126", after: -999.126 },
-  { row: 3, typed: "12,3450%", value: 0.12345, shown: "12.3450%", edited: "12.346%", after: 0.12346 },
+  { row: 1, typed: "12,345", value: 12.345, shown: "12,345", edited: "12,346", after: 12.346 },
+  { row: 2, typed: "-999,125", value: -999.125, shown: "-999,125", edited: "-999,126", after: -999.126 },
+  { row: 3, typed: "12,345%", value: 0.12345, shown: "12,345%", edited: "12,346%", after: 0.12346 },
 ] as const;
 
 const part = (id: string) => byTestId(id, viewerRoot() as HTMLElement);
@@ -89,7 +90,7 @@ const scenario: Scenario = {
       const typed = await h.step(
         "x-stored-values-1",
         "Gõ ba số lẻ với dấu phẩy",
-        "Giao diện tiếng Việt. Mở So le.xlsx, gõ 12,3450 vào E2, -999,1250 vào E3 và 12,3450% vào E4: file lưu 12.345, -999.125 và 0.12345.",
+        "Giao diện tiếng Việt. Mở So le.xlsx, gõ 12,345 vào E2, -999,125 vào E3 và 12,345% vào E4: file lưu 12.345, -999.125 và 0.12345.",
         async (s) => {
           await openFromTree(FILE);
           await testId("canvas-sheet-viewer", document, 20_000);
@@ -138,7 +139,7 @@ const scenario: Scenario = {
       await h.step(
         "x-stored-values-4",
         "F2 sửa một chữ số, ⌘Z, ⇧⌘Z",
-        "Mở từng ô cột E bằng F2 (ô soạn hiện 12.3450, -999.1250, 12.3450%), sửa thành 12.346, -999.126, 12.346% rồi Enter: file lưu 12.346, -999.126, 0.12346. ⌘Z trả về số cũ, ⇧⌘Z lại ra số mới, đều đọc từ file.",
+        "Mở từng ô cột E bằng F2 (ô soạn hiện 12,345, -999,125, 12,345%), sửa thành 12,346, -999,126, 12,346% rồi Enter: file lưu 12.346, -999.126, 0.12346. ⌘Z trả về số cũ, ⇧⌘Z lại ra số mới, đều đọc từ file.",
         async (s) => {
           for (const n of NUMBERS) {
             const ed = await editor(n.row, E, "F2");
@@ -165,18 +166,16 @@ const scenario: Scenario = {
 
       await h.step(
         "x-stored-values-5",
-        "Chọn hết trong ô rồi gõ số mới; bỏ số 0 cuối",
-        "Mở G2 bằng F2 (12.3450), xoá số 0 cuối rồi Enter: file không đổi. Mở lại, chọn hết và gõ 1.234: là số mới, dấu chấm là hàng nghìn, file lưu 1234. ⌘Z: 12.345.",
+        "Không sửa gì; chọn hết trong ô rồi gõ số mới",
+        "Mở G2 bằng F2 (12,345) rồi Enter: file không đổi. Mở lại, chọn hết và gõ 1.234: dấu chấm là hàng nghìn, file lưu 1234. ⌘Z: 12.345.",
         async (s) => {
           const before = await fileBytes(abs);
           let ed = await editor(1, G, "F2");
-          ed.setSelectionRange(ed.value.length - 1, ed.value.length);
-          insert(ed, "");
-          s.check(ed.value === "12.345", `the editor shows ${ed.value}`);
+          s.check(ed.value === "12,345", `the editor shows ${ed.value}`);
           press("Enter", {}, ed);
           await waitFor(() => !byTestId("canvas-cell-editor"), "the editor to close", 5000);
           await sleep(500);
-          s.check(sameBytes(await fileBytes(abs), before), "without its last zero the number is unchanged, and so is the file");
+          s.check(sameBytes(await fileBytes(abs), before), "nothing was changed, and the file is the same");
           ed = await editor(1, G, "F2");
           ed.setSelectionRange(0, ed.value.length);
           insert(ed, "1.234");
@@ -192,7 +191,7 @@ const scenario: Scenario = {
       await h.step(
         "x-stored-values-6",
         "Thay thế một phần của số",
-        "Ctrl+H, tìm 12.34 thay bằng 13.34, \"Thay tất cả\": E2 là 13.346, G2 là 13.345, E4 là 0.13346, G4 là 0.13345. Tìm 999.12 thay bằng 998.12: E3 là -998.126, G3 là -998.125.",
+        "Ctrl+H, tìm 12,34 thay bằng 13,34, \"Thay tất cả\": E2 là 13.346, G2 là 13.345, E4 là 0.13346, G4 là 0.13345. Tìm 999,12 thay bằng 998,12: E3 là -998.126, G3 là -998.125.",
         async (s) => {
           await clickCell(0, 0);
           press("h", { ctrl: true }, grid().el);
@@ -207,12 +206,12 @@ const scenario: Scenario = {
             click(part("canvas-replace-all")!);
             await settle(prev, `the replace of ${query}`);
           };
-          await replaceAll("12.34", "13.34");
+          await replaceAll("12,34", "13,34");
           await check(s, 1, E, 13.346, "replaced");
           await check(s, 1, G, 13.345, "replaced");
           await check(s, 3, E, 0.13346, "replaced");
           await check(s, 3, G, 0.13345, "replaced");
-          await replaceAll("999.12", "998.12");
+          await replaceAll("999,12", "998,12");
           await check(s, 2, E, -998.126, "replaced");
           await check(s, 2, G, -998.125, "replaced");
           await verified(s);
@@ -223,13 +222,13 @@ const scenario: Scenario = {
       await h.step(
         "x-stored-values-7",
         "Chọn số từ danh sách của ô",
-        "Mở Danh sach.xlsx, gõ 12,3450 vào H2 và 12,3460 vào H3 (nguồn danh sách của C2). Ở C2 bấm Alt+↓ và chọn dòng đầu (12,345): file lưu 12.345. Mở C2 bằng F2, sửa thành 12.346: có trong danh sách nên được nhận, file lưu 12.346; mở lại danh sách thì 12,346 đang được đánh dấu.",
+        "Mở Danh sach.xlsx, gõ 12,345 vào H2 và 12,346 vào H3 (nguồn danh sách của C2). Ở C2 bấm Alt+↓ và chọn dòng đầu (12,345): file lưu 12.345. Mở C2 bằng F2, sửa thành 12,346: có trong danh sách nên được nhận, file lưu 12.346; mở lại danh sách thì 12,346 đang được đánh dấu.",
         async (s) => {
           const abs2 = p.abs(LIST);
           await openFromTree(LIST);
           await waitFor(() => grid().sheet?.() === "Nhập" && version(), "the sheet with the list", 20_000);
-          await type(1, 7, "12,3450");
-          await type(2, 7, "12,3460");
+          await type(1, 7, "12,345");
+          await type(2, 7, "12,346");
           await check(s, 1, 7, 12.345, "the first of the list", abs2);
           const openList = async () => {
             await clickCell(1, 2);
@@ -247,7 +246,7 @@ const scenario: Scenario = {
           await settle(prev, "the picked number");
           await check(s, 1, 2, 12.345, "picked", abs2);
           const ed = await editor(1, 2, "F2");
-          s.check(ed.value === "12.3450", `the editor shows ${ed.value}`);
+          s.check(ed.value === "12,345", `the editor shows ${ed.value}`);
           ed.setSelectionRange(5, ed.value.length);
           insert(ed, "6");
           await enter(ed, "the edited number, which is in the list");
@@ -263,18 +262,27 @@ const scenario: Scenario = {
 
       await h.step(
         "x-stored-values-8",
-        "Công thức gõ với dấu chấm phẩy",
-        "Ở So le.xlsx, tiếng Việt: gõ =IF(1>0;1,5;2) vào E10. File có IF(1>0,1.5,2) và giá trị 1.5; mở lại ô thì thấy đúng công thức đó.",
+        "Đổi dấu số khi đang gõ",
+        "Ở So le.xlsx gõ 1.234 vào E6, đổi sang tiếng Anh (dấu chấm là dấu thập phân) rồi mới Enter: file lưu 1234 như lúc gõ. ⌘Z rồi ⇧⌘Z: vẫn 1234. F2 hiện 1234; gõ 1.234 lúc này là 1.234.",
         async (s) => {
           await openFromTree(FILE);
-          await waitFor(() => grid().sheet?.() === "Grid" && version(), "the first workbook", 20_000);
-          await type(9, E, "=IF(1>0;1,5;2)");
-          const xml = (await zipPart(abs, "xl/worksheets/sheet1.xml")) ?? "";
-          s.check(xml.includes("IF(1&gt;0,1.5,2)</f>"), "the file has the formula with commas");
-          await check(s, 9, E, 1.5, "its value");
-          const ed = await editor(9, E, "F2");
-          s.check(ed.value === "=IF(1>0,1.5,2)", `the editor shows ${ed.value}`);
-          press("Escape", {}, ed);
+          await waitFor(() => grid().sheet?.() === "Grid" && version(), "the first sheet", 20_000);
+          const ed = await editor(5, E, "1");
+          ed.setSelectionRange(0, ed.value.length);
+          insert(ed, "1.234");
+          host().setLanguage("en");
+          await sleep(500);
+          await enter((byTestId("canvas-cell-editor") as HTMLTextAreaElement | null) ?? ed, "the number typed before the change");
+          await check(s, 5, E, 1234, "typed before the change");
+          let prev = version();
+          await gridKey("z", { meta: true });
+          await settle(prev, "the undo");
+          prev = version();
+          await gridKey("z", { meta: true, shift: true });
+          await settle(prev, "the redo");
+          await check(s, 5, E, 1234, "⇧⌘Z after the change");
+          await type(5, E, "1.234");
+          await check(s, 5, E, 1.234, "typed after the change");
           await verified(s);
         },
       );

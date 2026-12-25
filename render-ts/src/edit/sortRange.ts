@@ -17,6 +17,7 @@
  * Framework-free: the dialog is plain state announced through `onChange`; menu labels and
  * notices are keys for the host to translate.
  */
+import type { OfficeLocale } from "./numberLocale.js";
 import { busyNow } from "./busyNow.js";
 import type { CellRect } from "../grid/geometry.js";
 import type { SheetRange, SortPlan, SortTransport } from "./editTransport.js";
@@ -109,7 +110,7 @@ export interface SortRangeOptions {
   /** How often this session moved cells of a sheet (`WritePlaceOptions.cellsMoved`). */
   cellsMoved?: (sheet: string) => number;
   /** The viewer's language: the plan reads header texts in it. */
-  locale: () => string;
+  locale: () => OfficeLocale;
   /** The selection the plan starts from. */
   selection: () => CellRect;
   /** The active cell: its column is the sort key. */

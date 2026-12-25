@@ -22,8 +22,7 @@
  * through `onChange`; the host calls `refresh()` when the active cell, the sheet, the file
  * version, editability or the file changes, and keeps the popover's DOM.
  */
-import { ONE_GROUP } from "./cellInput.js";
-import { localeNumber } from "./clipboardParse.js";
+import { numbersOf, readTyped, type OfficeLocale } from "./numberLocale.js";
 import { IDLE_WAIT_MS } from "./editHistory.js";
 import type { ListValidationTransport, SpreadsheetValidationList } from "./editTransport.js";
 
@@ -88,7 +87,7 @@ export interface ListValidationOptions {
    */
   write: (value: string, move?: ListPickMove) => Promise<boolean> | boolean;
   /** The grid's language: the source cells' numbers and dates are shown in it. */
-  locale?: () => string | undefined;
+  locale?: () => OfficeLocale | undefined;
   /** Shows a refusal (`warn`) or a note (`ok`); `text` is the rule's own message or `defaultMessage()`. */
   notify: (text: string, tone: "ok" | "warn") => void;
   /** The text for a value outside the list when the rule has none of its own. */
@@ -151,32 +150,22 @@ export interface ListValidation {
 export const VALIDATION_CACHE_LIMIT = 400;
 
 /** The number `text` is typed for in `locale`; null when it is none, or a date or an amount the host reads. */
-function typedNumber(text: string, locale: string): number | null {
-  const [, body, percent] = /^(.*?)\s*(%?)$/.exec(text.trim())!;
-  if (/^[-+]?0\d/.test(body)) return null;
-  let plain: string | null = body;
-  if (/^[-+]?\d{1,3}(?:,\d{3})+$/.test(body)) plain = body.replace(/,/g, "");
-  else if (/^vi/i.test(locale) && ONE_GROUP.test(body)) plain = body.replace(".", "");
-  else if (!/^[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?$/i.test(body)) plain = localeNumber(body, locale);
-  if (plain === null || (percent && /e/i.test(plain))) return null;
-  return Number(percent ? `${plain}e-2` : plain);
+function typedNumber(text: string, locale: OfficeLocale): number | null {
+  // `0123` is a code.
+  return /^[-+]?0\d+$/.test(text.trim()) ? null : readTyped(text, numbersOf(locale));
 }
 
 /** Item `i` of a rule and a typed text: the same number, or the text it shows or is written with. */
-function sameItem(rule: Pick<SpreadsheetValidationList, "items" | "values">, i: number, text: string, typed: number | null, locale: string): boolean {
+function sameItem(rule: Pick<SpreadsheetValidationList, "items" | "values">, i: number, text: string, typed: number | null, locale: OfficeLocale): boolean {
   const written = rule.values?.[i] ?? rule.items[i];
-  // `12.345` for a cell that shows `12,345` in Vietnamese: the digits of a number in a text cell. The
-  // text of any other number is written `12.3450`.
-  const digits = written !== rule.items[i] && /^vi/i.test(locale) && ONE_GROUP.test(written);
-  const own = typed === null || digits ? null : typedNumber(written, locale);
-  if (own !== null && own === typed) return true;
-  if (rule.items[i].toLowerCase() !== text.toLowerCase() && written !== text) return false;
-  // `12,345` is how 12.345 is shown in Vietnamese, but typed it is a thousand times that.
-  return own === null || Math.abs(typed!) <= 100 * Math.abs(own);
+  if (rule.items[i].toLowerCase() === text.toLowerCase() || written === text) return true;
+  // `12.345` for a cell that shows `12,345`: the digits of a number in a text cell, no typed number.
+  const digits = written !== rule.items[i] && numbersOf(locale).decimal === "," && /^-?\d+\.\d+$/.test(written);
+  return !digits && typed !== null && typedNumber(written, locale) === typed;
 }
 
 /** The item a list opens on: the cell's text among the shown items or the underlying values, else the first. */
-export function listIndexOf(rule: Pick<SpreadsheetValidationList, "items" | "values">, text: string, locale = "en"): number {
+export function listIndexOf(rule: Pick<SpreadsheetValidationList, "items" | "values">, text: string, locale: OfficeLocale = "en"): number {
   // The text itself first: `1.10` and `1.1` can be two texts of a list.
   const exact = Math.max(rule.items.indexOf(text), rule.values?.indexOf(text) ?? -1);
   if (exact >= 0) return exact;
@@ -195,7 +184,7 @@ export function listIndexOf(rule: Pick<SpreadsheetValidationList, "items" | "val
 export type ListVerdict = { kind: "ok" } | { kind: "note"; message: string | null; warn: boolean } | { kind: "refuse"; message: string | null };
 
 /** The verdict of `rule` on `value`; `message` null means the host's default text. */
-export function listVerdict(rule: SpreadsheetValidationList | null, value: string, locale = "en"): ListVerdict {
+export function listVerdict(rule: SpreadsheetValidationList | null, value: string, locale: OfficeLocale = "en"): ListVerdict {
   const text = value.trim();
   if (text.startsWith("=")) return { kind: "ok" };
   if (!rule || !rule.showErrorMessage) return { kind: "ok" };
@@ -223,7 +212,7 @@ export async function settleTruncated(
   rule: SpreadsheetValidationList | null,
   value: string,
   accepts: ((value: string) => Promise<boolean | null>) | undefined,
-  locale = "en",
+  locale: OfficeLocale = "en",
 ): Promise<SpreadsheetValidationList | null> {
   if (!rule?.truncated || !accepts || !value.trim() || listVerdict({ ...rule, truncated: false }, value, locale).kind === "ok") return rule;
   let found: boolean | null;
@@ -290,13 +279,16 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
   let cache = new Map<string, Promise<SpreadsheetValidationList | null>>();
   let cacheVersion: string | undefined;
   const hasFile = () => o.hasFile?.() ?? true;
+  const localeKey = () => JSON.stringify(o.locale?.() ?? null);
 
   function lookup(sheet: string, row: number, col: number): Promise<SpreadsheetValidationList | null> {
     const version = o.fileVersion();
     if (!hasFile() || !version || !o.editable()) return Promise.resolve(null);
-    if (version !== cacheVersion) {
+    // The values are written with the signs of the grid: with other ones they are other numbers.
+    const written = `${version}\u0000${localeKey()}`;
+    if (written !== cacheVersion) {
       cache = new Map();
-      cacheVersion = version;
+      cacheVersion = written;
     }
     const key = cacheKey(sheet, row, col);
     let hit = cache.get(key);
@@ -320,7 +312,7 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
   let reading = false;
   /** Alt+↓ pressed while the rule is read: answered with it. */
   let wish: ListValidationKey | null = null;
-  const placeNow = () => JSON.stringify([o.fileMark?.(), o.cellsMoved?.(o.sheetName() ?? ""), o.sheetName(), o.active().row, o.active().col]);
+  const placeNow = () => JSON.stringify([o.fileMark?.(), o.cellsMoved?.(o.sheetName() ?? ""), o.sheetName(), o.active().row, o.active().col, localeKey()]);
   async function refresh() {
     const mine = ++seq;
     const { row, col } = o.active();

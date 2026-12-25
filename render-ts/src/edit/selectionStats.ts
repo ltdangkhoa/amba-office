@@ -6,6 +6,7 @@
  * formats, as `SpreadsheetSelectionStats`); the tiles serve sheets without one and the moment
  * before it answers, capped, with "≈" when a cell they need is not loaded.
  */
+import { groupedNumberText, type OfficeLocale } from "./numberLocale.js";
 import type { CellRef } from "../grid/cellSource.js";
 import type { CellRect } from "../grid/geometry.js";
 import type { SelectionGeometry } from "./selectionModel.js";
@@ -69,20 +70,20 @@ export function readShown(raw: string | null | undefined): StatKey[] {
   }
 }
 
-/** A plain number (no sheet format known), with the signs cells have: those of Vietnamese, or of US English for every other language. */
-export function plainNumber(n: number, locale: string): string {
-  return new Intl.NumberFormat(/^vi/i.test(locale) ? "vi" : "en-US", { maximumFractionDigits: 10, useGrouping: true }).format(n);
+/** A plain number with the person's signs (no sheet format known). */
+export function plainNumber(n: number, locale: OfficeLocale): string {
+  return groupedNumberText(n, locale);
 }
 
 /**
  * The stats of `rs` from the loaded tiles, ranges clipped to the sheet's data, hidden rows and
- * columns left out. Numbers show in the UI language's plain form (the tiles carry no format code).
+ * columns left out. Numbers show in their plain form with the person's signs (the tiles carry no format code).
  */
 export function tileStats(
   geo: StatsGeometry,
   rs: readonly CellRect[],
   cell: { loaded: (row: number, col: number) => boolean; at: (row: number, col: number) => CellRef | null },
-  locale: string,
+  locale: OfficeLocale,
   cap = TILE_STAT_CELLS,
 ): StatsResult {
   let count = 0;
@@ -125,7 +126,7 @@ export function tileStats(
 }
 
 /** The bar's text of stat `k`; null when it has nothing to show (no number for Sum and the like). */
-export function statText(s: StatsResult, k: StatKey, locale: string): string | null {
+export function statText(s: StatsResult, k: StatKey, locale: OfficeLocale): string | null {
   const mark = s.approx ? "≈" : "";
   if (k === "count") return mark + plainNumber(s.count, locale);
   if (k === "numericCount") return mark + plainNumber(s.numericCount, locale);

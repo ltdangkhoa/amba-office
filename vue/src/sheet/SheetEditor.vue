@@ -50,22 +50,11 @@ const overlayStyle = computed(() =>
 );
 /** A cell is edited: the field shows. */
 const open = computed(() => !!editor.editing.value && !!editorView.layout.value);
-const fieldOf = (e: Event) => (open.value && e.target instanceof HTMLTextAreaElement && e.target.hasAttribute("data-edit-session") ? e.target : null);
-const byUndo = (e: Event) => /^history/.test((e as InputEvent).inputType ?? "");
-/** Text over a selection of all that the cell field or the formula bar has. */
-function onBeforeInput(e: Event) {
-  const el = fieldOf(e);
-  if (el?.value && el.selectionStart === 0 && el.selectionEnd === el.value.length && !byUndo(e)) editor.typedOver();
-}
-/** Before the field hands its text on. */
-function onInput(e: Event) {
-  if (fieldOf(e) && byUndo(e)) editor.typedOver(true);
-}
 const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.layout.value!.style) : editorView.standby.value));
 </script>
 
 <template>
-  <div :ref="shell.root" class="canvas-sheet-viewer ao:flex ao:flex-col ao:h-full" data-testid="canvas-sheet-viewer" @beforeinput="onBeforeInput" @input.capture="onInput" @copy="shell.copiedText" @cut="shell.copiedText">
+  <div :ref="shell.root" class="canvas-sheet-viewer ao:flex ao:flex-col ao:h-full" data-testid="canvas-sheet-viewer">
     <slot name="bar"></slot>
     <SheetTopBar
       :coordinate="shell.coordinate.value"

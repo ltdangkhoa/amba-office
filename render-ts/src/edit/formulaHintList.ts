@@ -12,6 +12,7 @@
  * focused field (`measure`), places its caret after an insert (`placeCaret`), and tells the
  * model when the session opened or closed, the caret moved or the match list changed.
  */
+import type { OfficeLocale } from "./numberLocale.js";
 import { describeFunction, findFunction, FUNCTION_CATALOG, type FnEntry } from "./functionCatalog.js";
 import {
   applyColumnCompletion,
@@ -72,12 +73,12 @@ export function hintListOpen(matches: readonly FnEntry[], dismissed: string | nu
 }
 
 /** The list's rows: each function's name and its description in `locale`. */
-export function hintItems(matches: readonly FnEntry[], locale: string): Array<{ name: string; text: string }> {
+export function hintItems(matches: readonly FnEntry[], locale: OfficeLocale): Array<{ name: string; text: string }> {
   return matches.map((f) => ({ name: f.name, text: describeFunction(f, locale) }));
 }
 
 /** The argument hint inside `NAME(` (none while the list is open or outside a formula). */
-export function argumentHint(formula: boolean, open: boolean, draft: string, caret: number, locale: string): ArgumentHint | null {
+export function argumentHint(formula: boolean, open: boolean, draft: string, caret: number, locale: OfficeLocale): ArgumentHint | null {
   if (!formula || open) return null;
   const ctx = argContext(draft, caret);
   const f = ctx && findFunction(ctx.name);

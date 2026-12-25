@@ -1,11 +1,12 @@
 /** The grid's short notice over the cells (a copy, a conflict, a refused write); it clears itself. */
+import { languageOf, type OfficeLocale } from "amba-office-render";
 import { ref } from "vue";
 
 export interface SheetNoticeOptions {
   /** The text that says a write is under way: it is said once, and never in place of an error. */
   busy?: () => string;
   /** The locale that capitalises a notice made of a sheet's name alone. */
-  locale?: () => string;
+  locale?: () => OfficeLocale;
 }
 
 /** How long a sheet's name stands alone. */
@@ -60,7 +61,7 @@ export function useSheetNotice(o: SheetNoticeOptions = {}) {
       noted = null;
       if (notice.value !== null && noticeTone.value === "warn") return;
       const [first = "", ...rest] = where;
-      showNotice(first.toLocaleUpperCase(o.locale?.()) + rest.join(""), "ok", ALONE_MS);
+      showNotice(first.toLocaleUpperCase(o.locale && languageOf(o.locale())) + rest.join(""), "ok", ALONE_MS);
       noticeSheet.value = true;
     });
   }

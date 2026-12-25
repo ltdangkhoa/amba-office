@@ -26,7 +26,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use amba_office::numfmt::{FormatOptions, InputClass, Locale};
+use amba_office::numfmt::{InputClass, InputSource, Locale, NumberLocale};
 use amba_office::verifier::refs::{self, RefEdit};
 use amba_office::xlsx::cell_name;
 use amba_office::xlsx::kept_runs::KeptRuns;
@@ -37,7 +37,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::cell_area::{MAX_COLS, MAX_ROWS};
-use crate::cell_input::{cell_spec, with_runs};
+use crate::cell_input::{cell_spec_from, with_runs};
 use crate::edit::refused;
 use crate::sheet::unreadable;
 use crate::{CellArea, SessionError};
@@ -56,10 +56,12 @@ pub struct PasteCell {
     pub row: u32,
     /// The column, from 0.
     pub col: u32,
-    /// Read as typed, like [`CellEdit::value`](crate::CellEdit::value); an empty text clears the cell.
+    /// Read like [`CellEdit::value`](crate::CellEdit::value), but it comes from somewhere else: a group
+    /// of three behind a sign that is not the person's stands between thousands ([`InputSource::Pasted`]).
+    /// An empty text clears the cell.
     pub value: String,
     /// The number the copied cell has, when it is one: written as it is, and `value` is not read for
-    /// it. A formula is pasted as a formula. A cell that keeps its text format (`@`) takes `value` as a text.
+    /// it. A formula is pasted as a formula.
     #[serde(default)]
     pub raw: Option<f64>,
     /// The pasted format, in the engine's own field names; ignored when only values are pasted.
@@ -72,6 +74,10 @@ pub struct PasteCell {
     /// The cell a formula was copied from (`[row, col]`): relative references move by the offset.
     #[serde(default)]
     pub from: Option<[u32; 2]>,
+    /// The signs `value` is written with, when they are not those of [`Paste::locale`]
+    /// ([`CellEdit::numbers`](crate::CellEdit::numbers)).
+    #[serde(default)]
+    pub numbers: Option<NumberLocale>,
 }
 
 impl PasteCell {
@@ -85,6 +91,7 @@ impl PasteCell {
             style: None,
             style_from: None,
             from: None,
+            numbers: None,
         }
     }
 }
@@ -393,25 +400,13 @@ const DATE_SYSTEMS: f64 = 1462.0;
 
 /// The number to store for a copied `raw`, whose `text` is read here as `read`. A date from a
 /// workbook that counts its days from another year has another number here.
-fn copied_number(raw: f64, read: Option<f64>, text: &str) -> f64 {
+fn copied_number(raw: f64, read: Option<f64>, text: &str, signs: NumberLocale) -> f64 {
+    let sep = signs.date_sep();
     match read.map(|r| r - raw) {
-        Some(by) if text.contains('/') && (by.abs() - DATE_SYSTEMS).abs() < SAME_NUMBER => {
+        Some(by) if text.contains(['/', sep]) && (by.abs() - DATE_SYSTEMS).abs() < SAME_NUMBER => {
             raw + by.round()
         }
         _ => raw,
-    }
-}
-
-/// The text of a copied number for a cell that holds texts (`@`): as it was copied (`0912`, `1.234`),
-/// but all its digits where the copied text reads as another number.
-fn text_of_number(raw: f64, text: &str, opts: &FormatOptions) -> String {
-    let (spec, _) = cell_spec("A1", text, opts, InputClass::General);
-    let read = spec.get("value").and_then(Value::as_f64);
-    match read {
-        Some(r) if (r - copied_number(raw, read, text)).abs() >= SAME_NUMBER => raw
-            .to_string()
-            .replace('.', &opts.locale.decimal().to_string()),
-        _ => text.to_string(),
     }
 }
 
@@ -451,8 +446,6 @@ fn paste_ops(
         .ok_or_else(|| SessionError::invalid("no_sheet", format!("no sheet named {sheet}")))?;
     let s = wb.sheet_at(index).map_err(unreadable)?;
     let table = wb.style_table(locale).map_err(unreadable)?;
-    let opts = table.format_options();
-
     let mut ops = Vec::new();
     for m in s.merges() {
         let m = CellArea {
@@ -502,14 +495,14 @@ fn paste_ops(
             }
             _ => c.value.clone(),
         };
-        let (mut spec, mut typed) = cell_spec(&at, &input, &opts, class);
-        let raw = c.raw.filter(|n| n.is_finite() && !input.starts_with('='));
-        if let Some(raw) = raw.filter(|_| keep && class == InputClass::Text) {
-            let text = text_of_number(raw, &input, &opts);
-            spec = json!({ "ref": at, "value": text });
-        } else if let Some(raw) = raw {
+        let mut opts = table.format_options();
+        opts.locale = opts
+            .locale
+            .with_numbers(c.numbers.unwrap_or(locale.numbers()));
+        let (mut spec, mut typed) = cell_spec_from(&at, &input, &opts, class, InputSource::Pasted);
+        if let Some(raw) = c.raw.filter(|n| n.is_finite() && !input.starts_with('=')) {
             let read = spec.get("value").and_then(Value::as_f64);
-            let value = copied_number(raw, read, &input);
+            let value = copied_number(raw, read, &input, opts.locale.numbers());
             spec = json!({ "ref": at, "value": value });
             // The format its text is typed with belongs to that number only.
             typed = typed.filter(|_| read.is_some_and(|r| (r - value).abs() < SAME_NUMBER));

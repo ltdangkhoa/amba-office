@@ -16,7 +16,7 @@
  * without `savePageSetup` no "save to file".
  */
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from "vue";
-import { decodeDisplayList, placeHolds, writePlace, type CellRect, type DisplayList, type WritePlace } from "amba-office-render";
+import { decodeDisplayList, placeHolds, writePlace, type CellRect, type DisplayList, type WritePlace, type OfficeLocale } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo, SheetMenuItem, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import { areaOf, choicesOf, overridesOf, rowsOf, sheetsOf, type ChoiceKey, type PdfChoices, type SheetsMode } from "./sheetPdfChoices";
 import type { SheetPdfFile, SheetPrintLayout } from "./sheetPdfPorts";
@@ -34,7 +34,7 @@ export interface SheetPdfExportOptions {
   sheetName: () => string | undefined;
   /** The selection inside the used range: a print area and title rows are taken from it. */
   selection: () => CellRect;
-  locale: () => string;
+  locale: () => OfficeLocale;
   notify: (key: SheetTextKey, params?: SheetTextParams, warn?: boolean) => void;
   /** The PDF is written and the dialog closed. Not called when the host gave no path. */
   onExported: (path: string, missingScripts: string[]) => void;

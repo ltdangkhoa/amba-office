@@ -9,6 +9,19 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+### Breaking
+
+- The `locale` of the sheet and slide ports is an `OfficeLocale`: a tag as before, or `{ language, numbers }` with the
+  signs a person writes numbers and dates with. The reads and writes of a port get it as the host gave
+  it. Pass on `numbers` of written and pasted cells too; see the changelog of `amba-office-render`.
+- The number fields of `FilterRuleForm` are text fields (`inputmode="decimal"`): a browser's number field reads the
+  signs of the browser. A model gets the text as it was typed.
+
+### Changed
+
+- A number in a cell is shown for editing and typed with the person's signs: 12.345 opens as `12,345` in Vietnamese
+  (before `12.345`). A text that was typed before the signs changed is still written as it was meant.
+
 ## [0.3.1] - 2026-12-26
 
 ### Fixed

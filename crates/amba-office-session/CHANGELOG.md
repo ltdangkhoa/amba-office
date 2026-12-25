@@ -8,6 +8,24 @@ may break the API.
 
 ## [Unreleased]
 
+### Breaking
+
+- The readers of a deck take a `DeckLocale`: a language, and the signs of the numbers on its charts. A `&str` still
+  goes in.
+
+### Added
+
+- `CellEdit` and `PasteCell` have a field `numbers`: the signs a text was typed with, when they are not those of the
+  call's locale. `None` reads it by the call's locale, and JSON without it is taken as before.
+
+### Changed
+
+- **A typed number is read by the signs of the `Locale`**: with Vietnamese signs `12,345` is 12.345 (before 12345) and
+  `1.234` is 1234 (as before). What an edit gives back for the undo is written with the signs it was read with. See the
+  changelog of `amba-office`.
+- Numbers in the JSON of an agent, and what it is given to read, are the same bytes under every locale.
+- Needs the `amba-office` of the same release.
+
 ## [0.1.1] - 2026-12-26
 
 ### Fixed

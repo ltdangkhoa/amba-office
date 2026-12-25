@@ -19,7 +19,7 @@
  * The rules live in amba-office-render's headless `createAutoFilter`; this composable hands it the
  * host's calls, asks the host for the texts, mirrors the core's state into Vue refs and keeps the
  * refresh watch. The buttons and the popover are drawn by `AutoFilterLayer`; the returned model is
- * its `AutoFilterPort`, with `rules` (`sheetFilterRules`).
+ * its `AutoFilterPort`, with `rules` (`sheetFilterRules` with the host's signs).
  */
 import { computed, getCurrentInstance, onBeforeUnmount, shallowRef, watch, type Ref } from "vue";
 import {
@@ -41,6 +41,7 @@ import {
   type LayoutFilterTable,
   type SheetGeometry,
   type ViewState,
+  type OfficeLocale,
 } from "amba-office-render";
 import type { FilterRuleModel } from "../sort-filter";
 import type { SheetEditTransport, SheetFileInfo, SheetMenuItem, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
@@ -52,14 +53,19 @@ import { fileMark, watchCells, type SheetStructureEditor } from "./useSheetStruc
  * and operator lists. The form labels them with its own strings (render's `canvas_filter_op_*` /
  * `_mode_*` / `_dyn_*` keys without `canvas_`).
  */
-export const sheetFilterRules: FilterRuleModel = {
-  draft: filterRuleDraft,
-  ruleOf: filterRuleOf,
-  numberModes: FILTER_NUMBER_MODES,
-  dateModes: FILTER_DATE_MODES,
-  numberOps: FILTER_NUMBER_OPS,
-  dateOps: FILTER_DATE_OPS,
-};
+export const sheetFilterRules: FilterRuleModel = filterRules(() => undefined);
+
+/** The rule form's model for a person who types numbers with the signs of `locale`. */
+function filterRules(locale: () => OfficeLocale | undefined): FilterRuleModel {
+  return {
+    draft: (kind, column) => filterRuleDraft(kind, column, locale()),
+    ruleOf: (kind, draft) => filterRuleOf(kind, draft, locale()),
+    numberModes: FILTER_NUMBER_MODES,
+    dateModes: FILTER_DATE_MODES,
+    numberOps: FILTER_NUMBER_OPS,
+    dateOps: FILTER_DATE_OPS,
+  };
+}
 
 export interface SheetFilterOptions {
   editor: SheetStructureEditor;
@@ -69,7 +75,7 @@ export interface SheetFilterOptions {
   /** The popover's sort (`useSheetSort`). */
   sort: Pick<SheetSort, "run">;
   sheetName: () => string | undefined;
-  locale: () => string;
+  locale: () => OfficeLocale;
   /** The version of the layout on screen: a new one reads the filters again. */
   fileVersion: () => string | undefined;
   geometry: Readonly<Ref<SheetGeometry | null>>;
@@ -147,7 +153,7 @@ export function useSheetFilter(o: SheetFilterOptions) {
     applyRule: core.applyRule,
     clear: core.clear,
     sortBy: core.sortBy,
-    rules: sheetFilterRules,
+    rules: filterRules(o.locale),
     handleKey,
     menuItems,
     canEdit: core.canEdit,

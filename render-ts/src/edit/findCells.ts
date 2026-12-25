@@ -19,6 +19,7 @@
  * Framework-free: the host keeps the focus (it focuses its box after `open`) and mirrors the
  * state announced through `onChange`.
  */
+import type { OfficeLocale } from "./numberLocale.js";
 import type { Cell, FindMarks } from "../grid/paintMarks.js";
 import type { FindTransport, SpreadsheetFindResult } from "./editTransport.js";
 
@@ -102,7 +103,7 @@ export function findTotalText(count: number, truncated: boolean): string {
 /** A search over the host's `find`: nothing without a file; `sheetName` undefined searches the first sheet. */
 export function findSearch(
   transport: FindTransport,
-  o: { hasFile: () => boolean; sheetName: () => string | undefined; locale: () => string },
+  o: { hasFile: () => boolean; sheetName: () => string | undefined; locale: () => OfficeLocale },
 ): (query: string) => Promise<FindAnswer> {
   return async (query) => {
     if (!o.hasFile()) return { cells: [], truncated: false };
