@@ -9,6 +9,8 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-26
+
 ### Fixed
 
 - Word: Enter behind text just typed under a format (⌘B and a word) no longer waits until the text and the format

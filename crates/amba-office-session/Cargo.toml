@@ -1,6 +1,6 @@
 [package]
 name = "amba-office-session"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.89"
 description = "Views of and safe writes to Office files for apps built on amba-office: open spreadsheets, one lock per file, atomic writes, and the ports an app implements (revisions, busy files, events)."
@@ -15,7 +15,7 @@ categories = ["filesystem"]
 name = "amba_office_session"
 
 [dependencies]
-amba-office = { version = "0.10.0", path = "../.." }
+amba-office = { version = "0.10.1", path = "../.." }
 # The caret model that the text of a page is handed to.
 amba-office-view = { version = "0.1.0", path = "../amba-office-view" }
 # Content hashes of file versions.
@@ -34,6 +34,6 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 # Synthetic .xls, .ppt and compound files.
-amba-office = { version = "0.10.0", path = "../..", features = ["test-support"] }
+amba-office = { version = "0.10.1", path = "../..", features = ["test-support"] }
 # Workbooks for the view tests.
 rust_xlsxwriter = { version = "0.105", default-features = false }

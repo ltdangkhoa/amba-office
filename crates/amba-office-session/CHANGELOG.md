@@ -8,12 +8,18 @@ may break the API.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-26
+
 ### Fixed
 
 - A write on a version whose file another program changed without changing its time and size, as
   two saves within one step of the file system's clock do, is a `SessionError::Conflict` when the
   session read or wrote that version. It went through before. Of a package the list of its parts
   with their checksums is compared, of any other file the whole content.
+
+### Changed
+
+- Needs `amba-office` 0.10.1, for its bounds on damaged files of the older formats.
 
 ## [0.1.0] - 2026-12-26
 

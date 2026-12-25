@@ -8,6 +8,14 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-26
+
+### Security
+
+- A damaged or crafted `.xls`, `.doc`, `.ppt` or `.xlsb` file of a few megabytes could take memory and time far
+  above its size when it was opened. Both are now bounded; the new limits are under *Changed*. Sound files
+  are read as before.
+
 ### Fixed
 
 - **Some formulas give another answer than before, now the right one.** Two numbers that differ in one of the
@@ -33,6 +41,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `-` is the last step of a formula and only that error is left, the result is 0. Inside a function or in
   parentheses it stays, as in the saved values of spreadsheets. So `=IF(SUM(A1:A9)=0,"even","not even")` can
   say "not even" where the sum shows as 0; `ROUND` around the sum helps.
+- `cfb::Writer` writes the directory entries of storages as the format asks: the first sector is 0, not the end of
+  a chain. A stream has no class and no times, and the root has no creation time.
+- An `.xlsb` with many hyperlinks, notes or shared formulas opens and saves in time that grows with their number;
+  20,000 links and notes on a sheet took minutes. The links of an `.xlsx` sheet are listed faster too.
+- A `.doc` whose paragraphs share a large block of properties opens in a fraction of the time.
 
 ### Changed
 
@@ -46,15 +59,6 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - The pictures of an `.xls`, `.doc` or `.ppt` have at most 256 MB together once they are decoded; an `.xls` or
   `.ppt` that stores more than half of that may have twice what it stores. A picture above it is a labelled box that
   says so. In a `.doc` it was left out before.
-
-### Fixed
-
-- `cfb::Writer` writes the directory entries of storages as the format asks: the first sector is 0, not the end of
-  a chain. A stream has no class and no times, and the root has no creation time.
-- Large tables of compound files, `.xls`, `.doc` and `.ppt` are read in time that grows with their size.
-- An `.xlsb` with many hyperlinks, notes or shared formulas opens and saves in time that grows with their number;
-  20,000 links and notes on a sheet took minutes. The links of an `.xlsx` sheet are listed faster too.
-- A `.doc` whose paragraphs share a large block of properties opens in a fraction of the time.
 
 ## [0.10.0] - 2026-12-26
 
@@ -2759,7 +2763,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.2...v0.8.0
