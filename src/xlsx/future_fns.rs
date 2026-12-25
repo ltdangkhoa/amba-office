@@ -558,7 +558,22 @@ mod tests {
             ("FLOOR.MATH(1.2)", "_xlfn.FLOOR.MATH(1.2)", num(1.0)),
             ("STDEV(A1,A1)", "STDEV(A1,A1)", num(0.0)),
             ("CEILING(1.2,1)", "CEILING(1.2,1)", num(2.0)),
-            //GROUP3
+            (
+                "ISOWEEKNUM(\"2012-03-09\")",
+                "_xlfn.ISOWEEKNUM(\"2012-03-09\")",
+                num(10.0),
+            ),
+            (
+                "WORKDAY.INTL(40909,90,11)",
+                "WORKDAY.INTL(40909,90,11)",
+                num(41013.0),
+            ),
+            (
+                "NETWORKDAYS.INTL(38718,38748)",
+                "NETWORKDAYS.INTL(38718,38748)",
+                num(22.0),
+            ),
+            ("FV(0,3,-10,,1)", "FV(0,3,-10,,1)", num(30.0)),
         ];
         let mut wb = rust_xlsxwriter::Workbook::new();
         let ws = wb.add_worksheet().set_name("S").unwrap();

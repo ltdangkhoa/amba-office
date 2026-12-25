@@ -543,6 +543,12 @@ mod math_fns;
 #[path = "evaluator_stats.rs"]
 mod stats;
 
+#[path = "evaluator_finance.rs"]
+mod finance;
+
+#[path = "evaluator_times.rs"]
+mod times;
+
 #[path = "evaluator_number_text.rs"]
 mod number_text;
 

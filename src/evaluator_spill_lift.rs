@@ -59,6 +59,18 @@ pub(crate) const ELEMENTWISE: &[&str] = &[
     "LOG10",
     "EVEN",
     "ODD",
+    "PMT",
+    "PV",
+    "FV",
+    "NPER",
+    "SLN",
+    "IPMT",
+    "PPMT",
+    "TIME",
+    "HOUR",
+    "MINUTE",
+    "SECOND",
+    "DAYS360",
 ];
 
 /// Those of [`ELEMENTWISE`] that take an argument left empty for an empty one, and an error that may be

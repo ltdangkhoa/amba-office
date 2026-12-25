@@ -47,6 +47,11 @@ const AGGREGATES: &[&str] = &[
     "RANK",
     "RANK.EQ",
     "RANK.AVG",
+    "NPV",
+    "IRR",
+    "WORKDAY",
+    "WORKDAY.INTL",
+    "NETWORKDAYS.INTL",
 ];
 
 /// Functions that take a range and give one value (`super::lookup`).

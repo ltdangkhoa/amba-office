@@ -44,7 +44,14 @@ fn text_format(v: &Val, fmt: &str, date1904: bool) -> Result<String, ()> {
 /// Whether an argument that is left empty (`FV(1%,12,,-1000)`) is 0 or "" for this function. For any
 /// other it is not known, and the formula has no value.
 pub(super) fn empty_counts(name: &str, at: usize) -> bool {
-    matches!((name, at), ("SUBSTITUTE", 2) | ("REPLACE", 3))
+    matches!(
+        (name, at),
+        ("SUBSTITUTE", 2)
+            | ("REPLACE", 3)
+            | ("PMT" | "NPER", 3 | 4)
+            | ("PV" | "FV", 2..=4)
+            | ("IPMT" | "PPMT", 4 | 5)
+    )
 }
 
 impl Parser<'_> {
@@ -318,6 +325,12 @@ impl Parser<'_> {
                     return v;
                 }
                 if let Some(v) = self.statistic(name, &args) {
+                    return v;
+                }
+                if let Some(v) = self.finance_function(name, &args) {
+                    return v;
+                }
+                if let Some(v) = self.time_function(name, &args) {
                     return v;
                 }
                 self.grid.unsupported.insert(name.to_string());

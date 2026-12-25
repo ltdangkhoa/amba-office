@@ -36,6 +36,12 @@ mod choice;
 #[path = "evaluator_order.rs"]
 mod order;
 
+#[path = "evaluator_cash.rs"]
+mod cash;
+
+#[path = "evaluator_workdays.rs"]
+mod workdays;
+
 #[path = "evaluator_subtotal.rs"]
 mod subtotal;
 
@@ -358,6 +364,17 @@ impl Parser<'_> {
                     return Some(None);
                 };
                 Some(self.order(name, &args))
+            }
+            "NPV" | "IRR" | "WORKDAY" | "WORKDAY.INTL" | "NETWORKDAYS.INTL" => {
+                let Some(args) = self.criteria_args() else {
+                    self.note(format!("{name}: arguments not understood"));
+                    return Some(None);
+                };
+                Some(match name {
+                    "NPV" => self.npv(&args),
+                    "IRR" => self.irr(&args),
+                    _ => self.workdays(name, &args),
+                })
             }
             "ROWS" | "COLUMNS" => Some(self.rows_cols(name)),
             "CONCAT" => {

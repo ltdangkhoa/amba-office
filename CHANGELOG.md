@@ -10,7 +10,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Added
 
-- 52 worksheet functions are calculated that had no value before. Where it is not certain what a spreadsheet
+- 71 worksheet functions are calculated that had no value before. Where it is not certain what a spreadsheet
   answers (listed in the documentation of each module), a formula still has none.
   - Choosing and texts: `IFS`, `SWITCH`, `CHOOSE`, `TEXTJOIN`, `SUBSTITUTE`, `REPLACE`, `SEARCH`, `FIND`,
     `PROPER`, `REPT`, `CHAR`, `CODE`, `UNICHAR`, `UNICODE`, `CLEAN`, `NA`.
@@ -18,6 +18,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
     `VAR`, `VAR.S`, `VAR.P`, `PERCENTILE`, `PERCENTILE.INC`, `PERCENTILE.EXC`, `QUARTILE`, `QUARTILE.INC`,
     `QUARTILE.EXC`, `CEILING`, `CEILING.MATH`, `FLOOR`, `FLOOR.MATH`, `MROUND`, `TRUNC`, `SIGN`, `PI`,
     `EXP`, `LN`, `LOG`, `LOG10`, `ISEVEN`, `ISODD`, `QUOTIENT`, `EVEN`, `ODD`, `SUMSQ`.
+  - Payments and time: `PMT`, `PV`, `FV`, `NPER`, `NPV`, `IRR`, `SLN`, `IPMT`, `PPMT`, `TIME`, `HOUR`,
+    `MINUTE`, `SECOND`, `WORKDAY`, `WORKDAY.INTL`, `NETWORKDAYS.INTL`, `ISOWEEKNUM`, `DAYS360`, `YEARFRAC`.
 
 ## [0.10.1] - 2026-12-26
 

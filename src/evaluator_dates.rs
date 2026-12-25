@@ -8,7 +8,7 @@
 use super::{numeric_text, FnArg, Parser, Val};
 
 /// 9999-12-31, the last serial Excel accepts.
-const MAX_SERIAL: i64 = 2_958_465;
+pub(super) const MAX_SERIAL: i64 = 2_958_465;
 
 /// Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's `days_from_civil`).
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -41,11 +41,11 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     )
 }
 
-fn is_leap(y: i64) -> bool {
+pub(super) fn is_leap(y: i64) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
 }
 
-fn days_in_month(y: i64, m: i64) -> i64 {
+pub(super) fn days_in_month(y: i64, m: i64) -> i64 {
     match m {
         2 if is_leap(y) => 29,
         2 => 28,
@@ -94,7 +94,7 @@ pub(super) fn date(y: f64, m: f64, d: f64) -> Option<i64> {
 }
 
 /// Day of week of a serial, 0 = Sunday (Excel's: serial 1 is a "Sunday").
-fn dow(s: i64) -> i64 {
+pub(super) fn dow(s: i64) -> i64 {
     (s + 6).rem_euclid(7)
 }
 
@@ -109,7 +109,7 @@ fn week_start(kind: i64) -> Option<i64> {
 }
 
 /// ISO 8601 week number of a real date.
-fn iso_week(s: i64) -> i64 {
+pub(super) fn iso_week(s: i64) -> i64 {
     // The week belongs to the year of its Thursday.
     let thursday = s - (dow(s) + 6) % 7 + 3;
     (thursday - serial(ymd(thursday).0, 1, 1)) / 7 + 1
@@ -206,7 +206,7 @@ pub(super) fn iso_text(t: &str) -> Option<i64> {
 
 impl Parser<'_> {
     /// A date argument as a whole serial: a number, a one-cell range, or an ISO date text.
-    fn serial_arg(&mut self, a: Option<&FnArg>) -> Option<i64> {
+    pub(super) fn serial_arg(&mut self, a: Option<&FnArg>) -> Option<i64> {
         let n = match a {
             Some(FnArg::Scalar(Val::Text(t))) => {
                 match self.grid.day_of(t).or_else(|| numeric_text(t)) {

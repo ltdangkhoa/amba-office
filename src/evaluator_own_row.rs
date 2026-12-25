@@ -126,7 +126,7 @@ const ONE_OF_FIRST: &[&str] = &[
 ];
 
 /// Functions of payments that are not calculated here, and make one value of them.
-const OF_PAYMENTS: &[&str] = &["NPV", "IRR", "MIRR", "XNPV", "XIRR"];
+const OF_PAYMENTS: &[&str] = &["MIRR", "XNPV", "XIRR"];
 
 /// Whether a function is known here, but not calculated.
 pub(crate) fn is_not_calculated(name: &str) -> bool {
@@ -217,7 +217,8 @@ impl Frame<'_> {
                         "MATCH" | "VLOOKUP" | "HLOOKUP" | "XMATCH" | "XLOOKUP" | "LOOKUP",
                         1
                     )
-                    | ("NETWORKDAYS", 2)
+                    | ("NETWORKDAYS" | "WORKDAY", 2)
+                    | ("NETWORKDAYS.INTL" | "WORKDAY.INTL", 3)
                     | ("TEXTJOIN", 0 | 2..)
                     | ("NPV", 1..)
                     | ("IRR" | "MIRR", 0)
@@ -260,6 +261,9 @@ impl Frame<'_> {
             ("SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS", n) if n == 0 || n % 2 == 1 => lookup,
             ("MATCH" | "VLOOKUP" | "HLOOKUP" | "XMATCH", 1) | ("XLOOKUP", 1 | 2) => lookup,
             ("NETWORKDAYS", 2) => lookup,
+            ("WORKDAY", 2) | ("WORKDAY.INTL" | "NETWORKDAYS.INTL", 3) => lookup,
+            ("NPV", 1..) | ("IRR", 0) => lookup,
+            ("NPV" | "IRR", _) => value,
             // Not calculated here.
             ("TRIMMEAN", _) => unknown,
             (n, k) if ONE_OF_FIRST.contains(&n) => match k {
