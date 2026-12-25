@@ -24,6 +24,23 @@ const KMB: &str = r#"[>=1000000]0.0,,"M";[>=1000]0.0,"K";0"#;
 
 #[rustfmt::skip]
 const CASES: &[(&str, In, Locale, &str)] = &[
+    // Commas before the decimal point scale as those behind the last digit do.
+    ("#,.#,", N(1234567.0), E, "1.2"),
+    ("#,.#,", N(-1234567.0), E, "-1.2"),
+    ("0,.0", N(1234567.0), E, "1234.6"),
+    ("0.#,", N(1234567.0), E, "1234.6"),
+    ("#,##0,.0", N(1234567890.0), E, "1,234,567.9"),
+    ("#,##0.0", N(1234567.0), E, "1,234,567.0"),
+    // `m` behind seconds is minutes; beside `[h]` and `[s]` the plain part has the whole time too.
+    (r#"s:m" @ hour "[hh]"#, N(3.14155), E, "50:23 @ hour 75"),
+    (r#"s:m" @ hour "[hh]"#, N(0.0), E, "0:0 @ hour 00"),
+    (r#"[h]" of "h" hours, "mm:ss"#, N(3.14155), E, "75 of 75 hours, 23:50"),
+    (r#"[s]" of "ss"#, N(3.14155), E, "271430 of 271430"),
+    (r#"[s]" of "ss"#, N(0.0), E, "0 of 00"),
+    ("h:mm:ss", N(3.14155), E, "3:23:50"),
+    ("[h]:mm:ss", N(3.14155), E, "75:23:50"),
+    ("mm:ss", N(3.14155), E, "23:50"),
+    ("ss dd/mm", N(46086.0), E, "00 05/03"),
     // General
     ("General", N(0.0), E, "0"),
     ("General", N(1234.5), E, "1234.5"),

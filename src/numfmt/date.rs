@@ -81,6 +81,12 @@ pub(crate) fn render_date(
     let (h, mi, s) = (secs / 3600, (secs / 60) % 60, secs % 60);
     let total_secs = days * 86_400 + secs;
     let twelve = toks.iter().any(|t| matches!(t, Tok::AmPm(_)));
+    // Beside `[h]` a plain `h` has all hours as well, beside `[s]` a plain `s` all seconds.
+    let whole = |unit: Unit| {
+        toks.iter()
+            .any(|t| matches!(t, Tok::Elapsed(u, _) if *u == unit))
+    };
+    let (all_hours, all_seconds) = (whole(Unit::H), whole(Unit::S));
     let mut o = Out::default();
     for t in toks {
         if o.common(t) {
@@ -114,7 +120,9 @@ pub(crate) fn render_date(
                         _ => o.s.push_str(names.days[wd]),
                     },
                     DtPart::Hour => {
-                        let hh = if twelve {
+                        let hh = if all_hours {
+                            total_secs / 3600
+                        } else if twelve {
                             match h % 12 {
                                 0 => 12,
                                 x => x,
@@ -125,6 +133,7 @@ pub(crate) fn render_date(
                         o.s.push_str(&pad(hh, len));
                     }
                     DtPart::Minute => o.s.push_str(&pad(mi, len)),
+                    DtPart::Second if all_seconds => o.s.push_str(&pad(total_secs, len)),
                     DtPart::Second => o.s.push_str(&pad(s, len)),
                 }
             }

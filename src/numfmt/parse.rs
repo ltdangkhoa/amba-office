@@ -419,6 +419,13 @@ fn resolve_minutes(toks: &mut [Tok]) {
             _ => None,
         })
         .collect();
+    // `s:m` has minutes as well, unless the code has a day or a year beside it.
+    let date = |k: &Option<DtPart>| matches!(k, Some(DtPart::Day | DtPart::Year));
+    let one_m = kinds
+        .iter()
+        .flatten()
+        .filter(|k| **k == DtPart::MonthOrMinute);
+    let time = one_m.count() == 1 && !kinds.iter().any(date);
     for i in 0..toks.len() {
         if let Tok::Dt {
             part: part @ DtPart::MonthOrMinute,
@@ -428,8 +435,10 @@ fn resolve_minutes(toks: &mut [Tok]) {
         {
             let prev = kinds[..i].iter().rev().flatten().next();
             let next = kinds[i + 1..].iter().flatten().next();
-            let minute =
-                *len <= 2 && (prev == Some(&DtPart::Hour) || next == Some(&DtPart::Second));
+            let minute = *len <= 2
+                && (prev == Some(&DtPart::Hour)
+                    || next == Some(&DtPart::Second)
+                    || (time && prev == Some(&DtPart::Second)));
             *part = if minute {
                 DtPart::Minute
             } else {

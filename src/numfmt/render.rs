@@ -186,6 +186,15 @@ fn commas(toks: &[Tok], int_end: usize) -> Commas {
                     c.literal.push(i);
                 }
             }
+            // Right before the decimal point they scale as well: `#,.#`.
+            (Some(f), _)
+                if i > f
+                    && i < int_end
+                    && toks.get(int_end) == Some(&Tok::Point)
+                    && toks[i..int_end].iter().all(|t| *t == Tok::Comma) =>
+            {
+                c.scale += 1
+            }
             (Some(f), Some(_)) if i > f && i < int_end => c.thousands = true,
             _ => c.literal.push(i),
         }
