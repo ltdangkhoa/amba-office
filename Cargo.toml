@@ -21,7 +21,7 @@ exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.t
 name = "amba_office"
 
 [features]
-default = ["bundled-fonts", "fallback-fonts", "pdf", "legacy"]
+default = ["bundled-fonts", "fallback-fonts", "pdf", "legacy", "encryption"]
 # Metric twins of Office fonts, four faces each, unmodified (`fonts/`, about 7 MB): Carlito
 # (Calibri), Caladea (Cambria) and Liberation Sans, Serif and Mono (Arial, Times New Roman,
 # Courier New). With them `text::FontLibrary::bundled` lays out text in those families with
@@ -40,6 +40,8 @@ pdf = ["dep:lopdf", "dep:allsorts"]
 # The binary Office formats: .doc, .ppt, .xls and .xlsb (`doc`, `ppt`, `xls`, `xlsb`,
 # `offcrypto`, `odraw`, the binary gates and their edit entry points).
 legacy = ["dep:md-5", "dep:sha1"]
+# Password-protected .docx, .xlsx and .pptx (`encrypted`, `preview::Document::open_with_password`).
+encryption = ["dep:aes", "dep:cbc", "dep:hmac", "dep:sha1"]
 # Test helpers (corpus fixtures, the op-table parity oracle) for the app's own tests. The app
 # enables it as a dev-dependency only, so app builds never compile them.
 test-support = []
@@ -86,6 +88,10 @@ flate2 = "1.0"
 # (`offcrypto`, BIN9). Same versions the app already builds.
 md-5 = { version = "0.10", optional = true }
 sha1 = { version = "0.10", optional = true }
+# AES and HMAC of password-protected packages (`encrypted`). lopdf brings the same aes and cbc.
+aes = { version = "0.9", optional = true }
+cbc = { version = "0.2", default-features = false, optional = true }
+hmac = { version = "0.12", optional = true }
 # Fidelity harness corpus: `pnpm run fidelity` runs it.
 [[example]]
 name = "fidelity_corpus"
@@ -138,7 +144,7 @@ required-features = ["legacy"]
 # The fuzz harnesses cover the binary formats and the preview's PDF too.
 [[test]]
 name = "fuzz_seeds"
-required-features = ["legacy", "pdf"]
+required-features = ["legacy", "pdf", "encryption"]
 
 [[test]]
 name = "perf_alloc"

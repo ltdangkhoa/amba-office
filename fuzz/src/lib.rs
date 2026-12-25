@@ -480,6 +480,73 @@ pub fn metafile_seeds() -> Vec<Vec<u8>> {
     vec![chart_emf(), logo_wmf()]
 }
 
+/// Password of the files in `src/encrypted/vectors`.
+const ENCRYPTED_PASSWORD: &str = "Mật khẩu 12";
+const ENCRYPTED_AGILE: &[u8] = include_bytes!("../../src/encrypted/vectors/agile_sha1.bin");
+const ENCRYPTED_STANDARD: &[u8] = include_bytes!("../../src/encrypted/vectors/standard_128.bin");
+
+/// The two streams of such a file.
+fn encrypted_streams(vector: &[u8]) -> (&[u8], &[u8]) {
+    let (n, rest) = vector.split_first_chunk::<4>().expect("a length");
+    rest.split_at(u32::from_le_bytes(*n) as usize)
+}
+
+fn encrypted_file(info: &[u8], package: &[u8]) -> Vec<u8> {
+    let mut w = amba_office::cfb::Writer::new();
+    w.stream("EncryptionInfo", info.to_vec());
+    w.stream("EncryptedPackage", package.to_vec());
+    w.finish().expect("a compound file")
+}
+
+/// Opens `data` as a password-protected package, as the header of one, as the content of one
+/// without a checksum, and written over a part of a good header and of a good content. What opens,
+/// opens again with the key and is no larger than the file.
+pub fn encrypted(data: &[u8]) {
+    use amba_office::encrypted::{header_id, unlock, unlock_with, Limits};
+    // Few rounds, so that an input takes no time.
+    let limits = Limits::default().with_max_spin_count(2_000);
+    let open = |file: &[u8]| {
+        let Ok(open) = unlock(file, ENCRYPTED_PASSWORD, &limits) else {
+            return;
+        };
+        assert!(open.package.len() < file.len(), "no larger than the file");
+        assert_eq!(header_id(file, &limits), Ok(open.key.header_id()));
+        let again = unlock_with(file, &open.key, &limits);
+        assert_eq!(again.as_ref(), Ok(&open.package), "the key opens it");
+    };
+    let (agile, standard) = (
+        encrypted_streams(ENCRYPTED_AGILE),
+        encrypted_streams(ENCRYPTED_STANDARD),
+    );
+    open(data);
+    open(&encrypted_file(data, agile.1));
+    open(&encrypted_file(standard.0, data));
+    // The first two bytes say where the others go. The headers are too long to be found by chance
+    // and too large for the seeds.
+    if let Some((at, new)) = data.split_first_chunk::<2>() {
+        let over = |good: &[u8]| {
+            let mut bytes = good.to_vec();
+            let at = usize::from(u16::from_le_bytes(*at)) % bytes.len();
+            for (b, n) in bytes[at..].iter_mut().zip(new) {
+                *b = *n;
+            }
+            bytes
+        };
+        open(&encrypted_file(&over(agile.0), agile.1));
+        open(&encrypted_file(&over(standard.0), standard.1));
+        open(&encrypted_file(agile.0, &over(agile.1)));
+        open(&encrypted_file(standard.0, &over(standard.1)));
+    }
+}
+
+/// Seeds for the `encrypted` harness: a header, and bytes that change nothing in one.
+pub fn encrypted_seeds() -> Vec<Vec<u8>> {
+    vec![
+        encrypted_streams(ENCRYPTED_STANDARD).0.to_vec(),
+        vec![0, 0, 4, 0, 4, 0],
+    ]
+}
+
 /// Password of the `offcrypto` seeds.
 pub const OFFCRYPTO_PASSWORD: &str = "fuzz";
 

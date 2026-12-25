@@ -112,6 +112,8 @@ pub mod docx_layout;
 pub mod edit;
 pub mod edit_docx;
 pub mod edit_pptx;
+#[cfg(feature = "encryption")]
+pub mod encrypted;
 pub mod evaluator;
 pub mod fonts;
 mod formula_tokens;

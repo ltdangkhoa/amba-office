@@ -52,6 +52,9 @@ Please include:
   loop or point outside the stream, text style runs.
 - Malicious or malformed Word 97–2003 records: FIB offsets, piece tables, formatted disk pages,
   sprm lengths, style and list tables, field nesting.
+- Malicious or malformed encrypted packages: rounds of password hashing, lengths of keys and salts,
+  and sizes of the content that go past their limits, a changed agile file that opens, and a
+  password or key in an error, a log or a debug text.
 - Any file access or network request triggered by file content.
 - An edit that the verification gate accepts although it changed content outside the declared
   scope, or that produces a file Excel, Word, PowerPoint or LibreOffice cannot open.

@@ -61,6 +61,9 @@ fn generated() -> BTreeMap<String, Vec<u8>> {
     for (i, bytes) in harness::doc_seeds().into_iter().enumerate() {
         out.insert(format!("doc_read/{i:02}"), bytes);
     }
+    for (i, bytes) in harness::encrypted_seeds().into_iter().enumerate() {
+        out.insert(format!("encrypted/{i:02}"), bytes);
+    }
     for (i, bytes) in harness::offcrypto_seeds().into_iter().enumerate() {
         out.insert(format!("offcrypto/{i:02}"), bytes);
     }
@@ -110,6 +113,7 @@ fn seeds_pass_every_harness() {
         harness::ppt_read(bytes);
         harness::doc_read(bytes);
         harness::offcrypto(bytes);
+        harness::encrypted(bytes);
         harness::metafile(bytes);
         harness::xlsb_convert(bytes);
         harness::preview_thumbnail(bytes);
@@ -124,6 +128,12 @@ fn seeds_pass_every_harness() {
             let mut bad = seed.clone();
             bad[at] ^= 0xA5;
             harness::metafile(&bad);
+        }
+    }
+    // Protected packages with each part of the header and the content written over.
+    for at in (0..1_600u16).step_by(37) {
+        for new in [&[0][..], b"9", b"\"", b"\xFF\xFF\xFF\xFF"] {
+            harness::encrypted(&[&at.to_le_bytes(), new].concat());
         }
     }
     // Truncated and bit-flipped protected files.

@@ -244,6 +244,56 @@ fn an_encrypted_package_is_refused() {
     );
 }
 
+/// An encrypted package made without this crate (`encrypted/vectors/make.py`).
+#[cfg(feature = "encryption")]
+#[test]
+fn an_encrypted_package_opens_with_its_password() {
+    use crate::encrypted::test_support::{file, PASSWORD, SHA512, STANDARD};
+    let open = |bytes: &[u8], password: &str, limits: &Limits| {
+        Document::open_with_password(bytes, None, password, limits, bundled_fonts())
+    };
+    let limits = Limits::default();
+    for (vector, format) in [(SHA512, Format::Docx), (STANDARD, Format::Xlsx)] {
+        let bytes = file(vector);
+        let mut doc = open(&bytes, PASSWORD, &limits).unwrap();
+        assert_eq!(doc.format(), format);
+        assert!(doc.thumbnail(64).is_ok());
+        assert_eq!(open(&bytes, "x", &limits).err(), Some(Error::WrongPassword));
+        let closed = Document::open(&bytes, None, &limits);
+        assert_eq!(closed.err(), Some(Error::Encrypted));
+    }
+    let bytes = file(SHA512);
+    let few = Limits::default().with_max_spin_count(99_999);
+    let refused = open(&bytes, PASSWORD, &few).err();
+    assert_eq!(refused, Some(Error::TooLarge(Limit::Encryption)));
+    let late = Limits::default().with_deadline(Some(Instant::now()));
+    assert_eq!(open(&bytes, PASSWORD, &late).err(), Some(Error::Timeout));
+
+    // The package goes through the limits of any other.
+    let mut limits = Limits::default();
+    limits.zip = limits.zip.with_max_parts(2);
+    let refused = open(&bytes, PASSWORD, &limits).err();
+    assert_eq!(refused, Some(Error::TooLarge(Limit::Package)));
+
+    // A password for a file that has none does no harm.
+    let plain = crate::docx::neutral::template_bytes().unwrap();
+    assert!(open(&plain, PASSWORD, &Limits::default()).is_ok());
+}
+
+#[cfg(feature = "legacy")]
+#[test]
+fn a_protected_binary_file_opens_with_its_password() {
+    use crate::offcrypto::{lock_new, Method};
+    let plain = crate::xls::test_writer::sample_book();
+    let bytes = lock_new(&plain, Method::CryptoApi, "tổng").unwrap();
+    let open = |password: &str| {
+        let limits = Limits::default();
+        Document::open_with_password(&bytes, None, password, &limits, bundled_fonts())
+    };
+    assert_eq!(open("tổng").unwrap().format(), Format::Xls);
+    assert_eq!(open("x").err(), Some(Error::WrongPassword));
+}
+
 #[cfg(feature = "legacy")]
 #[test]
 fn binary_files_preview_through_their_twin() {

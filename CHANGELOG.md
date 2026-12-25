@@ -38,6 +38,12 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `parse_input` is the reader of typed text.
 - `numfmt::stored_formula`: a formula as a person types it, in the form a file has it in. With a `;` between
   arguments, or outside every parenthesis, a comma in a number is the decimal sign of a person who has it.
+- `encrypted` (feature `encryption`, on by default): opens password-protected `.docx`, `.xlsx`, `.pptx`
+  and `.xlsb` with agile encryption (AES with SHA-1, SHA-256, SHA-384 or SHA-512) and standard encryption
+  (AES with SHA-1). Wrong password, encryption that is not read, and a damaged file are three
+  errors. `encrypted::Limits` bounds the rounds of hashing, and a `Cancel` token stops them.
+- `preview::Document::open_with_password`, for these files and for protected `.doc`, `.xls` and `.ppt`.
+  New errors `WrongPassword` and `UnsupportedEncryption`, new limit `Limits::max_spin_count`.
 
 ### Changed
 

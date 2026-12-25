@@ -11,7 +11,59 @@ use super::{Error, Format, Limit, Limits};
 pub(super) type Loaded = (Format, Arc<[u8]>, bool, bool);
 
 /// Sniffs, checks and (for binary files) converts.
-pub(super) fn load(bytes: &[u8], hint: Format, limits: &Limits) -> Result<Loaded, Error> {
+pub(super) fn load(
+    bytes: &[u8],
+    hint: Format,
+    password: Option<&str>,
+    limits: &Limits,
+) -> Result<Loaded, Error> {
+    let Some(password) = password else {
+        return load_plain(bytes, hint, limits);
+    };
+    match sniff::look(bytes) {
+        Found::EncryptedPackage => load_plain(&package(bytes, password, limits)?, hint, limits),
+        #[cfg(feature = "legacy")]
+        Found::Cfb(Format::Doc | Format::Ppt | Format::Xls)
+            if crate::offcrypto::lock_of(bytes).is_some() =>
+        {
+            use crate::offcrypto::CryptoError;
+            let open = crate::offcrypto::unlock(bytes, password).map_err(|e| match e {
+                CryptoError::WrongPassword => Error::WrongPassword,
+                CryptoError::Unsupported(m) => Error::UnsupportedEncryption(m),
+                CryptoError::Limit(_) => Error::TooLarge(Limit::InputBytes),
+                e => Error::Corrupt(e.to_string()),
+            })?;
+            load_plain(&open.plain, hint, limits)
+        }
+        _ => load_plain(bytes, hint, limits),
+    }
+}
+
+/// The package that `password` opens.
+#[cfg(feature = "encryption")]
+fn package(bytes: &[u8], password: &str, limits: &Limits) -> Result<Vec<u8>, Error> {
+    use crate::encrypted::{self, Error as Locked};
+    let limits = encrypted::Limits::default()
+        .with_max_input_bytes(limits.max_input_bytes)
+        .with_max_spin_count(limits.max_spin_count);
+    match encrypted::unlock(bytes, password, &limits) {
+        Ok(open) => Ok(open.package),
+        Err(Locked::WrongPassword) => Err(Error::WrongPassword),
+        Err(Locked::Unsupported(m)) => Err(Error::UnsupportedEncryption(m)),
+        Err(Locked::Limit(_)) => Err(Error::TooLarge(Limit::Encryption)),
+        // The guard of the call knows whether it was the token or the deadline.
+        Err(Locked::Cancelled) => Err(Error::Cancelled),
+        Err(e) => Err(Error::Corrupt(e.to_string())),
+    }
+}
+
+#[cfg(not(feature = "encryption"))]
+fn package(_: &[u8], _: &str, _: &Limits) -> Result<Vec<u8>, Error> {
+    let why = "this build is without the feature `encryption`";
+    Err(Error::UnsupportedEncryption(why.into()))
+}
+
+fn load_plain(bytes: &[u8], hint: Format, limits: &Limits) -> Result<Loaded, Error> {
     if matches!(hint, Format::Csv | Format::Tsv) {
         if let Found::Other = sniff::look(bytes) {
             return delimited(hint, bytes);

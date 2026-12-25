@@ -18,7 +18,7 @@ viewing, rendering to canvas tiles, PNG and PDF.
 
 ```toml
 [dependencies]
-amba-office = "0.10"   # features: bundled-fonts, fallback-fonts, pdf, legacy (all default)
+amba-office = "0.10"   # features: bundled-fonts, fallback-fonts, pdf, legacy, encryption (all default)
 serde_json = "1"      # op batches are JSON values
 ```
 

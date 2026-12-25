@@ -167,14 +167,22 @@ pub enum Limit {
     Pages,
     /// [`Limits::max_pixels`].
     Pixels,
+    /// [`Limits::max_spin_count`], or a header of an encrypted package that is much too long.
+    Encryption,
 }
 
 /// Why a preview failed.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// The file is protected with a password. No password is ever tried.
+    /// The file is protected with a password. [`Document::open`] tries none, not even the one
+    /// of a workbook nobody chose a password for
+    /// (`encrypted::DEFAULT_WORKBOOK_PASSWORD`); [`Document::open_with_password`] takes one.
     Encrypted,
+    /// The password given is not the one of the file.
+    WrongPassword,
+    /// The file is encrypted in a way this build does not read (the message says which).
+    UnsupportedEncryption(String),
     /// The format is not previewed (or its feature is off, as `legacy` for `.doc`).
     Unsupported(Format),
     /// The file is damaged or not what it claims to be (the message says why).
@@ -196,6 +204,8 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Encrypted => f.write_str("the file is protected with a password"),
+            Error::WrongPassword => f.write_str("the password is not the one of the file"),
+            Error::UnsupportedEncryption(m) => write!(f, "unsupported encryption: {m}"),
             Error::Unsupported(k) => write!(f, "no preview for this format ({k:?})"),
             Error::Corrupt(m) => write!(f, "the file cannot be read: {m}"),
             Error::TooLarge(l) => write!(f, "the file is over the {l:?} limit"),
@@ -281,6 +291,10 @@ pub struct Limits {
     /// Most cells [`Document::sheet_find`] returns; past it the result is truncated.
     /// Default 10,000.
     pub max_find_results: usize,
+    /// Most rounds the password of an encrypted package is hashed: the file asks for a number,
+    /// and one over this is [`Limit::Encryption`]. Default 10,000,000, the most the format allows,
+    /// which can take a few seconds. Office writes 100,000; lower it for files of strangers.
+    pub max_spin_count: u32,
 }
 
 impl Default for Limits {
@@ -298,6 +312,7 @@ impl Default for Limits {
             cancel: None,
             max_thumb_cells: 10_000,
             max_find_results: 10_000,
+            max_spin_count: 10_000_000,
         }
     }
 }
@@ -365,6 +380,12 @@ impl Limits {
     /// Sets [`Limits::max_thumb_cells`] (at least 1).
     pub fn with_max_thumb_cells(mut self, n: usize) -> Limits {
         self.max_thumb_cells = n.max(1);
+        self
+    }
+
+    /// Sets [`Limits::max_spin_count`].
+    pub fn with_max_spin_count(mut self, n: u32) -> Limits {
+        self.max_spin_count = n;
         self
     }
 }
@@ -479,12 +500,36 @@ impl Document {
         limits: &Limits,
         fonts: Arc<FontLibrary>,
     ) -> Result<Self, Error> {
+        Self::open_as(bytes, name_hint, None, limits, fonts)
+    }
+
+    /// [`Document::open_with_fonts`] for a file that may be protected with `password`: a
+    /// `.docx`, `.xlsx` or `.pptx` (feature `encryption`), a `.doc`, `.xls` or `.ppt` (feature
+    /// `legacy`). A file without a password opens too. The password is not kept, and is in no
+    /// error. Hashing it takes most of the time; the deadline and the cancel token stop it.
+    pub fn open_with_password(
+        bytes: &[u8],
+        name_hint: Option<&str>,
+        password: &str,
+        limits: &Limits,
+        fonts: Arc<FontLibrary>,
+    ) -> Result<Self, Error> {
+        Self::open_as(bytes, name_hint, Some(password), limits, fonts)
+    }
+
+    fn open_as(
+        bytes: &[u8],
+        name_hint: Option<&str>,
+        password: Option<&str>,
+        limits: &Limits,
+        fonts: Arc<FontLibrary>,
+    ) -> Result<Self, Error> {
         if bytes.len() as u64 > limits.max_input_bytes {
             return Err(Error::TooLarge(Limit::InputBytes));
         }
         let hint = name_hint.map(sniff::from_name).unwrap_or(Format::Unknown);
         let (format, package, converted, simplified) =
-            guarded(limits, || load(bytes, hint, limits))?;
+            guarded(limits, || load(bytes, hint, password, limits))?;
         let simplified = simplified || fonts.is_empty() || render::skips_by_name(&package, format);
         Ok(Document {
             format,

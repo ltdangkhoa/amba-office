@@ -15,7 +15,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 # The metric-twin fonts are not needed to parse files; leaving them out keeps fuzz builds
 # small. The binary formats, PDF output and the fallback face are fuzzed.
-amba-office = { path = "..", default-features = false, features = ["legacy", "pdf", "fallback-fonts"] }
+amba-office = { path = "..", default-features = false, features = ["legacy", "pdf", "fallback-fonts", "encryption"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 [[bin]]
@@ -77,6 +77,13 @@ bench = false
 [[bin]]
 name = "doc_read"
 path = "fuzz_targets/doc_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "encrypted"
+path = "fuzz_targets/encrypted.rs"
 test = false
 doc = false
 bench = false

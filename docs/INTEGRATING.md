@@ -350,8 +350,40 @@ fn thumbnail(bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>, bool), Stri
 - `simplified()`: something was drawn as a stand-in or left out (charts or SmartArt as boxes,
   video, embedded objects, tracked changes shown as final, what a binary conversion
   dropped, no font).
-- Errors: `Encrypted` (no password is ever tried), `Unsupported(format)`, `Corrupt(why)`,
-  `TooLarge(which_limit)`, `Timeout`, `OutOfRange`, `Cancelled`.
+- Errors: `Encrypted`, `WrongPassword`, `UnsupportedEncryption(why)`, `Unsupported(format)`,
+  `Corrupt(why)`, `TooLarge(which_limit)`, `Timeout`, `OutOfRange`, `Cancelled`.
+
+### Files with a password
+
+`Document::open` tries no password and answers `Encrypted`. Ask for one and call
+`Document::open_with_password`, which takes `.docx`, `.xlsx` and `.pptx` (feature `encryption`) and
+`.doc`, `.xls` and `.ppt` (feature `legacy`):
+
+```rust,no_run
+use amba_office::preview::{bundled_fonts, Cancel, Document, Error, Limits};
+
+/// `None`: ask again.
+fn open(bytes: &[u8], password: &str, cancel: &Cancel) -> Result<Option<Document>, Error> {
+    let limits = Limits::page().with_cancel(cancel);
+    match Document::open_with_password(bytes, None, password, &limits, bundled_fonts()) {
+        Ok(doc) => Ok(Some(doc)),
+        Err(Error::WrongPassword) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+```
+
+- **Time.** The file says how often its password is hashed. Office writes 100,000 rounds, about 15 ms
+  on an arm64 Mac; the most the format allows, 10,000,000, take 1.4 s there with SHA-512
+  and longer on slower machines. Run it off the UI thread with a `Cancel` token. A previewer of files
+  from strangers lowers `Limits::max_spin_count`.
+- **A wrong password, encryption that is not read and a damaged file** are three errors. A changed
+  agile file is found by its checksum. Standard encryption has none: a change is found only when it
+  breaks the package.
+- **A workbook nobody chose a password for** can be encrypted with a fixed one,
+  `encrypted::DEFAULT_WORKBOOK_PASSWORD`. Try it before you ask.
+- `encrypted::unlock` answers the package itself, for the readers beside `preview`, and a `Key` that
+  opens the file again without the password.
 
 ### A preview pane
 
@@ -950,6 +982,7 @@ gate side saves nothing: link-time optimisation already drops what a preview doe
 | `fallback-fonts` | yes | Noto Sans and Fira Mono (about 2.2 MB): the faces every missing family falls back to. Without it the library starts empty and the host adds faces (see [Fonts](#fonts)). |
 | `pdf` | yes | PDF output (`display::pdf`, `PagedDocument::to_pdf`, `pptx_layout::pdf`, sheet PDFs, `preview::Document::to_pdf`) and its dependencies lopdf and allsorts. |
 | `legacy` | yes | The binary formats `.doc`, `.ppt`, `.xls` and `.xlsb`: `doc`, `ppt`, `xls`, `xlsb`, `offcrypto`, `odraw`, the binary gates and the edit entry points for them. |
+| `encryption` | yes | Password-protected `.docx`, `.xlsx` and `.pptx`: `encrypted`, and `preview::Document::open_with_password` for them. |
 | `test-support` | no | Test helpers for the AMBA app. Do not use it. |
 
 The licences of the fonts ask that their texts come with each copy, so an app that ships the fonts
