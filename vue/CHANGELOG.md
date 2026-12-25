@@ -18,6 +18,8 @@ may break the API. Changes up to 0.2.0 are in the
   behind plain text; text, format and split are written behind it in that order, and the pages are laid out once.
   The undo steps are the same. With an engine before 0.10.1 the new paragraph shows when the file has it.
 - Word: a font that arrives while typing rests moves the caret with the letters at once, not at the next key.
+- The numbers of a chart on a slide are shown and read as those of cells are: `1,234` is 1234 and was 1.234. In Vietnamese
+  12.345 is shown as `12,345`, and `1.234` is 1234. A text that is no number is marked.
 
 ## [0.3.0] - 2026-12-26
 
