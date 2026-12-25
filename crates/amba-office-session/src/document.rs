@@ -115,12 +115,13 @@ pub(crate) fn twin(bytes: &[u8]) -> Result<Vec<u8>, SessionError> {
         .docx)
 }
 
-/// The `.docx` form of the document `bytes` at `path`: a `.doc` converted, any other as it is.
+/// The `.docx` form of the document `bytes` at `path`: a `.doc` converted, an encrypted package
+/// decrypted, any other as it is.
 pub(crate) fn package_of(path: &Path, bytes: Vec<u8>) -> Result<Vec<u8>, SessionError> {
     if is_doc(path) {
         twin(&bytes)
     } else {
-        Ok(bytes)
+        Ok(unlock::package(bytes)?)
     }
 }
 
@@ -238,7 +239,8 @@ pub fn check_document_edit(
     edit: impl FnOnce(&[u8]) -> Result<DocEdited, SessionError>,
 ) -> Result<DocumentReport, SessionError> {
     check_type(dst)?;
-    let source = Source::for_file(from, dst)?;
+    let from = unlock::package_in(from)?;
+    let source = Source::for_file(&from, dst)?;
     let edited = edit(source.package())?;
     Ok(source.finish(edited, dst)?.1)
 }
@@ -336,7 +338,8 @@ impl Session {
     /// Writes the document `from`, such as a template or another file, with `edit` applied, as
     /// the file `t`. When `t` exists, `base` must allow to write over it; its own content is not
     /// part of the result. A `.doc` may be saved as a `.docx`, not the other way round. This is
-    /// never part of a burst of typing, whatever `o` says.
+    /// never part of a burst of typing, whatever `o` says. An encrypted package as `from` gives the
+    /// file its password.
     pub fn write_document_from(
         &self,
         t: &Target,
@@ -347,8 +350,9 @@ impl Session {
         edit: impl FnOnce(&[u8]) -> Result<DocEdited, SessionError>,
     ) -> Result<DocumentOutcome, SessionError> {
         check_type(&t.path)?;
-        let source = Source::for_file(from, &t.path)?;
-        let mut w = self.begin(t, base, m)?;
+        let package = unlock::package_in(from)?;
+        let source = Source::for_file(&package, &t.path)?;
+        let mut w = self.begin_from(t, base, m, from)?;
         let (made, report) = work_out(&mut w, t, source, o.places, edit)?;
         let write = w.finish(made, |_, _, _, _| {})?;
         self.documents().invalidate(&t.path);

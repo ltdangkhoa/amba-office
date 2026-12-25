@@ -19,6 +19,11 @@ may break the API.
   call's locale. `None` reads it by the call's locale, and JSON without it is taken as before.
 - `CellEdit::pasted`: the text was pasted. **A host that writes a paste as edits must set it**, else `454,800` pasted under
   Vietnamese signs is 454.8, as if it were typed.
+- Encrypted `.xlsx`, `.docx`, `.pptx` and `.xlsb` open once `unlock::try_password` has their password, and are saved
+  with it. Files, undo copies and temporary files are never written decrypted. A locked one is
+  `OpenError::LockedPackage`, code `package_encrypted`.
+- `unlock::try_password_with` takes limits and a token that cancels it, `unlock::header_id` names what
+  `unlock::forget` forgets.
 
 ### Changed
 
@@ -29,6 +34,9 @@ may break the API.
   changelog of `amba-office`.
 - Numbers in the JSON of an agent, and what it is given to read, are the same bytes under every locale.
 - Needs the `amba-office` of the same release.
+- `unlock::is_protected` is true for an encrypted package too, and `unlock::plain` decrypts it.
+- A file written from another one (`write_from`, `write_document_from`, `write_deck_from`) gets the password of
+  that one if it is an encrypted package.
 
 ## [0.1.1] - 2026-12-26
 

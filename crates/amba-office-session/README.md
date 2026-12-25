@@ -83,7 +83,8 @@ fn main() -> Result<(), SessionError> {
   hear about changes.
 - **Older and protected files.** `.xls`, `.xlsb` and `.ods` as workbooks or saved as an `.xlsx`
   copy, `.doc` and `.ppt` saved as a `.docx` or `.pptx` copy, CSV and TSV files, and
-  password-protected files for as long as the app runs. A copy never replaces a file.
+  password-protected files of every type, unlocked for as long as the app runs and saved with the
+  password they have. A copy never replaces a file.
 
 It has no UI and no async runtime. Call it from a thread that may block.
 

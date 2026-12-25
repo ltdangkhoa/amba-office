@@ -31,8 +31,9 @@ use crate::lock::{lock, lock_within, FileLock};
 use crate::seen;
 use crate::view_cache::ViewCache;
 use crate::{
-    atomic, typing_burst, Actor, Amendment, BusyPhase, DocKind, Hash, NewRevision, RevisionId,
-    RevisionStore, Session, SessionError, SessionEvent, Stage, Target, Version, WriteMeta,
+    atomic, typing_burst, unlock, Actor, Amendment, BusyPhase, DocKind, Hash, NewRevision,
+    RevisionId, RevisionStore, Session, SessionError, SessionEvent, Stage, Target, Version,
+    WriteMeta,
 };
 
 /// The state a file must be in for a write to happen, checked with the file's lock held on the
@@ -253,8 +254,13 @@ pub(crate) struct Writing<'a> {
     meta: &'a WriteMeta<'a>,
     /// The file itself, when `target` names a link to it.
     pub file: PathBuf,
-    /// The bytes now and their version; `None` when the file does not exist.
+    /// The content now and its version; `None` when the file does not exist. Of an encrypted
+    /// package it is the decrypted one, unless the write replaces the file.
     pub now: Option<(Vec<u8>, Version)>,
+    /// The bytes of the file, when `now` is not them.
+    encrypted: Option<Vec<u8>>,
+    /// The encrypted file whose password a written package gets.
+    password_of: PasswordOf,
     now_hash: Option<Hash>,
     seq: u64,
     /// The burst of typing this write is part of.
@@ -265,9 +271,50 @@ pub(crate) struct Writing<'a> {
     _lock: FileLock,
 }
 
+/// Which password a written package gets. A decrypted package is written nowhere else than into
+/// a file the caller asked to replace.
+enum PasswordOf {
+    /// None: the bytes are written as they are.
+    Nothing,
+    /// That of the file that is written.
+    ThisFile,
+    /// That of this file.
+    Other(Vec<u8>),
+}
+
 impl Session {
-    /// Steps 1 to 4 of a write: who may, the lock, the bytes, the precondition.
+    /// Steps 1 to 4 of a write that changes the file: who may, the lock, the bytes, the
+    /// precondition. An encrypted package is decrypted, and gets its password again.
     pub(crate) fn begin<'a>(
+        &'a self,
+        target: &'a Target,
+        base: &Precondition,
+        meta: &'a WriteMeta<'a>,
+    ) -> Result<Writing<'a>, SessionError> {
+        let mut w = self.begin_over(target, base, meta)?;
+        w.decrypt()?;
+        Ok(w)
+    }
+
+    /// [`begin`](Session::begin) of a write that makes the file from the content of another,
+    /// `from`, and with the password that one has, if it is an encrypted package.
+    pub(crate) fn begin_from<'a>(
+        &'a self,
+        target: &'a Target,
+        base: &Precondition,
+        meta: &'a WriteMeta<'a>,
+        from: &[u8],
+    ) -> Result<Writing<'a>, SessionError> {
+        let mut w = self.begin_over(target, base, meta)?;
+        if unlock::is_package(from) {
+            w.password_of = PasswordOf::Other(from.to_vec());
+        }
+        Ok(w)
+    }
+
+    /// [`begin`](Session::begin) of a write that replaces the file, whatever is in it. The bytes
+    /// are written as they are.
+    pub(crate) fn begin_over<'a>(
         &'a self,
         target: &'a Target,
         base: &Precondition,
@@ -338,6 +385,8 @@ impl Session {
             seq: next_seq(&file),
             file,
             now,
+            encrypted: None,
+            password_of: PasswordOf::Nothing,
             now_hash,
             burst: None,
             announced: false,
@@ -385,6 +434,52 @@ impl Writing<'_> {
         self.session.views()
     }
 
+    /// Decrypts the file when it is an encrypted package. What is written gets its password.
+    pub fn decrypt(&mut self) -> Result<(), SessionError> {
+        let Some((now, _)) = &mut self.now else {
+            return Ok(());
+        };
+        if self.encrypted.is_none() && unlock::is_package(now) {
+            let package = unlock::plain(now)?.into_owned();
+            self.encrypted = Some(std::mem::replace(now, package));
+            self.password_of = PasswordOf::ThisFile;
+        }
+        Ok(())
+    }
+
+    /// The bytes of the file; `None` when it does not exist.
+    pub fn on_disk(&self) -> Option<&[u8]> {
+        let now = || self.now.as_ref().map(|(bytes, _)| bytes.as_slice());
+        self.encrypted.as_deref().or_else(now)
+    }
+
+    /// The size of the file.
+    pub fn size(&self) -> u64 {
+        self.on_disk().map_or(0, |b| b.len() as u64)
+    }
+
+    /// The hash of the bytes of the file, worked out once.
+    pub fn hash_now(&mut self) -> Option<Hash> {
+        if self.now_hash.is_none() {
+            self.now_hash = self.on_disk().map(Hash::of);
+        }
+        self.now_hash
+    }
+
+    /// `bytes` as they go to the disk: a package under the password of the file it belongs to.
+    /// The bytes an undo puts back have their password already.
+    fn protected(&self, bytes: Vec<u8>) -> Result<Vec<u8>, SessionError> {
+        let original = match &self.password_of {
+            PasswordOf::Nothing => None,
+            PasswordOf::ThisFile => self.encrypted.as_deref(),
+            PasswordOf::Other(file) => Some(file.as_slice()),
+        };
+        match original {
+            Some(original) if !unlock::is_package(&bytes) => unlock::locked(&bytes, original),
+            _ => Ok(bytes),
+        }
+    }
+
     /// Tells the sink where the change will land.
     pub fn intent(&mut self, places: TargetSet) {
         self.announce(places, false);
@@ -421,8 +516,7 @@ impl Writing<'_> {
     fn joined(&mut self) -> Option<RevisionId> {
         let burst = self.burst?;
         let key = self.target.store_key.as_deref()?;
-        let (now, _) = self.now.as_ref()?;
-        let before = *self.now_hash.get_or_insert_with(|| Hash::of(now));
+        let before = self.hash_now()?;
         let id = typing_burst::revision_of(&self.file, key, burst, before)?;
         let ends_here = |s: &dyn RevisionStore| {
             s.can_amend()
@@ -464,6 +558,7 @@ impl Writing<'_> {
                 made.bytes = stamped;
             }
         }
+        made.bytes = self.protected(made.bytes)?;
         let after_hash = Hash::of(&made.bytes);
         let joined = self.joined();
         let mut recorded = match &joined {
@@ -529,10 +624,11 @@ impl Writing<'_> {
     /// Ends without a write, because the change left the content as it was. No revision is kept,
     /// and the sink hears that the announced write did not happen.
     pub fn finish_unchanged(mut self, report: EditReport) -> Result<WriteOutcome, SessionError> {
-        let (now, version) = self.now.take().ok_or(SessionError::NotFound)?;
+        let after_hash = self.hash_now().ok_or(SessionError::NotFound)?;
+        let (_, version) = self.now.take().ok_or(SessionError::NotFound)?;
         Ok(WriteOutcome {
             version: Some(version),
-            after_hash: self.now_hash.unwrap_or_else(|| Hash::of(&now)),
+            after_hash,
             recorded: Recorded::Unchanged,
             bytes_written: 0,
             report,
@@ -540,7 +636,7 @@ impl Writing<'_> {
     }
 
     fn record(&self, made: &Made, after_hash: Hash) -> Result<Recorded, SessionError> {
-        let Some((before, _)) = &self.now else {
+        let Some(before) = self.on_disk() else {
             return Ok(Recorded::NewFile);
         };
         let Some(key) = &self.target.store_key else {
@@ -577,7 +673,7 @@ impl Writing<'_> {
 
     /// Whether the file has the content that was to be written, and is not simply unchanged.
     fn holds(&self, after: Hash) -> bool {
-        self.now.as_ref().is_none_or(|(b, _)| Hash::of(b) != after)
+        self.on_disk().is_none_or(|b| Hash::of(b) != after)
             && std::fs::read(&self.file).is_ok_and(|b| Hash::of(&b) == after)
     }
 }

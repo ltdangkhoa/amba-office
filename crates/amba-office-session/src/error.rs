@@ -180,6 +180,8 @@ pub enum OpenError {
     /// The file has a password and nobody has unlocked it. Ask for the password, then call
     /// [`crate::unlock::try_password`].
     Locked(Format),
+    /// The same for an encrypted `.xlsx`, `.docx`, `.pptx` or `.xlsb` file.
+    LockedPackage,
     /// The file or the password is refused, with a stable code to choose a message by.
     #[non_exhaustive]
     Refused {
@@ -206,6 +208,7 @@ impl OpenError {
             OpenError::Locked(Format::Xls) => Some("xls_encrypted"),
             OpenError::Locked(Format::Doc) => Some("doc_encrypted"),
             OpenError::Locked(Format::Ppt) => Some("ppt_encrypted"),
+            OpenError::LockedPackage => Some("package_encrypted"),
             OpenError::Refused { code, .. } => Some(code),
             OpenError::Unreadable(_) => None,
         }
@@ -219,7 +222,9 @@ impl fmt::Display for OpenError {
             write!(f, "{code}: ")?;
         }
         match self {
-            OpenError::Locked(_) => f.write_str("the file has a password, unlock it first"),
+            OpenError::Locked(_) | OpenError::LockedPackage => {
+                f.write_str("the file has a password, unlock it first")
+            }
             OpenError::Refused { message, .. } | OpenError::Unreadable(message) => {
                 f.write_str(message)
             }

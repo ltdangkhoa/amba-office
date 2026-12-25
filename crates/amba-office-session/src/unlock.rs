@@ -1,31 +1,41 @@
-//! Password-protected `.xls`, `.doc` and `.ppt` files: the keys of the files unlocked since the
-//! app started, until [`forget`].
+//! Files with a password: the keys of the files unlocked since the app started, until [`forget`].
 //!
-//! The password is never kept. [`amba_office::offcrypto::unlock`] derives a key from it, the key
-//! stays in memory only (found by the file's encryption header), and nothing here logs or
-//! writes it. A file nobody has unlocked is [`OpenError::Locked`].
+//! The password is never kept. A key is derived from it, stays in memory only (found by the
+//! file's encryption header), and nothing here logs or writes it. A file nobody has unlocked is
+//! [`OpenError::Locked`] (`.xls`, `.doc`, `.ppt`) or [`OpenError::LockedPackage`] (`.xlsx`,
+//! `.docx`, `.pptx`, `.xlsb`).
 
 use std::borrow::Cow;
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
+use amba_office::encrypted::{self, Limits};
 use amba_office::offcrypto::{self, CryptoError, Key};
 
-use crate::OpenError;
+use crate::{OpenError, SessionError};
 
-fn keys() -> &'static Mutex<HashMap<[u8; 32], Key>> {
-    static KEYS: OnceLock<Mutex<HashMap<[u8; 32], Key>>> = OnceLock::new();
-    KEYS.get_or_init(|| Mutex::new(HashMap::new()))
+/// The key of an older binary file, or of an encrypted package.
+#[derive(Clone)]
+enum Known {
+    Binary(Key),
+    Package(encrypted::Key),
 }
 
-/// The key that opens `bytes`: one unlocked with a password, or Excel's default password.
-/// `Ok(None)` for an unprotected file.
+fn keys() -> MutexGuard<'static, HashMap<[u8; 32], Known>> {
+    static KEYS: OnceLock<Mutex<HashMap<[u8; 32], Known>>> = OnceLock::new();
+    let keys = KEYS.get_or_init(|| Mutex::new(HashMap::new()));
+    keys.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The key that opens the `.xls`, `.doc` or `.ppt` file `bytes`: one unlocked with a password, or
+/// Excel's default password. `Ok(None)` for an unprotected file, and for an encrypted package,
+/// which [`plain`] opens.
 pub fn key_for(bytes: &[u8]) -> Result<Option<Key>, OpenError> {
     let Some(lock) = offcrypto::lock_of(bytes) else {
         return Ok(None);
     };
     if let Some(id) = offcrypto::header_id(bytes) {
-        if let Some(k) = keys().lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
+        if let Some(Known::Binary(k)) = keys().get(&id) {
             return Ok(Some(k.clone()));
         }
     }
@@ -34,9 +44,69 @@ pub fn key_for(bytes: &[u8]) -> Result<Option<Key>, OpenError> {
         .ok_or(OpenError::Locked(lock.format))
 }
 
+/// Whether `bytes` start like a compound file.
+pub(crate) fn is_compound(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0])
+}
+
+/// Whether `bytes` are an encrypted package. Cheap for any other file but a compound one.
+pub(crate) fn is_package(bytes: &[u8]) -> bool {
+    is_compound(bytes) && encrypted::is_encrypted(bytes)
+}
+
+/// The most rounds a file may ask for when nobody typed a password: what Office writes.
+const UNASKED_ROUNDS: u32 = 100_000;
+/// Files remembered as not opened by the default password. A forgotten one is only tried again.
+const MAX_ASKED: usize = 1024;
+
+/// The files, by header, that the password of a workbook nobody chose one for does not open.
+fn asked() -> MutexGuard<'static, HashSet<[u8; 32]>> {
+    static ASKED: OnceLock<Mutex<HashSet<[u8; 32]>>> = OnceLock::new();
+    let asked = ASKED.get_or_init(Default::default);
+    asked.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The key that opens the encrypted package `bytes`. The password of a workbook nobody chose one
+/// for is tried, once for each file.
+fn package_key(bytes: &[u8]) -> Result<encrypted::Key, OpenError> {
+    let limits = Limits::default();
+    let id = encrypted::header_id(bytes, &limits).map_err(refused)?;
+    if let Some(Known::Package(k)) = keys().get(&id) {
+        return Ok(k.clone());
+    }
+    if asked().contains(&id) {
+        return Err(OpenError::LockedPackage);
+    }
+    let few = limits.with_max_spin_count(UNASKED_ROUNDS);
+    match encrypted::unlock(bytes, encrypted::DEFAULT_WORKBOOK_PASSWORD, &few) {
+        Ok(open) => {
+            keys().insert(id, Known::Package(open.key.clone()));
+            Ok(open.key)
+        }
+        Err(encrypted::Error::WrongPassword | encrypted::Error::Limit(_)) => {
+            let mut asked = asked();
+            if asked.len() >= MAX_ASKED {
+                asked.clear();
+            }
+            asked.insert(id);
+            Err(OpenError::LockedPackage)
+        }
+        Err(e) => Err(refused(e)),
+    }
+}
+
+fn refused(e: encrypted::Error) -> OpenError {
+    OpenError::refused(e.code(), &e)
+}
+
 /// `bytes` as a plain file the readers open: unchanged when unprotected, decrypted with a
-/// known key, otherwise [`OpenError::Locked`].
+/// known key, otherwise [`OpenError::Locked`] or [`OpenError::LockedPackage`].
 pub fn plain(bytes: &[u8]) -> Result<Cow<'_, [u8]>, OpenError> {
+    if is_package(bytes) {
+        let key = package_key(bytes)?;
+        let package = encrypted::unlock_with(bytes, &key, &Limits::default());
+        return package.map(Cow::Owned).map_err(refused);
+    }
     match key_for(bytes)? {
         None => Ok(Cow::Borrowed(bytes)),
         Some(k) => offcrypto::unlock_with(bytes, &k)
@@ -45,20 +115,71 @@ pub fn plain(bytes: &[u8]) -> Result<Cow<'_, [u8]>, OpenError> {
     }
 }
 
+/// The package of an encrypted one; any other file as it is, a protected `.xls` too.
+pub(crate) fn package(bytes: Vec<u8>) -> Result<Vec<u8>, OpenError> {
+    match is_package(&bytes) {
+        true => Ok(plain(&bytes)?.into_owned()),
+        false => Ok(bytes),
+    }
+}
+
+/// [`package`] of borrowed bytes.
+pub(crate) fn package_in(bytes: &[u8]) -> Result<Cow<'_, [u8]>, OpenError> {
+    match is_package(bytes) {
+        true => plain(bytes),
+        false => Ok(Cow::Borrowed(bytes)),
+    }
+}
+
+/// `package`, an edited form of the one in the encrypted file `original`, under the password
+/// `original` has. What comes out was opened again and compared.
+pub(crate) fn locked(package: &[u8], original: &[u8]) -> Result<Vec<u8>, SessionError> {
+    let key = package_key(original)?;
+    let limits = Limits::default();
+    let locked = encrypted::relock(package, original, &key, &limits).map_err(refused)?;
+    let again = encrypted::unlock_with(&locked, &key, &limits).map_err(refused)?;
+    if again != package {
+        return Err(SessionError::invalid(
+            "verification",
+            "verification failed, nothing was written: the encrypted file does not open to what \
+             was saved",
+        ));
+    }
+    Ok(locked)
+}
+
 /// Whether `bytes` is a protected file (whatever its key state).
 pub fn is_protected(bytes: &[u8]) -> bool {
-    offcrypto::lock_of(bytes).is_some()
+    is_package(bytes) || offcrypto::lock_of(bytes).is_some()
+}
+
+/// Identifies the password of the file, for [`forget`]. `None` for an unprotected file.
+pub fn header_id(bytes: &[u8]) -> Option<[u8; 32]> {
+    if is_package(bytes) {
+        return encrypted::header_id(bytes, &Limits::default()).ok();
+    }
+    offcrypto::header_id(bytes)
 }
 
 /// Tries `password` on `bytes` and keeps the key on success. The codes of a refusal are
 /// `crypto_wrong_password`, `crypto_unsupported` and the like.
+///
+/// A file can ask for seconds of work: [`try_password_with`] can be cancelled.
 pub fn try_password(bytes: &[u8], password: &str) -> Result<(), OpenError> {
+    try_password_with(bytes, password, &Limits::default())
+}
+
+/// [`try_password`] with limits of the caller for an encrypted package, and a token to cancel it
+/// (the code is then `crypto_cancelled`).
+pub fn try_password_with(bytes: &[u8], password: &str, limits: &Limits) -> Result<(), OpenError> {
+    if is_package(bytes) {
+        let open = encrypted::unlock(bytes, password, limits).map_err(refused)?;
+        keys().insert(open.key.header_id(), Known::Package(open.key));
+        return Ok(());
+    }
     match offcrypto::unlock(bytes, password) {
         Ok(u) => {
-            keys()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(u.key.header_id(), u.key);
+            keys().insert(u.key.header_id(), Known::Binary(u.key));
             Ok(())
         }
         Err(CryptoError::NotEncrypted) => Ok(()),
@@ -66,13 +187,12 @@ pub fn try_password(bytes: &[u8], password: &str) -> Result<(), OpenError> {
     }
 }
 
-/// Drops the key of the files with this encryption header
-/// ([`offcrypto::header_id`]). They are [`OpenError::Locked`] again until their password is given.
+/// Drops the key of the files with this encryption header ([`header_id`]). They are locked again
+/// until their password is given.
 ///
 /// The key opens every copy of such a file, so ask this when none of them is open any more.
 pub fn forget(header_id: &[u8; 32]) {
-    let mut keys = keys().lock().unwrap_or_else(|e| e.into_inner());
-    keys.remove(header_id);
+    keys().remove(header_id);
 }
 
 #[cfg(test)]

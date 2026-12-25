@@ -4,6 +4,7 @@
 //! sheet and language. The head of a large sheet (`ViewWorkbook::sheet_head`) is kept per open
 //! workbook and sheet until the whole sheet is read in the background.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::SystemTime;
@@ -14,7 +15,7 @@ use crate::csv_view::CsvView;
 use crate::error::read_error;
 use crate::held;
 use crate::seen;
-use crate::{legacy_sheet, Limits, OpenError, SessionError, SheetCharts};
+use crate::{legacy_sheet, unlock, Limits, OpenError, SessionError, SheetCharts};
 
 #[derive(Clone, PartialEq, Eq)]
 struct Key {
@@ -68,6 +69,20 @@ fn open_workbook(path: &Path) -> Result<ViewWorkbook, SessionError> {
     })
 }
 
+/// The package in the encrypted file at `path`; `None` for any other file, which is not read.
+fn read_encrypted(path: &Path) -> Result<Option<Vec<u8>>, SessionError> {
+    let mut head = [0; 4];
+    let read = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    if read.is_err() || !unlock::is_compound(&head) {
+        return Ok(None);
+    }
+    let bytes = seen::read(path).map_err(read_error)?;
+    match unlock::is_package(&bytes) {
+        true => Ok(Some(unlock::package(bytes)?)),
+        false => Ok(None),
+    }
+}
+
 fn read_workbook(path: &Path) -> Result<ViewWorkbook, SessionError> {
     let legacy = path
         .extension()
@@ -76,8 +91,13 @@ fn read_workbook(path: &Path) -> Result<ViewWorkbook, SessionError> {
     let wb = if legacy {
         ViewWorkbook::from_bytes(legacy_sheet::read_xlsx(path)?)
     } else {
-        seen::note_package(path);
-        ViewWorkbook::open(path)
+        match read_encrypted(path)? {
+            Some(package) => ViewWorkbook::from_bytes(package),
+            None => {
+                seen::note_package(path);
+                ViewWorkbook::open(path)
+            }
+        }
     };
     wb.map_err(|e| OpenError::Unreadable(e).into())
 }

@@ -123,6 +123,8 @@ mod target;
 mod text_page;
 pub mod typing_burst;
 pub mod unlock;
+#[cfg(test)]
+mod unlock_tests;
 mod version;
 // The open files themselves, for app writers that do not go through a session yet.
 #[doc(hidden)]

@@ -32,7 +32,9 @@ use crate::edit::Format;
 use crate::error::read_error;
 use crate::sheet::unreadable;
 use crate::write::{port, same_version, Made};
-use crate::{Precondition, Session, SessionError, Stage, Target, Version, WriteMeta, WriteOutcome};
+use crate::{
+    unlock, Precondition, Session, SessionError, Stage, Target, Version, WriteMeta, WriteOutcome,
+};
 
 /// A workbook is worth cleaning from this many removable cells ...
 pub const BLOATED_CELLS: u64 = 100_000;
@@ -398,7 +400,7 @@ impl Session {
                 }
             }
         }
-        let bytes = std::fs::read(path).map_err(read_error)?;
+        let bytes = unlock::package(std::fs::read(path).map_err(read_error)?)?;
         let mut a = ZipArchive::new(Cursor::new(bytes.as_slice()))
             .map_err(|e| unreadable(e.to_string()))?;
         let (named, unused) = match read_entry(&mut a, STYLES_PART).map_err(unreadable)? {
@@ -464,7 +466,7 @@ impl Session {
         phase(TidyPhase::Verifying);
         check_unchanged(now, &done.bytes, &done.scope)?;
         phase(TidyPhase::Writing);
-        let bytes_before = now.len() as u64;
+        let bytes_before = w.size();
         let (cells, styles) = (done.cells, done.styles);
         let summary =
             format!("cleaned the file ({cells} empty cells, {styles} unused cell styles)");

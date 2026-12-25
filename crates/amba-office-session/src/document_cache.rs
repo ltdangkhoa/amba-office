@@ -27,7 +27,7 @@ use crate::error::read_error;
 use crate::kept_lines::KeptLines;
 use crate::seen;
 use crate::session::version_of;
-use crate::{Limits, OpenError, Ports, SessionError, SessionEvent, ShownLayout, Version};
+use crate::{unlock, Limits, OpenError, Ports, SessionError, SessionEvent, ShownLayout, Version};
 
 /// Versions of one view of a document that are remembered as held by its viewer.
 pub const SHOWN_VERSIONS: usize = 3;
@@ -133,7 +133,7 @@ pub fn read_package(path: &Path) -> Result<Vec<u8>, SessionError> {
     if extension(path) == "doc" {
         twin(&bytes)
     } else {
-        Ok(bytes)
+        Ok(unlock::package(bytes)?)
     }
 }
 

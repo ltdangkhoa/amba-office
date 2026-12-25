@@ -415,7 +415,8 @@ impl Session {
     }
 
     /// [`create`](Session::create) that may also write over a file, when `base` allows it. The
-    /// file's own content is not part of the result.
+    /// file's own content is not part of the result. An encrypted package as `from` gives the file
+    /// its password.
     pub fn write_from(
         &self,
         t: &Target,
@@ -426,8 +427,8 @@ impl Session {
         m: &WriteMeta<'_>,
     ) -> Result<WriteOutcome, SessionError> {
         let format = Format::of(&t.path)?;
-        let mut w = self.begin(t, base, m)?;
-        let from = as_format(from, format, &t.path)?;
+        let mut w = self.begin_from(t, base, m, &from)?;
+        let from = as_format(unlock::package(from)?, format, &t.path)?;
         w.intent(intent_xlsx(ops));
         let made = edit(&from, format, ops, o, |_| Ok(()))?;
         w.finish(made, |_, _, _, _| {})
@@ -435,7 +436,8 @@ impl Session {
 
     /// Replaces a file of any kind as a whole, or creates it. The bytes are written as they
     /// are: check them first, and use [`Precondition::Hash`] with the hash of the bytes they
-    /// were made from, so that nobody's change in between is lost.
+    /// were made from, so that nobody's change in between is lost. A password the file has is
+    /// lost, unless `bytes` have it.
     pub fn replace(
         &self,
         t: &Target,
@@ -443,7 +445,7 @@ impl Session {
         base: &Precondition,
         m: &WriteMeta<'_>,
     ) -> Result<WriteOutcome, SessionError> {
-        let mut w = self.begin(t, base, m)?;
+        let mut w = self.begin_over(t, base, m)?;
         w.intent_whole();
         let summary = if w.now.is_some() {
             "replaced the file"
@@ -494,16 +496,22 @@ impl Session {
         m: &WriteMeta<'_>,
     ) -> Result<WriteOutcome, SessionError> {
         let key = t.store_key.as_deref().ok_or(SessionError::NotFound)?;
-        let mut w = self.begin(t, &Precondition::Version(base.clone()), m)?;
+        let mut w = self.begin_over(t, &Precondition::Version(base.clone()), m)?;
         let (info, snapshot) = w.store(|s| snapshot_of(s, key, rev, m.actor))?;
-        let (now, version) = w.now.as_ref().ok_or(SessionError::NotFound)?;
-        let unchanged = info.after_hash.is_some_and(|after| {
-            Hash::of(now) == after
-                || w.store(|s| s.bytes_with_hash(key, &after))
-                    .ok()
-                    .flatten()
-                    .is_some_and(|written| same_content(now, &written))
-        });
+        let mut unchanged = info
+            .after_hash
+            .is_some_and(|after| w.hash_now() == Some(after));
+        if !unchanged {
+            // The content is compared without the password, and keeps the one it has now.
+            w.decrypt()?;
+            let written = info
+                .after_hash
+                .and_then(|after| w.store(|s| s.bytes_with_hash(key, &after)).ok().flatten())
+                .and_then(|written| unlock::package(written).ok());
+            let now = w.now.as_ref().map(|(now, _)| now);
+            unchanged = matches!((now, written), (Some(now), Some(w)) if same_content(now, &w));
+        }
+        let (_, version) = w.now.as_ref().ok_or(SessionError::NotFound)?;
         if !unchanged {
             return Err(SessionError::conflict(
                 Some(version.clone()),

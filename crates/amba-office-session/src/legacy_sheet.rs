@@ -15,7 +15,7 @@ pub fn is_legacy(ext: &str) -> bool {
         || ext.eq_ignore_ascii_case("ods")
 }
 
-/// The xlsx package of a legacy file. A password-protected `.xls` opens with the key of
+/// The xlsx package of a legacy file. A password-protected `.xls` or `.xlsb` opens with the key of
 /// [`crate::unlock`].
 pub fn to_xlsx(ext: &str, bytes: &[u8]) -> Result<Vec<u8>, OpenError> {
     convert(ext, bytes).map(|c| c.0)
@@ -23,6 +23,8 @@ pub fn to_xlsx(ext: &str, bytes: &[u8]) -> Result<Vec<u8>, OpenError> {
 
 /// The xlsx package and whether the conversion lost macros (`.xls`, `.xlsb`).
 pub fn convert(ext: &str, bytes: &[u8]) -> Result<(Vec<u8>, bool), OpenError> {
+    let package = crate::unlock::package_in(bytes)?;
+    let bytes = package.as_ref();
     if ext.eq_ignore_ascii_case("xlsb") {
         let c = amba_office::xlsb::convert(bytes).map_err(|e| OpenError::refused(e.code(), &e))?;
         Ok((c.xlsx, c.report.macros_dropped))

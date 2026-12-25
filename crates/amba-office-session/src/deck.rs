@@ -127,10 +127,10 @@ fn unverified(why: impl std::fmt::Display) -> SessionError {
 }
 
 /// The `.pptx` form of the deck `bytes` at `path`: a `.ppt` converted (a protected one needs its
-/// key, see [`unlock`]), any other file as it is.
+/// key, see [`unlock`]), an encrypted package decrypted, any other file as it is.
 pub(crate) fn package_of(path: &Path, bytes: Vec<u8>) -> Result<Vec<u8>, SessionError> {
     if !is_ppt(path) {
-        return Ok(bytes);
+        return Ok(unlock::package(bytes)?);
     }
     let plain = unlock::plain(&bytes)?;
     let converted = amba_office::ppt::convert(&plain);
@@ -246,7 +246,8 @@ pub fn check_deck_edit(
     edit: impl FnOnce(&[u8]) -> Result<EditedDeck, SessionError>,
 ) -> Result<DeckReport, SessionError> {
     check_type(path)?;
-    Ok(checked(from, is_ppt(path), false, edit)?.report)
+    let from = unlock::package_in(from)?;
+    Ok(checked(&from, is_ppt(path), false, edit)?.report)
 }
 
 /// Writes the checked change `c` of the file `t`.
@@ -312,7 +313,8 @@ impl Session {
 
     /// Writes the deck `from`, such as a template or another file, with `edit` applied, as the
     /// file `t`. When `t` exists, `base` must allow to write over it; its own content is not part
-    /// of the result. A `.ppt` can be neither `from` nor `t`.
+    /// of the result. A `.ppt` can be neither `from` nor `t`. An encrypted package as `from` gives
+    /// the file its password.
     pub fn write_deck_from(
         &self,
         t: &Target,
@@ -323,15 +325,16 @@ impl Session {
         edit: impl FnOnce(&[u8]) -> Result<EditedDeck, SessionError>,
     ) -> Result<DeckOutcome, SessionError> {
         check_type(&t.path)?;
-        check_start(&t.path, from)?;
-        let mut w = self.begin(t, base, m)?;
+        let package = unlock::package_in(from)?;
+        check_start(&t.path, &package)?;
+        let mut w = self.begin_from(t, base, m, from)?;
         w.intent(o.places.clone());
         let named = match &o.title_and_author {
             Some((title, author)) => Cow::Owned(
-                set_new_file_properties(from, title, author, PROGRAM)
+                set_new_file_properties(&package, title, author, PROGRAM)
                     .map_err(|m| SessionError::invalid("not_a_deck", m))?,
             ),
-            None => Cow::Borrowed(from),
+            None => package,
         };
         let c = port(|| checked(&named, false, false, edit))?;
         write(self, w, t, c)
@@ -343,10 +346,12 @@ impl Session {
         package_of(&t.path, self.deck_file(t)?)
     }
 
-    /// The bytes of the deck file `t`.
+    /// The bytes of the deck file `t`, decrypted when it is an encrypted package.
     pub(crate) fn deck_file(&self, t: &Target) -> Result<Vec<u8>, SessionError> {
         self.check_deck_size(&t.path)?;
-        std::fs::read(&t.path).map_err(read_error)
+        Ok(unlock::package(
+            std::fs::read(&t.path).map_err(read_error)?,
+        )?)
     }
 
     fn check_deck_size(&self, path: &Path) -> Result<(), SessionError> {
