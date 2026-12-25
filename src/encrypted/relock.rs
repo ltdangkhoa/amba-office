@@ -113,8 +113,10 @@ pub(super) fn header_with(
     let unreadable = || damaged("a header that does not read");
     let (version, xml) = header.split_at(8);
     let xml = std::str::from_utf8(xml).map_err(|_| unreadable())?;
+    // The reader leaves out a byte order mark and does not count it in its position.
+    let (mark, xml) = xml.split_at(xml.len() - xml.trim_start_matches('\u{feff}').len());
     let mut reader = Reader::from_str(xml);
-    let mut out = version.to_vec();
+    let mut out = [version, mark.as_bytes()].concat();
     let mut from = 0;
     loop {
         let event = reader.read_event().map_err(|_| unreadable())?;

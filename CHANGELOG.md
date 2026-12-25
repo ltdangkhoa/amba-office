@@ -43,7 +43,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   (AES with SHA-1). Wrong password, encryption that is not read, and a damaged file are three
   errors. `encrypted::Limits` bounds the rounds of hashing, and a `Cancel` token stops them.
 - `encrypted::relock` encrypts an edited package again, with the password, cipher and rounds of the file it came
-  from, and new keys, salts and IVs of the content.
+  from, and new keys, salts and IVs of the content. Streams beside the package, such as properties with a
+  title and an author, stay as they are.
 - `preview::Document::open_with_password`, for these files and for protected `.doc`, `.xls` and `.ppt`.
   New errors `WrongPassword` and `UnsupportedEncryption`, new limit `Limits::max_spin_count`.
 

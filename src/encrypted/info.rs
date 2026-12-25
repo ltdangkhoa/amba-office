@@ -218,6 +218,7 @@ fn agile(xml: &[u8]) -> Result<Agile, Error> {
     let mut reader = Reader::from_reader(xml);
     let (mut content, mut integrity, mut password) = (None, None, None);
     let mut opens_otherwise = false;
+    let mut encryptors = 0u32;
     loop {
         let event = reader.read_event().map_err(|_| unreadable())?;
         let e = match &event {
@@ -229,6 +230,11 @@ fn agile(xml: &[u8]) -> Result<Agile, Error> {
         match e.local_name().as_ref() {
             "keyData" if content.is_none() => content = Some(Fields::of(e)?),
             "dataIntegrity" if integrity.is_none() => integrity = Some(Fields::of(e)?),
+            // One of a kind this module does not know may hold the key of the content too.
+            "keyEncryptor" => {
+                encryptors = encryptors.saturating_add(1);
+                opens_otherwise |= encryptors > 1;
+            }
             "encryptedKey" => {
                 let fields = Fields::of(e)?;
                 // A certificate has a key of the same name, without rounds.

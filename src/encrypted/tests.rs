@@ -136,6 +136,28 @@ fn an_agile_file_gets_new_random_values_with_each_save() {
     assert_ne!(saved.content.salt, old.content.salt);
     assert!(xml.contains(certificate));
 
+    // The same for a way to open the file that this module does not know.
+    let unknown = "<keyEncryptor uri=\"u\"><u:sealedKey value='kept' /></keyEncryptor>";
+    for at in ["<keyEncryptors>", "</keyEncryptors>"] {
+        let with = match at.starts_with("</") {
+            true => format!("{unknown}{at}"),
+            false => format!("{at}{unknown}"),
+        };
+        let two = header(SHA1, at, &with);
+        let saved = relock(&open.package, &two, &open.key, &limits).unwrap();
+        let (saved, xml) = agile(&saved);
+        assert_eq!(saved.password.content_key, old.password.content_key);
+        assert_ne!(saved.content.salt, old.content.salt);
+        assert!(xml.contains(unknown));
+    }
+
+    // A byte order mark before the header stays.
+    let mark = header(SHA1, "<?xml", "\u{feff}<?xml");
+    let opened = open_with(&mark, PASSWORD).unwrap();
+    let saved = relock(&opened.package, &mark, &opened.key, &limits).unwrap();
+    assert!(agile(&saved).1.starts_with("\u{feff}<?xml"));
+    assert!(open_with(&saved, PASSWORD).unwrap().package == open.package);
+
     // The name of a value inside another one: refused, not saved as a file that does not open.
     let odd = header(SHA1, "<keyData ", "<keyData note=' saltValue=\"\" ' ");
     let refused = relock(&open.package, &odd, &open.key, &limits);
@@ -405,5 +427,39 @@ fn the_most_rounds() {
         let started = std::time::Instant::now();
         alg.spin(&[1; 16], &[2; 24], n, &|| false).unwrap();
         println!("{alg:?} {n} rounds {:?}", started.elapsed());
+    }
+}
+
+/// A whole file with the storages Office writes beside the content, made by `vectors/make.py`.
+const OFFICE: &[u8] = include_bytes!("vectors/office.bin");
+
+/// Saving keeps them, and writes their directory entries as [MS-CFB] 2.6.1 asks.
+#[test]
+fn the_storages_of_office_stay_whole() {
+    let limits = Limits::default();
+    let open = open_with(OFFICE, PASSWORD).unwrap();
+    assert_eq!(hex(&Sha256::digest(&open.package)), WORKBOOK);
+    let saved = relock(&open.package, OFFICE, &open.key, &limits).unwrap();
+    let (old, new) = (
+        Compound::open(OFFICE, &Default::default()).unwrap(),
+        Compound::open(&saved, &Default::default()).unwrap(),
+    );
+    let paths = |c: &Compound| c.entries().map(|e| e.path.clone()).collect::<Vec<_>>();
+    assert_eq!(paths(&old), paths(&new));
+    for path in paths(&old).iter().filter(|p| p.contains("DataSpaces")) {
+        assert_eq!(old.stream(path).ok(), new.stream(path).ok(), "{path}");
+    }
+    // The directory is the first chain of what the writer makes.
+    let mut storages = 0;
+    for e in saved[512..].chunks(128).take(paths(&new).len()) {
+        if e[66] == 1 {
+            storages += 1;
+            assert_eq!(e[116..128], [0; 12]);
+        }
+    }
+    assert_eq!(storages, 4);
+    if let Some(path) = std::env::var_os("AMBA_RELOCKED") {
+        // For `make.py FILE`.
+        std::fs::write(path, saved).unwrap();
     }
 }
