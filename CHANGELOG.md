@@ -62,6 +62,10 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   does, so 1234567 in `#,.#,` is 1.2 and no longer 1,234.6. `m` behind `s` is minutes: `s:m` shows 53:23, and
   showed the month. Beside `[h]` or `[s]` a plain `h` or `s` has the whole time too: 3.5 in `[h] "of" h` is
   "84 of 84", and was "84 of 12".
+- Formulas in a workbook that counts its days from 1904 took a day for one of 1900, four years and a day too
+  early: `=YEAR(A1)` over 11 October 1952 was 1948 and is 1952. This goes for all functions of dates, for `TEXT` and for
+  dates in texts and criteria. `DATE` of a year before 1904 has no value there. In such a workbook a new pivot
+  table has numbers where dates were wrong, and one with dates is not refreshed.
 - `cfb::Writer` writes the directory entries of storages as the format asks: the first sector is 0, not the end of
   a chain. A stream has no class and no times, and the root has no creation time.
 - An `.xlsb` with many hyperlinks, notes or shared formulas opens and saves in time that grows with their number;

@@ -256,17 +256,20 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
     Ok(out)
 }
 
+/// Whether the workbook counts its days from 1904.
+pub(super) fn counts_from_1904(wb: &mut Workbook) -> EResult<bool> {
+    let book = &wb.doc("xl/workbook.xml")?.root;
+    let props = book.child("workbookPr");
+    Ok(props.is_some_and(|p| matches!(p.get("date1904"), Some("1" | "true"))))
+}
+
 /// The number of a cell stored as an ISO date (`t="d"`); `None` when it is not read, and in a workbook
 /// that counts its days from 1904.
 pub(super) fn date_value(wb: &mut Workbook, v: Option<&str>) -> EResult<Option<f64>> {
     let Some(n) = v.and_then(|v| super::cells::iso_date_serial(v).ok()) else {
         return Ok(None);
     };
-    let of_1904 = wb
-        .doc("xl/workbook.xml")?
-        .root
-        .child("workbookPr")
-        .is_some_and(|p| matches!(p.get("date1904"), Some("1" | "true")));
+    let of_1904 = counts_from_1904(wb)?;
     // Days before March 1900 have other numbers in a spreadsheet.
     Ok(Some(n).filter(|n| !of_1904 && *n >= 61.0))
 }
@@ -462,11 +465,13 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     // Cells an anchor without a value here filled before, with that anchor: they have no value either,
     // and nor has a formula that reads them. Which anchors those are shows only after an evaluation.
     let mut unknown: Vec<HashMap<(u32, u32), (u32, u32)>> = vec![HashMap::new(); sheets.len()];
+    let date1904 = counts_from_1904(wb)?;
     let (grids, targets) = loop {
         let mut grids = Vec::with_capacity(sheets.len());
         let mut targets: Vec<Vec<(u32, u32)>> = Vec::with_capacity(sheets.len());
         for (i, s) in cells.iter().enumerate() {
             let mut g = SheetGrid::named(&names[i]);
+            g.date1904 = date1904;
             g.hidden_rows
                 .extend(s.hidden.iter().map(|r| *r as usize + 1));
             for &(first, last) in &s.filtered {

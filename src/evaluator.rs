@@ -190,7 +190,30 @@ pub struct SheetGrid {
     /// or a table filter with at least one filtered column (Excel counts every hidden row of
     /// a filtered range as filtered). Every `SUBTOTAL` skips them, 1–11 as well as 101–111.
     pub filtered_rows: HashSet<usize>,
+    /// The workbook counts its days from 1904 (`workbookPr date1904`): the date functions, `TEXT`
+    /// and dates in texts take and give such numbers.
+    pub date1904: bool,
     budget: EvalBudget,
+}
+
+/// The number of 1904-01-01, day 0 of the 1904 system, in the 1900 system.
+pub(super) const DAYS_TO_1904: i64 = 1462;
+
+impl SheetGrid {
+    /// What a day number of this workbook lacks to one of the 1900 system.
+    fn epoch(&self) -> i64 {
+        if self.date1904 {
+            DAYS_TO_1904
+        } else {
+            0
+        }
+    }
+
+    /// The day a text with the year first names, as a number of this workbook.
+    fn day_of(&self, text: &str) -> Option<f64> {
+        let day = dates::iso_text(text)? - self.epoch();
+        (day >= 0).then_some(day as f64)
+    }
 }
 
 /// Clean numeric text like "123.45", "$1,200" or "50%".

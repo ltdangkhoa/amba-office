@@ -459,3 +459,55 @@ fn errors_that_are_typed_are_counted_as_errors() {
         ],
     );
 }
+
+/// 17816 is 11 October 1952 in a workbook that counts from 1904, and 16354 in the 1900 system.
+#[test]
+fn a_workbook_that_counts_its_days_from_1904() {
+    let of = |formula: &str, date1904: bool| {
+        let mut g = SheetGrid::named("S");
+        g.date1904 = date1904;
+        g.set_number(1, 1, 17816.607951388887);
+        g.set_text(2, 1, "1952-10-11".into());
+        g.set_formula(1, 26, formula.to_string(), None);
+        g.evaluate_all();
+        show(&g, "Z1")
+    };
+    let wants = [
+        (
+            "=TEXT(A1,\"dddd d-m-yyyy h:mm\")",
+            "Saturday 11-10-1952 14:35",
+        ),
+        ("=YEAR(A1)", "1952"),
+        ("=MONTH(A1)", "10"),
+        ("=DAY(A1)", "11"),
+        ("=WEEKDAY(A1)", "7"),
+        ("=DATE(1952,10,11)", "17816"),
+        ("=DATE(1904,1,1)", "0"),
+        ("=DATE(1903,12,31)", "-"),
+        ("=YEAR(-1)", "-"),
+        ("=TEXT(-1,\"yyyy\")", "-"),
+        ("=EDATE(A1,1)-DATE(1952,11,11)", "0"),
+        ("=EOMONTH(A1,0)-DATE(1952,10,31)", "0"),
+        ("=EDATE(0,1)", "31"),
+        ("=EOMONTH(0,1)", "59"),
+        ("=DATEDIF(A1,DATE(1953,10,11),\"Y\")", "1"),
+        ("=DAYS(A1,\"1952-10-01\")", "10"),
+        ("=NETWORKDAYS(A1,A1+2)", "1"),
+        ("=NETWORKDAYS(A1,A1+2,A1+2)", "0"),
+        ("=VALUE(\"1952-10-11\")", "17816"),
+        ("=A2+1", "17817"),
+        ("=COUNTIF(A1,\">=1952-10-11\")", "1"),
+        ("=COUNTIF(A1,\"<1952-10-11\")", "0"),
+        ("=COUNTIF(A2,\"1952/10/11\")", "1"),
+        ("=YEAR(\"1952-10-11\")", "1952"),
+    ];
+    let wrong: Vec<String> = wants
+        .iter()
+        .map(|(f, want)| (f, of(f, true), want))
+        .filter(|(_, got, want)| got != *want)
+        .map(|(f, got, want)| format!("{f}: {got}, not {want}"))
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(of("=YEAR(A1)", false), "1948");
+    assert_eq!(of("=DATE(1948,10,10)", false), "17816");
+}

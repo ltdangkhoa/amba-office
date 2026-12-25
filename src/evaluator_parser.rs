@@ -4,7 +4,6 @@
 use crate::evaluator::decimal::same_number;
 use std::collections::HashSet;
 
-use super::dates::iso_text;
 use super::number_text::may_be_number;
 use super::own_row::is_not_calculated;
 use super::refs::Take;
@@ -224,7 +223,7 @@ impl<'a> Parser<'a> {
             Val::Num(n) => Some(n),
             Val::Bool(b) => Some(f64::from(u8::from(b))),
             Val::Empty => Some(0.0),
-            Val::Text(t) => match numeric_text(&t).or_else(|| iso_text(&t).map(|day| day as f64)) {
+            Val::Text(t) => match numeric_text(&t).or_else(|| self.grid.day_of(&t)) {
                 Some(n) => Some(n),
                 None => {
                     let why = format!("text \"{}\" where a number is needed", short(&t));

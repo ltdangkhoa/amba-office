@@ -483,3 +483,25 @@ fn a_tables_block_without_its_totals_row_is_the_table_and_a_part_stays_a_range()
     let part = run(&book, spec("Data!A1:B3")).0.bytes;
     assert!(part_text(&part, CACHE).contains(r#"<worksheetSource ref="A1:B3" sheet="Data"/>"#));
 }
+
+/// The dates of a cache are written as those of the 1900 system: in a workbook that counts from 1904 a
+/// field of dates stays one of numbers, and is not grouped by months.
+#[test]
+fn a_workbook_that_counts_from_1904_has_no_dates_in_a_cache() {
+    let mut p = crate::verifier::package::Package::open(source_book()).unwrap();
+    let x = String::from_utf8(p.read("xl/workbook.xml").unwrap()).unwrap();
+    assert!(x.contains("<workbookPr"));
+    let x = x.replacen("<workbookPr", r#"<workbookPr date1904="1""#, 1);
+    p.write("xl/workbook.xml", x.into_bytes());
+    let book = p.save().unwrap();
+    let months = json!({"rows": [{"field": "Date", "group": "months"}], "values": ["Amount"]});
+    assert!(try_run(&book, json!([op(months)])).is_err());
+    let days = json!({"rows": ["Date"], "values": ["Amount"]});
+    let out = run(&book, json!([op(days)])).0.bytes;
+    let cache = part_text(&out, CACHE);
+    assert!(
+        !cache.contains("<d ") && !cache.contains("minDate"),
+        "{cache}"
+    );
+    assert_round_trip(&out, "Pivot");
+}

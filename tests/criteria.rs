@@ -141,3 +141,44 @@ fn texts_and_codes_compare_as_texts() {
     assert_eq!(n("=COUNTIF(A1:A5,\"12/3\")"), Some(1.0));
     assert_eq!(n("=COUNTIF(A1:A7,\"12/3\")"), None);
 }
+
+/// In a workbook that counts its days from 1904 the day 17816 is 11 October 1952. Both ways an edit is
+/// saved and the view calculate with it.
+#[test]
+fn a_workbook_that_counts_from_1904() {
+    let mut wb = Workbook::new();
+    let s = wb.add_worksheet().set_name("Data").unwrap();
+    s.write_number(0, 0, 1.0).unwrap();
+    for (r, f) in [
+        "=YEAR(A1)",
+        "=DATE(1952,10,11)-A1",
+        "=VALUE(TEXT(A1,\"yyyymmdd\"))",
+    ]
+    .iter()
+    .enumerate()
+    {
+        s.write_formula(r as u32, 1, Formula::new(*f).set_result("7"))
+            .unwrap();
+    }
+    let mut p =
+        amba_office::verifier::package::Package::open(wb.save_to_buffer().unwrap()).unwrap();
+    let x = String::from_utf8(p.read("xl/workbook.xml").unwrap()).unwrap();
+    let x = x.replacen("<workbookPr", "<workbookPr date1904=\"1\"", 1);
+    p.write("xl/workbook.xml", x.into_bytes());
+    let input = p.save().unwrap();
+    let ops =
+        json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "A1", "value": 17816 }] }]);
+    let ops = parse_ops(&ops).unwrap();
+    let mut written = vec![edit_xlsx_bytes(&input, &ops).unwrap().bytes];
+    written.extend(edit_cells_fast(&input, &ops).unwrap().map(|f| f.bytes));
+    assert_eq!(written.len(), 2);
+    for out in written {
+        let wb = ViewWorkbook::from_bytes(out).unwrap();
+        assert!(wb.date1904());
+        let s = wb.sheet("Data").unwrap();
+        let value = |r| s.cell(r, 1).map(|c| c.value);
+        assert_eq!(value(0), Some(CellValue::Number(1952.0)));
+        assert_eq!(value(1), Some(CellValue::Number(0.0)));
+        assert_eq!(value(2), Some(CellValue::Number(19521011.0)));
+    }
+}

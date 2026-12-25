@@ -3,7 +3,6 @@
 //! A function the evaluator does not know leaves the formula without a value and is named
 //! in [`SheetGrid::unsupported`](super::SheetGrid) for the workbook warning.
 
-use super::dates::iso_text;
 use super::decimal::{round_to, Toward};
 use super::{numeric_text, text_of, FnArg, Parser, Token, Val};
 use crate::numfmt::{FormatOptions, NumFormat, Value, HASHES};
@@ -12,9 +11,9 @@ use crate::numfmt::{FormatOptions, NumFormat, Value, HASHES};
 /// number, date, time, elapsed, literal and multi-section codes give the text a cell with
 /// that format shows. Codes are read as en-US (`,` thousands, `.` decimal, English month
 /// and day names unless the code carries a locale tag such as `[$-42A]`), as Excel stores
-/// them in the file; serials use the 1900 date system. `Err` is Excel's `#VALUE!`: a date
+/// them in the file; `date1904` is the date system of the serials. `Err` is Excel's `#VALUE!`: a date
 /// or time code given a serial it cannot show (negative or past 9999-12-31).
-fn text_format(v: &Val, fmt: &str) -> Result<String, ()> {
+fn text_format(v: &Val, fmt: &str, date1904: bool) -> Result<String, ()> {
     let trimmed = fmt.trim();
     if trimmed.eq_ignore_ascii_case("general") || trimmed == "@" {
         return Ok(text_of(v));
@@ -31,9 +30,11 @@ fn text_format(v: &Val, fmt: &str) -> Result<String, ()> {
         // `TEXT(TRUE,"0")` is "TRUE".
         Val::Bool(_) => return Ok(text_of(v)),
     };
-    let out = NumFormat::parse(fmt)
-        .format(value, &FormatOptions::default())
-        .text;
+    let options = FormatOptions {
+        date1904,
+        ..Default::default()
+    };
+    let out = NumFormat::parse(fmt).format(value, &options).text;
     if matches!(value, Value::Number(_)) && out == HASHES {
         return Err(());
     }
@@ -274,7 +275,7 @@ impl Parser<'_> {
                 Some(FnArg::Scalar(Val::Num(v))) => num(*v),
                 Some(FnArg::Scalar(Val::Empty)) => num(0.0),
                 Some(FnArg::Scalar(Val::Text(t))) => {
-                    match numeric_text(t).or_else(|| iso_text(t).map(|day| day as f64)) {
+                    match numeric_text(t).or_else(|| self.grid.day_of(t)) {
                         Some(v) => num(v),
                         None => self.text_error(t, &format!("VALUE of \"{t}\"")),
                     }
@@ -299,8 +300,12 @@ impl Parser<'_> {
                     _ => return self.gap_error("#VALUE!", "TEXT needs one value"),
                 };
                 let fmt = self.scalar_text(args.get(1))?;
-                match text_format(&v, &fmt) {
+                match text_format(&v, &fmt, self.grid.date1904) {
                     Ok(s) => Some(Val::Text(s)),
+                    Err(()) if self.grid.date1904 => {
+                        self.note("TEXT of a day before 1904");
+                        None
+                    }
                     Err(()) => self.excel_error("TEXT date or time out of range"),
                 }
             }
@@ -422,19 +427,25 @@ mod tests {
     #[test]
     fn text_formats() {
         assert_eq!(
-            text_format(&Val::Num(0.1257), "0.0%").as_deref(),
+            text_format(&Val::Num(0.1257), "0.0%", false).as_deref(),
             Ok("12.6%")
         );
         assert_eq!(
-            text_format(&Val::Num(-1234567.0), "#,##0").as_deref(),
+            text_format(&Val::Num(-1234567.0), "#,##0", false).as_deref(),
             Ok("-1,234,567")
         );
-        assert_eq!(text_format(&Val::Num(0.4), "0.00").as_deref(), Ok("0.40"));
-        assert_eq!(text_format(&Val::Num(7.0), "00").as_deref(), Ok("07"));
+        assert_eq!(
+            text_format(&Val::Num(0.4), "0.00", false).as_deref(),
+            Ok("0.40")
+        );
+        assert_eq!(
+            text_format(&Val::Num(7.0), "00", false).as_deref(),
+            Ok("07")
+        );
     }
 
     fn tf(v: f64, fmt: &str) -> String {
-        text_format(&Val::Num(v), fmt).unwrap_or_else(|()| panic!("{v} {fmt}: #VALUE!"))
+        text_format(&Val::Num(v), fmt, false).unwrap_or_else(|()| panic!("{v} {fmt}: #VALUE!"))
     }
 
     #[test]
@@ -475,18 +486,18 @@ mod tests {
 
     #[test]
     fn text_inputs_excel_rejects_or_passes_through() {
-        assert_eq!(text_format(&Val::Num(-1.0), "dd/mm/yyyy"), Err(()));
-        assert_eq!(text_format(&Val::Num(3e6), "yyyy"), Err(()));
+        assert_eq!(text_format(&Val::Num(-1.0), "dd/mm/yyyy", false), Err(()));
+        assert_eq!(text_format(&Val::Num(3e6), "yyyy", false), Err(()));
         assert_eq!(
-            text_format(&Val::Text("Q1".into()), "dd/mm/yyyy").as_deref(),
+            text_format(&Val::Text("Q1".into()), "dd/mm/yyyy", false).as_deref(),
             Ok("Q1")
         );
         assert_eq!(
-            text_format(&Val::Text("45000".into()), "yyyy").as_deref(),
+            text_format(&Val::Text("45000".into()), "yyyy", false).as_deref(),
             Ok("2023")
         );
         assert_eq!(
-            text_format(&Val::Bool(true), "dd/mm/yyyy").as_deref(),
+            text_format(&Val::Bool(true), "dd/mm/yyyy", false).as_deref(),
             Ok("TRUE")
         );
         let mut g = SheetGrid::new();

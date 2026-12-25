@@ -39,8 +39,8 @@ pub(crate) mod own_row;
 use super::dates::iso_text;
 use super::number_text::may_be_number;
 use super::{
-    parse_cell_ref, parse_col_ref, split_sheet_prefix, text_of, CellEntry, Parser, Token, Val,
-    MAX_RANGE_CELLS,
+    parse_cell_ref, parse_col_ref, split_sheet_prefix, text_of, CellEntry, Parser, SheetGrid,
+    Token, Val, MAX_RANGE_CELLS,
 };
 use crate::evaluator::decimal::same_number;
 
@@ -96,10 +96,12 @@ struct Criterion {
     /// The criterion is TRUE or FALSE (typed, or after the operator: `">FALSE"`): it compares
     /// with logicals only, as in Excel.
     logical: Option<bool>,
+    /// See [`SheetGrid::epoch`].
+    epoch: i64,
 }
 
 impl Criterion {
-    fn of(v: &Val) -> Self {
+    fn of(v: &Val, grid: &SheetGrid) -> Self {
         let number = |n: f64| Self {
             op: Op::Eq,
             num: Some(n),
@@ -107,6 +109,7 @@ impl Criterion {
             text: String::new(),
             bare: true,
             logical: None,
+            epoch: grid.epoch(),
         };
         let raw = match v {
             Val::Num(n) => return number(*n),
@@ -129,8 +132,8 @@ impl Criterion {
         let digits = grouped(rest.trim()).and_then(|n| number_of(&n));
         let (num, reading) = match digits.or_else(|| percent_of(rest)) {
             Some(n) => (Some(n), Reading::Plain),
-            None => match iso_text(rest) {
-                Some(day) => (Some(day as f64), Reading::Date),
+            None => match grid.day_of(rest) {
+                Some(day) => (Some(day), Reading::Date),
                 None if may_be_number(rest) => (None, Reading::Regional),
                 None => (None, Reading::Plain),
             },
@@ -147,6 +150,7 @@ impl Criterion {
             text: rest.to_lowercase(),
             bare: rest.len() == raw.len(),
             logical,
+            epoch: grid.epoch(),
         }
     }
 
@@ -203,9 +207,10 @@ impl Criterion {
             (Val::Bool(_), _) => self.op == Op::Ne,
             (Val::Num(n), Some(want)) => ord(*n, want),
             (Val::Num(_), None) => self.op == Op::Ne,
-            (Val::Text(t), Some(want)) if self.reading == Reading::Date => {
-                iso_text(t).map_or(self.op == Op::Ne, |day| ord(day as f64, want))
-            }
+            (Val::Text(t), Some(want)) if self.reading == Reading::Date => iso_text(t)
+                .map_or(self.op == Op::Ne, |day| {
+                    ord((day - self.epoch) as f64, want)
+                }),
             // Equality with a number criterion also holds for numeric text (`"111"` = 111),
             // as in Excel; the order operators compare numbers only and skip such text.
             (Val::Text(t), Some(want)) => match self.op {
@@ -693,7 +698,7 @@ impl Parser<'_> {
                     return None;
                 }
                 let crit_range = range(&args[0])?;
-                let crit = Criterion::of(&scalar(&args[1], self)?);
+                let crit = Criterion::of(&scalar(&args[1], self)?, self.grid);
                 let values = match args.get(2) {
                     Some(a) => Some(range(a)?),
                     None if name == "COUNTIF" => None,
@@ -713,7 +718,7 @@ impl Parser<'_> {
                 let mut pairs = Vec::new();
                 for pair in rest.chunks(2) {
                     let r = range(&pair[0])?;
-                    let c = Criterion::of(&scalar(&pair[1], self)?);
+                    let c = Criterion::of(&scalar(&pair[1], self)?, self.grid);
                     pairs.push((r, c));
                 }
                 (values, pairs)

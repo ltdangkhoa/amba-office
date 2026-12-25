@@ -9,6 +9,7 @@ use crate::verifier::xml::El;
 use serde::Deserialize;
 
 use super::super::cells::CellValue;
+use super::super::recalc::counts_from_1904;
 use super::super::scope::{EditScope, Obj};
 use super::super::styles::StyleChange;
 use super::super::{
@@ -325,7 +326,11 @@ impl Workbook {
         if b.row <= a.row {
             return Err(refuse(PivotRefusal::NoData));
         }
-        let dates = self.date_columns(&src_sheet, &src_range)?;
+        let mut dates = self.date_columns(&src_sheet, &src_range)?;
+        if counts_from_1904(self)? {
+            // The dates of a cache are written as those of the 1900 system: they stay numbers.
+            dates.fill(false);
+        }
         let (header, table) = self.read_source(&source, &dates)?;
         let mut seen = HashSet::new();
         for (i, h) in header.iter().enumerate() {

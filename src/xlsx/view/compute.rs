@@ -215,6 +215,7 @@ impl ViewWorkbook {
             .collect();
         for ((_, s), g) in order.iter().zip(grids.iter_mut()) {
             Self::mark_filtered(s, g);
+            g.date1904 = self.date1904;
         }
         evaluate_workbook(&mut grids);
         for ((_, sheet), grid) in order.iter().zip(&grids) {

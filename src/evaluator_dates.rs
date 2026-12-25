@@ -209,7 +209,7 @@ impl Parser<'_> {
     fn serial_arg(&mut self, a: Option<&FnArg>) -> Option<i64> {
         let n = match a {
             Some(FnArg::Scalar(Val::Text(t))) => {
-                match iso_text(t).map(|s| s as f64).or_else(|| numeric_text(t)) {
+                match self.grid.day_of(t).or_else(|| numeric_text(t)) {
                     Some(n) => n,
                     None => {
                         let start: String = t.chars().take(24).collect();
@@ -226,7 +226,15 @@ impl Parser<'_> {
             }
             None => return self.excel_error("a date argument is missing"),
         };
-        let s = n.floor() as i64;
+        if n < 0.0 {
+            if self.grid.date1904 {
+                self.note("a day before 1904");
+                return None;
+            }
+            return self.excel_error("date out of range");
+        }
+        // The functions count in the 1900 system.
+        let s = n.floor() as i64 + self.grid.epoch();
         if !(0..=MAX_SERIAL).contains(&s) {
             return self.excel_error("date out of range");
         }
@@ -248,6 +256,7 @@ impl Parser<'_> {
     /// The value of a date function, or `None` when `name` is not one.
     pub(super) fn date_function(&mut self, name: &str, args: &[FnArg]) -> Option<Option<Val>> {
         let num = |v: i64| Some(Val::Num(v as f64));
+        let epoch = self.grid.epoch();
         let arity = |lo: usize, hi: usize| (lo..=hi).contains(&args.len());
         let ok = match name {
             "DATE" => arity(3, 3),
@@ -268,9 +277,14 @@ impl Parser<'_> {
                     self.number_arg(args.get(1), None)?,
                     self.number_arg(args.get(2), None)?,
                 );
-                match date(y, m, d) {
-                    Some(s) => num(s),
-                    None => self.excel_error("DATE out of range"),
+                if epoch != 0 && y < 1904.0 {
+                    // Whether it counts from 1900 or from 1904 is not known.
+                    self.note("DATE of a year before 1904 in a workbook that counts from 1904");
+                    return None;
+                }
+                match date(y, m, d).map(|s| s - epoch) {
+                    Some(s) if s >= 0 => num(s),
+                    _ => self.excel_error("DATE out of range"),
                 }
             }
             "YEAR" | "MONTH" | "DAY" => {
@@ -294,8 +308,8 @@ impl Parser<'_> {
                     return None;
                 }
                 match add_months(s, months, name == "EOMONTH") {
-                    Some(r) => num(r),
-                    None => self.excel_error("date out of range"),
+                    Some(r) if r >= epoch => num(r - epoch),
+                    _ => self.excel_error("date out of range"),
                 }
             }
             "DAYS" => {
@@ -358,7 +372,7 @@ impl Parser<'_> {
                 );
                 let holidays: Vec<i64> = match args.get(2) {
                     None => vec![],
-                    Some(FnArg::Range(v)) => v.iter().map(|h| h.floor() as i64).collect(),
+                    Some(FnArg::Range(v)) => v.iter().map(|h| h.floor() as i64 + epoch).collect(),
                     Some(a @ FnArg::Scalar(_)) => vec![self.serial_arg(Some(a))?],
                 };
                 num(networkdays(a, b, &holidays))

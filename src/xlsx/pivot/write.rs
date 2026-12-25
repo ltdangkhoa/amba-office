@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::verifier::xml::{El, Node};
 
 use super::super::cells::CellValue;
+use super::super::recalc::counts_from_1904;
 use super::super::scope::{EditScope, Obj};
 use super::super::{cell_name, EResult, Workbook};
 use super::data::{iso, read_records, shared_items, Table, Val};
@@ -272,6 +273,10 @@ impl Workbook {
 
         // Recompute from the source.
         let dates: Vec<bool> = shared.iter().map(|s| s.1).collect();
+        if dates.contains(&true) && counts_from_1904(self)? {
+            // The dates of the cache are written as those of the 1900 system.
+            return Err(layout_refusal());
+        }
         let (header, table) = self.read_source(&source, &dates)?;
         let same_cols = header.len() == def.db_fields
             && header

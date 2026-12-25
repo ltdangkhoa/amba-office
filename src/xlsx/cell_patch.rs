@@ -684,6 +684,7 @@ fn build_grid(
     }
     let mut sst: Option<Vec<String>> = None;
     let mut g = SheetGrid::named(name);
+    g.date1904 = super::recalc::counts_from_1904(wb)?;
     let mut count = 0usize;
     for r in need {
         let Some((buf, cells)) = cells_of(xml, rows, overlay, r) else {
