@@ -11,8 +11,8 @@ use amba_office::xlsx::view::{SheetKind, SheetState, SpillRange, ValidationList}
 use amba_office::xlsx::Workbook;
 use amba_office_session::stats::{check_stats, selection_stats, SelectionStats};
 use amba_office_session::{
-    legacy_sheet, unlock, CellArea, FindAsk, FindMatches, SessionError, SheetCharts, SheetInfo, SheetRef, Target,
-    TileArea, Version,
+    legacy_sheet, unlock, CellArea, FindAsk, FindMatches, SessionError, SheetCharts, SheetInfo,
+    SheetRef, Target, TileArea, Version,
 };
 use serde::{Deserialize, Serialize};
 

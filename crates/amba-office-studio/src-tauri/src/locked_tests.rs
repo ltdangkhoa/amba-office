@@ -73,7 +73,11 @@ fn every_kind_opens_with_its_password_and_keeps_it() {
         let before = read(&path);
         let asks = |what: &str| {
             let e = show(s, &id, name).unwrap_err();
-            assert_eq!((e.kind, &*e.code), (Kind::Invalid, "password"), "{name}: {what}");
+            assert_eq!(
+                (e.kind, &*e.code),
+                (Kind::Invalid, "password"),
+                "{name}: {what}"
+            );
         };
         asks("first");
         let e = unlock_file(s, &id, &"other".into(), 1).unwrap_err();
@@ -85,7 +89,10 @@ fn every_kind_opens_with_its_password_and_keeps_it() {
         assert!(has_password(s, &id).unwrap(), "{name}");
 
         let (version, change) = write(s, &id, name, &base);
-        assert!(read(&path) != before && is_encrypted(&read(&path)), "{name}");
+        assert!(
+            read(&path) != before && is_encrypted(&read(&path)),
+            "{name}"
+        );
         assert!(has_password(s, &id).unwrap(), "{name}: after a save");
         let copy = save_copy(s, &id, &d.dir.path().join(format!("copy-{name}"))).unwrap();
         show(s, &copy.id, name).unwrap();
@@ -94,7 +101,10 @@ fn every_kind_opens_with_its_password_and_keeps_it() {
         undo(s, &id, &change, &version).unwrap();
         assert!(read(&path) == before, "{name}: undone byte for byte");
         for file in files_in(d.dir.path()) {
-            assert!(!file.starts_with(b"PK"), "{name}: a plain copy is on the disk");
+            assert!(
+                !file.starts_with(b"PK"),
+                "{name}: a plain copy is on the disk"
+            );
         }
 
         s.close(&id);

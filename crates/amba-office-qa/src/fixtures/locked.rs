@@ -27,8 +27,7 @@ pub fn write(kind: &str, path: &Path) -> Option<Result<(), String>> {
     };
     let lock = |()| {
         let plain = std::fs::read(path).map_err(|e| e.to_string())?;
-        let mut file =
-            test_writer::lock_new(&plain, password, agile).map_err(|e| e.to_string())?;
+        let mut file = test_writer::lock_new(&plain, password, agile).map_err(|e| e.to_string())?;
         if slow {
             let rounds = Limits::default().max_spin_count;
             file = test_writer::with_rounds(&file, rounds).map_err(|e| e.to_string())?;

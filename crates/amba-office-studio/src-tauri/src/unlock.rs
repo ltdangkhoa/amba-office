@@ -123,13 +123,7 @@ pub fn unlock_file(s: &Studio, id: &str, password: &Password, attempt: u32) -> R
     done
 }
 
-fn try_file(
-    s: &Studio,
-    id: &str,
-    path: &Path,
-    password: &Password,
-    token: &Cancel,
-) -> Result<()> {
+fn try_file(s: &Studio, id: &str, path: &Path, password: &Password, token: &Cancel) -> Result<()> {
     let bytes = std::fs::read(path).map_err(|e| StudioError::failed("read", e.to_string()))?;
     let limits = Limits::default().with_cancel(token.clone());
     // This takes a second for some files. Nothing is locked meanwhile.
