@@ -328,11 +328,14 @@ fn typed_notes_keep_their_formats() {
 
 #[test]
 fn no_write_goes_over_a_change_from_outside() {
-    let mut foreign = deck();
+    let deck = deck();
+    // One byte longer than the file it replaces. A deck made anew holds the time and can be that
+    // byte longer itself; where the clock has coarse steps the two then have one version.
+    let mut foreign = deck.clone();
     foreign.extend_from_slice(b" ");
     for (name, write) in writes() {
         // Before the write is asked for.
-        let d = Desk::new("a.pptx", deck());
+        let d = Desk::new("a.pptx", deck.clone());
         let seen = now(&d);
         std::fs::write(&d.path, &foreign).unwrap();
         let stale = write(&d, &seen);
@@ -343,7 +346,7 @@ fn no_write_goes_over_a_change_from_outside() {
         assert!(d.bytes() == foreign && d.host.kept.lock().unwrap().is_empty());
 
         // Between the check and the rename.
-        let d = Desk::new("a.pptx", deck());
+        let d = Desk::new("a.pptx", deck.clone());
         let (path, theirs) = (d.path.clone(), foreign.clone());
         fault::on_rename(move || std::fs::write(path, theirs).unwrap());
         let late = write(&d, &now(&d));
