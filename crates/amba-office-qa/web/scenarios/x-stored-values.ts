@@ -102,7 +102,7 @@ const scenario: Scenario = {
         },
       );
       if (!typed) {
-        for (const i of [2, 3, 4, 5, 6, 7]) h.skip(`x-stored-values-${i}`, `x-stored-values-${i}`, "", "skipped: step x-stored-values-1 failed");
+        for (const i of [2, 3, 4, 5, 6, 7, 8]) h.skip(`x-stored-values-${i}`, `x-stored-values-${i}`, "", "skipped: step x-stored-values-1 failed");
         return;
       }
 
@@ -258,6 +258,24 @@ const scenario: Scenario = {
           await gridKey("Escape");
           await verified(s, abs2);
           await s.shot("list");
+        },
+      );
+
+      await h.step(
+        "x-stored-values-8",
+        "Công thức gõ với dấu chấm phẩy",
+        "Ở So le.xlsx, tiếng Việt: gõ =IF(1>0;1,5;2) vào E10. File có IF(1>0,1.5,2) và giá trị 1.5; mở lại ô thì thấy đúng công thức đó.",
+        async (s) => {
+          await openFromTree(FILE);
+          await waitFor(() => grid().sheet?.() === "Grid" && version(), "the first workbook", 20_000);
+          await type(9, E, "=IF(1>0;1,5;2)");
+          const xml = (await zipPart(abs, "xl/worksheets/sheet1.xml")) ?? "";
+          s.check(xml.includes("IF(1&gt;0,1.5,2)</f>"), "the file has the formula with commas");
+          await check(s, 9, E, 1.5, "its value");
+          const ed = await editor(9, E, "F2");
+          s.check(ed.value === "=IF(1>0,1.5,2)", `the editor shows ${ed.value}`);
+          press("Escape", {}, ed);
+          await verified(s);
         },
       );
     } finally {

@@ -19,6 +19,20 @@ may break the API.
 - An `.ods` with more cells than can be read is refused with the code `ods_too_large`. It opened without its last
   cells or sheets, and a copy as `.xlsx` did not have them either.
 
+- **A formula typed or pasted with `;` between its arguments is stored with `,`**, as the format asks. The file
+  got the `;` before, which other programs report as damage. In Vietnamese a comma in a number of such a formula is
+  the decimal sign; it had no result before:
+
+  | Typed | In the file before | Now |
+  |---|---|---|
+  | `=IF(A1>1;2;3)` | `IF(A1>1;2;3)` | `IF(A1>1,2,3)` |
+  | `=IF(A1;1,5;2)` in Vietnamese | `IF(A1;1,5;2)` | `IF(A1,1.5,2)` |
+  | `=A1*1,5` in Vietnamese | `A1*1,5` | `A1*1.5` |
+  | `=ROUND(1,5)` | `ROUND(1,5)` | the same: two arguments |
+
+  A formula that a file already has with `;` is stored right when its cell is written again: typed, pasted or replaced.
+  Until then it stays as it is. Formulas in operations, as an agent writes them, are not touched.
+
 ### Changed
 
 - Needs `amba-office` 0.10.1, for its bounds on damaged files of the older formats.

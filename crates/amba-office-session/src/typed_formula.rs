@@ -1,0 +1,166 @@
+//! A formula as a person types it, in the form a file has it in: `,` between arguments and `.` for
+//! the decimals, whatever the signs of the person.
+//!
+//! The cases are in `tests/fixtures/typed_formulas.json` of the repository.
+
+/// `formula` (with or without its `=`), typed by a person with this `decimal` sign, as it is stored.
+///
+/// The stored form has no `;` but in braces, texts and names, so one elsewhere says that the
+/// formula is typed in the local form: it stands between arguments, and where the decimal sign is a
+/// comma, a comma in a number is that sign (`=IF(A1;1,5;2)` is `=IF(A1,1.5,2)`). Without a `;` a comma
+/// in a function stands between arguments (`=ROUND(1,5)`), and one outside every parenthesis is a
+/// decimal sign (`=A1*1,5`). A stored formula comes back as it is.
+pub(crate) fn stored_formula(formula: &str, decimal_sign: char) -> String {
+    let chars: Vec<char> = formula.chars().collect();
+    let depths = code(&chars);
+    let local = (0..chars.len()).any(|i| chars[i] == ';' && depths[i].is_some());
+    let mut out: Vec<char> = Vec::with_capacity(chars.len());
+    // Where the last decimal comma stood: a number has one only.
+    let mut decimal = None;
+    for (i, &c) in chars.iter().enumerate() {
+        match (c, depths[i]) {
+            (';', Some(_)) => out.push(','),
+            (',', Some(depth)) if decimal_sign == ',' && (local || depth == 0) => {
+                match digits_before(&chars, i, decimal) {
+                    Some(dots) if number_goes_on(&chars, i + 1) => {
+                        // `1.234,5`: the points stand between thousands.
+                        let int = out.split_off(out.len() - dots);
+                        out.extend(int.into_iter().filter(|&c| c != '.'));
+                        out.push('.');
+                        decimal = Some(i);
+                    }
+                    _ => out.push(','),
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// The number of parentheses around each character; `None` in a text, a quoted name, brackets and
+/// braces, which are stored as they are typed.
+fn code(chars: &[char]) -> Vec<Option<usize>> {
+    let mut depths = vec![None; chars.len()];
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '"' | '\'' => i = after_quote(chars, i),
+            '[' => i = after_brackets(chars, i),
+            '{' => i = after_braces(chars, i),
+            c => {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+                depths[i] = Some(depth);
+                i += 1;
+            }
+        }
+    }
+    depths
+}
+
+/// A doubled quote closes one text and opens the next, which comes to the same.
+fn after_quote(chars: &[char], from: usize) -> usize {
+    let close = chars[from + 1..].iter().position(|&c| c == chars[from]);
+    close.map_or(chars.len(), |n| from + n + 2)
+}
+
+fn after_brackets(chars: &[char], from: usize) -> usize {
+    let (mut i, mut open) = (from, 0);
+    while i < chars.len() {
+        match chars[i] {
+            // The next one belongs to the name of a column.
+            '\'' => i += 1,
+            '[' => open += 1,
+            ']' => open -= 1,
+            _ => {}
+        }
+        i += 1;
+        if open == 0 {
+            break;
+        }
+    }
+    i.min(chars.len())
+}
+
+fn after_braces(chars: &[char], from: usize) -> usize {
+    let mut i = from + 1;
+    while i < chars.len() {
+        match chars[i] {
+            '"' => i = after_quote(chars, i),
+            '}' => return i + 1,
+            _ => i += 1,
+        }
+    }
+    i
+}
+
+fn in_word(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '.' | '$' | '\\')
+}
+
+/// The length of the digits before the comma at `at` when they can have decimals: a number that has
+/// none yet, or nothing where a value begins (`=A1*,5`).
+fn digits_before(chars: &[char], at: usize, decimal: Option<usize>) -> Option<usize> {
+    let start = (0..at)
+        .rev()
+        .take_while(|&i| in_word(chars[i]))
+        .last()
+        .unwrap_or(at);
+    let before = start.checked_sub(1);
+    if start == at {
+        let value = before.is_none_or(|i| "=(;+-*/^&<>".contains(chars[i]));
+        return value.then_some(0);
+    }
+    // A part of a reference, or decimals already.
+    if before.is_some_and(|i| matches!(chars[i], ':' | '!' | '\'' | ']' | '#'))
+        || before.is_some() && before == decimal
+    {
+        return None;
+    }
+    let word: String = chars[start..at].iter().collect();
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let mut parts = word.split('.');
+    let first = parts.next().unwrap_or_default();
+    let mut thousands = parts.peekable();
+    let number = digits(first)
+        && (thousands.peek().is_none()
+            || first.len() <= 3
+                && !first.starts_with('0')
+                && thousands.all(|p| p.len() == 3 && digits(p)));
+    number.then_some(at - start)
+}
+
+/// Whether decimals stand at `at`, and nothing that makes them a reference or a name.
+fn number_goes_on(chars: &[char], at: usize) -> bool {
+    let rest = &chars[at.min(chars.len())..];
+    let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+    let rest = &rest[digits..];
+    let exponent = matches!(rest, ['e' | 'E', d, ..] if d.is_ascii_digit())
+        || matches!(rest, ['e' | 'E', '+' | '-', d, ..] if d.is_ascii_digit());
+    let other = |&c: &char| in_word(c) || matches!(c, ':' | '!');
+    digits > 0 && (exponent || !rest.first().is_some_and(other))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_formula_is_stored_in_one_form() {
+        let table = include_str!("../../../tests/fixtures/typed_formulas.json");
+        let table: serde_json::Value = serde_json::from_str(table).unwrap();
+        for case in table["cases"].as_array().unwrap() {
+            let typed = case[0].as_str().unwrap();
+            for (sign, want) in [(',', &case[1]), ('.', &case[2])] {
+                let stored = stored_formula(typed, sign);
+                assert_eq!(&stored, want, "{typed} with {sign}");
+                assert_eq!(stored_formula(&stored, sign), stored, "{typed} again");
+            }
+        }
+    }
+}
