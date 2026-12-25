@@ -36,6 +36,9 @@ mod choice;
 #[path = "evaluator_order.rs"]
 mod order;
 
+#[path = "evaluator_place.rs"]
+mod place;
+
 #[path = "evaluator_cash.rs"]
 mod cash;
 
@@ -376,6 +379,14 @@ impl Parser<'_> {
                     _ => self.workdays(name, &args),
                 })
             }
+            "LOOKUP" => {
+                let Some(args) = self.criteria_args() else {
+                    self.note("LOOKUP: arguments not understood");
+                    return Some(None);
+                };
+                Some(self.lookup_in_line(&args))
+            }
+            "ROW" | "COLUMN" => Some(self.place(name)),
             "ROWS" | "COLUMNS" => Some(self.rows_cols(name)),
             "CONCAT" => {
                 let Some(args) = self.criteria_args() else {

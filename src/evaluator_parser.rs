@@ -19,6 +19,9 @@ pub(super) struct Parser<'a> {
     /// `+` or `-` left.
     pub(super) leftovers: HashSet<u64>,
     pub(super) last_leftover: Option<f64>,
+
+    /// The row and the column of the formula, from 1, where it stands in a cell.
+    pub(super) at: Option<(usize, usize)>,
     pub(super) grid: &'a mut SheetGrid,
     pub(super) visited: &'a mut HashSet<(usize, usize)>,
     /// Set when a value is an Excel error the evaluator can tell (a division by zero, a text
@@ -693,7 +696,7 @@ const REFERENCE_AGGREGATES: &[&str] = &[
 ];
 
 /// Functions that give the value of the cell they find; others, such as `INDEX`, give the cell.
-const FINDS_VALUES: &[&str] = &["VLOOKUP", "HLOOKUP"];
+const FINDS_VALUES: &[&str] = &["VLOOKUP", "HLOOKUP", "LOOKUP"];
 
 /// An evaluated function argument: the numbers of a range, or one value.
 pub(super) enum FnArg {

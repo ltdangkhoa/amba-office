@@ -62,6 +62,7 @@ const LOOKUPS: &[&str] = &[
     "HLOOKUP",
     "XLOOKUP",
     "XMATCH",
+    "LOOKUP",
     "SUMPRODUCT",
 ];
 
@@ -102,6 +103,17 @@ impl Arr {
         match self {
             Arr::One(v) | Arr::Block { tail: v, .. } => v,
         }
+    }
+}
+
+/// An array of the dynamic-array parser, without errors, as one of this.
+fn block_of(arr: &super::spill::Arr) -> Arr {
+    let cells = (0..arr.rows).flat_map(|i| (0..arr.cols).map(move |j| (i, j)));
+    Arr::Block {
+        rows: arr.rows,
+        cols: arr.cols,
+        vals: cells.map(|(i, j)| arr.get(i, j).clone()).collect(),
+        tail: Val::Empty,
     }
 }
 
@@ -259,6 +271,16 @@ impl Parser<'_> {
                 self.block(&rect)
             }
             (Some(Token::Ident(name)), Some(Token::LParen), _)
+                if matches!(name.as_str(), "ROW" | "COLUMN") =>
+            {
+                self.pos += 2;
+                let lines = self.places(&name)?;
+                Some(match lines.rows * lines.cols {
+                    1 => Arr::One(lines.get(0, 0).clone()),
+                    _ => block_of(&lines),
+                })
+            }
+            (Some(Token::Ident(name)), Some(Token::LParen), _)
                 if IS_FNS.contains(&name.trim_start_matches("_XLFN."))
                     && self.call_takes_a_range() =>
             {
@@ -295,16 +317,7 @@ impl Parser<'_> {
             return None;
         }
         let tested = self.lift_is(name, vec![Some(arg)])?;
-        let vals = (0..tested.rows)
-            .flat_map(|i| (0..tested.cols).map(move |j| (i, j)))
-            .map(|(i, j)| tested.get(i, j).clone())
-            .collect();
-        Some(Arr::Block {
-            rows: tested.rows,
-            cols: tested.cols,
-            vals,
-            tail: Val::Empty,
-        })
+        Some(block_of(&tested))
     }
 
     /// A one-value function after its `(`, applied to each element of its array arguments.

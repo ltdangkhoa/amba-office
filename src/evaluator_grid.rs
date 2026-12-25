@@ -344,7 +344,7 @@ impl SheetGrid {
                     let raw = raw.clone();
                     let plain = Some((row, col)).filter(|at| self.plain.contains(at));
                     let (mut value, mut issue, mut error, array) =
-                        evaluate_formula_internal(&raw, plain, self, visited);
+                        evaluate_formula_internal(&raw, Some((row, col)), plain, self, visited);
                     // An anchor showing an error still spills the rest (`=1/A1:A3`).
                     if let Some(arr) = array {
                         if !self.place_spill(row, col, &arr) {

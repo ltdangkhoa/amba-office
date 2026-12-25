@@ -9,6 +9,11 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
+### Added
+
+- `FUNCTION_CATALOG` describes 74 more functions, those the crate calculates from its next version on. Two of
+  them, `NA` and `PI`, take no argument: their `args` is empty.
+
 ## [0.4.1] - 2026-12-26
 
 ### Fixed

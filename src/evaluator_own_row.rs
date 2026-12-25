@@ -278,6 +278,8 @@ impl Frame<'_> {
                 | "XMATCH" | "XLOOKUP",
                 _,
             ) => value,
+            // Among arrays the numbers of all its rows or columns.
+            ("ROW" | "COLUMN", _) if arrays => WHOLE,
             // The number of a range is the one of its first cell.
             ("N", _) => unknown,
             (n, _) if ELEMENTWISE.contains(&n) || IS_FNS.contains(&n) || OF_VALUES.contains(&n) => {

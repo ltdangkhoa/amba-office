@@ -59,6 +59,55 @@ fn a_range_for_one_value_is_the_cell_of_the_own_row_or_column() {
 }
 
 #[test]
+fn functions_that_take_whole_ranges_do_so_in_a_plain_formula() {
+    for (formula, value) in [
+        ("=MEDIAN(A1:A5)", 5.0),
+        ("=VAR.P(A1:A5)", 8.0),
+        ("=LARGE(A1:A5,2)", 7.0),
+        ("=SMALL(A1:A5,2)", 3.0),
+        ("=RANK(A3,$A$1:$A$5)", 2.0),
+        ("=RANK(A1:A5,A1:A5)", 2.0),
+        ("=PERCENTILE(A1:A5,0.5)", 5.0),
+        ("=QUARTILE(A1:A5,2)", 5.0),
+        ("=NPV(0,A1:A5)", 25.0),
+        ("=LEN(TEXTJOIN(\"-\",TRUE,A1:A5))", 9.0),
+        ("=NETWORKDAYS.INTL(46020,46026,1,A1:A5)", 5.0),
+        ("=WORKDAY(46020,1,A1:A5)", 46021.0),
+        ("=LOOKUP(2,1/(A1:A5>6),B1:B5)", 90.0),
+        ("=SUMPRODUCT((MOD(ROW(A1:A5),2)=0)*A1:A5)", 4.0),
+        ("=SUMPRODUCT(--ISNUMBER(SEARCH(\"0\",B1:B5)))", 5.0),
+        ("=SUMPRODUCT(--(A1:A5=LARGE(A1:A5,1)),B1:B5)", 90.0),
+        // Of one value, that of the own row.
+        ("=CEILING(A1:A5,5)", 10.0),
+        ("=TRUNC(A1:A5/2)", 3.0),
+        ("=ROUND(PMT(0,A1:A5,-70),2)", 10.0),
+        ("=ROW()", 3.0),
+        ("=COLUMN()", 5.0),
+        ("=ROW()-ROW(A$1)", 2.0),
+        ("=CHOOSE(A2,10,20)", 10.0),
+        ("=IFS(A3>5,1,TRUE,2)", 1.0),
+        ("=SWITCH(A3,1,10,7,20)", 20.0),
+    ] {
+        assert_eq!(plain(formula), Some(Val::Num(value)), "{formula}");
+    }
+    // An array for which a spreadsheet takes the own row, and a range that is not certain.
+    for formula in [
+        "=MEDIAN(A1:A5*2)",
+        "=LARGE(IF(A1:A5>2,A1:A5),1)",
+        "=IRR(A1:A5*-1)",
+        "=ROW(A1:A5)",
+        "=ISEVEN(A1:A5)",
+        "=MROUND(A1:A5,2)",
+        "=CHOOSE(1,A1:A5,B1:B5)",
+        "=IFS(A1:A5>2,1)",
+        "=SWITCH(A1:A5,7,1)",
+        "=WORKDAY(A1:A5,1)",
+    ] {
+        assert_eq!(plain(formula), None, "{formula}");
+    }
+}
+
+#[test]
 fn a_range_is_whole_where_the_function_takes_ranges_or_arrays() {
     for (formula, value) in [
         ("=SUM(A1:A5)", 25.0),

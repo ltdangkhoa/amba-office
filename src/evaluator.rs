@@ -351,6 +351,7 @@ pub(crate) fn is_certain_plain(raw: &str, at: (usize, usize)) -> bool {
 /// tell. `plain`: the cell (row, column) of a formula that is stored plain, see [`SheetGrid::plain`].
 fn evaluate_formula_internal(
     raw: &str,
+    at: Option<(usize, usize)>,
     plain: Option<(usize, usize)>,
     grid: &mut SheetGrid,
     visited: &mut HashSet<(usize, usize)>,
@@ -374,6 +375,8 @@ fn evaluate_formula_internal(
         pos: 0,
         leftovers: HashSet::new(),
         last_leftover: None,
+
+        at,
         grid,
         visited,
         error_value: false,
@@ -459,7 +462,7 @@ pub fn evaluate_formula(formula: &str, grid: &mut SheetGrid) -> Option<f64> {
 pub fn evaluate_formula_value(formula: &str, grid: &mut SheetGrid) -> Option<Val> {
     grid.begin_budget(Instant::now() + EVAL_TIME_BUDGET);
     let mut visited = HashSet::new();
-    evaluate_formula_internal(formula, None, grid, &mut visited).0
+    evaluate_formula_internal(formula, None, None, grid, &mut visited).0
 }
 
 /// Whether every sign of `formula` is read here: false for an array in braces, a reference to
@@ -494,7 +497,7 @@ pub fn evaluate_formula_result(
 ) -> Result<Val, Option<&'static str>> {
     grid.begin_budget(Instant::now() + EVAL_TIME_BUDGET);
     let mut visited = HashSet::new();
-    let (v, _, e, _) = evaluate_formula_internal(formula, None, grid, &mut visited);
+    let (v, _, e, _) = evaluate_formula_internal(formula, None, None, grid, &mut visited);
     v.ok_or(e.map(|(kind, ..)| kind))
 }
 

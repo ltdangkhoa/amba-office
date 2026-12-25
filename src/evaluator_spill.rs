@@ -551,6 +551,7 @@ impl Parser<'_> {
                 let args = self.a_args()?;
                 self.lift(&name, args)
             }
+            "ROW" | "COLUMN" => self.places(&name),
             n if IS_FNS.contains(&n) => {
                 let args = self.a_args()?;
                 self.lift_is(&name, args)

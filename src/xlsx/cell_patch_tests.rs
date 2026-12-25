@@ -10,7 +10,7 @@ use crate::edit::edit_xlsx_bytes;
 use crate::gate::verify_xlsx_edit;
 use crate::gate_cells::verify_cell_patch;
 use crate::xlsx::ops::{parse_ops, Op};
-use crate::xlsx::test_support::{part_text, parts};
+use crate::xlsx::test_support::{part_text, parts, saved_value};
 
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -409,6 +409,34 @@ fn shared_formula_members_recalculate_and_masters_go_to_the_engine() {
         json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "H2", "value": 7 }] }]),
     );
     assert!(edit_cells_fast(&input, &master).unwrap().is_none());
+}
+
+#[test]
+fn the_number_of_a_row_is_that_of_the_formula_in_every_way_to_calculate() {
+    let extra = Extra {
+        tail: [
+            ("I8", "ROW()*1000+COLUMN()+D7*0", "0"),
+            ("J8", "ROW(J8)+COLUMN(J8)+D7*0", "0"),
+        ]
+        .map(|(at, f, v)| (at.into(), f.into(), v.into()))
+        .to_vec(),
+        ..Extra::default()
+    };
+    let input = long_book(6, &extra);
+    let sheet = "xl/worksheets/sheet1.xml";
+    let set = json!({ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "D7", "value": 5 }] });
+    let out = edit_xlsx_bytes(&input, &ops(json!([set]))).unwrap();
+    assert_eq!(saved_value(&out.bytes, sheet, "I8"), "8009");
+    // Its own cell, without reading it.
+    assert_eq!(saved_value(&out.bytes, sheet, "J8"), "18");
+    if let Some(fast) = edit_cells_fast(&input, &ops(json!([set]))).unwrap() {
+        assert_eq!(saved_value(&fast.bytes, sheet, "I8"), "8009");
+        assert_eq!(saved_value(&fast.bytes, sheet, "J8"), "18");
+    }
+    let down = json!([{ "op": "insert_rows", "sheet": "Data", "before": 3, "count": 2 }]);
+    let out = edit_xlsx_bytes(&out.bytes, &ops(down)).unwrap();
+    assert_eq!(saved_value(&out.bytes, sheet, "I10"), "10009");
+    assert_eq!(saved_value(&out.bytes, sheet, "J10"), "20");
 }
 
 /// The bench of the brief: a 200,000 × 8 sheet, one cell edited after the sheet is whole.
