@@ -109,7 +109,8 @@ pub struct CellSpec {
     /// formulas go in `formula`.
     #[serde(default, deserialize_with = "present")]
     pub value: Option<Value>,
-    /// Formula, with or without the leading `=`; its syntax is checked before writing.
+    /// Formula, with or without the leading `=`; its syntax is checked before writing. Numbers have a `.`.
+    /// `;` between arguments is written as `,`, and refused beside a comma that could be a decimal sign.
     #[serde(default)]
     pub formula: Option<String>,
     /// ISO date `YYYY-MM-DD` (optional `T12:30[:00]`), written as an Excel date serial

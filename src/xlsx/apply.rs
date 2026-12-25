@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::numfmt::operation_formula;
 use crate::verifier::refs::{self, Axis, RefEdit};
 use serde_json::Value;
 
@@ -58,6 +59,11 @@ fn literal(v: &Value) -> String {
         Value::String(s) => s.clone(),
         other => other.to_string(),
     }
+}
+
+/// The value a rule compares with, which stands in the file as a formula.
+fn formula_of(v: &Value) -> EResult<String> {
+    Ok(operation_formula(&literal(v))?.into_owned())
 }
 
 /// `set_range` rows as `set_cells` specs, starting at the top-left cell of `start`.
@@ -194,7 +200,8 @@ impl Workbook {
                         let f = f.trim().trim_start_matches('=');
                         refs::formula_looks_valid(f)
                             .map_err(|e| format!("{}: formula '{f}' is invalid: {e}", c.cell))?;
-                        CellValue::Formula(self.canonical_sheet_refs(f)?)
+                        let f = self.formula_to_store(f);
+                        CellValue::Formula(f.map_err(|e| format!("{}: {e}", c.cell))?)
                     } else if let Some(d) = &c.date {
                         CellValue::Number(date_number(self, d)?)
                     } else {
@@ -833,13 +840,17 @@ impl Workbook {
                 let rule = match kind.as_str() {
                     "cell" | "cell_is" | "cellIs" => CfRule::CellIs {
                         operator: operator.clone().unwrap_or_else(|| "greaterThan".into()),
-                        values: [value, value2].into_iter().flatten().map(literal).collect(),
+                        values: [value, value2]
+                            .into_iter()
+                            .flatten()
+                            .map(formula_of)
+                            .collect::<EResult<_>>()?,
                         fill: fill.clone(),
                         font_color: font_color.clone(),
                         bold: *bold,
                     },
                     "expression" | "formula" => CfRule::Expression {
-                        formula: self.canonical_sheet_refs(
+                        formula: self.formula_to_store(
                             formula.as_deref().ok_or("an expression rule needs 'formula'")?,
                         )?,
                         fill: fill.clone(),
@@ -879,9 +890,7 @@ impl Workbook {
                 let part = self.sheet_part(&name)?;
                 let (formula1, formula2) = match kind.as_str() {
                     "list" => match (source, values.is_empty()) {
-                        (Some(s), _) => {
-                            (self.canonical_sheet_refs(s.trim_start_matches('='))?, None)
-                        }
+                        (Some(s), _) => (self.formula_to_store(s.trim_start_matches('='))?, None),
                         (None, false) => {
                             let joined = values.iter().map(literal).collect::<Vec<_>>().join(",");
                             if joined.chars().count() > 255 {
@@ -894,7 +903,7 @@ impl Workbook {
                         }
                     },
                     "custom" => (
-                        self.canonical_sheet_refs(
+                        self.formula_to_store(
                             formula
                                 .as_deref()
                                 .ok_or("a custom validation needs 'formula'")?,
@@ -904,9 +913,9 @@ impl Workbook {
                     _ => {
                         let lo = min
                             .as_ref()
-                            .map(literal)
-                            .ok_or("this validation needs 'min'")?;
-                        (lo, max.as_ref().map(literal))
+                            .map(formula_of)
+                            .ok_or("this validation needs 'min'")??;
+                        (lo, max.as_ref().map(formula_of).transpose()?)
                     }
                 };
                 let op_name = match (kind.as_str(), operator) {
@@ -935,7 +944,8 @@ impl Workbook {
             } => {
                 refs::formula_looks_valid(refers_to)
                     .map_err(|e| format!("defined name '{name}': {e}"))?;
-                let refers_to = &self.canonical_sheet_refs(refers_to)?;
+                let refers_to = self.formula_to_store(refers_to);
+                let refers_to = &refers_to.map_err(|e| format!("defined name '{name}': {e}"))?;
                 self.set_defined_name(name, refers_to, sheet.as_deref())?;
                 scope.names.insert(self.name_key(name, sheet.as_deref())?);
                 Ok(format!("defined name {name} = {refers_to}"))

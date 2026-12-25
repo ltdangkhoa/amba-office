@@ -308,6 +308,12 @@ impl Workbook {
         resolve_sheet(&sheets, name).cloned()
     }
 
+    /// The formula `given` in an operation as it is stored: `,` between its arguments, and the sheets by
+    /// their exact names. An error says why it cannot be.
+    pub(crate) fn formula_to_store(&mut self, given: &str) -> EResult<String> {
+        self.canonical_sheet_refs(&crate::numfmt::operation_formula(given)?)
+    }
+
     /// `formula` with every sheet reference that names an existing sheet only loosely
     /// (case, surrounding spaces, composition) rewritten to the sheet's exact name.
     /// References to unknown sheets are left for the verification gate to report.
@@ -475,6 +481,8 @@ mod tests;
 mod tests_append;
 #[cfg(test)]
 mod tests_chart_caches;
+#[cfg(test)]
+mod tests_op_formulas;
 #[cfg(test)]
 mod tests_ops_json;
 #[cfg(test)]

@@ -47,6 +47,7 @@ mod render;
 
 use serde::{Deserialize, Serialize};
 
+pub(crate) use formula::operation_formula;
 pub use formula::stored_formula;
 pub use input::{
     parse_grouped_number, parse_input, read_input, InputClass, TypedNumber, SHORT_DATE_CODE,

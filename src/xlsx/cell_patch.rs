@@ -33,6 +33,7 @@
 //! [`crate::gate_cells::verify_cell_patch`] checks the result. The spliced sheet is
 //! compressed at level 1 on several threads.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 
@@ -46,6 +47,7 @@ use super::scope::EditScope;
 use super::size_patch::{find, find_tag, sheet_head, tag_end};
 use super::{apply::apply_ops, cell_name, resolve_sheet, EResult, Workbook};
 use crate::evaluator::{evaluate_workbook, is_other_as_array, SheetGrid, Val};
+use crate::numfmt::operation_formula;
 use crate::verifier::refs::{self, RefEdit};
 use crate::verifier::xml::{self, El};
 
@@ -151,7 +153,9 @@ fn plan(ops: &[Op]) -> Option<Plan<'_>> {
             let p = cell_pos(&c.cell)?;
             match &c.formula {
                 Some(f) => {
-                    if f.contains(['[', '@']) {
+                    // One with `;` between its arguments is stored otherwise, or refused.
+                    let as_given = matches!(operation_formula(f), Ok(Cow::Borrowed(_)));
+                    if f.contains(['[', '@']) || !as_given {
                         return None;
                     }
                     formulas.insert(p, Some(f.trim().trim_start_matches('=').to_string()));

@@ -151,7 +151,8 @@ fn row_value(wb: &mut Workbook, v: &Value, at: &str) -> EResult<Option<CellValue
                 let f = f.trim().trim_start_matches('=');
                 refs::formula_looks_valid(f)
                     .map_err(|e| format!("{at}: formula '{f}' is invalid: {e}"))?;
-                Some(CellValue::Formula(wb.canonical_sheet_refs(f)?))
+                let f = wb.formula_to_store(f).map_err(|e| format!("{at}: {e}"))?;
+                Some(CellValue::Formula(f))
             } else if let Some(d) = o.get("date").and_then(|d| d.as_str()) {
                 Some(CellValue::Number(date_number(wb, d)?))
             } else if let Some(x) = o.get("value") {

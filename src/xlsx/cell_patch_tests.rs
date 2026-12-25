@@ -317,6 +317,21 @@ fn the_calc_chain_goes_when_a_formula_is_written() {
     assert!(!parts(&fast.bytes).contains_key("xl/calcChain.xml"));
 }
 
+/// The splice writes a formula as it is given: one that is stored otherwise, or refused, is the engine's.
+#[test]
+fn a_formula_with_semicolons_between_its_arguments_goes_to_the_engine() {
+    let input = long_book(10, &Extra::default());
+    let spliced = |f: &str| {
+        let set =
+            json!({ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "I3", "formula": f }] });
+        let fast = edit_cells_fast(&input, &ops(json!([set]))).unwrap();
+        fast.is_some()
+    };
+    assert!(spliced("IF(H3>1,2,3)"));
+    assert!(!spliced("IF(H3>1;2;3)"));
+    assert!(!spliced("IF(H3;1,5;2)"));
+}
+
 #[test]
 fn shapes_the_splice_does_not_cover_go_to_the_engine() {
     let fall = |input: &[u8], v: Value| {

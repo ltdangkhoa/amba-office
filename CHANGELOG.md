@@ -53,6 +53,16 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Changed
 
+- **A formula in an operation may have `;` between its arguments, and the file gets `,`**: in cells, appended rows, names,
+  validations and conditional formats. Before, the file got the `;`, which other programs report as damage. Numbers in
+  operations have a `.`, so a comma that could be a decimal sign beside such a `;` is refused with the way to write it:
+
+  | Given | In the file before | Now |
+  |---|---|---|
+  | `=IF(A1>1;2;3)` | `IF(A1>1;2;3)` | `IF(A1>1,2,3)` |
+  | `=IF(A1;1,5;2)` | `IF(A1;1,5;2)` | refused: 1.5, or 1 and 5 |
+  | `=ROUND(1,5)`, `=SUM({1;2})` | as given | the same |
+
 - **Typed numbers are read by the person's signs, not by guessing.** The text for editing has the same signs, so
   it reads back as the same number. With US English signs all but amounts with a currency mark is as it was:
 

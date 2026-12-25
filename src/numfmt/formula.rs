@@ -4,6 +4,8 @@
 //! `render-ts/src/edit/typedFormula.ts` does the same, and both read the cases of
 //! `tests/fixtures/typed_formulas.json`.
 
+use std::borrow::Cow;
+
 use super::NumberLocale;
 
 /// `formula` (with or without its `=`), typed with the signs `n`, as it is stored.
@@ -39,6 +41,29 @@ pub fn stored_formula(formula: &str, n: NumberLocale) -> String {
         }
     }
     out.into_iter().collect()
+}
+
+/// `formula` of an operation as it is stored: a `;` between its arguments becomes `,`.
+///
+/// The numbers of an operation have a `.`, so nothing says what a comma in a number is beside such a
+/// `;`: `IF(A1;1,5;2)` could be 1.5, or 1 and 5. That is refused.
+pub(crate) fn operation_formula(formula: &str) -> Result<Cow<'_, str>, String> {
+    if !formula.contains(';') {
+        return Ok(Cow::Borrowed(formula));
+    }
+    let chars: Vec<char> = formula.chars().collect();
+    let depths = code(&chars);
+    if !(0..chars.len()).any(|i| chars[i] == ';' && depths[i].is_some()) {
+        return Ok(Cow::Borrowed(formula));
+    }
+    let stored = stored_formula(formula, NumberLocale::EN_US);
+    if stored != stored_formula(formula, NumberLocale::VI_VN) {
+        return Err(format!(
+            "formula '{formula}' has ';' between its arguments and ',' in a number, which can mean two \
+             things: write ',' between arguments and '.' for decimals, as in IF(A1,1.5,2)"
+        ));
+    }
+    Ok(Cow::Owned(stored))
 }
 
 /// The number of parentheses around each character; `None` in a text, a quoted name, brackets and
@@ -152,6 +177,21 @@ fn number_goes_on(chars: &[char], at: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The cases of a typed formula: one that both signs read alike is stored so, the others are refused.
+    #[test]
+    fn a_formula_of_an_operation_is_stored_or_refused() {
+        let table = include_str!("../../tests/fixtures/typed_formulas.json");
+        let table: serde_json::Value = serde_json::from_str(table).unwrap();
+        for case in table["cases"].as_array().unwrap() {
+            let given = case[0].as_str().unwrap();
+            let stored = operation_formula(given).ok();
+            // Without a `;` between arguments a comma is one, also in `=A1*1,5`.
+            let want =
+                (case[2] == case[0] || case[1] == case[2]).then(|| case[2].as_str().unwrap());
+            assert_eq!(stored.as_deref(), want, "{given}");
+        }
+    }
 
     #[test]
     fn a_typed_formula_is_stored_in_one_form() {
