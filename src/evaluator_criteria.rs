@@ -319,7 +319,7 @@ impl Parser<'_> {
             }
             "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS" | "MAXIFS"
             | "MINIFS" | "COUNTA" | "COUNTBLANK" => {
-                let args = self.criteria_args();
+                let args = self.args_of(name);
                 let Some(args) = args else {
                     self.note(format!("{name}: arguments not understood"));
                     return Some(None);
@@ -441,6 +441,11 @@ impl Parser<'_> {
 
     /// Arguments as ranges (kept as positions) or scalars (number or text), through `)`.
     fn criteria_args(&mut self) -> Option<Vec<Arg>> {
+        self.args_of("")
+    }
+
+    /// [`Self::criteria_args`] for `name`.
+    fn args_of(&mut self, name: &str) -> Option<Vec<Arg>> {
         let mut args = Vec::new();
         loop {
             let arg = match (
@@ -473,7 +478,15 @@ impl Parser<'_> {
                     Arg::Scalar(Val::Text(s))
                 }
                 (Some(Token::Comma | Token::RParen), _, _) => Arg::Omitted,
-                _ => Arg::Scalar(self.parse_expression()?),
+                _ => {
+                    let from = self.pos;
+                    let v = self.parse_expression()?;
+                    if v == Val::Empty && name == "COUNTA" && self.found_empty(from).is_some() {
+                        self.note("COUNTA of an empty cell that a lookup finds");
+                        return None;
+                    }
+                    Arg::Scalar(v)
+                }
             };
             args.push(arg);
             match self.next_token() {

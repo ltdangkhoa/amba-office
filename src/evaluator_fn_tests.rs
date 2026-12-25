@@ -397,3 +397,28 @@ fn an_empty_cell_an_empty_text_and_an_equals_sign_are_three_criteria() {
         ],
     );
 }
+#[test]
+fn an_empty_cell_that_a_lookup_finds_counts_as_false() {
+    let cells = &[("A1", "a"), ("A2", "b"), ("B2", "5"), ("C1", "1")];
+    all(
+        cells,
+        &[
+            ("=AND(TRUE,VLOOKUP(\"a\",A1:B2,2,FALSE))", "FALSE"),
+            ("=AND(VLOOKUP(\"a\",A1:B2,2,FALSE))", "FALSE"),
+            ("=AND(TRUE,VLOOKUP(\"b\",A1:B2,2,FALSE))", "TRUE"),
+            ("=OR(VLOOKUP(\"a\",A1:B2,2,FALSE))", "FALSE"),
+            ("=XOR(TRUE,VLOOKUP(\"a\",A1:B2,2,FALSE))", "TRUE"),
+            ("=NOT(VLOOKUP(\"a\",A1:B2,2,FALSE))", "TRUE"),
+            ("=IF(VLOOKUP(\"a\",A1:B2,2,FALSE),1,2)", "2"),
+            ("=SUM(3,VLOOKUP(\"a\",A1:B2,2,FALSE))", "3"),
+            ("=VLOOKUP(\"a\",A1:B2,2,FALSE)&\"x\"", "x"),
+            // Whether it is a number to these is not known.
+            ("=AVERAGE(10,VLOOKUP(\"a\",A1:B2,2,FALSE))", "-"),
+            ("=MIN(10,VLOOKUP(\"a\",A1:B2,2,FALSE))", "-"),
+            ("=COUNT(10,VLOOKUP(\"a\",A1:B2,2,FALSE))", "-"),
+            // A cell that is referred to is left out while it is empty.
+            ("=AND(TRUE,B1)", "TRUE"),
+            ("=AND(TRUE,INDEX(B1:B2,1))", "TRUE"),
+        ],
+    );
+}

@@ -436,6 +436,15 @@ impl<'a> Parser<'a> {
         Some(args)
     }
 
+    /// How a lookup is part of the argument that begins at `from` and came out empty: `None` when it is
+    /// not, `Some(true)` when it is all of it. The empty cell it finds is a value then, which counts as
+    /// FALSE for `AND`; an empty cell that is referred to, also by `INDEX`, is left out.
+    pub(super) fn found_empty(&self, from: usize) -> Option<bool> {
+        let finds = |t: &Token| matches!(t, Token::Ident(f) if FINDS_VALUES.iter().any(|v| f.eq_ignore_ascii_case(v)));
+        let at = self.tokens[from..self.pos].iter().position(finds)?;
+        Some(at == 0)
+    }
+
     /// Reads the arguments through `)` into `all_args`; `None` when one has no value.
     fn read_function_args(&mut self, name: &str, all_args: &mut Vec<FnArg>) -> Option<()> {
         // `AND`/`OR` read the logicals of a range; the other aggregates skip them.
@@ -514,7 +523,18 @@ impl<'a> Parser<'a> {
             }
 
             // Normal expression argument
-            let val = self.parse_expression()?;
+            let from = self.pos;
+            let mut val = self.parse_expression()?;
+            if val == Val::Empty && REFERENCE_AGGREGATES.contains(&name) && name != "SUM" {
+                match self.found_empty(from) {
+                    None => {}
+                    Some(true) if logicals => val = Val::Num(0.0),
+                    Some(_) => {
+                        self.note(format!("{name} of an empty cell that a lookup finds"));
+                        return None;
+                    }
+                }
+            }
             all_args.push(FnArg::Scalar(val));
 
             match self.peek() {
@@ -567,6 +587,9 @@ const ADDS_NUMBERS: &[&str] = &["SUM", "AVERAGE", "MIN", "MAX", "PRODUCT"];
 const REFERENCE_AGGREGATES: &[&str] = &[
     "SUM", "AVERAGE", "AVG", "COUNT", "MIN", "MAX", "PRODUCT", "AND", "OR", "XOR",
 ];
+
+/// Functions that give the value of the cell they find; others, such as `INDEX`, give the cell.
+const FINDS_VALUES: &[&str] = &["VLOOKUP", "HLOOKUP"];
 
 /// An evaluated function argument: the numbers of a range, or one value.
 pub(super) enum FnArg {

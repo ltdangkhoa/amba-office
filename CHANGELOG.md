@@ -50,6 +50,10 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   empty F1 added what stands beside empty cells, and adds now what stands beside 0. `""` finds empty cells and the
   empty texts of formulas, `"="` only empty cells, `"<>"` all others. `=COUNTIF(A1:A10,"")` counts the rows below
   the last used one too.
+- `AND`, `OR` and `XOR` left out the empty cell that a `VLOOKUP` or `HLOOKUP` finds. It counts as FALSE:
+  `=AND(TRUE,VLOOKUP("a",A1:B9,2,FALSE))` is FALSE when the cell beside "a" is empty, and was TRUE.
+  `AVERAGE`, `COUNT`, `COUNTA`, `MIN`, `MAX` and `PRODUCT` of such a cell have no value, as before with a
+  function that is not known.
 - `cfb::Writer` writes the directory entries of storages as the format asks: the first sector is 0, not the end of
   a chain. A stream has no class and no times, and the root has no creation time.
 - An `.xlsb` with many hyperlinks, notes or shared formulas opens and saves in time that grows with their number;
