@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { CellRef } from "../grid/cellSource.js";
 import type { CellRect } from "../grid/geometry.js";
-import { cellCount, DEFAULT_STATS, readShown, statText, tileStats, type StatsGeometry } from "./selectionStats.js";
+import { cellCount, DEFAULT_STATS, plainNumber, readShown, statText, tileStats, type StatsGeometry } from "./selectionStats.js";
 
 const rect = (firstRow: number, firstCol: number, lastRow = firstRow, lastCol = firstCol): CellRect => ({ firstRow, firstCol, lastRow, lastCol });
 
@@ -18,6 +18,10 @@ function sheet(loadedRows = 100, hiddenRow = 4) {
 }
 
 describe("selection stats", () => {
+  it("numbers have the signs of the cells, whatever the language", () => {
+    expect(["de", "fr-FR", "en-IN", "en", "vi"].map((l) => plainNumber(1234567.5, l))).toEqual(["1,234,567.5", "1,234,567.5", "1,234,567.5", "1,234,567.5", "1.234.567,5"]);
+  });
+
   it("sums separate cells and ranges, counting text in Count only", () => {
     const { geo, cell } = sheet();
     // A1 (text), B1, B3 and the range B6:B8 (6, 7, 8).

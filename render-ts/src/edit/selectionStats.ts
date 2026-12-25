@@ -69,9 +69,9 @@ export function readShown(raw: string | null | undefined): StatKey[] {
   }
 }
 
-/** A plain number in the UI language (no sheet format known). */
+/** A plain number (no sheet format known), with the signs cells have: those of Vietnamese, or of US English for every other language. */
 export function plainNumber(n: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 10, useGrouping: true }).format(n);
+  return new Intl.NumberFormat(/^vi/i.test(locale) ? "vi" : "en-US", { maximumFractionDigits: 10, useGrouping: true }).format(n);
 }
 
 /**
