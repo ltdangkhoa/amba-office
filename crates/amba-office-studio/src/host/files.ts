@@ -29,6 +29,8 @@ export interface OpenFile extends StudioFile {
   openElsewhere?: boolean;
   /** Its pane shows no content, but why it cannot be read, or asks for the password. */
   unread: boolean;
+  /** It was opened with a password, and saving keeps it. */
+  password: boolean;
 }
 
 export interface Notice {
@@ -53,11 +55,20 @@ export function sayError(e: unknown) {
   notice.value = { text: errorText(e), warn: true };
 }
 
+/** Asks whether the file has a password now. */
+export function markPassword(file: OpenFile) {
+  void commands.hasPassword(file.id).then(
+    (has) => (file.password = has === true),
+    () => {},
+  );
+}
+
 function show(file: StudioFile, startAt?: CellPlace) {
   const known = files.find((f) => f.id === file.id);
   if (known) Object.assign(known, file);
-  else files.push({ ...file, startAt, outside: undefined, gone: false, saving: false, unsaved: false, unread: false });
+  else files.push({ ...file, startAt, outside: undefined, gone: false, saving: false, unsaved: false, unread: false, password: false });
   activeId.value = file.id;
+  markPassword(files.find((f) => f.id === file.id)!);
 }
 
 function showAll(opened: OpenedFiles) {
@@ -201,6 +212,7 @@ export async function start() {
       if (!file) return;
       file.outside = fileVersion;
       file.gone = false;
+      markPassword(file);
       say("file_changed", { name: file.name });
     });
     await onStudio("studio-file-gone", ({ id }) => {

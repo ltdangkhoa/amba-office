@@ -157,7 +157,6 @@ describe("a file with a password", () => {
       if (cmd === "studio_tabs") return locked ? Promise.reject(error("password", "invalid")) : Promise.resolve(TABS);
       if (cmd !== "studio_unlock") return undefined;
       const { password } = args as { password: string };
-      if (password === "odd") return Promise.reject(error("crypto_unsupported", "invalid"));
       if (password !== secret) return Promise.reject(error("crypto_wrong_password", "invalid"));
       locked = false;
       return Promise.resolve(null);
@@ -174,10 +173,8 @@ describe("a file with a password", () => {
       await wait();
       expect(prompt().exists()).toBe(true);
       await give("nope");
-      const wrong = w.find("[data-testid='office-password-error']").text();
-      await give("odd");
-      const unsupported = w.find("[data-testid='office-password-error']").text();
-      expect(new Set([wrong, unsupported]).size).toBe(2);
+      expect(w.find("[data-testid='office-password-error']").exists()).toBe(true);
+      expect(w.find("[data-testid='office-password-name']").text()).toBe("Locked.xls");
       await give(secret);
       expect(prompt().exists()).toBe(false);
       expect(w.find("[data-testid='sheet-tab']").text()).toBe("Jan");
@@ -193,11 +190,11 @@ describe("a file with a password", () => {
 
   it("only says so when this type cannot be unlocked", async () => {
     chooseLanguage("en");
-    rust((cmd) => (cmd === "studio_tabs" ? Promise.reject(error("password_unsupported", "invalid")) : undefined));
+    rust((cmd) => (cmd === "studio_tabs" ? Promise.reject(error("crypto_unsupported", "invalid")) : undefined));
     const w = mount(SheetPane, { props: { file: file(), shown: true }, attachTo: document.body });
     await wait();
     expect(w.find("[data-testid='office-password-prompt']").exists()).toBe(false);
-    expect(w.find(".pane-state").text()).toBe(t("error_password_unsupported"));
+    expect(w.find(".pane-state").text()).toBe(t("error_crypto_unsupported"));
     w.unmount();
   });
 });

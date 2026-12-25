@@ -30,7 +30,7 @@ export const { useCellTools } = await import("./cellTools");
 export const { chooseLanguage, sheetT, t } = await import("../i18n");
 
 export const file = (over: Partial<OpenFile> = {}): OpenFile =>
-  reactive({ id: "f1", name: "Budget.xlsx", folder: "Work", format: "xlsx", readOnly: null, outside: undefined, gone: false, saving: false, unsaved: false, unread: false, ...over });
+  reactive({ id: "f1", name: "Budget.xlsx", folder: "Work", format: "xlsx", readOnly: null, outside: undefined, gone: false, saving: false, unsaved: false, unread: false, password: false, ...over });
 /** A port whose pane has nothing to add. */
 export const PORT = { ready: () => true, sheetName: () => undefined, cleaning: () => false, onMenu: () => {} };
 export const error = (code: string, kind = "failed") => ({ kind, code, message: code, currentVersion: null });

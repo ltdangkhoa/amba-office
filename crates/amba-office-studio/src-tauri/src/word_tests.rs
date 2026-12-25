@@ -929,7 +929,7 @@ fn an_older_document_with_a_password_keeps_it() {
     let (id, base) = open(&d, "bin-doc-crypto", "a.doc");
     let locked = word::layout(&d.studio, &id, false, None, false).unwrap_err();
     assert_eq!((locked.kind, &*locked.code), (Kind::Invalid, "password"));
-    unlock_file(&d.studio, &id, &compound::QA_PASSWORD.into()).unwrap();
+    unlock_file(&d.studio, &id, &compound::QA_PASSWORD.into(), 0).unwrap();
     word::layout(&d.studio, &id, false, None, false).unwrap();
     type_on(&d, &id, "Báo cáo quý", &["Báo cáo năm"], None, &base);
     assert!(amba_office::offcrypto::lock_of(&read(&d.dir.path().join("a.doc"))).is_some());

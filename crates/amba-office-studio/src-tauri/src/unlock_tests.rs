@@ -7,7 +7,7 @@ use amba_office::offcrypto::{lock_new, lock_of, Method};
 use amba_office::xls::test_writer::sample_book;
 
 use crate::edits::{edit_cells, save_copy, undo, CellInput};
-use crate::edits_tests::Desk;
+use crate::edits_tests::{book, Desk};
 use crate::error::{Kind, StudioError};
 use crate::unlock::{unlock_file, Password};
 use crate::views;
@@ -42,10 +42,10 @@ fn a_locked_file_opens_with_its_password_only() {
     let refused = |r: Result<usize>| r.unwrap_err();
     let e = refused(tabs(&d, &id));
     assert_eq!((e.kind, e.code.as_str()), (Kind::Invalid, "password"));
-    let e = unlock_file(&d.studio, &id, &"wrong".into()).unwrap_err();
+    let e = unlock_file(&d.studio, &id, &"wrong".into(), 0).unwrap_err();
     assert_eq!(e.code, "crypto_wrong_password");
     assert_eq!(refused(tabs(&d, &id)).code, "password");
-    unlock_file(&d.studio, &id, &"one-studio".into()).unwrap();
+    unlock_file(&d.studio, &id, &"one-studio".into(), 0).unwrap();
     assert_eq!(tabs(&d, &id).unwrap(), 2);
 }
 
@@ -54,7 +54,7 @@ fn an_unlocked_file_stays_protected_when_it_is_saved() {
     let d = Desk::new();
     let before = locked("two-studio");
     let id = open(&d, "a.xls", &before);
-    unlock_file(&d.studio, &id, &"two-studio".into()).unwrap();
+    unlock_file(&d.studio, &id, &"two-studio".into(), 0).unwrap();
     let base = d.version(&id);
     let done = type_in(&d, &id, "new", &base).unwrap();
     let path = d.dir.path().join("a.xls");
@@ -75,7 +75,7 @@ fn a_closed_file_asks_for_its_password_again() {
     let d = Desk::new();
     let id = open(&d, "a.xls", &locked("three-studio"));
     let other = open(&d, "other.xls", &sample_book());
-    unlock_file(&d.studio, &id, &"three-studio".into()).unwrap();
+    unlock_file(&d.studio, &id, &"three-studio".into(), 0).unwrap();
     d.studio.close(&other);
     assert!(tabs(&d, &id).is_ok());
     // The copy has the same protection: it opens with the same key.
@@ -106,7 +106,7 @@ impl Write for Log {
 }
 
 /// Every file below `folder`.
-fn files_in(folder: &Path) -> Vec<Vec<u8>> {
+pub(crate) fn files_in(folder: &Path) -> Vec<Vec<u8>> {
     let mut all = Vec::new();
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
@@ -127,6 +127,17 @@ fn has(bytes: &[u8], text: &str) -> bool {
 
 #[test]
 fn the_password_is_in_no_log_error_or_file() {
+    said_nowhere("a.xls", locked);
+}
+
+#[test]
+fn the_password_of_a_package_is_in_no_log_error_or_file() {
+    said_nowhere("a.xlsx", |password| {
+        amba_office::encrypted::test_writer::lock_new(&book(12, "old"), password, true).unwrap()
+    });
+}
+
+fn said_nowhere(name: &str, locked: impl Fn(&str) -> Vec<u8>) {
     const RIGHT: &str = "Right-Studio-4711";
     const WRONG: &str = "Wrong-Studio-0815";
     let d = Desk::new();
@@ -139,17 +150,17 @@ fn the_password_is_in_no_log_error_or_file() {
     let mut errors: Vec<StudioError> = Vec::new();
     tracing::subscriber::with_default(listener, || {
         tracing::trace!("the log is heard");
-        let id = open(&d, "a.xls", &locked(RIGHT));
+        let id = open(&d, name, &locked(RIGHT));
         errors.extend(tabs(&d, &id).err());
-        errors.extend(unlock_file(&d.studio, &id, &WRONG.into()).err());
-        unlock_file(&d.studio, &id, &RIGHT.into()).unwrap();
+        errors.extend(unlock_file(&d.studio, &id, &WRONG.into(), 0).err());
+        unlock_file(&d.studio, &id, &RIGHT.into(), 0).unwrap();
         let base = d.version(&id);
         type_in(&d, &id, "new", &base).unwrap();
         errors.extend(type_in(&d, &id, "late", &base).err());
         // A file of another kind, and one that is not there.
         let plain = open(&d, "b.xlsx", b"no workbook");
-        errors.extend(unlock_file(&d.studio, &plain, &RIGHT.into()).err());
-        errors.extend(unlock_file(&d.studio, "none", &RIGHT.into()).err());
+        errors.extend(unlock_file(&d.studio, &plain, &RIGHT.into(), 0).err());
+        errors.extend(unlock_file(&d.studio, "none", &RIGHT.into(), 0).err());
         d.studio.close(&id);
         tracing::trace!("{:?}", Password::from(RIGHT));
     });

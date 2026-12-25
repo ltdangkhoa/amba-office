@@ -40,7 +40,7 @@ mod info;
 mod relock;
 #[cfg(test)]
 pub(crate) mod test_support;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(test, feature = "test-support", debug_assertions))]
 #[doc(hidden)]
 pub mod test_writer;
 #[cfg(test)]

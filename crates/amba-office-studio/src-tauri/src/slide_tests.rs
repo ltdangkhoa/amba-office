@@ -405,7 +405,7 @@ fn an_older_deck_with_a_password_keeps_it() {
     let (id, base) = open(&d, "bin-ppt-crypto", "a.ppt");
     let locked = slides::layout(&d.studio, &id, "en").unwrap_err();
     assert_eq!((locked.kind, &*locked.code), (Kind::Invalid, "password"));
-    unlock_file(&d.studio, &id, &compound::QA_PASSWORD.into()).unwrap();
+    unlock_file(&d.studio, &id, &compound::QA_PASSWORD.into(), 0).unwrap();
     let (at, _) = first_text(&d, &id);
     let typed = json!({ "kind": "text", "at": at, "text": "Báo cáo năm" });
     change(&d, &id, typed, &base).unwrap();

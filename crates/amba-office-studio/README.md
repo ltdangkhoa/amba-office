@@ -30,7 +30,7 @@ Spreadsheets:
 | Several files as tabs; add, rename, move, copy, hide, colour and delete sheets | |
 | Export `.xlsx` and `.xlsm` files as PDF, with a preview and page settings that can be saved in the file | Printing |
 | Clean a bloated `.xlsx` or `.xlsm` file: empty formatted cells and unused styles go, as one step to undo | |
-| Open an `.xls` file that has a password; a save keeps it | Files with a password of the other types; set, change or remove a password |
+| Open a file that has a password, in all three editors (`.xls`, `.xlsx`, `.xlsm`, `.xlsb`, `.docx`, `.pptx`); a save keeps it, and a lock on the tab says so | Set, change or remove a password; files that open with a certificate |
 | Save a copy of the same type; save an `.xls`, `.xlsb` or `.ods` file as `.xlsx` | Other types to save as, a new file |
 
 Word documents:
@@ -142,7 +142,7 @@ node qa/run.mjs --scenario dialogs
   `app.log`. The command ends with 0 when no step failed. Git ignores the folder.
 - **The scenarios** are listed in `qa/scenarios.ts`, by name: `x-` for sheets, `w` for documents, `p`
   and `slide` for decks, and the studio's own at the end. Start with `dialogs`, `everyday-edits`,
-  `word-everyday` and `deck-everyday`. Run one at a time.
+  `word-everyday`, `deck-everyday` and `locked` (files with a password). Run one at a time.
 - `--no-build` uses the app that is already built, `--steps id,id` runs only some steps, and `--port`
   changes the port of the page server (1451). The other options are in the
   [README of `amba-office-qa`](../amba-office-qa/README.md), the crate with the harness, the fixtures

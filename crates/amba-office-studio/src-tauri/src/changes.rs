@@ -17,7 +17,8 @@ use amba_office_session::plan_structure::{
     plan_shift, plan_structure, StructureAction, StructureAxis,
 };
 use amba_office_session::{
-    Actor, CellArea, OpsOptions, Precondition, SessionError, Version, WriteMeta, WriteOutcome,
+    unlock, Actor, CellArea, OpsOptions, Precondition, SessionError, Version, WriteMeta,
+    WriteOutcome,
 };
 use serde::{Deserialize, Serialize};
 
@@ -433,7 +434,8 @@ pub fn change_sheets(s: &Studio, id: &str, ops: &[SheetOp], base: &str) -> Resul
 pub fn sheet_delete_preview(s: &Studio, id: &str, sheet: &str) -> Result<DeletePreview> {
     let t = s.files.target(id)?;
     let bytes = std::fs::read(&t.path).map_err(|e| StudioError::failed("read", e.to_string()))?;
-    let ref_errors = ref_errors_if_deleted(&t.path, bytes, sheet)?;
+    let plain = unlock::plain(&bytes).map_err(SessionError::Open)?;
+    let ref_errors = ref_errors_if_deleted(&t.path, plain.into_owned(), sheet)?;
     Ok(DeletePreview { ref_errors })
 }
 

@@ -131,6 +131,11 @@ textarea {
   white-space: nowrap;
 }
 
+.file-lock {
+  margin-inline-end: 4px;
+  vertical-align: -2px;
+}
+
 .file-close {
   display: flex;
   padding: 6px;
@@ -222,6 +227,14 @@ textarea {
   border: 1px solid var(--ao-color-border);
   border-radius: 6px;
   background: var(--ao-color-card);
+}
+
+/* The box has its own frame. */
+.pane-password {
+  width: 360px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 /* The prompt has a frame of its own. */

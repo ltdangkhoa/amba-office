@@ -4,16 +4,18 @@
  * tiles, scroll, zoom and undo steps are kept.
  */
 import { cellA1, numberCodeProblem, statText, type SheetTab, type StatKey, type StatsResult } from "amba-office-render";
-import { AutoFilterLayer, CellReplaceBar, ContextMenu, Icon, NoteDialog, NoteLayer, NumberFormatDialog, OfficeFormatBar, PasswordPrompt, PivotCreateDialog, PivotFieldPanel, ResizeGuide, SelectionStatsBar, SortDialog, StructureDialog, ZoomControl } from "amba-office-vue";
+import { AutoFilterLayer, CellReplaceBar, ContextMenu, Icon, NoteDialog, NoteLayer, NumberFormatDialog, OfficeFormatBar, PivotCreateDialog, PivotFieldPanel, ResizeGuide, SelectionStatsBar, SortDialog, StructureDialog, ZoomControl } from "amba-office-vue";
 import { ComputedValueChip, delayedFlag, SheetDrawingLinkDialog, SheetEditor, SheetNumberCheckBar, SheetPdfDialog, SheetSpillOutline, SheetTidyDialog, SheetTidyProgress, SheetValidationList, useSheetComputedNote, useSheetFrozenView, useSheetShell, useSheetStats, type SheetMenuRequest } from "amba-office-vue/sheet";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useCellTools } from "./host/cellTools";
 import { commands } from "./host/commands";
 import { showGrid } from "./host/devHook";
 import { onFinish, type OpenFile } from "./host/files";
+import { needsPassword } from "./host/password";
 import { shellPort, useTyping } from "./host/shellPort";
 import { dark } from "./host/theme";
-import { errorText, isStudioError, locale, sheetT, t } from "./i18n";
+import { errorText, locale, sheetT, t } from "./i18n";
+import PasswordPane from "./PasswordPane.vue";
 
 const props = defineProps<{ file: OpenFile; shown: boolean }>();
 // A pane shows one file for its whole life.
@@ -52,7 +54,7 @@ async function readTabs() {
     if (file.startAt) await startAt(file.startAt.row, file.startAt.col);
   } catch (e) {
     if (mine !== asked) return;
-    locked.value = isStudioError(e) && e.code === "password";
+    locked.value = needsPassword(e);
     tabsError.value = errorText(e);
   }
 }
@@ -64,11 +66,11 @@ async function startAt(row: number, col: number) {
   shell.sel.select(row, col);
 }
 
-/** The prompt reads the reason from the text of the error. */
-const unlock = (password: string) =>
-  commands.unlock(file.id, password).catch((e: unknown) => {
-    throw new Error(isStudioError(e) ? e.code : "failed");
-  });
+async function unlocked() {
+  await readTabs();
+  await nextTick();
+  if (props.shown) focus();
+}
 
 // ─── Editor ───
 const typing = useTyping(file);
@@ -129,6 +131,8 @@ onMounted(() => (hideGrid = showGrid(shell, cellTools.drawing)));
 onBeforeUnmount(() => hideGrid());
 
 function focus() {
+  // The prompt has it.
+  if (locked.value) return;
   if (editor.editing.value) shell.editorView.input.value?.focus({ preventScroll: true });
   else shell.focusGrid();
 }
@@ -213,7 +217,7 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
       </template>
       <template #dialogs>
         <SheetNumberCheckBar v-if="numberCheck.open.value" :check="numberCheck" :editable="editor.editable.value" :text="sheetT" @done="shell.focusGrid()" />
-        <div v-if="locked" class="pane-state pane-password"><PasswordPrompt :unlock="unlock" @unlocked="readTabs" /></div>
+        <PasswordPane v-if="locked" :file="file" :shown="shown" @unlocked="unlocked" />
         <p v-else-if="empty" class="pane-state" role="alert">{{ empty }}</p>
         <StructureDialog v-if="structure.dialog.value" :structure="structure" @done="shell.focusGrid()" />
         <SortDialog v-if="sort.dialog.value" :sort="sort" @done="shell.focusGrid()" />

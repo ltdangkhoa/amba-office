@@ -5,18 +5,22 @@ import { provideSlidePort, SlideEditor, type DocumentMenuRequest } from "amba-of
 import { nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { useDocumentClosing } from "./host/documentClosing";
 import type { OpenFile } from "./host/files";
+import { useLocked } from "./host/password";
 import { slidePort } from "./host/slidePort";
 import { t } from "./i18n";
+import PasswordPane from "./PasswordPane.vue";
 
 const props = defineProps<{ file: OpenFile; shown: boolean }>();
 // A pane shows one file for its whole life.
 const { file } = props;
 
+/** The file opens with its password only. */
+const { locked, errorText } = useLocked();
 const editor = useTemplateRef<InstanceType<typeof SlideEditor>>("editor");
 /** The editor shows a text or notes that the file refused. */
 const kept = () => !!(editor.value?.typing.held.value || editor.value?.notes.held.value);
 const { closing, watchWrites } = useDocumentClosing(file, { keepsRefused: false, kept });
-provideSlidePort(slidePort({ file, closing, watchWrites, pick: null }));
+provideSlidePort(slidePort({ file, closing, watchWrites, pick: null, errorText }));
 
 /** Why the deck cannot be shown. */
 const failed = ref<string | null>(null);
@@ -34,6 +38,13 @@ function onRefused(e: KeyboardEvent | MouseEvent) {
 
 const pane = useTemplateRef<HTMLElement>("pane");
 const focus = () => pane.value?.querySelector<HTMLElement>(".slide-deck-viewer")?.focus({ preventScroll: true });
+/** Its password was right: the editor reads the file again. */
+async function unlocked() {
+  failed.value = null;
+  await nextTick();
+  if (props.shown) focus();
+}
+
 onMounted(() => props.shown && focus());
 watch(
   () => props.shown,
@@ -47,7 +58,8 @@ watch(
 
 <template>
   <section ref="pane" class="pane" :class="{ away: !shown }" :inert="!shown" :aria-hidden="!shown" data-testid="studio-pane" :data-id="file.id" @keydown="onRefused" @dblclick="onRefused">
-    <p v-if="failed" class="pane-state" role="alert">{{ failed }}</p>
+    <PasswordPane v-if="failed && locked" :file="file" :shown="shown" @unlocked="unlocked" />
+    <p v-else-if="failed" class="pane-state" role="alert">{{ failed }}</p>
     <SlideEditor v-else ref="editor" class="pane-editor" :read-only="!!file.readOnly" @fallback="failed = $event" @request-context-menu="menu = $event" />
     <ContextMenu v-if="menu?.items?.length" :at="menu" :items="menu.items" :label="t('menu')" @close="menu = null" />
   </section>

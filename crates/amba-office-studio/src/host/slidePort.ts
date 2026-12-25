@@ -80,7 +80,7 @@ const setting: SlidePort["setting"] = {
 };
 
 /** `pick`: null when the app cannot ask for a picture; the editor then offers none. */
-export function slidePort(o: { file: OpenFile; closing: DocumentClosing; watchWrites: <T extends object>(writes: T) => T; pick: PickPicture | null }): SlidePort<SlideTextKey> {
+export function slidePort(o: { file: OpenFile; closing: DocumentClosing; watchWrites: <T extends object>(writes: T) => T; pick: PickPicture | null; errorText?: (e: unknown) => string }): SlidePort<SlideTextKey> {
   const { file } = o;
   const pictures = o.pick && usePictures(o.pick, sayError);
   const none = (): never => {
@@ -90,7 +90,7 @@ export function slidePort(o: { file: OpenFile; closing: DocumentClosing; watchWr
   return {
     file: { key: () => file.id, has: () => true, name: () => file.name, version: () => file.outside },
     host: () => host,
-    errorText: documentErrorText,
+    errorText: o.errorText ?? documentErrorText,
     isStale: (e) => isStudioError(e) && e.kind === "conflict",
     refusalText: () => null,
     t: (key, params) => elsewhereText(file, key) ?? slideT(key, params),

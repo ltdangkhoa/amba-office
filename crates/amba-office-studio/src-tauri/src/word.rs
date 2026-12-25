@@ -13,7 +13,7 @@ use amba_office_session::{LayoutAsk, PageUpdate, SessionError, ShownLayout, Vers
 use serde::Serialize;
 use tauri::ipc::Response;
 
-use crate::views::{shown, unread};
+use crate::views::shown;
 use crate::{blocking, App, Result, Studio};
 
 /// How long after a typed text its layout is prepared. While the person types on, the next text
@@ -59,8 +59,7 @@ pub fn layout(
     let ask = LayoutAsk::new(markup).with_updates();
     let ask = if lines { ask.with_lines() } else { ask };
     let ask = first.map_or(ask, |pages| ask.first(pages));
-    let layout = s.session.document_layout(&t, &ask);
-    let layout = layout.map_err(|e| unread(&t, e))?;
+    let layout = s.session.document_layout(&t, &ask)?;
     shown(s, id, &t, &layout.file_version);
     Ok(layout)
 }
@@ -70,8 +69,7 @@ pub fn update(s: &Studio, id: &str, held: &str, view: View) -> Result<PageUpdate
     let t = s.files.target(id)?;
     let held = ShownLayout::new(held, view.markup).partial(view.partial);
     let held = if view.lines { held.with_lines() } else { held };
-    let update = s.session.document_update(&t, &held);
-    update.map_err(|e| unread(&t, e))
+    Ok(s.session.document_update(&t, &held)?)
 }
 
 /// Page `page`, from 0, as an encoded drawing; with `lines`, the links between its text lines and
@@ -91,7 +89,7 @@ pub fn page(
     } else {
         s.session.document_page(&t, page, &held)
     };
-    Ok(page.map_err(|e| unread(&t, e))?.into_bytes())
+    Ok(page?.into_bytes())
 }
 
 /// The format at a caret or over a selection.

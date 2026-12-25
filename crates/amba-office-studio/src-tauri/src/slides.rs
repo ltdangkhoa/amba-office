@@ -26,7 +26,7 @@ use crate::edits::TOOL;
 use crate::error::{Kind, StudioError};
 use crate::files::{name_of, FileInfo};
 use crate::printing::{save_pdf, Pdf};
-use crate::views::{shown, unread};
+use crate::views::shown;
 use crate::xlsx_copy::{not_made, place};
 use crate::{blocking, dialogs, App, Result, Studio};
 
@@ -108,8 +108,7 @@ fn spoken<'a>(locale: impl Into<DeckLocale<'a>>) -> DeckLocale<'a> {
 
 pub fn layout<'a>(s: &Studio, id: &str, locale: impl Into<DeckLocale<'a>>) -> Result<DeckLayout> {
     let t = s.files.target(id)?;
-    let layout = s.session.deck_layout_with_lines(&t, spoken(locale));
-    let layout = layout.map_err(|e| unread(&t, e))?;
+    let layout = s.session.deck_layout_with_lines(&t, spoken(locale))?;
     shown(s, id, &t, &layout.file_version);
     Ok(layout)
 }
@@ -124,8 +123,7 @@ pub fn slide<'a>(
 ) -> Result<Vec<u8>> {
     let t = s.files.target(id)?;
     let held = Version::from(version);
-    let drawing = s.session.deck_slide(&t, slide, &held, spoken(locale));
-    drawing.map_err(|e| unread(&t, e))
+    Ok(s.session.deck_slide(&t, slide, &held, spoken(locale))?)
 }
 
 /// The deck's layouts, and which one each slide has.
@@ -179,7 +177,7 @@ pub fn export<'a>(
     };
     save_pdf(s, to, || {
         let (pdf, missing) = collect_missing_scripts(|| s.session.deck_pdf(&t, &options));
-        Ok((pdf.map_err(|e| unread(&t, e))?, missing))
+        Ok((pdf?, missing))
     })
 }
 

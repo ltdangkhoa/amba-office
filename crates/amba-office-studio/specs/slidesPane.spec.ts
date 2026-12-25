@@ -178,10 +178,10 @@ describe("a deck in the studio", () => {
   it("says why a deck cannot be shown", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     rust.layout = async () => {
-      throw error("invalid", "password");
+      throw error("invalid", "crypto_unsupported");
     };
     await open();
-    expect(w!.find(".pane-state").text()).toBe(t("error_password"));
+    expect(w!.find(".pane-state").text()).toBe(t("error_crypto_unsupported"));
     log.mockRestore();
   });
 
@@ -213,6 +213,59 @@ describe("a deck in the studio", () => {
     await open({ name: "Book.xlsx", format: "xlsx" });
     expect(w!.find(".pane-password").exists()).toBe(true);
     expect(by("studio-state").exists()).toBe(false);
+  });
+
+  it.each([
+    ["deck", {}],
+    ["workbook", { name: "Book.xlsx", format: "xlsx" }],
+  ])("a %s opens with its password, and its tab says that a save keeps it", async (_, over) => {
+    let locked = true;
+    rust.layout = async () => {
+      if (locked) throw error("invalid", "password");
+    };
+    const secret = `made-up ${Math.random()}`;
+    const known = tauri.invoke.getMockImplementation()!;
+    tauri.invoke.mockImplementation(async (command: string, args: { password: string }) => {
+      if (command === "studio_has_password") return !locked;
+      if (command !== "studio_unlock") return known(command, args);
+      if (args.password !== secret) throw error("invalid", "crypto_wrong_password");
+      locked = false;
+    });
+    await open(over);
+    const field = () => by("office-password-input").element as HTMLInputElement;
+    const give = async (password: string) => {
+      await by("office-password-input").setValue(password);
+      await by("office-password-prompt").trigger("submit");
+      await settle();
+    };
+    expect(document.activeElement).toBe(field());
+    expect(by("studio-file-lock").exists()).toBe(false);
+    await give("nope");
+    expect(by("office-password-error").exists()).toBe(true);
+    expect([document.activeElement === field(), field().value]).toEqual([true, ""]);
+    await give(secret);
+    expect(w!.find(".pane-password").exists()).toBe(false);
+    expect(by("studio-file-lock").attributes("aria-label")).toBe(t("has_password"));
+    expect(w!.find(".pane")!.element.contains(document.activeElement)).toBe(true);
+    expect(calls("studio_unlock_cancel")).toEqual([]);
+    const others = tauri.invoke.mock.calls.filter(([c]) => c !== "studio_unlock");
+    expect(JSON.stringify([document.documentElement.outerHTML, others, files, notice.value])).not.toContain(secret);
+  });
+
+  it("Cancel stops the try on the Rust side too, and the file stays closed", async () => {
+    rust.layout = async () => {
+      throw error("invalid", "password");
+    };
+    const known = tauri.invoke.getMockImplementation()!;
+    tauri.invoke.mockImplementation((command: string, args: object) => (command === "studio_unlock" ? new Promise(() => {}) : known(command, args)));
+    await open();
+    await by("office-password-input").setValue("slow");
+    await by("office-password-prompt").trigger("submit");
+    await by("office-password-input").trigger("keydown", { key: "Escape" });
+    await settle();
+    const [[, { attempt }]] = calls("studio_unlock") as [string, { attempt: number }][];
+    expect(calls("studio_unlock_cancel")).toEqual([["studio_unlock_cancel", { id: "f1", attempt }]]);
+    expect(by("office-password-locked").exists()).toBe(true);
   });
 
   it("says why a write failed, in the person's language and not of cells", async () => {

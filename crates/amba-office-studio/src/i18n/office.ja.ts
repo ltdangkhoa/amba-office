@@ -248,6 +248,8 @@ export const office: OfficeMessages = {
   office_password_cancel: "キャンセル",
   office_password_wrong: "パスワードが違います。もう一度お試しください。",
   office_password_unsupported: "このファイルのパスワード保護の方式にはまだ対応していません。",
+  office_password_damaged: "このファイルは破損しているため開けません。",
+  office_password_checking: "パスワードを確認しています…",
   office_password_failed: "このファイルを開けませんでした。",
   office_password_locked: "パスワード付きのため、開いていません。",
   office_password_retry: "パスワードを入力",

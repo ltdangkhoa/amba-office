@@ -250,8 +250,11 @@ export const commands = {
   saveCopy: (id: string) => invoke<StudioFile | null>("studio_save_copy", { id }),
   /** The `.xlsx` copy of an older file; null when the person cancelled. `unprotected`: they agreed that it has no password. */
   copyAsXlsx: (id: string, unprotected: boolean) => invoke<{ file: StudioFile; macrosDropped: boolean } | null>("studio_copy_as_xlsx", { id, unprotected }),
-  /** Opens a file that has a password. The password is kept nowhere. */
-  unlock: (id: string, password: string) => invoke<void>("studio_unlock", { id, password }),
+  /** Opens a file that has a password. The password is kept nowhere. `attempt` names the try for `cancelUnlock`. */
+  unlock: (id: string, password: string, attempt: number) => invoke<void>("studio_unlock", { id, password, attempt }),
+  cancelUnlock: (id: string, attempt: number) => invoke<void>("studio_unlock_cancel", { id, attempt }),
+  /** Whether the file was opened with a password, which a save keeps. */
+  hasPassword: (id: string) => invoke<boolean>("studio_has_password", { id }),
   /** True once after a save made a damaged file whole. */
   repaired: (id: string) => invoke<boolean>("studio_repaired", { id }),
   close: (id: string) => invoke<void>("studio_close", { id }),

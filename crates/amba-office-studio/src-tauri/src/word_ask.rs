@@ -15,7 +15,6 @@ use serde::Deserialize;
 use tauri::ipc::Response;
 
 use crate::error::StudioError;
-use crate::views::unread;
 use crate::{blocking, App, Result, Studio};
 
 /// Which text the person edits.
@@ -178,8 +177,8 @@ pub fn hit(
         return Err(bad("not a point"));
     }
     let held = seen_layout(seen, markup)?;
-    let place = s.session.document_hit(&t, &held, (page, x, y), area.into());
-    place.map_err(|e| unread(&t, e))
+    let at = (page, x, y);
+    Ok(s.session.document_hit(&t, &held, at, area.into())?)
 }
 
 /// Where a key takes the caret in the layout `seen`; `None` where there is no such text.
@@ -192,8 +191,7 @@ pub fn step(
 ) -> Result<Option<DocumentPlaces>> {
     let t = s.files.target(id)?;
     let held = seen_layout(seen, markup)?;
-    let place = s.session.document_step(&t, &held, &ask.read()?);
-    place.map_err(|e| unread(&t, e))
+    Ok(s.session.document_step(&t, &held, &ask.read()?)?)
 }
 
 /// A place in the texts of an [`AskTyped`]: `text` is an index, `before` the end of a line that
@@ -310,7 +308,7 @@ pub fn typed_lines(
     let t = s.files.target(id)?;
     let (held, ask) = (ShownLayout::new(version, markup), ask.read());
     let answer = within(&scope_of(target), || s.session.typed_lines(&t, &held, &ask));
-    match answer.map_err(|e| unread(&t, e))? {
+    match answer? {
         TypedAnswer::Lines(lines) => Ok(lines.bytes()),
         TypedAnswer::NotAlone(why) => Err(StudioError::invalid(
             why.code(),

@@ -124,7 +124,9 @@ impl From<SessionError> for StudioError {
                 },
             ),
             SessionError::NotFound => new(Kind::Failed, "not_found"),
-            SessionError::Open(OpenError::Locked(_)) => new(Kind::Invalid, "password"),
+            SessionError::Open(OpenError::Locked(_) | OpenError::LockedPackage) => {
+                new(Kind::Invalid, "password")
+            }
             SessionError::Open(e) => new(Kind::Failed, e.code().unwrap_or("unreadable")),
             SessionError::Cancelled => new(Kind::Failed, "cancelled"),
             _ => new(Kind::Failed, "internal"),

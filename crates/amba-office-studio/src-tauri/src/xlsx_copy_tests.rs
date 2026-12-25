@@ -78,7 +78,7 @@ fn a_copy_without_the_password_is_agreed_to_first() {
     )
     .unwrap();
     let id = d.studio.files.add(&d.put("a.xls", &locked)).unwrap().id;
-    unlock_file(&d.studio, &id, &"copy-studio".into()).unwrap();
+    unlock_file(&d.studio, &id, &"copy-studio".into(), 0).unwrap();
     let to = d.dir.path().join("b.xlsx");
     let e = copy_as_xlsx(&d.studio, &id, &to, false).unwrap_err();
     assert_eq!(e.code, "crypto_copy_unprotected");

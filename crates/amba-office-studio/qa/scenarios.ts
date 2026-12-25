@@ -124,4 +124,5 @@ export const SCENARIOS: ScenarioTable = {
   "word-everyday": () => import("./scenarios/word-everyday"),
   "deck-everyday": () => import("./scenarios/deck-everyday"),
   "documents-close": () => import("./scenarios/documents-close"),
+  locked: () => import("./scenarios/locked"),
 };

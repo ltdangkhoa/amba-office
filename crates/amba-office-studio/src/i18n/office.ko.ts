@@ -248,6 +248,8 @@ export const office: OfficeMessages = {
   office_password_cancel: "취소",
   office_password_wrong: "암호가 틀렸습니다. 다시 시도하세요.",
   office_password_unsupported: "이 파일의 암호 보호 방식은 아직 지원되지 않습니다.",
+  office_password_damaged: "이 파일은 손상되어 열 수 없습니다.",
+  office_password_checking: "암호를 확인하는 중…",
   office_password_failed: "이 파일을 열 수 없습니다.",
   office_password_locked: "암호로 보호되어 열지 않았습니다.",
   office_password_retry: "암호 입력",

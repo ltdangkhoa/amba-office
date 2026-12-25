@@ -65,3 +65,16 @@ pub fn lock_new(package: &[u8], password: &str, agile: bool) -> Result<Vec<u8>, 
     let (header, stream) = relock::streams(header, &info, &secret, package)?;
     Ok(file_of(&header, &stream))
 }
+
+/// `file`, encrypted the agile way, asking for `rounds` rounds of hashing. No password opens it: for
+/// tests of what happens while it is tried.
+pub fn with_rounds(file: &[u8], rounds: u32) -> Result<Vec<u8>, Error> {
+    let cfb = crate::cfb::Compound::open(file, &crate::cfb::Limits::default())?;
+    let (header, package) = (cfb.stream(INFO)?, cfb.stream(PACKAGE)?);
+    let text = String::from_utf8_lossy(&header[8..]).into_owned();
+    let (before, rest) = text.split_once("spinCount=\"").unwrap_or_default();
+    let after = rest.split_once('"').unwrap_or_default().1;
+    let text = format!("{before}spinCount=\"{rounds}\"{after}");
+    let header = [&header[..8], text.as_bytes()].concat();
+    Ok(file_of(&header, &package))
+}

@@ -62,6 +62,18 @@ pub fn qa_file_bytes(path: String) -> Result<tauri::ipc::Response, String> {
         .map_err(|e| format!("qa: cannot read {}: {e}", file.display()))
 }
 
+/// What a file of the work folder is to somebody with `password`, and the text of `part` in it. It is
+/// decrypted in memory only.
+#[tauri::command(async)]
+pub fn qa_open_locked(
+    path: String,
+    password: String,
+    part: String,
+) -> Result<crate::fixtures::locked::Opened, String> {
+    let path = inside(&config()?.work_dir, &path)?;
+    crate::fixtures::locked::open(&path, &password, &part)
+}
+
 /// The invisibility guard's view of the app and its window (activation policy, active, key,
 /// alpha, frame); the watchdog quits the app on any breach before this could report one.
 #[tauri::command]

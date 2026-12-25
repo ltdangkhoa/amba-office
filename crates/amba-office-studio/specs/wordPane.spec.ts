@@ -302,6 +302,31 @@ describe("a document in the studio", () => {
     expect(w!.text()).not.toContain(t("error_edit"));
   });
 
+  it("asks for the password of the file and shows it with the right one", async () => {
+    const state = rust();
+    let locked = true;
+    state.layout = async () => {
+      if (locked) throw error("password", "invalid");
+    };
+    const known = tauri.invoke.getMockImplementation()!;
+    tauri.invoke.mockImplementation(async (command: string, a: Args) => {
+      if (command === "studio_has_password") return !locked;
+      if (command !== "studio_unlock") return known(command, a);
+      if (a.password !== "right one") throw error("crypto_wrong_password", "invalid");
+      locked = false;
+    });
+    const shown = await open();
+    expect(by("office-password-name").text()).toBe(NAME);
+    for (const password of ["wrong one", "right one"]) {
+      expect(document.activeElement).toBe(by("office-password-input").element);
+      await by("office-password-input").setValue(password);
+      await by("office-password-prompt").trigger("submit");
+      await settle();
+    }
+    expect(w!.find(".wpv-page").exists()).toBe(true);
+    expect([shown.password, shown.unread]).toEqual([true, false]);
+  });
+
   it("is only shown when it is read-only, and says why it cannot be shown at all", async () => {
     const state = rust();
     await open({ readOnly: "disk" });

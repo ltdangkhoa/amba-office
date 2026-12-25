@@ -1,6 +1,6 @@
 //! What the page reads of a file: tabs, layout, cells, charts and find.
 
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -9,10 +9,9 @@ use amba_office::xlsx::sort::current_region;
 use amba_office::xlsx::tile_codec::mark_other_version;
 use amba_office::xlsx::view::{SheetKind, SheetState, SpillRange, ValidationList};
 use amba_office::xlsx::Workbook;
-use amba_office_session::legacy_sheet;
 use amba_office_session::stats::{check_stats, selection_stats, SelectionStats};
 use amba_office_session::{
-    CellArea, FindAsk, FindMatches, SessionError, SheetCharts, SheetInfo, SheetRef, Target,
+    legacy_sheet, unlock, CellArea, FindAsk, FindMatches, SessionError, SheetCharts, SheetInfo, SheetRef, Target,
     TileArea, Version,
 };
 use serde::{Deserialize, Serialize};
@@ -23,17 +22,18 @@ use crate::{blocking, App, Studio};
 
 /// Bytes read from the start of a sheet to find its tab colour.
 const HEAD_BYTES: u64 = 4096;
-/// The start of a compound file, which a package with a password is.
-const CFB_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
 /// The file at `path` as a package, and the version it was read at. An `.xls` or `.xlsb` is
-/// converted in memory.
+/// converted in memory, and one with a password is decrypted there.
 pub(crate) fn package(path: &Path) -> crate::Result<(Version, Workbook)> {
     let failed = |e: String| StudioError::failed("read", e);
     let unreadable = |e: std::io::Error| failed(e.to_string());
     // The version first: of a file that changes in between, it is the older one.
     let version = Version::of_file(path).map_err(unreadable)?;
-    let mut bytes = std::fs::read(path).map_err(unreadable)?;
+    let read = std::fs::read(path).map_err(unreadable)?;
+    let mut bytes = unlock::plain(&read)
+        .map_err(SessionError::Open)?
+        .into_owned();
     let format = format_of(path);
     if legacy_sheet::is_legacy(&format) {
         bytes = legacy_sheet::to_xlsx(&format, &bytes).map_err(SessionError::Open)?;
@@ -87,32 +87,6 @@ pub struct FindPage {
     pub search_id: Option<String>,
 }
 
-/// The error for `e`, which came from reading `t`. The readers do not know that an `.xlsx` can
-/// have a password; no password opens one here.
-pub(crate) fn unread(t: &Target, e: SessionError) -> StudioError {
-    let opaque = matches!(e, SessionError::Failed { .. } | SessionError::Open(_));
-    if opaque && has_password(&t.path) {
-        return StudioError::invalid(
-            "password_unsupported",
-            "files of this type do not open with a password",
-        );
-    }
-    e.into()
-}
-
-fn has_password(path: &Path) -> bool {
-    let mut magic = [0; 8];
-    let head = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic));
-    if head.is_err() || magic != CFB_MAGIC {
-        return false;
-    }
-    let name: Vec<u8> = "EncryptedPackage"
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    std::fs::read(path).is_ok_and(|b| b.windows(name.len()).any(|w| w == name))
-}
-
 /// The colour in the start of a sheet's XML.
 fn color_in(head: &str) -> Option<String> {
     let head = head.split("sheetData").next()?;
@@ -124,15 +98,34 @@ fn color_in(head: &str) -> Option<String> {
 
 /// The tab colours of `parts`; none for the older formats, which are not packages.
 fn colors(path: &Path, parts: &[Option<String>]) -> Vec<Option<String>> {
-    let zip = std::fs::File::open(path).ok();
-    let mut zip = zip.and_then(|f| zip::ZipArchive::new(f).ok());
-    let mut color = |part: &Option<String>| {
-        let file = zip.as_mut()?.by_name(part.as_deref()?).ok()?;
+    let file = std::fs::File::open(path).ok();
+    match file.and_then(|f| zip::ZipArchive::new(f).ok()) {
+        Some(zip) => colors_in(zip, parts),
+        None => protected_colors(path, parts).unwrap_or_else(|| vec![None; parts.len()]),
+    }
+}
+
+/// [`colors`] of a package with a password, which is decrypted in memory.
+fn protected_colors(path: &Path, parts: &[Option<String>]) -> Option<Vec<Option<String>>> {
+    if !matches!(format_of(path).as_str(), "xlsx" | "xlsm") {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let plain = std::io::Cursor::new(unlock::plain(&bytes).ok()?);
+    Some(colors_in(zip::ZipArchive::new(plain).ok()?, parts))
+}
+
+fn colors_in<R: Read + Seek>(
+    mut zip: zip::ZipArchive<R>,
+    parts: &[Option<String>],
+) -> Vec<Option<String>> {
+    let color = |part: &Option<String>| {
+        let file = zip.by_name(part.as_deref()?).ok()?;
         let mut head = Vec::new();
         file.take(HEAD_BYTES).read_to_end(&mut head).ok()?;
         color_in(&String::from_utf8_lossy(&head))
     };
-    parts.iter().map(&mut color).collect()
+    parts.iter().map(color).collect()
 }
 
 pub fn tabs(s: &Studio, id: &str) -> Result<SheetTabs, StudioError> {
@@ -154,7 +147,7 @@ pub fn tabs(s: &Studio, id: &str) -> Result<SheetTabs, StudioError> {
     // Before the sheets are read: a file that changes in between is asked for again.
     let gone = |e: std::io::Error| StudioError::failed("not_found", e.to_string());
     let version = Version::of_file(&t.path).map_err(gone)?;
-    let wb = s.session.workbook(&t).map_err(|e| unread(&t, e))?;
+    let wb = s.session.workbook(&t)?;
     let parts: Vec<_> = wb.sheets().iter().map(|s| s.part.clone()).collect();
     let sheets = wb.sheets().iter().zip(colors(&t.path, &parts));
     Ok(SheetTabs {
@@ -173,10 +166,7 @@ pub fn tabs(s: &Studio, id: &str) -> Result<SheetTabs, StudioError> {
 
 pub fn layout(s: &Studio, id: &str, sheet: Option<&str>) -> Result<SheetInfo, StudioError> {
     let t = s.files.target(id)?;
-    let info = s
-        .session
-        .layout(&t, sheet.into())
-        .map_err(|e| unread(&t, e))?;
+    let info = s.session.layout(&t, sheet.into())?;
     shown(s, id, &t, &info.file_version);
     Ok(info)
 }

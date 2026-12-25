@@ -24,7 +24,7 @@ pub(crate) struct Desk {
     signals: Signals,
 }
 
-fn book(rows: u32, first: &str) -> Vec<u8> {
+pub(crate) fn book(rows: u32, first: &str) -> Vec<u8> {
     let mut wb = rust_xlsxwriter::Workbook::new();
     let ws = wb.add_worksheet().set_name("Data").unwrap();
     ws.write_string(0, 0, first).unwrap();
@@ -438,19 +438,6 @@ fn delimited_files_are_read_only_and_other_files_do_not_open() {
         .map(|f| f.error.code.as_str())
         .collect();
     assert_eq!(codes, ["unsupported_format", "not_found"]);
-}
-
-#[test]
-fn a_package_with_a_password_is_said_to_have_one() {
-    let d = Desk::new();
-    let mut bytes = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
-    bytes.resize(600, 0);
-    bytes.extend("EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes));
-    bytes.resize(2048, 0);
-    let info = d.studio.files.add(&d.put("a.xlsx", &bytes)).unwrap();
-    let e = views::layout(&d.studio, &info.id, None).unwrap_err();
-    // No password opens it here, so the page does not ask for one.
-    assert_eq!(e.code, "password_unsupported");
 }
 
 #[test]

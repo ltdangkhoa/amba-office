@@ -86,6 +86,8 @@ mod unlock_tests;
 mod watch_tests;
 // The documents of the tests exist in debug builds only.
 #[cfg(all(test, debug_assertions, feature = "qa"))]
+mod locked_tests;
+#[cfg(all(test, debug_assertions, feature = "qa"))]
 mod slide_tests;
 #[cfg(all(test, debug_assertions, feature = "qa"))]
 mod word_tests;
@@ -114,6 +116,8 @@ struct Studio {
     writes: Writes,
     /// Of the files opened with a password.
     keys: unlock::Keys,
+    /// Passwords that are being tried.
+    tries: unlock::Tries,
     /// Wakes the watcher.
     wake: Sender<()>,
     closing: Mutex<Closing>,
@@ -153,6 +157,7 @@ impl Studio {
             watch,
             writes: Writes::default(),
             keys: unlock::Keys::default(),
+            tries: unlock::Tries::default(),
             wake,
             closing: Mutex::default(),
         };
@@ -177,6 +182,7 @@ impl Studio {
 
     fn close(&self, id: &str) {
         if let Some(t) = self.files.remove(id) {
+            self.tries.close(id);
             self.forget(&t);
             self.keys.keep_for(|| self.files.paths());
         }
@@ -715,6 +721,8 @@ pub fn run() {
             cleaning::studio_tidy_info,
             cleaning::studio_tidy,
             unlock::studio_unlock,
+            unlock::studio_unlock_cancel,
+            unlock::studio_has_password,
             xlsx_copy::studio_copy_as_xlsx,
             xlsx_copy::studio_repaired,
             newer_copy::studio_copy_as_newer,
@@ -756,6 +764,8 @@ pub fn run() {
             amba_office_qa::commands::qa_keep_file,
             #[cfg(all(debug_assertions, feature = "qa"))]
             amba_office_qa::commands::qa_file_bytes,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            amba_office_qa::commands::qa_open_locked,
             #[cfg(all(debug_assertions, feature = "qa"))]
             amba_office_qa::commands::qa_guard,
             #[cfg(all(debug_assertions, feature = "qa"))]

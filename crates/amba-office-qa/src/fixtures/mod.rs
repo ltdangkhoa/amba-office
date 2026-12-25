@@ -40,6 +40,7 @@ pub mod filter_wide;
 #[rustfmt::skip]
 pub mod formats;
 pub mod grid;
+pub mod locked;
 pub mod ods;
 #[rustfmt::skip]
 pub mod perf;
@@ -143,6 +144,7 @@ pub fn write(kind: &str, path: &Path) -> Option<Result<(), String>> {
         k if k.starts_with("filter-blanks-") => return filter_wide::write(k, path),
         k if k.starts_with("csv-") => return csv::write(k, path),
         k if k.starts_with("xlsx-edit-") => return edit_books::xlsx_edit(k, path),
+        k if k.starts_with("locked-") => return locked::write(k, path),
         k if k.starts_with("ods-") => return ods::write(k, path),
         k if k.starts_with("xls-") => return xls::write(k, path),
         k if k.starts_with("xlsb-") => return xls::write_xlsb(k, path),
@@ -171,6 +173,39 @@ mod tests {
     use amba_office::xlsx::view::ViewWorkbook;
 
     use super::*;
+
+    #[test]
+    fn a_locked_kind_opens_with_its_password_only() {
+        let dir = std::env::temp_dir().join(format!("amba-qa-locked-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("file");
+        let default = amba_office::encrypted::DEFAULT_WORKBOOK_PASSWORD;
+        for (kind, password, part) in [
+            ("locked-grid-xlsx", locked::QA_PASSWORD, "xl/workbook.xml"),
+            (
+                "locked-standard-edit-docx",
+                locked::QA_PASSWORD,
+                "word/document.xml",
+            ),
+            (
+                "locked-deck-pptx",
+                locked::QA_PASSWORD,
+                "ppt/presentation.xml",
+            ),
+            ("locked-default-grid-xlsx", default, "xl/workbook.xml"),
+        ] {
+            write(kind, &path).unwrap().unwrap();
+            let open = locked::open(&path, password, part).unwrap();
+            assert!(open.encrypted && open.part.is_some(), "{kind}");
+            let wrong = locked::open(&path, "other", part).unwrap();
+            assert_eq!(wrong.refused, Some("crypto_wrong_password"), "{kind}");
+        }
+        write("grid-xlsx", &path).unwrap().unwrap();
+        let plain = locked::open(&path, "any", "xl/workbook.xml").unwrap();
+        assert!(!plain.encrypted);
+        assert!(write("locked-nope", &path).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_small_kinds_are_written_and_others_are_not_ours() {

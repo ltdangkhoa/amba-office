@@ -31,7 +31,7 @@ const setting: WordPort["setting"] = {
 };
 
 /** Call it in the setup of the pane around the editor. `kept`: whether that shows a text the file refused. */
-export function useWordPort(file: OpenFile, kept: () => boolean): WordPort<WordTextKey> {
+export function useWordPort(file: OpenFile, kept: () => boolean, errorText = documentErrorText): WordPort<WordTextKey> {
   const { unsent, waits } = useUnsentComments((value) => say("text_dropped", { value, place: file.name }, true));
   const { closing, watchWrites } = useDocumentClosing(file, { keepsRefused: true, kept, waits });
   const host = wordHost(file.id, watchWrites);
@@ -39,7 +39,7 @@ export function useWordPort(file: OpenFile, kept: () => boolean): WordPort<WordT
     // An own write does not change `outside`: the editor lays those out itself.
     file: { key: () => file.id, has: () => true, name: () => file.name, version: () => file.outside },
     host: () => host,
-    errorText: documentErrorText,
+    errorText,
     isStale: (e) => isStudioError(e) && e.kind === "conflict",
     t: (key, params) => elsewhereText(file, key) ?? wordT(key, params),
     // One person, one app: nobody else writes through the studio.
