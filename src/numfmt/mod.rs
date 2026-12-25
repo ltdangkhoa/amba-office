@@ -37,6 +37,7 @@
 mod currency;
 mod date;
 mod decimal;
+mod formula;
 mod input;
 mod locale;
 mod numbers;
@@ -46,6 +47,7 @@ mod render;
 
 use serde::{Deserialize, Serialize};
 
+pub use formula::stored_formula;
 pub use input::{
     parse_grouped_number, parse_input, read_input, InputClass, TypedNumber, SHORT_DATE_CODE,
 };

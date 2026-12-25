@@ -22,6 +22,8 @@ may break the API.
 
 ### Changed
 
+- The decimal comma of a formula typed with `;` goes by the signs of the `Locale` or of the edit, no longer by the
+  language: `=IF(A1;1,5;2)` typed on an English page with the signs `1.234,5` is stored as `IF(A1,1.5,2)`.
 - **A typed number is read by the signs of the `Locale`**: with Vietnamese signs `12,345` is 12.345 (before 12345) and
   `1.234` is 1234 (as before). What an edit gives back for the undo is written with the signs it was read with. See the
   changelog of `amba-office`.

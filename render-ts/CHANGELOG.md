@@ -32,6 +32,8 @@ may break the API. Changes up to 0.3.0 are in the
 - `rememberText(text, locale)`: a text of the page itself went on the clipboard. A paste of the very same text takes its
   number and guesses nothing.
 - `GridCopy.cells` and `shownCell`: a copy of several ranges keeps the values of its cells.
+- `storedFormula`: a typed formula with `;` between its arguments in the form of the file, as the engine does it.
+  `CellEditor.input` gives that form.
 
 ### Changed
 

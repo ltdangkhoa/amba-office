@@ -227,6 +227,7 @@ export { CARET_KEYS, caretAction, type CaretAction, type CaretInput } from "./ed
 export { editorRect, editorTextWidth, type EditorDom, type EditorRect, type EditorRectInput } from "./edit/editorLayout.js";
 
 // ─── Clipboard and paste: clipboard parsing, the grid's HTML copy, its own-copy tracking, paste placement ───
+export { storedFormula } from "./edit/typedFormula.js";
 export { editedInput, inputOf } from "./edit/cellInput.js";
 export {
   groupedNumberText,

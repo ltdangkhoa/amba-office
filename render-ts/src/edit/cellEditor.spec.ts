@@ -791,6 +791,21 @@ describe("a decimal number and the signs of the person", () => {
     expect(written(t)).toEqual(["12,346", "12.346"]);
   });
 
+  it("a formula typed with `;` is written in the form of the file, and typed over that form it is no change", async () => {
+    const formula = { cell: { value: { kind: "number", value: 1.5 }, text: "1,5", formula: "IF(A1,1.5,2)" } } as unknown as CellRef;
+    const t = setup({ cells: { "0,0": formula }, editor: { locale: () => "vi" } });
+    t.ed.open();
+    expect(t.ed.state().draft).toBe("=IF(A1,1.5,2)");
+    t.ed.setDraft("=IF(A1;1,5;2");
+    expect([t.ed.input(), t.ed.writes("=IF(A1,1.5,2)")]).toEqual(["=IF(A1,1.5,2)", true]);
+    await t.ed.commit();
+    expect(written(t)).toEqual([]);
+    t.ed.open();
+    t.ed.setDraft("=IF(A1;2,5;2)*1,5");
+    await t.ed.commit();
+    expect(written(t)).toEqual(["=IF(A1,2.5,2)*1.5"]);
+  });
+
   it("nothing changed is no write", async () => {
     const t = open12();
     t.ed.open();

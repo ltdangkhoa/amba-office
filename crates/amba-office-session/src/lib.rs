@@ -121,7 +121,6 @@ mod session;
 mod sheet;
 mod target;
 mod text_page;
-mod typed_formula;
 pub mod typing_burst;
 pub mod unlock;
 mod version;

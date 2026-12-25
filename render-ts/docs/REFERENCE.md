@@ -369,6 +369,7 @@ nothing and keep no state beyond measurement caches.
 | `fitCellWidth`, `neededWidth`, `innerWidth`, `textLeft`, `snap`, `snappedRuns`, `snappedWidth`, `clusters`, `MDW_PX` | Horizontal cell fit: padding, pixel-snapped glyph advances, the text's pen x and the width a text needs (column auto-fit). |
 | `OfficeLocale`, `NumberLocale`, `NUMBERS_EN_US`, `NUMBERS_VI_VN`, `numbersOf(locale)`, `languageOf(locale)`, `sameNumbers` | How a person writes numbers and dates (`decimal`, `group`, `dateOrder`, `dateSep`), beside the language of the page. A `locale` is a tag, with the signs of that language, or `{ language, numbers }`. |
 | `readTyped(text, numbers)`, `plainNumberText`, `groupedNumberText`, `shortDateOf` | A typed number read as the engine reads it (`null`: none), and a number and the short date written with the signs. |
+| `storedFormula(formula, numbers)` | A formula typed with `;` between its arguments in the form of the file (`=IF(A1;1,5;2)` with a decimal comma is `=IF(A1,1.5,2)`). |
 | `editedInput(value)` | Deprecated: gives `value` back. |
 | `inputOf(ref)` | A cell's editor text: what typing reproduces it (`=formula`, a number's editor text such as a locale date, `TRUE`/`FALSE`, text). |
 | `setFontRequester(fn \| null)` | Host hook for lazily loaded faces: `fn(cssFont)` is called once per new CSS font `fontFor` builds, so the host can load the stand-in faces it names and repaint when they arrive. Default: none (register faces up front with `registerFonts`). |

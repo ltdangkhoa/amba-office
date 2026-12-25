@@ -4,12 +4,12 @@
  * empty column E of the synthetic `grid-xlsx` (sheet "Grid", text in A1:C20), then copied to F, cut
  * from F to G, edited with F2, undone and redone, typed over, and replaced. In `dropdown-xlsx`
  * (sheet "Nhập": C2 takes the values of H2:H4) such a number is picked from a cell's list. Last, the signs
- * change while a number is being typed. Every check
+ * change while a number is being typed, and a formula is typed with `;`. Every check
  * reads the number in the file, not the text on the screen.
  */
-import { byTestId, press, testId, typeInto, waitFor, click, sleep } from "../dom";
+import { byTestId, clickAt, press, testId, typeInto, waitFor, click, sleep } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes, zipPart } from "../files";
-import { a1, clickCell, displayed, grid, gridKey, settle, version, viewerRoot, type SheetFile } from "../grid";
+import { a1, cellPoint, clickCell, displayed, grid, gridKey, settle, version, viewerRoot, type SheetFile } from "../grid";
 import { host } from "../host";
 import type { Harness, StepContext } from "../harness";
 import type { Scenario } from "../scenario";
@@ -103,7 +103,7 @@ const scenario: Scenario = {
         },
       );
       if (!typed) {
-        for (const i of [2, 3, 4, 5, 6, 7, 8]) h.skip(`x-stored-values-${i}`, `x-stored-values-${i}`, "", "skipped: step x-stored-values-1 failed");
+        for (const i of [2, 3, 4, 5, 6, 7, 8, 9]) h.skip(`x-stored-values-${i}`, `x-stored-values-${i}`, "", "skipped: step x-stored-values-1 failed");
         return;
       }
 
@@ -283,6 +283,31 @@ const scenario: Scenario = {
           await check(s, 5, E, 1234, "⇧⌘Z after the change");
           await type(5, E, "1.234");
           await check(s, 5, E, 1.234, "typed after the change");
+          await verified(s);
+        },
+      );
+
+      await h.step(
+        "x-stored-values-9",
+        "Công thức gõ với dấu chấm phẩy; chép hai vùng",
+        "Tiếng Việt, ở So le.xlsx: gõ =IF(G2>1;1,5;2) vào E8, file có IF(G2>1,1.5,2) và giá trị 1.5. ⌘-chọn G2 và G3, ⌘C rồi dán vào E10: file lưu đúng 13.345 và -998.125.",
+        async (s) => {
+          host().setLanguage("vi");
+          await sleep(500);
+          await type(7, E, "=IF(G2>1;1,5;2)");
+          const xml = (await zipPart(abs, "xl/worksheets/sheet1.xml")) ?? "";
+          s.check(xml.includes("<f>IF(G2&gt;1,1.5,2)</f>"), "the file has the formula with commas");
+          await check(s, 7, E, 1.5, "its value");
+          await clickCell(1, G);
+          const p = cellPoint(2, G);
+          clickAt(p.x, p.y, { meta: true }, grid().el);
+          await gridKey("c", { meta: true });
+          await sleep(300);
+          const copied = `${await text(1, G)}\n${await text(2, G)}`;
+          await clickCell(9, E);
+          await paste(copied, "the paste of two ranges");
+          await check(s, 9, E, 13.345, "the first range");
+          await check(s, 10, E, -998.125, "the second");
           await verified(s);
         },
       );

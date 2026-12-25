@@ -25,6 +25,7 @@ may break the API. Changes up to 0.2.0 are in the
 - `useSheetStats` has `copied(text)`, for `@copied` of `SelectionStatsBar`: **a host calls it**, else a copied average of
   `12,345` is pasted as 12345 in Vietnamese.
 - Several ranges that the clipboard refuses can be pasted in the sheet, as one range can.
+- A formula may be typed with `;` between its arguments; the cell gets it with `,`.
 - A number in a cell is shown for editing and typed with the person's signs: 12.345 opens as `12,345` in Vietnamese
   (before `12.345`). A text that was typed before the signs changed is still written as it was meant.
 

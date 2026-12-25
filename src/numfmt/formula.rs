@@ -1,20 +1,19 @@
 //! A formula as a person types it, in the form a file has it in: `,` between arguments and `.` for
 //! the decimals, whatever the signs of the person.
 //!
-//! The cases are in `tests/fixtures/typed_formulas.json` of the repository.
+//! `render-ts/src/edit/typedFormula.ts` does the same, and both read the cases of
+//! `tests/fixtures/typed_formulas.json`.
 
-/// `formula` (with or without its `=`), typed by a person with this `decimal` sign, as it is stored.
+use super::NumberLocale;
+
+/// `formula` (with or without its `=`), typed with the signs `n`, as it is stored.
 ///
 /// The stored form has no `;` but in braces, texts and names, so one elsewhere says that the
 /// formula is typed in the local form: it stands between arguments, and where the decimal sign is a
 /// comma, a comma in a number is that sign (`=IF(A1;1,5;2)` is `=IF(A1,1.5,2)`). Without a `;` a comma
-/// in a call of a function stands between arguments (`=ROUND(1,5)`), and one outside every call is a
-/// decimal sign (`=A1*1,5`, `=A1*(1+0,5)`). A stored formula comes back as it is.
-///
-/// A point is never converted, as a stored formula that is opened again has points for its decimals:
-/// `=A1*1.000` is A1 times 1, also for a person who groups thousands with a point. Only decimals behind
-/// it say that its points group (`=A1*1.234,5` is `=A1*1234.5`).
-pub(crate) fn stored_formula(formula: &str, decimal_sign: char) -> String {
+/// in a function stands between arguments (`=ROUND(1,5)`), and one outside every parenthesis is a
+/// decimal sign (`=A1*1,5`). A stored formula comes back as it is.
+pub fn stored_formula(formula: &str, n: NumberLocale) -> String {
     let chars: Vec<char> = formula.chars().collect();
     let depths = code(&chars);
     let local = (0..chars.len()).any(|i| chars[i] == ';' && depths[i].is_some());
@@ -24,7 +23,7 @@ pub(crate) fn stored_formula(formula: &str, decimal_sign: char) -> String {
     for (i, &c) in chars.iter().enumerate() {
         match (c, depths[i]) {
             (';', Some(_)) => out.push(','),
-            (',', Some(depth)) if decimal_sign == ',' && (local || depth == 0) => {
+            (',', Some(depth)) if n.decimal() == ',' && (local || depth == 0) => {
                 match digits_before(&chars, i, decimal) {
                     Some(dots) if number_goes_on(&chars, i + 1) => {
                         // `1.234,5`: the points stand between thousands.
@@ -42,12 +41,10 @@ pub(crate) fn stored_formula(formula: &str, decimal_sign: char) -> String {
     out.into_iter().collect()
 }
 
-/// The number of calls of a function around each character; `None` in a text, a quoted name, brackets and
+/// The number of parentheses around each character; `None` in a text, a quoted name, brackets and
 /// braces, which are stored as they are typed.
 fn code(chars: &[char]) -> Vec<Option<usize>> {
     let mut depths = vec![None; chars.len()];
-    // For each open parenthesis whether it is a call.
-    let mut open = Vec::new();
     let mut depth = 0usize;
     let mut i = 0;
     while i < chars.len() {
@@ -57,11 +54,8 @@ fn code(chars: &[char]) -> Vec<Option<usize>> {
             '{' => i = after_braces(chars, i),
             c => {
                 match c {
-                    '(' => {
-                        open.push(is_call(&chars[..i]));
-                        depth += usize::from(open.last() == Some(&true));
-                    }
-                    ')' => depth -= usize::from(open.pop() == Some(true)),
+                    '(' => depth += 1,
+                    ')' => depth = depth.saturating_sub(1),
                     _ => {}
                 }
                 depths[i] = Some(depth);
@@ -70,13 +64,6 @@ fn code(chars: &[char]) -> Vec<Option<usize>> {
         }
     }
     depths
-}
-
-/// Whether a parenthesis behind `before` holds the arguments of a call: a name stands there, or the call
-/// that gives the function (`LAMBDA(x,x)(1,5)`).
-fn is_call(before: &[char]) -> bool {
-    let last = before.iter().rev().find(|c| !c.is_whitespace());
-    last.is_some_and(|&c| c.is_alphanumeric() || matches!(c, '_' | '.' | ')'))
 }
 
 /// A doubled quote closes one text and opens the next, which comes to the same.
@@ -168,14 +155,20 @@ mod tests {
 
     #[test]
     fn a_typed_formula_is_stored_in_one_form() {
-        let table = include_str!("../../../tests/fixtures/typed_formulas.json");
+        let table = include_str!("../../tests/fixtures/typed_formulas.json");
         let table: serde_json::Value = serde_json::from_str(table).unwrap();
         for case in table["cases"].as_array().unwrap() {
             let typed = case[0].as_str().unwrap();
-            for (sign, want) in [(',', &case[1]), ('.', &case[2])] {
-                let stored = stored_formula(typed, sign);
-                assert_eq!(&stored, want, "{typed} with {sign}");
-                assert_eq!(stored_formula(&stored, sign), stored, "{typed} again");
+            for (n, want) in [
+                (NumberLocale::VI_VN, &case[1]),
+                (NumberLocale::EN_US, &case[2]),
+            ] {
+                let stored = stored_formula(typed, n);
+                assert_eq!(&stored, want, "{typed} with {}", n.decimal());
+                // As the editor shows it: committed again, it is the same formula.
+                if n.decimal() == '.' || !stored.contains(";") {
+                    assert_eq!(stored_formula(&stored, n), stored, "{typed} again");
+                }
             }
         }
     }

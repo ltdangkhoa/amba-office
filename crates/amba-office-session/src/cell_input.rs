@@ -2,7 +2,7 @@
 //! person typing into a grid, for the numbers and dates of their language.
 
 use amba_office::numfmt::{
-    read_input, FormatOptions, InputClass, InputSource, Locale, NumberLocale,
+    read_input, stored_formula, FormatOptions, InputClass, InputSource, Locale, NumberLocale,
 };
 use amba_office::xlsx::cells::ERROR_VALUES;
 use amba_office::xlsx::kept_runs::KeptRuns;
@@ -10,8 +10,6 @@ use amba_office::xlsx::style_table::{Font, StyleTable};
 use amba_office::xlsx::view::{CellValue, SpillRange, ViewSheet, ViewWorkbook};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
-use crate::typed_formula::stored_formula;
 
 /// One typed cell, or one put back by an undo. Rows and columns count from 0.
 ///
@@ -23,7 +21,7 @@ pub struct CellEdit {
     pub row: u32,
     /// The column.
     pub col: u32,
-    /// The text as typed. `=…` is a formula, also with `;` between its arguments, an empty text clears the cell, `'…` is text as it
+    /// The text as typed. `=…` is a formula, also with `;` between its arguments ([`stored_formula`]), an empty text clears the cell, `'…` is text as it
     /// stands, a number, `TRUE`/`FALSE` or an error value (`#N/A`) is stored as such, a date, time or percentage in the
     /// person's language is stored as its number. Anything else is text.
     pub value: String,
@@ -130,7 +128,7 @@ pub(crate) fn cell_spec_from(
     source: InputSource,
 ) -> (Value, Option<String>) {
     if let Some(f) = input.strip_prefix('=').filter(|f| !f.trim().is_empty()) {
-        let f = stored_formula(f, opts.locale.decimal());
+        let f = stored_formula(f, opts.locale.numbers());
         return (json!({ "ref": at, "formula": f }), None);
     }
     if input.is_empty() {

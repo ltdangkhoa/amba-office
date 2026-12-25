@@ -29,6 +29,7 @@ import { editErrorOf } from "./editTransport.js";
 import { IDLE_WAIT_MS, type CommitResult, type CommitTurn, type EditHistory, type EditStep } from "./editHistory.js";
 import { numbersOf, plainNumberText, readTyped, sameNumbers, type NumberLocale } from "./numberLocale.js";
 import { createQueuedPreview } from "./queuedPreview.js";
+import { storedFormula } from "./typedFormula.js";
 import { createTextTracks, sameInput, touched, type TextTrack, type TrackedText } from "./textTracks.js";
 
 export { EDIT_SESSION_ATTR } from "./cellEditorTypes.js";
@@ -98,10 +99,15 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     const n = now && otherSigns(numbers).numbers ? readTyped(value, numbers!) : null;
     return n === null ? value : plainNumberText(n, now!);
   }
+  /** `text` as it is written: a formula in the form the file has it in, with the parentheses it left open closed. */
+  function asWritten({ value, numbers = signs() }: Typed): string {
+    const text = closeFormula(value);
+    return numbers ? storedFormula(text, numbers) : text;
+  }
   /** Whether a typed text puts into a cell what `input`, a text with the signs of now, does. */
   function sameTyped(t: Typed, input: string): boolean {
-    const value = closeFormula(t.value);
-    if (!otherSigns(t.numbers).numbers || value.startsWith("=")) return sameInput(value, input);
+    const value = asWritten(t);
+    if (!otherSigns(t.numbers).numbers || value.startsWith("=")) return sameInput(value, asWritten({ value: input }));
     const a = readTyped(value, t.numbers!);
     // A date with other signs can be another day: in doubt no.
     return a === null ? sameInput(value, input) && !/\d/.test(value) : a === readTyped(input, signs()!);
@@ -143,9 +149,9 @@ export function createCellEditor<K extends CellEditorKey = CellEditorKey>(o: Cel
     return true;
   }
 
-  /** What the open editor writes. Like Excel, open parentheses are closed on commit. */
+  /** What the open editor writes. */
   function input(): string {
-    return closeFormula(s.draft);
+    return asWritten({ value: s.draft, numbers: mine?.numbers });
   }
 
   function setDraft(draft: string) {

@@ -36,6 +36,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `1.234,5`. `NumberLocale::from_signs` takes what a system says of its region.
 - `numfmt::read_input` with `InputSource::Typed` or `InputSource::Pasted`: a number by the signs of the person.
   `parse_input` is the reader of typed text.
+- `numfmt::stored_formula`: a formula as a person types it, in the form a file has it in. With a `;` between
+  arguments, or outside every parenthesis, a comma in a number is the decimal sign of a person who has it.
 
 ### Changed
 

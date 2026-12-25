@@ -1,6 +1,6 @@
 //! A formula typed with `;` between its arguments: what the file has afterwards, and the value it shows.
 
-use amba_office::numfmt::Locale;
+use amba_office::numfmt::{Locale, NumberLocale};
 use amba_office::verifier::package::Package;
 use amba_office::xlsx::replace::{LookIn, Options};
 use amba_office::xlsx::view::{CellValue, ViewWorkbook};
@@ -42,7 +42,10 @@ fn stored(d: &Desk, at: &str, row: u32, col: u32) -> (String, Option<f64>) {
 }
 
 fn type_in(d: &Desk, row: u32, col: u32, text: &str, locale: Locale) {
-    let edit = CellEdit::new(row, col, text);
+    write_edit(d, CellEdit::new(row, col, text), locale);
+}
+
+fn write_edit(d: &Desk, edit: CellEdit, locale: Locale) {
     let batch = CellBatch::new("Data", std::slice::from_ref(&edit), locale);
     let meta = WriteMeta::new(&Actor::Owner, "grid");
     let done = d.session.edit_cells(&d.target, batch, &d.version(), &meta);
@@ -68,6 +71,21 @@ fn typed_arguments_apart_by_semicolons_are_stored_apart_by_commas() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Pasted as an edit, and typed before the person changed the signs.
+#[test]
+fn an_edit_with_its_own_signs_is_read_by_them() {
+    let mut pasted = CellEdit::new(0, 1, "=ROUND(A2*1,1;1)");
+    let mut before = pasted.clone();
+    pasted.pasted = true;
+    before.numbers = Some(NumberLocale::VI_VN);
+    for (edit, locale) in [(pasted, VI), (before, EN)] {
+        let d = desk();
+        write_edit(&d, edit, locale);
+        let want = ("ROUND(A2*1.1,1)".to_string(), Some(1.4));
+        assert_eq!(stored(&d, "B1", 0, 1), want);
+    }
 }
 
 #[test]
