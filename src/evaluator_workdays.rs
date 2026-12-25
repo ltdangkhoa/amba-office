@@ -1,4 +1,4 @@
-//! `WORKDAY`, `WORKDAY.INTL` and `NETWORKDAYS.INTL`: days counted without weekends and holidays.
+//! `WORKDAY`, `NETWORKDAYS` and those with `.INTL`: days counted without weekends and holidays.
 //!
 //! Without a value: a start on day 0 of the calendar, a logical, a text among the holidays that is no
 //! date with its year first, and no days to go from a start that is no working day.
@@ -76,7 +76,10 @@ impl Parser<'_> {
             _ => {}
         }
         match self.serial_arg(Some(&FnArg::Scalar(v.clone())))? {
-            0 => self.unknown(&format!("{name}: a date before the calendar")),
+            // Day 0 counts as a Saturday, so it is never one of these days.
+            0 if name != "NETWORKDAYS" => {
+                self.unknown(&format!("{name}: a date before the calendar"))
+            }
             day => Some(day),
         }
     }
@@ -129,7 +132,7 @@ impl Parser<'_> {
 
     /// One of the functions of this file, with its arguments already read.
     pub(super) fn workdays(&mut self, name: &str, args: &[Arg]) -> Option<Val> {
-        let most = if name == "WORKDAY" { 3 } else { 4 };
+        let most = if name.ends_with(".INTL") { 4 } else { 3 };
         if !(2..=most).contains(&args.len()) || args[..2].iter().any(|a| matches!(a, Arg::Omitted))
         {
             return self.unknown(&format!("{name}: wrong number of arguments"));
@@ -147,11 +150,11 @@ impl Parser<'_> {
         let start = self.work_date(name, &start)?;
         let second = self.arg_value(&args[1])?;
         let (off, holidays) = match name {
-            "WORKDAY" => (self.days_off(name, None)?, args.get(2)),
+            "WORKDAY" | "NETWORKDAYS" => (self.days_off(name, None)?, args.get(2)),
             _ => (self.days_off(name, args.get(2))?, args.get(3)),
         };
         let all_off = off.iter().all(|o| *o);
-        if name == "NETWORKDAYS.INTL" {
+        if name.starts_with("NETWORKDAYS") {
             let end = self.work_date(name, &second)?;
             let holidays = self.holidays(name, holidays, &off)?;
             return Some(Val::Num(between(&off, start, end, &holidays) as f64));

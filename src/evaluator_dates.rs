@@ -166,28 +166,6 @@ fn datedif(a: i64, b: i64, unit: &str) -> Option<i64> {
     })
 }
 
-/// Monday–Friday days from `a` to `b` inclusive, negative when `b` is before `a`, minus the
-/// holidays that fall on those weekdays.
-fn networkdays(a: i64, b: i64, holidays: &[i64]) -> i64 {
-    let (lo, hi, sign) = if a <= b { (a, b, 1) } else { (b, a, -1) };
-    let workday = |s: i64| (1..=5).contains(&dow(s));
-    let full = (hi - lo + 1) / 7;
-    let mut n = full * 5;
-    for s in lo + full * 7..=hi {
-        if workday(s) {
-            n += 1;
-        }
-    }
-    let mut seen = Vec::new();
-    for &h in holidays {
-        if (lo..=hi).contains(&h) && workday(h) && !seen.contains(&h) {
-            seen.push(h);
-            n -= 1;
-        }
-    }
-    sign * n
-}
-
 /// An ISO date text (`2026-09-07`, `2026/09/07`) as a serial.
 pub(super) fn iso_text(t: &str) -> Option<i64> {
     let mut parts = t.trim().split(['-', '/']);
@@ -264,7 +242,6 @@ impl Parser<'_> {
             "EDATE" | "EOMONTH" | "DAYS" => arity(2, 2),
             "WEEKDAY" | "WEEKNUM" => arity(1, 2),
             "DATEDIF" => arity(3, 3),
-            "NETWORKDAYS" => arity(2, 3),
             _ => return None,
         };
         if !ok {
@@ -348,7 +325,7 @@ impl Parser<'_> {
                 let jan1 = serial(ymd(s).0, 1, 1);
                 num((s - jan1 + (dow(jan1) - start).rem_euclid(7)) / 7 + 1)
             }
-            "DATEDIF" => {
+            _ => {
                 let (a, b) = (
                     self.serial_arg(args.first())?,
                     self.serial_arg(args.get(1))?,
@@ -364,18 +341,6 @@ impl Parser<'_> {
                     Some(v) => num(v),
                     None => self.excel_error("DATEDIF unit"),
                 }
-            }
-            _ => {
-                let (a, b) = (
-                    self.serial_arg(args.first())?,
-                    self.serial_arg(args.get(1))?,
-                );
-                let holidays: Vec<i64> = match args.get(2) {
-                    None => vec![],
-                    Some(FnArg::Range(v)) => v.iter().map(|h| h.floor() as i64 + epoch).collect(),
-                    Some(a @ FnArg::Scalar(_)) => vec![self.serial_arg(Some(a))?],
-                };
-                num(networkdays(a, b, &holidays))
             }
         })())
     }

@@ -679,6 +679,7 @@ const PASSES_ERRORS: &[&str] = &[
     "YEARFRAC",
     "WORKDAY",
     "WORKDAY.INTL",
+    "NETWORKDAYS",
     "NETWORKDAYS.INTL",
 ];
 

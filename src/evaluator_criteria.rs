@@ -368,7 +368,7 @@ impl Parser<'_> {
                 };
                 Some(self.order(name, &args))
             }
-            "NPV" | "IRR" | "WORKDAY" | "WORKDAY.INTL" | "NETWORKDAYS.INTL" => {
+            "NPV" | "IRR" | "WORKDAY" | "WORKDAY.INTL" | "NETWORKDAYS" | "NETWORKDAYS.INTL" => {
                 let Some(args) = self.criteria_args() else {
                     self.note(format!("{name}: arguments not understood"));
                     return Some(None);

@@ -51,6 +51,7 @@ const AGGREGATES: &[&str] = &[
     "IRR",
     "WORKDAY",
     "WORKDAY.INTL",
+    "NETWORKDAYS",
     "NETWORKDAYS.INTL",
 ];
 

@@ -128,3 +128,32 @@ fn the_same_as_day_by_day() {
     }
     assert_eq!(eval(&[], "=WORKDAY(1,2000000)>2700000"), "TRUE");
 }
+
+#[test]
+fn holidays_are_read_the_same_with_and_without_a_weekend_of_ones_own() {
+    let cells = &[
+        ("A1", "46022"),
+        ("A2", "soon"),
+        ("B1", "46022"),
+        ("B2", "2026-01-02"),
+        ("C1", "46022"),
+        ("C3", "46024"),
+        ("D1", "!#N/A"),
+        ("E1", "46024"),
+        ("E2", "46024"),
+    ];
+    let mut wrong = Vec::new();
+    for list in [
+        "A1:A2", "B1:B2", "C1:C5", "D1:D2", "E1:E2", "F1:F3", "A2", "B2", "D:D",
+    ] {
+        let own = eval(cells, &format!("=NETWORKDAYS.INTL(46020,46030,1,{list})"));
+        let got = eval(cells, &format!("=NETWORKDAYS(46020,46030,{list})"));
+        if own != got {
+            wrong.push(format!("{list}: {got}, not {own}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+    // A text that is no date, and a date as a text.
+    assert_eq!(eval(cells, "=NETWORKDAYS(46020,46030,B1:B2)"), "7");
+    assert_eq!(eval(cells, "=NETWORKDAYS(46020,46030)"), "9");
+}
