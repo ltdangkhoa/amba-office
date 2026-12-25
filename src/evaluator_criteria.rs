@@ -91,6 +91,8 @@ struct Criterion {
     num: Option<f64>,
     reading: Reading,
     text: String,
+    /// Without an operator: `""` finds empty texts, `"="` finds none.
+    bare: bool,
     /// The criterion is TRUE or FALSE (typed, or after the operator: `">FALSE"`): it compares
     /// with logicals only, as in Excel.
     logical: Option<bool>,
@@ -98,19 +100,20 @@ struct Criterion {
 
 impl Criterion {
     fn of(v: &Val) -> Self {
+        let number = |n: f64| Self {
+            op: Op::Eq,
+            num: Some(n),
+            reading: Reading::Plain,
+            text: String::new(),
+            bare: true,
+            logical: None,
+        };
         let raw = match v {
-            Val::Num(n) => {
-                return Self {
-                    op: Op::Eq,
-                    num: Some(*n),
-                    reading: Reading::Plain,
-                    text: String::new(),
-                    logical: None,
-                }
-            }
+            Val::Num(n) => return number(*n),
+            // An empty cell counts as 0, not as the empty text.
+            Val::Empty => return number(0.0),
             Val::Text(t) => t.as_str(),
             Val::Bool(b) => super::parser::logical_text(*b),
-            Val::Empty => "",
         };
         let (op, rest) = [
             ("<>", Op::Ne),
@@ -142,6 +145,7 @@ impl Criterion {
             num,
             reading,
             text: rest.to_lowercase(),
+            bare: rest.len() == raw.len(),
             logical,
         }
     }
@@ -155,10 +159,17 @@ impl Criterion {
         }
     }
 
-    /// Whether a cell meets the criterion; `None` when that depends on the region.
+    /// Whether a cell meets the criterion; `None` when that depends on the region, or when it is not
+    /// known: a text beside an order without a value (`">="`).
     fn meets(&self, v: &Val) -> Option<bool> {
         match (v, self.reading) {
             (Val::Num(_), Reading::Regional) => None,
+            (Val::Text(t), _) if self.text.is_empty() && self.num.is_none() && !t.is_empty() => {
+                match self.op {
+                    Op::Eq | Op::Ne => Some(self.matches(v)),
+                    _ => None,
+                }
+            }
             _ => Some(self.matches(v)),
         }
     }
@@ -208,6 +219,10 @@ impl Criterion {
             },
             (Val::Text(t), None) => {
                 let t = t.to_lowercase();
+                if self.text.is_empty() && !self.bare {
+                    // `"="` finds empty cells and `"<>"` all others: an empty text is one of these.
+                    return self.op == Op::Ne;
+                }
                 match self.op {
                     Op::Eq => wildcard(&self.text, &t),
                     Op::Ne => !wildcard(&self.text, &t),
@@ -667,6 +682,16 @@ impl Parser<'_> {
             .map(|(r, _)| self.live_rows(r))
             .max()
             .unwrap_or(0);
+        // Empty cells meet all criteria (`""`): then a value beside any of them counts, and so do the
+        // empty rows below the last cell that is used.
+        let empty = pairs.iter().all(|(_, c)| c.matches(&Val::Empty));
+        let rows = match &values {
+            Some(v) if empty => {
+                let reach = self.used_rows(&v.target).saturating_sub(v.r1 - 1);
+                rows.max(reach.min(shape.rows))
+            }
+            _ => rows,
+        };
         if rows.saturating_mul(shape.cols) > MAX_RANGE_CELLS {
             return None;
         }
@@ -688,7 +713,7 @@ impl Parser<'_> {
                         }
                         None => {
                             self.note(format!(
-                                "{name}: the criterion {} is read by region",
+                                "{name}: what the criterion \"{}\" finds is not certain",
                                 c.text.trim()
                             ));
                             return None;
@@ -715,6 +740,9 @@ impl Parser<'_> {
             }
         }
         match name {
+            "COUNTIF" | "COUNTIFS" if empty => {
+                Some((count + (shape.rows - rows) * shape.cols) as f64)
+            }
             "COUNTIF" | "COUNTIFS" => Some(count as f64),
             "AVERAGEIF" | "AVERAGEIFS" if count == 0 => self.excel_error("division by zero"),
             "AVERAGEIF" | "AVERAGEIFS" => Some(sum / count as f64),

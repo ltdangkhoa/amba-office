@@ -45,6 +45,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `-` is the last step of a formula and only that error is left, the result is 0. Inside a function or in
   parentheses it stays, as in the saved values of spreadsheets. So `=IF(SUM(A1:A9)=0,"even","not even")` can
   say "not even" where the sum shows as 0; `ROUND` around the sum helps.
+- `COUNTIF`, `SUMIF`, `AVERAGEIF`, `COUNTIFS`, `SUMIFS`, `AVERAGEIFS`, `MAXIFS` and `MINIFS` told an empty cell, an
+  empty text and `"="` not apart as the criterion. An empty cell counts as 0: `=SUMIFS(C2:C9,A2:A9,F1)` with an
+  empty F1 added what stands beside empty cells, and adds now what stands beside 0. `""` finds empty cells and the
+  empty texts of formulas, `"="` only empty cells, `"<>"` all others. `=COUNTIF(A1:A10,"")` counts the rows below
+  the last used one too.
 - `cfb::Writer` writes the directory entries of storages as the format asks: the first sector is 0, not the end of
   a chain. A stream has no class and no times, and the root has no creation time.
 - An `.xlsb` with many hyperlinks, notes or shared formulas opens and saves in time that grows with their number;

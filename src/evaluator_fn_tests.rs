@@ -326,3 +326,74 @@ fn the_new_functions_save_a_logical_result_and_spill() {
     assert_eq!(show(&g, "D2"), "FALSE");
     assert!(matches!(g.cells.get(&(2, 3)), Some(CellEntry::Bool(true))));
 }
+
+/// Asserts the values of formulas over `cells`; all that are wrong are named at once.
+fn all(cells: &[(&str, &str)], wants: &[(&str, &str)]) {
+    let wrong: Vec<String> = wants
+        .iter()
+        .map(|(f, want)| (f, eval(cells, f), want))
+        .filter(|(_, got, want)| got != *want)
+        .map(|(f, got, want)| format!("{f}: {got}, not {want}"))
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The answers are those that public workbooks have saved.
+#[test]
+fn an_empty_cell_an_empty_text_and_an_equals_sign_are_three_criteria() {
+    // A1 and A6 are empty, A2 is the empty text of a formula.
+    let cells = &[
+        ("A2", "=\"\""),
+        ("A3", "0"),
+        ("A4", "x"),
+        ("A5", "7"),
+        ("B1", "1"),
+        ("B2", "10"),
+        ("B3", "100"),
+        ("B4", "1000"),
+        ("B5", "10000"),
+        ("B6", "100000"),
+    ];
+    all(
+        cells,
+        &[
+            // An empty cell counts as 0, which no empty cell equals.
+            ("=COUNTIF(A1:A6,C1)", "1"),
+            ("=COUNTIFS(A1:A6,C1)", "1"),
+            ("=SUMIF(A1:A6,C1,B1:B6)", "100"),
+            ("=SUMIFS(B1:B6,A1:A6,C1)", "100"),
+            ("=AVERAGEIF(A1:A6,C1,B1:B6)", "100"),
+            ("=AVERAGEIFS(B1:B6,A1:A6,C1)", "100"),
+            ("=MAXIFS(B1:B6,A1:A6,C1)", "100"),
+            ("=MINIFS(B1:B6,A1:A6,C1)", "100"),
+            ("=COUNTIF(A1,C1)", "0"),
+            ("=SUMIFS(B1:B2,A1:A2,C1)", "0"),
+            // An empty text finds empty cells and empty texts.
+            ("=SUMIFS(B1:B6,A1:A6,\"\")", "100011"),
+            ("=SUMIFS(B1:B6,A1:A6,A2)", "100011"),
+            ("=COUNTIF(A1:A6,\"\")", "3"),
+            // "=" finds empty cells only, "<>" all others.
+            ("=SUMIFS(B1:B6,A1:A6,\"=\")", "100001"),
+            ("=COUNTIF(A1:A6,\"=\")", "2"),
+            ("=COUNTIF(A1:A6,\"<>\")", "4"),
+            ("=SUMIFS(B1:B6,A1:A6,\"<>\")", "11110"),
+            ("=AVERAGEIFS(B1:B2,A1:A2,\"<>\")", "10"),
+            ("=MAXIFS(B1:B6,A1:A6,\"=\")", "100000"),
+            ("=MINIFS(B1:B6,A1:A6,\"<>\")", "10"),
+            ("=COUNTIF(A2,\"<=\")", "0"),
+            ("=COUNTIF(A2,\">=\")", "0"),
+            ("=COUNTIF(A1,\">=\")", "0"),
+            // Rows below the last used one are empty.
+            ("=COUNTIF(A1:A10,\"\")", "7"),
+            ("=COUNTIFS(A1:A10,\"\",B1:B10,\"=\")", "4"),
+            ("=COUNTIF(D8:E9,\"\")", "4"),
+            ("=SUMIF(D8:D13,\"=\",B1:B6)", "111111"),
+            // Not touched by it.
+            ("=COUNTIF(A1:A6,\"*\")", "2"),
+            ("=COUNTIF(A1:A6,0)", "1"),
+            ("=COUNTIF(A1:A6,\"<>x\")", "5"),
+            // What an order beside a sign without a value makes of a text is not known.
+            ("=COUNTIF(A4,\">=\")", "-"),
+        ],
+    );
+}
