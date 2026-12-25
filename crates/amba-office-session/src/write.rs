@@ -261,6 +261,12 @@ pub(crate) struct Writing<'a> {
     encrypted: Option<Vec<u8>>,
     /// The encrypted file whose password a written package gets.
     password_of: PasswordOf,
+    /// What the write is made from has a password, and may not get out without one.
+    source_protected: bool,
+    /// The person agreed to that, or an undo puts back what was there.
+    unprotected: bool,
+    /// The file has a password before or after the write.
+    private: bool,
     now_hash: Option<Hash>,
     seq: u64,
     /// The burst of typing this write is part of.
@@ -306,6 +312,7 @@ impl Session {
         from: &[u8],
     ) -> Result<Writing<'a>, SessionError> {
         let mut w = self.begin_over(target, base, meta)?;
+        w.source_protected = unlock::is_protected(from);
         if unlock::is_package(from) {
             w.password_of = PasswordOf::Other(from.to_vec());
         }
@@ -387,6 +394,9 @@ impl Session {
             now,
             encrypted: None,
             password_of: PasswordOf::Nothing,
+            source_protected: false,
+            unprotected: meta.unprotected,
+            private: false,
             now_hash,
             burst: None,
             announced: false,
@@ -447,6 +457,22 @@ impl Writing<'_> {
         Ok(())
     }
 
+    /// Lets the write take the password off.
+    pub fn may_unprotect(&mut self) {
+        self.unprotected = true;
+    }
+
+    /// Refuses a write that takes a password off unasked, whatever the way it came.
+    fn check_password(&mut self, written: &[u8]) -> Result<(), SessionError> {
+        let was = self.on_disk().is_some_and(unlock::is_protected);
+        let is = unlock::is_protected(written);
+        if (was || self.source_protected) && !is && !self.unprotected {
+            return Err(unprotected("what is written will have no password"));
+        }
+        self.private = was || is;
+        Ok(())
+    }
+
     /// The bytes of the file; `None` when it does not exist.
     pub fn on_disk(&self) -> Option<&[u8]> {
         let now = || self.now.as_ref().map(|(bytes, _)| bytes.as_slice());
@@ -475,7 +501,7 @@ impl Writing<'_> {
             PasswordOf::Other(file) => Some(file.as_slice()),
         };
         match original {
-            Some(original) if !unlock::is_package(&bytes) => unlock::locked(&bytes, original),
+            Some(original) if !unlock::is_package(&bytes) => unlock::relock(&bytes, original),
             _ => Ok(bytes),
         }
     }
@@ -559,6 +585,7 @@ impl Writing<'_> {
             }
         }
         made.bytes = self.protected(made.bytes)?;
+        self.check_password(&made.bytes)?;
         let after_hash = Hash::of(&made.bytes);
         let joined = self.joined();
         let mut recorded = match &joined {
@@ -642,6 +669,7 @@ impl Writing<'_> {
         let Some(key) = &self.target.store_key else {
             return Ok(Recorded::No);
         };
+        let full = !self.private || self.store(|s| s.takes_protected_content());
         let revision = NewRevision {
             key,
             before,
@@ -649,8 +677,12 @@ impl Writing<'_> {
             after_hash,
             meta: self.meta,
             kind: made.kind,
-            summary: made.summary.clone(),
-            cells: changed_cells(made),
+            summary: match full {
+                true => made.summary.clone(),
+                false => "changed a file with a password".into(),
+            },
+            cells: if full { changed_cells(made) } else { &[] },
+            protected: self.private,
         };
         match self.store(|s| s.record(revision)) {
             Ok(Some(id)) => Ok(Recorded::Revision(id)),
@@ -676,6 +708,11 @@ impl Writing<'_> {
         self.on_disk().is_none_or(|b| Hash::of(b) != after)
             && std::fs::read(&self.file).is_ok_and(|b| Hash::of(&b) == after)
     }
+}
+
+/// The refusal of a write that would take a password off.
+pub(crate) fn unprotected(why: &str) -> SessionError {
+    SessionError::invalid("crypto_copy_unprotected", why)
 }
 
 fn changed_cells(made: &Made) -> &[ChangedCell] {

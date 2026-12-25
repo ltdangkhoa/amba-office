@@ -191,10 +191,16 @@ pub struct NewRevision<'a> {
     pub meta: &'a WriteMeta<'a>,
     /// The kind of document.
     pub kind: DocKind,
-    /// What changed, for the file's history.
+    /// What changed, for the file's history. It can hold text of the file, so that of a
+    /// [`protected`](NewRevision::protected) one is a neutral sentence, unless the store
+    /// [takes the content](RevisionStore::takes_protected_content).
     pub summary: String,
-    /// The cells that changed; empty for documents without cells.
+    /// The cells that changed; empty for documents without cells, and for a
+    /// [`protected`](NewRevision::protected) file as the summary is neutral.
     pub cells: &'a [ChangedCell],
+    /// The file has a password, before the change or after it. `before` is as it is on the disk:
+    /// of an encrypted file it holds the encrypted bytes.
+    pub protected: bool,
 }
 
 impl<'a> NewRevision<'a> {
@@ -215,6 +221,7 @@ impl<'a> NewRevision<'a> {
             kind,
             summary: String::new(),
             cells: &[],
+            protected: false,
         }
     }
 
@@ -227,6 +234,12 @@ impl<'a> NewRevision<'a> {
     /// With the cells that changed.
     pub fn with_cells(mut self, cells: &'a [ChangedCell]) -> Self {
         self.cells = cells;
+        self
+    }
+
+    /// Of a file with a password, or not.
+    pub fn with_protected(mut self, protected: bool) -> Self {
+        self.protected = protected;
         self
     }
 }
@@ -319,6 +332,13 @@ pub trait RevisionStore: Send + Sync {
 
     /// The bytes with this hash, if a revision of the file still holds them.
     fn bytes_with_hash(&self, key: &str, hash: &Hash) -> Result<Option<Vec<u8>>, StoreError>;
+
+    /// Whether [`record`](RevisionStore::record) gets the summary and the cells of a change to a
+    /// file with a password. They are text of the file, decrypted: say yes only when the store keeps
+    /// its records in memory or encrypts them.
+    fn takes_protected_content(&self) -> bool {
+        false
+    }
 
     /// Whether the store implements [`amend`](RevisionStore::amend). When it does not, each write
     /// of a burst of typing gets a revision of its own, recorded before the write as always.

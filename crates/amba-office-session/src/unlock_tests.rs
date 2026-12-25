@@ -5,6 +5,7 @@ use amba_office::docx::para_edit::edit_paragraph_text;
 use amba_office::docx::test_support::{mini, part_text};
 use amba_office::encrypted::test_writer::lock_new;
 use amba_office::encrypted::{Limits as Asked, DEFAULT_WORKBOOK_PASSWORD};
+use amba_office::offcrypto::Method;
 use amba_office::pptx::neutral::template_bytes;
 use amba_office::preview::Cancel;
 use amba_office::xlsx::ops::{parse_ops, Op};
@@ -24,6 +25,11 @@ const PLAIN: [&[u8]; 3] = [b"[Content_Types].xml", b"PK\x03\x04", b"PK\x05\x06"]
 
 fn owner() -> WriteMeta<'static> {
     WriteMeta::new(&Actor::Owner, "test")
+}
+
+/// The person agreed that the file has no password after the write.
+fn agreed() -> WriteMeta<'static> {
+    owner().with_unprotected(true)
 }
 
 fn book() -> Vec<u8> {
@@ -114,7 +120,6 @@ fn a_package_is_locked_until_its_password_is_given() {
     for agile in [true, false] {
         let locked = lock_new(&plain, PASSWORD, agile).unwrap();
         assert!(unlock::is_protected(&locked));
-        assert_eq!(unlock::key_for(&locked).unwrap().map(|_| ()), None);
         let refused = unlock::plain(&locked).unwrap_err();
         assert_eq!(refused, OpenError::LockedPackage);
         assert_eq!(refused.code(), Some("package_encrypted"));
@@ -303,7 +308,7 @@ fn the_password_goes_with_the_content() {
     let (base, plain) = (Precondition::Any, text("New"));
     let out = d
         .session
-        .replace(&d.target, plain.clone(), &base, &owner())
+        .replace(&d.target, plain.clone(), &base, &agreed())
         .unwrap();
     assert!(d.bytes() == plain);
     // Taking that back needs no password either.
@@ -347,4 +352,165 @@ fn a_copy_without_a_password_is_agreed_to() {
     unlock::try_password(&d.bytes(), PASSWORD).unwrap();
     copy(o).unwrap();
     assert!(std::fs::read(&to.path).unwrap().starts_with(b"PK"));
+}
+
+/// A workbook edited twice, the second edit undone: the store has the content of the file.
+fn edited(name: &str, bytes: Vec<u8>) -> (Desk, WriteOutcome, Vec<u8>) {
+    let d = Desk::new(name, bytes);
+    unlock::try_password(&d.bytes(), PASSWORD).unwrap();
+    let edit = |value| {
+        let base = Precondition::Version(d.version());
+        let o = OpsOptions::default();
+        d.session
+            .apply_ops(&d.target, &set("A2", value), &base, o, &owner())
+            .unwrap()
+    };
+    let (one, two) = (edit(7.0), edit(8.0));
+    undo(&d, &two);
+    let content = unlock::plain(&d.bytes()).unwrap().into_owned();
+    (d, one, content)
+}
+
+/// Another program set another password, removed the one the file had, or set the first one. An
+/// undo of the edit before that leaves the file with the password it has now.
+#[test]
+fn an_undo_keeps_the_password_set_outside() {
+    let (d, one, content) = edited("a.xlsx", lock_new(&book(), PASSWORD, true).unwrap());
+    let old = unlock::header_id(&d.original).unwrap();
+    let outside = lock_new(&content, "khoá-gói-3", false).unwrap();
+    write_outside(&d.path, &outside);
+    unlock::try_password(&outside, "khoá-gói-3").unwrap();
+    undo(&d, &one);
+    unlock::forget(&old);
+    assert_eq!(unlock::header_id(&d.bytes()), unlock::header_id(&outside));
+    assert!(number(&d, 1).contains("12"));
+
+    let (d, one, content) = edited("a.xlsx", lock_new(&book(), PASSWORD, true).unwrap());
+    write_outside(&d.path, &content);
+    undo(&d, &one);
+    unlock::forget(&unlock::header_id(&d.original).unwrap());
+    assert!(!unlock::is_protected(&d.bytes()) && number(&d, 1).contains("12"));
+
+    let (d, one, content) = edited("a.xlsx", book());
+    let outside = lock_new(&content, "khoá-gói-4", true).unwrap();
+    write_outside(&d.path, &outside);
+    unlock::try_password(&outside, "khoá-gói-4").unwrap();
+    undo(&d, &one);
+    assert_eq!(unlock::header_id(&d.bytes()), unlock::header_id(&outside));
+    assert!(is_encrypted(&d.bytes()) && number(&d, 1).contains("12"));
+}
+
+/// A host written for `.xls` asks for the key to save with, and `None` means a plain file to it.
+#[test]
+fn a_package_has_no_key_of_an_older_file() {
+    let locked = lock_new(&text("Hello"), PASSWORD, true).unwrap();
+    for _ in 0..2 {
+        let refused = unlock::key_for(&locked).expect_err("no plain file");
+        assert_eq!(refused.code(), Some("package_key"));
+        unlock::try_password(&locked, PASSWORD).unwrap();
+    }
+}
+
+fn old_book(password: &str) -> Vec<u8> {
+    let plain = amba_office::xls::test_writer::sample_book();
+    let locked = amba_office::offcrypto::lock_new(&plain, Method::CryptoApi, password).unwrap();
+    unlock::try_password(&locked, password).unwrap();
+    locked
+}
+
+/// Each way to write plain content where a password was: refused, and nothing is touched.
+#[test]
+fn no_write_takes_a_password_off_unasked() {
+    let refused = |d: &Desk, r: Result<WriteOutcome, SessionError>| {
+        let refusal = refusal(r);
+        assert_eq!(refusal.0, "crypto_copy_unprotected", "{}", refusal.1);
+        assert!(d.bytes() == d.original && d.host.kept.lock().unwrap().is_empty());
+        assert_eq!(d.names().len(), 1);
+    };
+    let (any, o) = (Precondition::Any, OpsOptions::default());
+
+    // An older workbook under the name of a newer one, which is saved as what its name says.
+    let d = Desk::new("a.xlsx", old_book("khoá-cũ-1"));
+    let cells = json!([{ "ref": "A2", "value": 3 }]);
+    let edit = json!([{ "op": "set_cells", "sheet": "Data", "cells": cells }]);
+    let edit = parse_ops(&edit).unwrap();
+    let write = |m: &WriteMeta<'_>| d.session.apply_ops(&d.target, &edit, &any, o, m);
+    refused(&d, write(&owner()));
+    write(&agreed()).unwrap();
+    assert!(d.bytes().starts_with(b"PK"));
+
+    // One as the start of a new one.
+    let from = old_book("khoá-cũ-2");
+    let d = Desk::new("b.xlsx", book());
+    let write = |d: &Desk, from: Vec<u8>, ops: &[Op], m: &WriteMeta<'_>| {
+        d.session.write_from(&d.target, from, ops, &any, o, m)
+    };
+    refused(&d, write(&d, from.clone(), &[], &owner()));
+    write(&d, from, &[], &agreed()).unwrap();
+
+    // Over a file with a password, unlocked or not.
+    let d = Desk::new("c.xlsx", lock_new(&book(), PASSWORD, true).unwrap());
+    refused(&d, write(&d, book(), &set("A2", 3.0), &owner()));
+    refused(&d, d.session.replace(&d.target, book(), &any, &owner()));
+    let d = Desk::new("d.xls", old_book("khoá-cũ-3"));
+    let plain = amba_office::xls::test_writer::sample_book();
+    let write = |m: &WriteMeta<'_>| d.session.replace(&d.target, plain.clone(), &any, m);
+    refused(&d, write(&owner()));
+    write(&agreed()).unwrap();
+    assert!(d.bytes() == plain);
+    let d = Desk::new("e.pdf", lock_new(&book(), PASSWORD, true).unwrap());
+    refused(
+        &d,
+        d.session.replace(&d.target, b"x".to_vec(), &any, &owner()),
+    );
+
+    // A document from an older one.
+    let plain =
+        amba_office::doc::test_writer::sample(amba_office::doc::test_writer::Pieces::Unicode);
+    let from = amba_office::offcrypto::lock_new(&plain, Method::CryptoApi, "khoá-cũ-4").unwrap();
+    unlock::try_password(&from, "khoá-cũ-4").unwrap();
+    let d = Desk::new("f.docx", text("Other"));
+    let o = DocumentOptions::default();
+    let out = d
+        .session
+        .write_document_from(
+            &d.target,
+            &from,
+            &any,
+            o,
+            &owner(),
+            |p| match edit_paragraph_text(p, 0, "Báo cáo quý", "Báo cáo năm") {
+                Ok(done) => Ok(done.edited),
+                Err(e) => Err(SessionError::invalid("edit", format!("{e:?}"))),
+            },
+        )
+        .map(|out| out.write);
+    refused(&d, out);
+}
+
+/// The store writes its records to the disk, so it gets no text of the file.
+#[test]
+fn the_store_gets_no_text_of_a_file_with_a_password() {
+    let d = Desk::new("a.xlsx", lock_new(&book(), PASSWORD, true).unwrap());
+    unlock::try_password(&d.bytes(), PASSWORD).unwrap();
+    let edit = |value| {
+        let (base, o) = (Precondition::Any, OpsOptions::default());
+        d.session
+            .apply_ops(&d.target, &set("A2", value), &base, o, &owner())
+            .unwrap()
+    };
+    let last = || {
+        let kept = d.host.kept.lock().unwrap().last().unwrap().clone();
+        assert!(kept.protected);
+        (kept.cells, kept.summary)
+    };
+    let wrote = edit(7.0);
+    assert_eq!(last(), (0, "changed a file with a password".to_string()));
+    undo(&d, &wrote);
+    assert_eq!(last(), (0, "changed a file with a password".to_string()));
+    // One that keeps them in memory says so and gets both.
+    let takes = &d.host.takes_protected;
+    takes.store(true, std::sync::atomic::Ordering::Relaxed);
+    edit(8.0);
+    assert_eq!(last(), (1, "Sheet1: set 1 cell(s)".to_string()));
 }

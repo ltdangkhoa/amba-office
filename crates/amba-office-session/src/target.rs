@@ -70,6 +70,9 @@ pub struct WriteMeta<'a> {
     pub reason: Option<&'a str>,
     /// The tool or command that writes, for the file's history.
     pub tool: &'a str,
+    /// The person agreed that what is written has no password, though the file, or the one it is
+    /// made from, has one. Without it such a write is refused, code `crypto_copy_unprotected`.
+    pub unprotected: bool,
 }
 
 impl<'a> WriteMeta<'a> {
@@ -80,6 +83,7 @@ impl<'a> WriteMeta<'a> {
             stamp: None,
             reason: None,
             tool,
+            unprotected: false,
         }
     }
 
@@ -92,6 +96,12 @@ impl<'a> WriteMeta<'a> {
     /// With a reason.
     pub fn with_reason(mut self, reason: &'a str) -> Self {
         self.reason = Some(reason);
+        self
+    }
+
+    /// With [`unprotected`](WriteMeta::unprotected) on or off.
+    pub fn with_unprotected(mut self, unprotected: bool) -> Self {
+        self.unprotected = unprotected;
         self
     }
 }

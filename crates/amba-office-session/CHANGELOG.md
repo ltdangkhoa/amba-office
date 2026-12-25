@@ -24,6 +24,9 @@ may break the API.
   `OpenError::LockedPackage`, code `package_encrypted`.
 - `unlock::try_password_with` takes limits and a token that cancels it, `unlock::header_id` names what
   `unlock::forget` forgets.
+- `unlock::relock` encrypts an edited package for the file it came from, for a host that writes files itself.
+- `WriteMeta::unprotected`: the person agreed that what is written has no password.
+- `NewRevision::protected` and `RevisionStore::takes_protected_content`.
 
 ### Changed
 
@@ -37,6 +40,16 @@ may break the API.
 - `unlock::is_protected` is true for an encrypted package too, and `unlock::plain` decrypts it.
 - A file written from another one (`write_from`, `write_document_from`, `write_deck_from`) gets the password of
   that one if it is an encrypted package.
+- **No write takes a password off unasked.** One that would is refused, code `crypto_copy_unprotected`, until
+  `WriteMeta::unprotected` says that this is wanted. This is new for `Session::replace`, when the file that is
+  there has a password and the new bytes have none; for `write_from` and `write_document_from` over such a file
+  or from an older protected one; and for an edit of an older protected file under the name of a newer one.
+- The store gets a neutral summary and no cells for a file with a password, unless it answers `true` in
+  `takes_protected_content`: they are decrypted text of the file.
+- `unlock::key_for` refuses an encrypted package, code `package_key`. It answered `None`, as for a file without a
+  password.
+- An encrypted file is reported as `package_encrypted`, whatever its name. An `.xlsb` was `xlsb_encrypted` and a
+  `.pptx` was `ppt_encrypted`: a host that shows a text for these codes needs one for the new code.
 
 ## [0.1.1] - 2026-12-26
 

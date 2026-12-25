@@ -387,11 +387,27 @@ fn open(bytes: &[u8], password: &str, cancel: &Cancel) -> Result<Option<Document
 - **Saving.** `encrypted::relock` encrypts an edited package for the file it came from, with that `Key`
   and the cipher, hash and rounds the file has. The key is kept, not the password, so the salt of the
   password stays; an agile file gets a new content key, a new salt and IVs of the content and a new
-  checksum. Setting, changing or removing a password is not offered.
+  checksum. Where something else than the password opens the file too, such as a certificate, the content
+  key stays. Setting, changing or removing a password is not offered.
+- **Beside the package** an encrypted file can have streams of its own, such as the property streams with
+  title and author that some programs write for a file list. They are not encrypted, and saving leaves
+  them as they are: after an edit of the title they still show the old one.
 
 `amba-office-session` does all of this for files on a disk: `unlock::try_password` once, and every
 view, edit and undo works as without a password. Files, undo copies and temporary files are encrypted.
 A locked file answers `OpenError::LockedPackage`, code `package_encrypted`.
+
+- **No write takes a password off unasked**, also not `Session::replace`. It is refused with the code
+  `crypto_copy_unprotected` until the person agreed: `WriteMeta::with_unprotected(true)`, and for a copy in
+  a newer format `CopyOptions::with_unprotected(true)`. An undo compares the content. When another
+  program changed the password meanwhile, or removed it, the file stays with what it has now.
+- **Your revision store** gets the encrypted bytes. The summary and the cells of a change are text of the
+  file, so for a file with a password (`NewRevision::protected`) the summary is a neutral sentence and
+  there are no cells. A store that keeps its records in memory only, or encrypts them, answers `true` in
+  `RevisionStore::takes_protected_content` and gets both. `WriteMeta::reason` is yours and passed on as
+  it is.
+- **A host that writes files itself** decrypts with `unlock::plain` and encrypts with `unlock::relock`.
+  `unlock::key_for` is for `.xls`, `.doc` and `.ppt` only and refuses a package, code `package_key`.
 
 ### A preview pane
 

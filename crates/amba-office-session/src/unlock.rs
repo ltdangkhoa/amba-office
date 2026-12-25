@@ -28,9 +28,17 @@ fn keys() -> MutexGuard<'static, HashMap<[u8; 32], Known>> {
 }
 
 /// The key that opens the `.xls`, `.doc` or `.ppt` file `bytes`: one unlocked with a password, or
-/// Excel's default password. `Ok(None)` for an unprotected file, and for an encrypted package,
-/// which [`plain`] opens.
+/// Excel's default password. `Ok(None)` for an unprotected file.
+///
+/// An encrypted package has no such key and is an error, code `package_key`: [`plain`] opens it and
+/// [`relock`] saves it.
 pub fn key_for(bytes: &[u8]) -> Result<Option<Key>, OpenError> {
+    if is_package(bytes) {
+        return Err(OpenError::refused(
+            "package_key",
+            "an encrypted package is opened with unlock::plain and saved with unlock::relock",
+        ));
+    }
     let Some(lock) = offcrypto::lock_of(bytes) else {
         return Ok(None);
     };
@@ -131,9 +139,10 @@ pub(crate) fn package_in(bytes: &[u8]) -> Result<Cow<'_, [u8]>, OpenError> {
     }
 }
 
-/// `package`, an edited form of the one in the encrypted file `original`, under the password
-/// `original` has. What comes out was opened again and compared.
-pub(crate) fn locked(package: &[u8], original: &[u8]) -> Result<Vec<u8>, SessionError> {
+/// `package`, an edited form of the one in the encrypted `.xlsx`, `.docx`, `.pptx` or `.xlsb` file
+/// `original`, under the password `original` has, for a host that writes files itself. `original`
+/// must be unlocked. What comes out was opened again and compared.
+pub fn relock(package: &[u8], original: &[u8]) -> Result<Vec<u8>, SessionError> {
     let key = package_key(original)?;
     let limits = Limits::default();
     let locked = encrypted::relock(package, original, &key, &limits).map_err(refused)?;

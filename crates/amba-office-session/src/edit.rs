@@ -416,7 +416,8 @@ impl Session {
 
     /// [`create`](Session::create) that may also write over a file, when `base` allows it. The
     /// file's own content is not part of the result. An encrypted package as `from` gives the file
-    /// its password.
+    /// its password. A result without a password is refused, code `crypto_copy_unprotected`, when
+    /// `from` or the file has one, until [`WriteMeta::unprotected`] says that this is wanted.
     pub fn write_from(
         &self,
         t: &Target,
@@ -436,8 +437,10 @@ impl Session {
 
     /// Replaces a file of any kind as a whole, or creates it. The bytes are written as they
     /// are: check them first, and use [`Precondition::Hash`] with the hash of the bytes they
-    /// were made from, so that nobody's change in between is lost. A password the file has is
-    /// lost, unless `bytes` have it.
+    /// were made from, so that nobody's change in between is lost.
+    ///
+    /// A file with a password is replaced only by `bytes` that have one too. Others are refused,
+    /// code `crypto_copy_unprotected`, until [`WriteMeta::unprotected`] says that this is wanted.
     pub fn replace(
         &self,
         t: &Target,
@@ -497,7 +500,9 @@ impl Session {
     ) -> Result<WriteOutcome, SessionError> {
         let key = t.store_key.as_deref().ok_or(SessionError::NotFound)?;
         let mut w = self.begin_over(t, &Precondition::Version(base.clone()), m)?;
-        let (info, snapshot) = w.store(|s| snapshot_of(s, key, rev, m.actor))?;
+        // A password that was set or removed since is as much a change as any other.
+        w.may_unprotect();
+        let (info, mut snapshot) = w.store(|s| snapshot_of(s, key, rev, m.actor))?;
         let mut unchanged = info
             .after_hash
             .is_some_and(|after| w.hash_now() == Some(after));
@@ -510,6 +515,10 @@ impl Session {
                 .and_then(|written| unlock::package(written).ok());
             let now = w.now.as_ref().map(|(now, _)| now);
             unchanged = matches!((now, written), (Some(now), Some(w)) if same_content(now, &w));
+            if unchanged {
+                // Its own password may be an older one.
+                snapshot = unlock::package(snapshot)?;
+            }
         }
         let (_, version) = w.now.as_ref().ok_or(SessionError::NotFound)?;
         if !unchanged {

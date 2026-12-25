@@ -25,6 +25,7 @@ pub(crate) struct Kept {
     pub info: RevisionInfo,
     pub summary: String,
     pub cells: usize,
+    pub protected: bool,
 }
 
 type OnRecord = Box<dyn FnMut(&Actor) -> Result<(), StoreError> + Send>;
@@ -42,6 +43,8 @@ pub(crate) struct Host {
     on_amend: Mutex<Option<OnAmend>>,
     /// The store is one of those that cannot amend.
     pub no_amend: AtomicBool,
+    /// It keeps its records in memory, so it takes text of files with a password.
+    pub takes_protected: AtomicBool,
     on_check: Mutex<Option<OnCheck>>,
     on_event: Mutex<Option<OnEvent>>,
 }
@@ -104,6 +107,7 @@ impl RevisionStore for Host {
             ),
             summary: r.summary,
             cells: r.cells.len(),
+            protected: r.protected,
         });
         Ok(Some(id))
     }
@@ -133,6 +137,10 @@ impl RevisionStore for Host {
             .iter()
             .find(|k| k.key == key && k.info.before_hash == *hash);
         Ok(found.map(|k| k.before.clone()))
+    }
+
+    fn takes_protected_content(&self) -> bool {
+        self.takes_protected.load(Ordering::Relaxed)
     }
 
     fn can_amend(&self) -> bool {
