@@ -542,7 +542,11 @@ impl Parser<'_> {
                 (Some(Token::Ident(a)), Some(Token::Colon), Some(Token::Ident(b))) => {
                     let (a, b) = (a.clone(), b.clone());
                     self.pos += 3;
-                    Arg::Range(self.rect(&a, &b)?)
+                    Arg::Range(match name {
+                        // Its size is all that counts.
+                        "ROWS" => self.rect(&a, &b)?,
+                        _ => self.settled_rect(&a, &b)?,
+                    })
                 }
                 (Some(Token::Ident(a)), Some(Token::Hash), _) => {
                     let a = a.clone();
@@ -554,7 +558,10 @@ impl Parser<'_> {
                 {
                     let a = a.clone();
                     self.pos += 1;
-                    Arg::Range(self.rect(&a, &a)?)
+                    Arg::Range(match name {
+                        "ROWS" => self.rect(&a, &a)?,
+                        _ => self.settled_rect(&a, &a)?,
+                    })
                 }
                 (Some(Token::StringLit(s)), Some(Token::Comma | Token::RParen), _) => {
                     let s = s.clone();
@@ -586,6 +593,15 @@ impl Parser<'_> {
                 _ => return None,
             }
         }
+    }
+
+    /// [`Self::rect`] of cells whose values are read: `None` as well where an array without a value here
+    /// may fill one of them.
+    fn settled_rect(&mut self, a: &str, b: &str) -> Option<Rect> {
+        let rect = self.rect(a, b)?;
+        let last = (rect.r1 + rect.rows - 1, rect.c1 + rect.cols - 1);
+        self.is_settled(&rect.target, (rect.r1, rect.c1, last.0, last.1))
+            .then_some(rect)
     }
 
     fn rect(&self, a: &str, b: &str) -> Option<Rect> {
@@ -780,6 +796,13 @@ impl Parser<'_> {
             .any(|(r, _)| r.rows != shape.rows || r.cols != shape.cols)
         {
             return None;
+        }
+        // The values are as many cells as the criteria have, whatever the block given is.
+        if let Some(v) = &values {
+            let last = (v.r1 + shape.rows - 1, v.c1 + shape.cols - 1);
+            if !self.is_settled(&v.target, (v.r1, v.c1, last.0, last.1)) {
+                return None;
+            }
         }
         let rows = pairs
             .iter()

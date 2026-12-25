@@ -186,6 +186,16 @@ pub struct SheetGrid {
     pub(crate) plain: HashSet<(usize, usize)>,
     /// Formulas whose array has no room: `#SPILL!` is theirs, and not of a cell they read.
     pub(crate) blocked: HashSet<(usize, usize)>,
+    /// Formulas that the file has as dynamic arrays, whatever their functions are.
+    pub(crate) dynamic: HashSet<(usize, usize)>,
+    /// Cells that arrays without a value here filled before: no obstacle for an array.
+    pub(crate) held: HashSet<(usize, usize)>,
+    /// Arrays whose turn to be calculated has not come.
+    waiting: BTreeSet<(usize, usize)>,
+    /// Arrays without a value here, which may fill empty cells.
+    open: BTreeSet<(usize, usize)>,
+    /// Those of the other sheets, by [`sheet_key`].
+    open_outside: HashMap<String, Vec<(usize, usize)>>,
     /// Hidden rows (1-based) of this sheet, which `SUBTOTAL(101…111, …)` skips.
     pub hidden_rows: HashSet<usize>,
     /// Rows (1-based) a filter hides: hidden rows inside the data rows of a sheet AutoFilter
@@ -245,8 +255,19 @@ pub fn evaluate_workbook(sheets: &mut [SheetGrid]) {
                 .iter()
                 .filter_map(|g| g.name.as_deref().map(|n| (sheet_key(n), g.snapshot())))
                 .collect();
+            let open: HashMap<String, Vec<(usize, usize)>> = sheets
+                .iter()
+                .filter(|g| !g.open.is_empty())
+                .filter_map(|g| {
+                    Some((
+                        sheet_key(g.name.as_deref()?),
+                        g.open.iter().copied().collect(),
+                    ))
+                })
+                .collect();
             for g in sheets.iter_mut() {
                 g.external = snapshots.clone();
+                g.open_outside = open.clone();
             }
         }
         let before: usize = sheets.iter().map(SheetGrid::uncached_formulas).sum();
@@ -561,6 +582,9 @@ mod refs;
 
 #[path = "evaluator_grid.rs"]
 mod grid;
+
+#[path = "evaluator_open.rs"]
+mod open;
 
 #[path = "evaluator_parser.rs"]
 mod parser;

@@ -265,7 +265,7 @@ impl Parser<'_> {
             (Some(Token::Ident(a)), Some(Token::Colon), Some(Token::Ident(b))) => {
                 let b = b.clone();
                 self.pos += 3;
-                let Some(rect) = self.rect(&a, &b) else {
+                let Some(rect) = self.settled_rect(&a, &b) else {
                     self.note("SUMPRODUCT: range not understood");
                     return None;
                 };

@@ -45,6 +45,13 @@ impl Parser<'_> {
                 return None;
             }
         };
+        let empty = match &target {
+            None => matches!(self.grid.get(row, col), None | Some(CellEntry::Empty)),
+            Some(_) => true,
+        };
+        if empty && !self.is_settled(&target, (row, col, row, col)) {
+            return None;
+        }
         match target {
             None => {
                 let v = self.grid.evaluate_value(row, col, self.visited);
@@ -125,6 +132,10 @@ impl Parser<'_> {
                 return None;
             }
         };
+        let block = (r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2));
+        if !self.is_settled(&target, block) {
+            return None;
+        }
         let (used_rows, used_cols) = match &target {
             None => (self.grid.max_row, self.grid.max_col),
             Some(key) => {

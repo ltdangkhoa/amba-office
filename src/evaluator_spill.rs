@@ -26,7 +26,7 @@ mod arr;
 pub(crate) use arr::{Arr, Cell};
 
 /// Functions whose result is an array.
-pub(super) const ARRAY_FNS: &[&str] = &[
+pub(crate) const ARRAY_FNS: &[&str] = &[
     "SEQUENCE",
     "FILTER",
     "SORT",
@@ -38,7 +38,7 @@ pub(super) const ARRAY_FNS: &[&str] = &[
 /// Functions an array passes through element by element (`IFERROR(FILTER(…),"none")`).
 pub(super) const PASS_FNS: &[&str] = &["IF", "IFERROR", "IFNA"];
 
-pub(super) fn base_name(n: &str) -> &str {
+pub(crate) fn base_name(n: &str) -> &str {
     n.trim_start_matches("_XLFN.").trim_start_matches("_XLWS.")
 }
 
@@ -395,7 +395,7 @@ impl Parser<'_> {
                         self.note("incomplete range");
                         return None;
                     };
-                    let rect = self.rect(&name, &end)?;
+                    let rect = self.settled_rect(&name, &end)?;
                     self.rect_array(&rect)
                 }
                 Some(Token::Hash) => {

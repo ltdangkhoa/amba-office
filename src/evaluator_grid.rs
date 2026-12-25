@@ -1,13 +1,16 @@
 //! The grid side of the evaluator: setting cells, evaluating them within the work budget,
 //! and storing results (split from `evaluator.rs`).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::time::Instant;
 
 use super::{
-    error_literal, evaluate_formula_internal, numeric_text, spill, CellEntry, EvalBudget,
-    ExternalSheet, SheetGrid, Val, EVAL_TIME_BUDGET, MAX_EVAL_DEPTH, MAX_EVAL_STEPS,
+    error_literal, evaluate_formula_internal, numeric_text, CellEntry, EvalBudget, ExternalSheet,
+    SheetGrid, Val, EVAL_TIME_BUDGET, MAX_EVAL_DEPTH, MAX_EVAL_STEPS,
 };
+
+/// How often arrays without a value are calculated again while others get one.
+const MAX_ARRAY_ROUNDS: usize = 8;
 
 impl SheetGrid {
     /// An empty, unnamed grid.
@@ -277,13 +280,23 @@ impl SheetGrid {
         self.begin_budget(deadline);
         let mut visited = HashSet::new();
         // Formulas that spill go first: the cells they fill are inputs of the others.
-        for &coord in &coords {
-            if self.budget.exhausted {
-                break;
-            }
-            if matches!(self.cells.get(&coord), Some(CellEntry::Formula { raw, .. }) if spill::may_spill(raw))
-            {
+        let is_array = |at: &(usize, usize)| matches!(self.cells.get(at), Some(CellEntry::Formula { raw, .. }) if self.may_fill(*at, raw));
+        let mut arrays: BTreeSet<_> = coords.iter().copied().filter(is_array).collect();
+        self.open
+            .retain(|at| arrays.contains(at) || self.gap_errors.contains(at));
+        // One that reads what a later one fills has its value in another round.
+        for _ in 0..MAX_ARRAY_ROUNDS {
+            let before = arrays.len();
+            self.waiting = arrays.clone();
+            while let Some(coord) = self.waiting.pop_first() {
+                if self.budget.exhausted {
+                    break;
+                }
                 let _ = self.evaluate_value(coord.0, coord.1, &mut visited);
+            }
+            arrays.retain(|at| !self.has_value(at));
+            if arrays.is_empty() || arrays.len() == before || self.budget.exhausted {
+                break;
             }
         }
         for coord in coords {
@@ -342,9 +355,17 @@ impl SheetGrid {
                 None if self.errors.contains_key(&(row, col)) => None,
                 None => {
                     let raw = raw.clone();
+                    self.waiting.remove(&(row, col));
                     let plain = Some((row, col)).filter(|at| self.plain.contains(at));
                     let (mut value, mut issue, mut error, array) =
                         evaluate_formula_internal(&raw, Some((row, col)), plain, self, visited);
+                    // An error that is not doubtful is all there is.
+                    let failed = value.is_none() && array.is_none() && error.is_none_or(|e| e.2);
+                    if failed && self.may_fill((row, col), &raw) {
+                        self.open.insert((row, col));
+                    } else {
+                        self.open.remove(&(row, col));
+                    }
                     // An anchor showing an error still spills the rest (`=1/A1:A3`).
                     if let Some(arr) = array {
                         if !self.place_spill(row, col, &arr) {

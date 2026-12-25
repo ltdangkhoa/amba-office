@@ -118,7 +118,7 @@ impl Parser<'_> {
 
     /// `ROWS(range)` and `COLUMNS(range)`, after the `(`.
     pub(super) fn rows_cols(&mut self, name: &str) -> Option<Val> {
-        let args = self.criteria_args()?;
+        let args = self.args_of("ROWS")?;
         let [arg] = args.as_slice() else {
             self.note(format!("{name} takes one argument"));
             return None;

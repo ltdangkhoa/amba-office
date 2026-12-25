@@ -337,8 +337,8 @@ fn a_copied_formula_stays_plain_and_a_typed_one_does_not() {
     assert_eq!(own, [((6, 3), 6)]);
 }
 
-/// An array formula of an older kind over several cells is not calculated. What reads it is no array and
-/// has no `#SPILL!`, whether the first cell has an error or no value.
+/// An array formula of an older kind over several cells is not written. What reads it is no array and has
+/// no `#SPILL!`, whether the first cell has an error or no value.
 #[test]
 fn a_reader_of_an_older_array_stays_a_plain_formula() {
     let array = |v: &str| format!(r#"{v}<f t="array" ref="D2:D4">1/($A$2:$A$4-2)</f>"#);
@@ -364,7 +364,7 @@ fn a_reader_of_an_older_array_stays_a_plain_formula() {
     let xml = part_text(&out, SHEET);
     assert_eq!(xml.matches("t=\"array\"").count(), 1, "{xml}");
     assert!(!xml.contains("#SPILL!"), "{xml}");
-    // The first cell may have a value for a spreadsheet: no value for E2, and no fallback in E4.
+    // The values that are saved hold, and the first one is an error: E2 has one that is not sure.
     assert_eq!(saved(&out, &["E2", "E3", "E4"]), ["3", "10", "9"]);
-    assert_eq!(stats.unresolved_total, 2, "{stats:?}");
+    assert_eq!(stats.unresolved_total, 1, "{stats:?}");
 }

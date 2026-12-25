@@ -101,6 +101,12 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - Conditional formats in a workbook that counts its days from 1904: rules such as "today" and "last 7 days", and
   dates as texts in formulas, took its days for days of the 1900 system.
 - The number format `?,?????????` leaves a blank for each separator too: 1234567 has four blanks before it, not three.
+- A formula that reads a cell which an array formula without a value here may fill (`=SORT(TAKE(A1:A9,3))`) has no
+  value, in every sheet; its saved value stays. The cell counted as empty, and the formula calculated with 0.
+- A formula that reads an array formula of the older kind (Ctrl+Shift+Enter) keeps its saved value where that array
+  has another value after an edit, or none here. It was calculated with the array's old values.
+  Limit: with an array that has no value here the formula keeps its saved value after every edit that calculates the
+  sheet, also when the edit changed nothing that the array reads. Data tables are read with their saved values as before.
 
 ## [0.10.1] - 2026-12-26
 

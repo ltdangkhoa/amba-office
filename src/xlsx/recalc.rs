@@ -128,8 +128,8 @@ struct SheetCells {
     /// Cells with a value this crate does not read: a picture or a record, which is stored as an error
     /// with `vm`, or a date (`t="d"`) in another form.
     unread: Vec<(u32, u32)>,
-    /// Arrays of the older kind over several cells without a number or a text: their error, or none.
-    open_blocks: HashMap<(u32, u32), Option<String>>,
+    /// The array formulas of the older kind.
+    blocks: Vec<Block>,
     /// Formulas whose cached value is a logical (`t="b"`).
     formula_bools: HashSet<(u32, u32)>,
     /// Formulas that are stored plain, with a value or without.
@@ -175,7 +175,7 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
         bools: vec![],
         errors: vec![],
         unread: vec![],
-        open_blocks: HashMap::new(),
+        blocks: vec![],
         formula_bools: HashSet::new(),
         plain: HashSet::new(),
         hidden: vec![],
@@ -214,10 +214,15 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
                     Some("str") => Some(v.unwrap_or_default()),
                     _ => None,
                 };
-                let cells = c.child("f").and_then(|f| parse_range(f.get("ref")?).ok());
-                if array && number.is_none() && text.is_none() && cells.is_some_and(|(a, b)| a != b)
+                if let Some(f) = c
+                    .child("f")
+                    .filter(|f| array && f.get("t") == Some("array"))
                 {
-                    out.open_blocks.insert(at, error);
+                    let range = f.get("ref").and_then(|r| parse_range(r).ok());
+                    let span = range.map(|(a, b)| (a.row, a.col, b.row, b.col));
+                    let span = span.filter(|s| (s.0, s.1) == at);
+                    let span = span.unwrap_or((at.0, at.1, at.0, at.1));
+                    out.blocks.push(Block { at, span, error });
                 }
                 out.formulas
                     .push((at, f.clone(), number, text, array, range));
@@ -460,6 +465,8 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     // The anchors with a saved value, which only a value or a sure error replaces. One that holds
     // `#REF!` itself has that error.
     let mut valued: Vec<HashSet<(u32, u32)>> = Vec::with_capacity(sheets.len());
+    let mut doubtful_of: Vec<Vec<&Block>> = Vec::with_capacity(sheets.len());
+    let mut saved = Vec::with_capacity(sheets.len());
     for (i, s) in cells.iter().enumerate() {
         let written: HashSet<(u32, u32)> = wb
             .written
@@ -481,14 +488,28 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                 && !f.to_ascii_uppercase().contains(REF_ERROR)
         });
         valued.push(keeps.map(|(at, ..)| *at).collect());
+        // Arrays of the older kind whose inputs may be others now, or that have no value.
+        let none = s.formulas.iter().filter(|f| f.2.is_none() && f.3.is_none());
+        let uncached: HashSet<(u32, u32)> = none.map(|f| f.0).collect();
+        let doubtful: Vec<&Block> = s
+            .blocks
+            .iter()
+            .filter(|b| recompute[i] || uncached.contains(&b.at))
+            .collect();
+        saved.push(blocks::saved_of(s, &doubtful));
         // What an anchor spilled before is its result, not an input that could block it.
-        ghosts.push(spill::ghosts(&anchors, &written));
+        let spans = doubtful.iter().map(|b| (b.at, b.span));
+        let ranges: Vec<_> = anchors.iter().copied().chain(spans).collect();
+        ghosts.push(spill::ghosts(&ranges, &written));
+        doubtful_of.push(doubtful);
         old_spills.push(anchors);
         written_of.push(written);
     }
     // Cells an anchor without a value here filled before, with that anchor: they have no value either,
     // and nor has a formula that reads them. Which anchors those are shows only after an evaluation.
     let mut unknown: Vec<HashMap<(u32, u32), (u32, u32)>> = vec![HashMap::new(); sheets.len()];
+    // The cells of older arrays whose saved values do not hold, or may not.
+    let mut stale: Vec<HashSet<(u32, u32)>> = vec![HashSet::new(); sheets.len()];
     let date1904 = counts_from_1904(wb)?;
     let (grids, targets) = loop {
         let mut grids = Vec::with_capacity(sheets.len());
@@ -504,7 +525,9 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             for (&(r, c), &(r0, c0)) in &unknown[i] {
                 let anchor = format!("={}", super::cell_name(r0, c0));
                 g.set_formula(r as usize + 1, c as usize + 1, anchor, None);
+                g.held.insert((r as usize + 1, c as usize + 1));
             }
+            let calculated: HashSet<(u32, u32)> = doubtful_of[i].iter().map(|b| b.at).collect();
             let mut t = vec![];
             for &((r, c), n) in &s.numbers {
                 if !ghosts[i].contains(&(r, c)) {
@@ -531,13 +554,22 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                     g.set_unsure_error(r as usize + 1, c as usize + 1, "#VALUE!");
                 }
             }
+            for &(r, c) in &stale[i] {
+                g.set_unsure_error(r as usize + 1, c as usize + 1, "#VALUE!");
+            }
             for ((r, c), f, number, text, array, range) in &s.formulas {
                 let (r1, c1) = (*r as usize + 1, *c as usize + 1);
                 let uncached = number.is_none() && text.is_none();
-                if let Some(error) = s.open_blocks.get(&(*r, *c)) {
-                    // It is not calculated: its other cells have values and would be in its way.
-                    g.set_unsure_error(r1, c1, error.as_deref().unwrap_or("#VALUE!"));
+                if stale[i].contains(&(*r, *c)) {
                     continue;
+                }
+                if calculated.contains(&(*r, *c)) {
+                    // To be compared with what is saved, and not written.
+                    g.set_formula(r1, c1, format!("={f}"), None);
+                    continue;
+                }
+                if range.is_some() {
+                    g.dynamic.insert((r1, c1));
                 }
                 // An anchor kept as the file has it still spills over its range: `A1#` reads it.
                 if let (Some((r0, c0, r2, c2)), false) = (range, recompute[i] || uncached) {
@@ -576,6 +608,13 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             {
                 for cell in spill::ghosts(&[*a], &written_of[i]) {
                     more |= unknown[i].insert(cell, a.0).is_none();
+                }
+            }
+            for b in &doubtful_of[i] {
+                if !stale[i].contains(&b.at) && !blocks::holds(&grids[i], b, &saved[i]) {
+                    let kept = |at: &(u32, u32)| *at == b.at || !written_of[i].contains(at);
+                    stale[i].extend(blocks::cells_of(b.span).filter(kept));
+                    more = true;
                 }
             }
         }
@@ -982,6 +1021,10 @@ pub fn recalc_package(bytes: Vec<u8>) -> EResult<(Vec<u8>, RecalcStats)> {
     let stats = recalc_with(&mut wb, true)?;
     Ok((wb.save()?, stats))
 }
+
+#[path = "recalc_blocks.rs"]
+mod blocks;
+use blocks::Block;
 
 #[cfg(test)]
 #[path = "recalc_package_tests.rs"]
