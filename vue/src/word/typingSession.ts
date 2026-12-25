@@ -6,6 +6,7 @@
 import type { ShallowRef } from "vue";
 import type { DocxFragmentInfo, DocxPageLayout } from "./types";
 import type { Aim } from "./caretAim";
+import type { EnterFormat } from "./typedFormat";
 import type { ParaAddress } from "./storyTarget";
 import type { Burst } from "./typingBurst";
 import type { Held, TypingHeld } from "./typingHeld";
@@ -117,6 +118,9 @@ export interface SplitMark {
   prev?: SplitMark;
   links: [number, number][];
   breaks: number[];
+  /** The format that is written before the split, and that the split did not follow it (`writeFormat`). */
+  format?: EnterFormat;
+  stopped?: boolean;
 }
 
 /** Splits typed (Enter) that the shown layout does not show yet: paragraph `paragraph` of the

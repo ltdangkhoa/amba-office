@@ -229,6 +229,7 @@ const typing = useWordTyping({
   listKey: (kind, tried, known) => list.key(kind, tried, known),
   inList: (p, sure) => list.inList(p, sure),
   afterEdit: (e) => fmt.typed(e),
+  takeFormat: () => fmt.take(),
   writeFormat: () => fmt.flush(),
   holdFormat: (change) => fmt.carry(change),
   typedFormat: () => {

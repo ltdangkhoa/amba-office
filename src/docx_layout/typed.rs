@@ -106,7 +106,9 @@ pub struct TypedAsk {
     /// The caret, after what was typed. It also tells which of two equal characters is new, and so
     /// which format it takes.
     pub caret: TypedPlace,
-    /// The format chosen for text typed next, and the characters that have it.
+    /// The format chosen for text typed next, and the characters that have it. An `end` after the
+    /// last character of its text counts on through the texts after it: text typed behind a new
+    /// paragraph mark is like the text before the mark.
     pub format: Option<(TypedRange, FormatChange)>,
     /// The characters an input method still composes.
     pub composing: Option<TypedRange>,
@@ -1257,9 +1259,13 @@ impl TypedBase {
             start <= end && (texts.get(text)).is_some_and(|t| end as usize <= chars(t))
         };
         let format = ask.format.as_ref();
-        let ranges = [ask.composing, format.map(|f| f.0)];
+        let behind = |k: usize| texts.iter().skip(k).map(|t| chars(t)).sum::<usize>();
+        let formats = |r: TypedRange| {
+            fits(r.text, r.start, r.start) && r.start <= r.end && r.end as usize <= behind(r.text)
+        };
         if !fits(ask.caret.text, 0, ask.caret.offset)
-            || !(ranges.iter().flatten()).all(|r| fits(r.text, r.start, r.end))
+            || !(ask.composing).is_none_or(|r| fits(r.text, r.start, r.end))
+            || !format.is_none_or(|f| formats(f.0))
             || ask.breaks.iter().any(|b| b.paragraph >= at.len())
         {
             return Err(failed("no such place in the text"));

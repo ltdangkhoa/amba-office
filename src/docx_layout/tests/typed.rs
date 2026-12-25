@@ -689,6 +689,44 @@ fn a_format_that_waits_for_typed_text() {
 }
 
 #[test]
+fn a_format_goes_on_behind_a_new_paragraph_mark() {
+    let docx = body([para("", &mixed()), p(None, "", "Sau")].concat()).build();
+    let doc = shown(&docx, false);
+    let old = text_of(&doc, 0).clone();
+    let change = FormatChange {
+        bold: Some(true),
+        size: Some(28.0),
+        ..FormatChange::default()
+    };
+    let start = chars(&old) as u32;
+    let first = format!("{old} một");
+    for (texts, len) in [
+        (vec![first.as_str(), ""], 0),
+        (vec![first.as_str(), "hai ba"], 6),
+        (vec![first.as_str(), "", "hai", "ba"], 5),
+    ] {
+        let last = texts.len() - 1;
+        let typed = ask(0, 1, &texts, (last, chars(texts[last])));
+        let range = |end: u32| TypedRange {
+            text: 0,
+            start,
+            end,
+        };
+        let all = typed
+            .clone()
+            .with_format(range(start + 4 + len), change.clone());
+        let own = typed.clone().with_format(range(start + 4), change.clone());
+        let all = check(&docx, &all);
+        // Only letters tell the two apart.
+        assert_eq!(all.lines == check(&docx, &own).lines, len == 0);
+        // Not further than the last text goes.
+        let mut base = base_of(&docx, &doc, &typed).unwrap();
+        let over = typed.with_format(range(start + 5 + len), change.clone());
+        assert!(base.type_lines(&over, fonts()).is_err());
+    }
+}
+
+#[test]
 fn the_caret_at_a_wrap_stands_on_the_side_asked_for() {
     let docx = body(p(None, "", &PROSE.repeat(2))).build();
     let doc = shown(&docx, false);

@@ -9,6 +9,13 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+### Fixed
+
+- Word: Enter behind text just typed under a format (⌘B and a word) no longer waits until the text and the format
+  are written and laid out, which took a fifth of a second in a long document. The new paragraph is there at once, as
+  behind plain text; text, format and split are written behind it in that order, and the pages are laid out once.
+  The undo steps are the same. With an engine before 0.10.1 the new paragraph shows when the file has it.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

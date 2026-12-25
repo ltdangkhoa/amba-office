@@ -9,6 +9,7 @@ import type { DocxPageLayout } from "./types";
 import { movedOffset } from "./ownTrail";
 import { addressOf, isHeaderFooter, storyAt, type ParaAddress } from "./storyTarget";
 import { cpLength, cpSlice } from "./typingModel";
+import type { DrawnFormat } from "./typedFormat";
 import type { TypedFormat } from "./typingOptions";
 import type { Session, Shown } from "./typingSession";
 import { sessionAddress } from "./typingSure";
@@ -58,8 +59,8 @@ export interface TypedQuestion {
 /** Offset `at` of `text` in the composed text, which the layout counts. */
 const composedAt = (text: string, at: number) => cpLength(cpSlice(text, 0, at).normalize("NFC"));
 
-/** The question for the session `s`, drawn as `v`. `composition` stands at its caret. */
-export function typedQuestion(l: DocxPageLayout, s: Session, v: Shown, composition: string, waiting: TypedFormat | null, page: number): TypedQuestion | null {
+/** The question for the session `s`, drawn as `v`. `composition` stands at its caret; `entered`: the format an Enter took along. */
+export function typedQuestion(l: DocxPageLayout, s: Session, v: Shown, composition: string, waiting: TypedFormat | null, page: number, entered: DrawnFormat | null = null): TypedQuestion | null {
   const has = inFile(s, v.texts.length - 1);
   if (!has) return null;
   const last = v.texts.length - 1;
@@ -76,6 +77,10 @@ export function typedQuestion(l: DocxPageLayout, s: Session, v: Shown, compositi
   };
   if (has.cut !== undefined) ask.cut = has.cut;
   if (waiting) ask.format = { range: { text: last, start: at(waiting.at), end: at(waiting.at + waiting.len) }, change: waiting.change };
+  else if (entered) {
+    const from = ask.texts.slice(entered.text).join("");
+    ask.format = { range: { text: entered.text, start: composedAt(from, entered.at), end: composedAt(from, entered.end) }, change: entered.change };
+  }
   if (composition) ask.composing = { text: last, start: at(s.caret), end: at(s.caret + cpLength(composition)) };
   if (isHeaderFooter(storyAt(l, v.paragraph))) ask.page = page;
   return { ask, target };

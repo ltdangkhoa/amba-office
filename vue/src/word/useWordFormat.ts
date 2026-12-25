@@ -25,8 +25,9 @@ import type { DocCaret } from "./caretNav";
 import type { PageText } from "./pageText";
 import { GONE, type Side } from "./ownTrail";
 import { caretToOffset } from "./paraOffset";
-import { rangeAddress, targetArgs } from "./storyTarget";
+import { rangeAddress, targetArgs, type ParaAddress } from "./storyTarget";
 import { rangeSeen } from "./rangeSeen";
+import type { TakenFormat } from "./typedFormat";
 import { cpLength, cpSlice } from "./typingModel";
 import type { useWordEditor } from "./useWordEditor";
 import { paragraphTexts } from "./wordDoc";
@@ -258,6 +259,25 @@ export function useWordFormat(o: WordFormatOptions) {
     if (res?.revisionId) ed.push({ kind: "format", range, action: cur.change, revisionId: res.revisionId });
   }
 
+  /** The format that waits for typed text goes to the write chain, behind that text and before an Enter's split: the
+   * same undo step, without waiting for the pages. */
+  function take(): TakenFormat | null {
+    const cur = pending.value;
+    if (!cur?.len || written.has(cur)) return null;
+    stopTimer();
+    pending.value = null;
+    written.add(cur);
+    const { at, len, change } = cur;
+    async function write(paragraph: number, text: string, address?: ParaAddress) {
+      const range = { from: paragraph, fromText: text, fromOffset: at, to: paragraph, toText: text, toOffset: at + len };
+      landing = cur;
+      const res = await ed.writeFormat(range, change, undefined, address, true).finally(() => (landing = null));
+      if (res?.revisionId) ed.push({ kind: "format", range, action: change, revisionId: res.revisionId });
+      return res;
+    }
+    return { at, len, change, write };
+  }
+
   /** The format that waits for typed text is written now, in the turn of the key that needs it in the file. */
   const flush = async () => (pending.value?.len ? writeTyped(pending.value) : undefined);
 
@@ -344,5 +364,5 @@ export function useWordFormat(o: WordFormatOptions) {
       if (commitTimer) clearTimeout(commitTimer);
     });
 
-  return { format, pending, typed, flush, carry, controls, visible, disabled, run, apply, handleKey, refresh, span, shown, readAt, current, indentOpen };
+  return { format, pending, typed, take, flush, carry, controls, visible, disabled, run, apply, handleKey, refresh, span, shown, readAt, current, indentOpen };
 }

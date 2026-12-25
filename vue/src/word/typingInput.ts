@@ -14,6 +14,7 @@ import { sessionAddress } from "./typingSure";
 import { typingItem } from "./typingItem";
 import type { typingJoins } from "./typingJoin";
 import { afterEnter, type TypingSeen } from "./typingSeen";
+import { enterFormat, type TakenFormat } from "./typedFormat";
 import type { TypedFormat } from "./typingOptions";
 import type { PendingSplit, Session, SplitMark, TypingCore } from "./typingSession";
 import { caretPlaces } from "./textChange";
@@ -163,7 +164,7 @@ export function typingInput(c: TypingInputOptions) {
 
   /** Enter: the new paragraph takes keys at once; the file is split beside the queue, after
    * the text before it is written. A new paragraph is like the text before it in the file: a format
-   * that waits for that text is written first, and one no text was typed under waits in the new paragraph. */
+   * that waits for that text is written between the two, and one no text was typed under waits in the new paragraph. */
   function enter() {
     const key: TypedKey = { text: "\n", at: spot() };
     if (end.leaving()) untaken.add(key);
@@ -171,11 +172,10 @@ export function typingInput(c: TypingInputOptions) {
     const waits = waiting(key);
     const keyAt = Date.now();
     void enqueue(async () => {
-      let t = await target();
+      const t = await target();
       const [from, to] = (!t?.s.held && t?.s.range) || [0, 0];
       // What is selected goes first: writing the format leaves a caret.
       const gone = !t || from === to || edit(t.s, from, to, "");
-      if (t && gone && formatAt(t.s)?.len) t = (await c.formatted()) ? await target() : (halt(), null);
       waits(!!t);
       if (!t || !gone) return;
       let { s } = t;
@@ -196,13 +196,15 @@ export function typingInput(c: TypingInputOptions) {
       const text = s.text;
       const burst = (s.burst = burstFor(s.burst, keyAt));
       // Text typed before the Enter is written with the split, one edit; text typed over
-      // a cut selection keeps its own undo step.
-      if (s.typedOver) void save();
+      // a cut selection keeps its own undo step, and so does text that gets a format.
+      const taken = waiter?.len ? o.takeFormat?.() : null;
+      if (s.typedOver || taken) void save();
       else c.unschedule();
       const split = st.split;
       const pending: PendingSplit = split && s.origin === split ? split : { paragraph: s.paragraph, head: "", waiting: 0 };
       // The file moves a break right at the caret to the new paragraph.
       const made: SplitMark = { head: pending.head, failed: false, from: s, part: cpSlice(text, 0, at), prev: s.made, links: s.links.filter(([hs]) => hs < at).map(([hs, he]): [number, number] => [hs, Math.min(he, at)]), breaks: s.breaks.filter((k) => k < at) };
+      if (taken) made.format = enterFormat(taken, text, at);
       pending.head += cpSlice(text, 0, at) + "\n";
       pending.waiting++;
       st.split = pending;
@@ -214,9 +216,23 @@ export function typingInput(c: TypingInputOptions) {
       const breaks = s.breaks.filter((k) => k >= at).map((k) => k - at);
       const second = cpSlice(text, at, cpLength(text));
       session.value = { paragraph: s.paragraph + 1, saved: second, text: second, caret: 0, range: null, links, fields, breaks, owned, aim, item: s.item, origin: pending, made, burst, story: s.story, seen: afterEnter(s.seen, cpSlice(text, 0, at)) };
+      if (taken) chain(() => writeFormat(s, made, text, taken));
       chain(() => writeSplit(s, pending, made, text, at, burst, key.at));
       if (waiter && !waiter.len && !(await c.carried(waiter.change))) halt();
     });
+  }
+
+  /** Writes the format of the text before an Enter, which is written. The file does not take such a format: the
+   * reason shows, and the split goes on without it. Any other refusal is the split's too: it would come after
+   * another writer's change, or leave the format out unseen. */
+  async function writeFormat(s: Session, made: SplitMark, text: string, format: TakenFormat) {
+    if (dead(s)) return;
+    // The text itself was refused: the split writes it, or says why not.
+    const res = s.saved === text && (await held.tried(() => format.write(s.paragraph, text, sessionAddress(s)), undefined, s));
+    if (res) return;
+    made.format = undefined;
+    made.stopped = s.saved === text && held.why().reason !== "refused";
+    touch();
   }
 
   /** Writes one Enter's split. Refused: the paragraph it was pressed in takes the caret back, or
@@ -227,7 +243,7 @@ export function typingInput(c: TypingInputOptions) {
     const gone = dead(s);
     const saved = s.saved;
     const typed = saved === text ? undefined : { text, ...(caretPlaces(saved, text, at) ? { caret: at } : {}) };
-    const res = gone ? null : await held.tried(() => ed.writeSplit(s.paragraph, saved, at, typed, sessionAddress(s)), undefined, s);
+    const res = gone || made.stopped ? null : await held.tried(() => ed.writeSplit(s.paragraph, saved, at, typed, sessionAddress(s)), undefined, s);
     pending.waiting--;
     if (res) {
       made.done = true;
@@ -238,6 +254,8 @@ export function typingInput(c: TypingInputOptions) {
       ed.push(step, joinBurst(burst, step));
     } else {
       made.failed = true;
+      // The pages of the writes before it were left to this one.
+      if (!gone) void ed.relayout();
       const why = held.why();
       if (!gone && why.reason !== "refused" && held.hold(s, why, from)) return;
       // The split was refused: the typed text is still written on its own.

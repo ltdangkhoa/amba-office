@@ -18,6 +18,7 @@ import { offsetToCaret } from "./paraOffset";
 import type { PageText } from "./pageText";
 import { boxEnd, enterMayGoBack, unsureRows } from "./typedEdge";
 import { typedAnswers, type TypedAnswer } from "./typedAnswers";
+import { drawnFormat, spanOf } from "./typedFormat";
 import { restingQuestion, typedQuestion, withComposition } from "./typedAsk";
 import { drawnPage, typedLines, type DrawnPage, type TypedLine, type TypedOnPage } from "./typedPage";
 import { barsOf, movedRow, NEXT_PARAGRAPH, picturesOf, piecesOf, placeIn, rightOf, rowsFrom, rowsOfPage, sameRow, typedInto, type PagePart, type Row, type TypedBar, type TypedPiece, type TypedRows } from "./typedRows";
@@ -136,6 +137,9 @@ export function typedDraw(c: TypingCore) {
     return w && w.len > 0 && (w.paragraph === s.paragraph || w.paragraph === v.paragraph) ? w : null;
   }
 
+  /** The format an Enter took along, while the file does not have the two. */
+  const enteredFor = (s: Session, v: Shown, composition: string) => drawnFormat(s, [...v.texts.slice(0, -1), withComposition(s.text, s.caret, composition)]);
+
   const compositionOf = (s: Session) => (s.owned ? c.composition.value : "");
 
   // ─── The questions ───
@@ -153,7 +157,8 @@ export function typedDraw(c: TypingCore) {
     const v = drawable(s) ? c.shown(s) : null;
     if (!v) return answers.ask(null);
     const page = pageAt(v.paragraph);
-    const q = typedQuestion(l, s, v, compositionOf(s), waitingFor(s, v), page);
+    const composition = compositionOf(s);
+    const q = typedQuestion(l, s, v, composition, waitingFor(s, v), page, enteredFor(s, v, composition));
     const first = s.paragraph - v.texts.length + 1;
     answers.ask(q, { root: rootOf(s), line: ed.line(), first, absorb: v.absorb, shown: nameOf(l), painted: paintedAs(l, v.paragraph, v.absorb), page: q?.ask.page });
   }
@@ -259,7 +264,7 @@ export function typedDraw(c: TypingCore) {
     const [caret, comp] = [v.caret + n, n ? ([v.caret, v.caret + n] as [number, number]) : null];
     const w = waitingFor(s, v);
     const head = v.caret - s.caret;
-    const typing = { align: own[0].align, waiting: w && { from: head + w.at, to: head + w.at + w.len, change: w.change } };
+    const typing = { align: own[0].align, waiting: w ? { from: head + w.at, to: head + w.at + w.len, change: w.change } : spanOf(enteredFor(s, v, composition), text) };
 
     const ends = below.length > READ_BELOW;
     const groups = [own, ...(ends ? below.slice(-1) : below)];
@@ -391,7 +396,7 @@ export function typedDraw(c: TypingCore) {
     const v = c.shown(s);
     const w = v && waitingFor(s, v);
     const frags = v ? [v.paragraph, ...(v.absorb ? [v.paragraph + v.absorb] : [])].flatMap((p) => c.paraFrags(p)) : [];
-    const key = [s, o.layout.value, answers.last.value, v?.paragraph, v?.text, v?.caret, v?.absorb, compositionOf(s), w?.at, w?.len, w?.change, s.held?.place, ed.line(), ...new Set(frags.map((f) => o.textOf(f.page)))];
+    const key = [s, o.layout.value, answers.last.value, v?.paragraph, v?.text, v?.caret, v?.absorb, compositionOf(s), w?.at, w?.len, w?.change, v && enteredFor(s, v, "")?.change, s.held?.place, ed.line(), ...new Set(frags.map((f) => o.textOf(f.page)))];
     if (!kept || !same(kept.key, key)) kept = { key, pages: new Map() };
     let hit = kept.pages.get(page);
     if (!hit) kept.pages.set(page, (hit = { d: draw(s, page) }));

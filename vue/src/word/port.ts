@@ -112,7 +112,8 @@ export interface WordTypedAsk {
   caret: WordTypedPlace;
   /** Where in the first of `expected` a selection over several paragraphs began that was typed over: a typed letter can be the first one of the text that went. */
   cut?: number;
-  /** A format chosen for text typed next, and the characters that have it. */
+  /** A format chosen for text typed next, and the characters that have it. An `end` behind the last character of its text
+   * counts on through the texts after it: text typed behind an Enter is like the one before it. */
   format?: { range: WordTypedRange; change: DocxFormatChange };
   /** Still composed by an input method. */
   composing?: WordTypedRange;

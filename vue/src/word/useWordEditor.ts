@@ -445,17 +445,18 @@ export function useWordEditor(o: WordEditorOptions) {
 
   /** Formats a selection (or the paragraph at a caret) from the format bar. The
    * caret or selection `keep` is placed again on the new layout by its paragraph offsets: a
-   * format that rewraps the text keeps the same characters selected. */
-  const writeFormat = (range: DocxRange, action: DocxFormatChange, keep?: DocxRange) =>
+   * format that rewraps the text keeps the same characters selected. `address`: of its one paragraph, as for
+   * `writeText`, in the write chain, where another write follows and lays the pages out. */
+  const writeFormat = (range: DocxRange, action: DocxFormatChange, keep?: DocxRange, address?: ParaAddress, deferLayout = false) =>
     run(
       placed([range.from, range.to], (host, base) => {
-        const a = rangeAddress(o.layout(), range);
+        const a = address ? { range: { ...range, from: address.paragraph, to: address.paragraph }, target: address.target } : rangeAddress(o.layout(), range);
         if (!a) return Promise.reject({ kind: "refused", reason: "unsupported", message: "", detail: "range-not-addressable" });
         return host.format(a.range, action, base, ...targetArgs(a));
       }),
       () => (keep ? rangePlace(keep) : action.list ? staysAt(range) : null),
       false,
-      false,
+      deferLayout,
       undefined,
       () => [],
     );

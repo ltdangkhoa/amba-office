@@ -8,6 +8,12 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Changed
+
+- `docx_layout::TypedAsk::format`: an `end` behind the last character of its text counts on through the
+  texts after it. Such a range was refused before. A page can so ask for the lines of text typed under a format, an
+  Enter and what is typed behind it, before the file has any of them.
+
 ## [0.10.0] - 2026-12-26
 
 Two crates are new beside this one: `amba-office-session` (open files, locks, safe writes, undo) and

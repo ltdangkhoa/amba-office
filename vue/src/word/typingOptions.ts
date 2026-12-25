@@ -8,6 +8,7 @@ import type { LineAnswers } from "./lineAnswers";
 import type { Measure, PageText } from "./pageText";
 import type { useWordEditor } from "./useWordEditor";
 import type { InList, Tried } from "./useWordList";
+import type { TakenFormat } from "./typedFormat";
 import type { Sel } from "./useWordSelection";
 
 /** A format waiting at the caret: characters `[at, at + len)` of the typed text get `change`. */
@@ -62,6 +63,8 @@ export interface WordTypingOptions {
   /** The format bar's format waiting at the caret, with its paragraph: drawn on the text typed
    * under it until the layout shows it. */
   typedFormat?: () => (TypedFormat & { paragraph: number }) | null;
+  /** Gives that format to the write chain, which writes it behind the text; null when none waits for typed text. */
+  takeFormat?: () => TakenFormat | null;
   /** Writes that format now; the text it waits for is in the file and on the pages. */
   writeFormat?: () => Promise<void>;
   /** `change` waits at the page's caret for the text typed next. */

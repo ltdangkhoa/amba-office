@@ -16,7 +16,10 @@
  *   by what was pressed;
  * - bold, a word and the file closed at once: opened again, the word is bold;
  * - in a file of 151 pages, how long Enter and the letters after it take to show behind plain text, behind text whose
- *   format is not written yet and right after bold was pressed (measured, without a limit).
+ *   format is not written yet and right after bold was pressed (measured, without a limit);
+ * - in the same file, with the new pages kept back: Enter behind a word just made bold shows the new paragraph
+ *   and the word typed in it, bold, as behind a plain word, and the pages are laid out as often; then ⌘Z to
+ *   the file as it was and ⌘⇧Z to the same file again.
  */
 import type { DisplayList, GlyphRunItem } from "amba-office-render";
 import { frames, sleep, waitFor } from "../dom";
@@ -25,15 +28,16 @@ import { pickControl } from "../grid";
 import type { Harness, StepContext } from "../harness";
 import { withPagesHeld } from "../pagesHeld";
 import { bodyParas, clickText, documentXml, layoutVersion, paragraphs, paraIndex, paraText, runs, typeText, wordIdle, wordKey, wordReady, wordView, type BodyPara } from "../word";
-import { fireChar, fireKey, LAYOUT_CALLS, shownWhen, stat, traceIpc, typedAnswered, viewPainted, type LayoutCalls } from "../wordFeel";
+import { callsIn, fireChar, fireKey, LAYOUT_CALLS, shownWhen, stat, traceIpc, typedAnswered, viewPainted, type LayoutCalls } from "../wordFeel";
 import { caretPt, reveal, settled } from "../wordHunt";
 import type { Scenario } from "../scenario";
 
 const FILE = "desk/Chon dinh dang.docx";
 const TYPED = " và thêm chữ";
-/** 151 pages, opened for the last step only. */
+/** 151 pages, opened for the last two steps only. */
 const LONG = "desk/Dinh dang dai.docx";
 const LONG_STEP = "wfs-18";
+const HELD_STEP = "wfs-19";
 
 /** The body of `word/document.xml` (the declaration before it is written anew by any save). */
 const bodyOf = (xml: string) => xml.slice(xml.indexOf("<w:body>"));
@@ -184,7 +188,7 @@ export const wordFormatSelect = (app: LayoutCalls): Scenario => ({
     let target = -1;
     traceIpc();
     const opened = await h.step("wfs-0", "Open the file", "format-select-docx opens laid out.", async (s) => {
-      const p = await projectWith(h, "Word Format Select QA", [["format-select-docx", FILE], ["perf-docx", LONG, [LONG_STEP]]]);
+      const p = await projectWith(h, "Word Format Select QA", [["format-select-docx", FILE], ["perf-docx", LONG, [LONG_STEP, HELD_STEP]]]);
       abs = p.abs(FILE);
       original = bodyOf(await documentXml(abs));
       await openFromTree(FILE);
@@ -427,6 +431,70 @@ export const wordFormatSelect = (app: LayoutCalls): Scenario => ({
       }
       for (const [name, t] of Object.entries(took)) s.note(`${name}: Enter ${t.enter.join(", ")} ms (median ${stat(t.enter).p50}); letters ${t.letters.join(", ")} ms (median ${stat(t.letters).p50})`);
       h.metrics = { enterBehindFormat151Pages: took };
+      await s.shot();
+    });
+
+    await h.step(HELD_STEP, "Enter behind text just made bold does not wait for the file, 151 pages", `In the file of 151 pages, the new pages kept back: a word, Enter, "hai" and Enter, "ba" without a rest, behind plain text and behind a word typed after ⌘B. The caret stands behind "ba" before any page comes, "hai" and "ba" are drawn as they will be, and both ways lay the pages out as often. Then ⌘Z until the text is gone and ⌘⇧Z as often.`, async (s) => {
+      const long = `${abs.slice(0, abs.length - FILE.length)}${LONG}`;
+      await openFromTree(LONG);
+      await waitFor(() => (wordView().layout.value?.pageCount ?? 0) >= 140 && !wordView().layout.value!.partial, "151 pages laid out", 120_000);
+      await settled();
+      traceIpc();
+      const laidOut: number[] = [];
+      for (const [k, bold] of [false, true].entries()) {
+        const name = bold ? "word under ⌘B" : "plain word";
+        const at = await roomBehind(70 + k);
+        const text = paraText(at);
+        const was = bodyOf(await documentXml(long));
+        await clickText(at, Array.from(text).length);
+        await settled();
+        const from = await waitFor(caretPt, "the caret behind the paragraph", 5000);
+        const left = wordView().layout.value!.fragments.find((f) => f.paragraph === at)!.rect.x;
+        let looks: Look[] = [];
+        const t0 = performance.now();
+        await withPagesHeld(app.layoutCommands, async () => {
+          if (bold) await wordKey("b", { meta: true });
+          await typeText(" một");
+          fireKey("Enter");
+          for (const ch of "hai") fireChar(ch);
+          fireKey("Enter");
+          for (const ch of "ba") fireChar(ch);
+          // Two lines further down, or on the next page, and behind letters.
+          await waitFor(() => {
+            const c = caretPt();
+            return !!c && (c.page > from.page || c.y > from.y + 20) && c.x > left + 5;
+          }, `${name}: the caret behind "ba" with no new page`, 20_000);
+          await frames(2);
+          looks = patchLooks()?.filter((l) => l.ch.trim()) ?? [];
+        });
+        const drawn = looks.map((l) => l.ch).join("");
+        s.check(drawn.endsWith("mộthaiba"), `${name}: drawn ahead of the pages ("…${drawn.slice(-12)}")`);
+        s.check(looks.slice(-5).every((l) => l.bold === bold), `${name}: "hai" and "ba" are drawn ${bold ? "bold" : "plain"} (${looks.slice(-5).filter((l) => l.bold).length} of 5 letters bold)`);
+        const read = async () => {
+          const ps = bodyParas(await documentXml(long));
+          const i = ps.findIndex((p) => p.text === `${text} một`);
+          return i >= 0 && ps[i + 1]?.text === "hai" && ps[i + 2]?.text === "ba" ? [ps[i], ps[i + 1], ps[i + 2]].map((p) => split(p, "b").on) : null;
+        };
+        const on = await waitFor(read, `${name}: three paragraphs in the file`, 20_000);
+        await settled();
+        laidOut.push(callsIn(t0, performance.now()).filter((c) => app.layoutCommands.includes(c.cmd)).length);
+        s.check(bold ? on[0].endsWith(" một") && !on[0].endsWith(`${text} một`) && on[1] === "hai" && on[2] === "ba" : !on.join(""), `${name}: bold in the file: "${on.map((t) => t.slice(-12)).join('", "')}"`);
+        const done = bodyOf(await documentXml(long));
+        let steps = 0;
+        for (; steps < 10 && bodyOf(await documentXml(long)) !== was; steps++) {
+          await wordKey("z", { meta: true });
+          await settled();
+        }
+        s.check(bodyOf(await documentXml(long)) === was, `${name}: ${steps} times ⌘Z give the file back as it was`);
+        for (let i = 0; i < steps; i++) {
+          await wordKey("z", { meta: true, shift: true });
+          await settled();
+        }
+        s.check(bodyOf(await documentXml(long)) === done, `${name}: ⌘⇧Z as often makes the same file again`);
+        s.note(`${name}: pages laid out ${laidOut[k]} times, ${steps} steps back`);
+      }
+      s.check(laidOut[1] <= laidOut[0], `the pages are laid out no more often behind bold (${laidOut[1]}) than behind plain text (${laidOut[0]})`);
+      await verified(s, long);
       await s.shot();
     });
   },
