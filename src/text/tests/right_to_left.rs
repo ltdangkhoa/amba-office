@@ -23,7 +23,9 @@ fn read(l: &LaidParagraph, line: usize) -> String {
     drawn(l, line).iter().map(|g| g.0).collect()
 }
 
+/// With the bundled fonts: how full the lines are depends on the width of the letters.
 #[test]
+#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn a_long_paragraph_wraps() {
     for words in [19, 20] {
         let l = laid(&"מילה ארוכה מאוד ".repeat(words), 200.0);

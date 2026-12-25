@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::synth;
 use super::*;
-use crate::display::{codec, css_font, DisplayList, Item};
+use crate::display::{codec, DisplayList, Item};
 
 fn open(bytes: &[u8], name: &str) -> Document {
     Document::open(bytes, Some(name), &Limits::default()).expect("opens")
@@ -248,7 +248,7 @@ fn font_data_serves_every_font_a_page_uses_as_the_painter_names_it() {
         let mut used = vec![false; shown.fonts.len()];
         for item in &list.items {
             let Item::Glyphs(run) = item else { continue };
-            let css = css_font(&list.fonts[run.font.0 as usize], run.size);
+            let css = crate::display::css_font(&list.fonts[run.font.0 as usize], run.size);
             let i = shown
                 .fonts
                 .iter()

@@ -321,7 +321,9 @@ fn with_comments(docx: &[u8], ids: &[u32]) -> Vec<u8> {
     out.finish().unwrap().into_inner()
 }
 
+/// With the bundled fonts: which words are drawn alone depends on the face that has their letters.
 #[test]
+#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn text_written_right_to_left_has_places_at_its_ends_only() {
     let d = lay_body(&[
         p(None, "", "a שלום עולם 12 b"),

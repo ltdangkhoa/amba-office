@@ -80,7 +80,7 @@ fn r2(pts: &[(f64, f64)], f: impl Fn(f64) -> f64) -> Option<f64> {
     let mean = pts.iter().map(|p| p.1).sum::<f64>() / n;
     let tot: f64 = pts.iter().map(|p| (p.1 - mean).powi(2)).sum();
     let res: f64 = pts.iter().map(|p| (p.1 - f(p.0)).powi(2)).sum();
-    (tot > 0.0).then(|| 1.0 - res / tot)
+    (tot > 0.0).then_some(1.0 - res / tot)
 }
 
 fn eval_poly(c: &[f64], x: f64) -> f64 {

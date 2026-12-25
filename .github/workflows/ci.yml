@@ -277,10 +277,11 @@ jobs:
           key: fuzz-${{ matrix.target }}
       # New inputs go to fuzz/corpus/<target> (ignored by git); fuzz/seeds/<target> is the
       # committed seed corpus. -rss_limit_mb catches unbounded allocations from hostile files.
+      # The target is named because the installed cargo-fuzz is a musl build and would take its own.
       - name: Fuzz
         run: |
           mkdir -p "fuzz/corpus/${{ matrix.target }}"
-          cargo fuzz run "${{ matrix.target }}" \
+          cargo fuzz run --target x86_64-unknown-linux-gnu "${{ matrix.target }}" \
             "fuzz/corpus/${{ matrix.target }}" "fuzz/seeds/${{ matrix.target }}" \
             -- -max_total_time="$FUZZ_SECONDS" -rss_limit_mb=2048 -timeout=30
       - name: Upload crashes

@@ -146,7 +146,8 @@ fn an_object_goes_to_the_next_page_with_its_paragraph() {
     let lines = |n: u32| (0..n).map(|i| p(None, "", &format!("Dòng {i}")));
     let object = with(&boxed(("column", 0.0, "paragraph", 0.0), SQUARE), "Neo");
     let mut pages = Vec::new();
-    for n in 30..70 {
+    // From few enough lines that a taller face, as without the bundled fonts, has room for them too.
+    for n in 15..70 {
         let above: String = lines(n).collect();
         let d = beside(above + &object + &p(None, "", "Sau"));
         let (page, r) = found(&d);

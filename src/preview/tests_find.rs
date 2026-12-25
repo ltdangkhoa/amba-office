@@ -532,7 +532,7 @@ fn reference_stats(view: &ViewSheet, range: CellRange) -> serde_json::Value {
         "sum": sum,
         "count": count,
         "numericCount": numeric,
-        "average": (numeric > 0).then(|| sum / numeric as f64),
+        "average": (numeric > 0).then_some(sum / numeric as f64),
         "min": min,
         "max": max,
     })
