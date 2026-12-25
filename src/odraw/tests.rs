@@ -391,3 +391,37 @@ fn freeforms_map_to_cust_geom_and_a_short_vertex_array_never_panics() {
         "{g}"
     );
 }
+
+/// The pictures of a file have a bound together, and one over it is a box that says so.
+#[test]
+fn the_pictures_of_a_file_are_bounded_together() {
+    use crate::doc::test_draw::Img;
+    let mut emf = crate::metafile::writer::chart_emf();
+    emf.resize(1_500_000, 0);
+    let png = crate::ppt::test_writer::png();
+    let store = [
+        Img::Emf.fbse(&emf, true, 0),
+        Img::Emf.fbse(&emf, true, 0),
+        Img::Emf.fbse(&emf, true, 0),
+        Img::Png.fbse(&png, true, 0),
+    ]
+    .concat();
+    let recs = records::parse(&store, 0, &Limits::default()).unwrap();
+    let store = BlipStore::from_records(&recs);
+    let mut d = Decoder::default();
+    assert_eq!(d.picture(&store, 1, None).unwrap().data, emf);
+    assert_eq!(d.picture(&store, 2, None).unwrap().data, emf);
+    let too_large = "the pictures of this file are too large";
+    assert_eq!(
+        d.picture(&store, 3, None),
+        Err(Lost::Stand("emf", too_large.into()))
+    );
+    // What still fits is shown.
+    assert_eq!(d.picture(&store, 4, None).unwrap().data, png);
+    assert_eq!(d.picture(&store, 5, None), Err(Lost::Missing));
+    // A file that stores more may show more.
+    let mut d = Decoder::new(3_000_000);
+    for pib in 1..=4 {
+        assert!(d.picture(&store, pib, None).is_ok());
+    }
+}

@@ -6,11 +6,10 @@ use std::fmt::Write as _;
 use super::persist::rt;
 use super::text::{self, Cf, Pf, TextBlock};
 use super::Report;
-use crate::metafile;
 use crate::odraw::records::types;
 use crate::odraw::shape::{flags, pid};
 use crate::odraw::to_dml::{self, escape, Rect};
-use crate::odraw::{BlipKind, BlipStore, Color, Limits, Shape};
+use crate::odraw::{BlipStore, Color, Decoder, Lost, Shape};
 
 /// EMU per master unit (1/576 inch).
 const EMU_PER_MASTER: f64 = 914_400.0 / 576.0;
@@ -52,12 +51,10 @@ pub(crate) struct Ctx<'a> {
     pub links: HashMap<u32, String>,
     pub store: BlipStore<'a>,
     pub pictures: Option<&'a [u8]>,
-    pub limits: Limits,
     /// Media parts written (`ppt/media/image1.png`, bytes).
     pub media: Vec<(String, Vec<u8>)>,
-    media_by_pib: HashMap<u32, Option<String>>,
-    /// Bytes of [`Ctx::media`].
-    media_bytes: usize,
+    media_by_pib: HashMap<u32, Result<Option<String>, (&'static str, String)>>,
+    decoder: Decoder,
     pub report: Report,
 }
 
@@ -73,67 +70,40 @@ impl<'a> Ctx<'a> {
             links,
             store,
             pictures,
-            limits: Limits::default(),
             media: Vec::new(),
             media_by_pib: HashMap::new(),
-            media_bytes: 0,
+            decoder: Decoder::new(pictures.map_or(0, <[u8]>::len)),
             report: Report::default(),
         }
     }
 
-    /// The media part of picture `pib`, written once; `Err((ext, why))` for a metafile that
+    /// The media part of picture `pib`, written once; `Err((ext, why))` for one that
     /// cannot be drawn (drawn as a labelled placeholder that says why), `Ok(None)` when the
     /// picture is missing.
     fn media(&mut self, pib: u32) -> Result<Option<String>, (&'static str, String)> {
         if let Some(m) = self.media_by_pib.get(&pib) {
-            return Ok(m.clone());
+            return m.clone();
         }
-        if let Some(e) = self.store.entries.get((pib as usize).wrapping_sub(1)) {
-            if e.kind == Some(BlipKind::Pict) {
-                return Err(("pict", PICT_WHY.into()));
-            }
-        }
-        let stored = self.pictures.map_or(0, <[u8]>::len);
-        let most = MAX_MEDIA.max(stored.saturating_mul(2));
-        let blip = self
-            .store
-            .picture(pib, self.pictures, &self.limits)
-            .filter(|b| self.media_bytes.saturating_add(b.data.len()) <= most);
-        let name = match blip {
-            Some(b) if b.kind == BlipKind::Pict => {
-                return Err((b.kind.extension(), PICT_WHY.into()));
-            }
-            Some(b) => {
-                if b.kind.is_metafile() {
-                    if let Err(e) = metafile::check(&b.data, &metafile::Limits::default()) {
-                        return Err((b.kind.extension(), e.to_string()));
-                    }
-                }
+        let media = match self.decoder.picture(&self.store, pib, self.pictures) {
+            Ok(b) => {
                 let name = format!(
                     "ppt/media/image{}.{}",
                     self.media.len() + 1,
                     b.kind.extension()
                 );
-                self.media_bytes += b.data.len();
                 self.media.push((name.clone(), b.data));
-                Some(name)
+                Ok(Some(name))
             }
-            None => {
+            Err(Lost::Stand(ext, why)) => Err((ext, why)),
+            Err(Lost::Missing) => {
                 self.report.missing_pictures += 1;
-                None
+                Ok(None)
             }
         };
-        self.media_by_pib.insert(pib, name.clone());
-        Ok(name)
+        self.media_by_pib.insert(pib, media.clone());
+        media
     }
 }
-
-/// Most bytes of pictures written, or twice the bytes of the pictures stored when those are more:
-/// several entries of a damaged file may name one picture.
-const MAX_MEDIA: usize = 256 * 1024 * 1024;
-
-/// Why a PICT picture is a placeholder.
-const PICT_WHY: &str = "PICT is not drawn";
 
 /// What one slide, layout, master or notes part needs while its shapes are written.
 pub(crate) struct Part<'s> {
@@ -320,7 +290,7 @@ pub(crate) fn shape(ctx: &mut Ctx<'_>, part: &mut Part<'_>, s: &Shape<'_>, top: 
     )
 }
 
-/// A metafile picture that cannot be drawn: a labelled box that says why (Decision D7).
+/// A picture that cannot be drawn: a labelled box that says why (Decision D7).
 fn stand_in(id: u32, name: &str, r: Rect, ext: &str, why: &str) -> String {
     let [x, y, w, h] = r;
     format!(

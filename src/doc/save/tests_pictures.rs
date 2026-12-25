@@ -194,3 +194,20 @@ fn bolding_paragraphs_with_pictures_saves_as_doc() {
         assert_eq!(body.matches("<wp:anchor").count(), 3);
     }
 }
+
+/// A picture over the bound of what is decoded is a box in the view. Its bytes stay in the file.
+#[test]
+fn a_picture_that_is_only_a_box_keeps_its_bytes() {
+    let mut emf = crate::metafile::writer::chart_emf();
+    emf.resize(5_000_000, 0);
+    let doc = write(&metafile_doc(&emf));
+    assert_eq!(data(&type_and_check(&doc)), data(&doc));
+
+    let mut doc = pictures_doc();
+    doc.extra.art.floats[2].what = What::Picture(Img::Emf, emf.clone());
+    let out = type_and_check(&write(&doc));
+    let blip = Img::Emf.blip(&emf);
+    let file = Compound::open(&out, &Limits::default()).unwrap();
+    let main = file.stream("WordDocument").unwrap();
+    assert!(main.windows(blip.len()).any(|w| w == blip));
+}

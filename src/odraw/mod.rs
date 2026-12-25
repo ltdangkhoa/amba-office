@@ -55,6 +55,7 @@ pub mod write;
 mod tests;
 
 pub use blip::{Blip, BlipKind, BlipStore};
+pub(crate) use blip::{Decoder, Lost};
 pub use records::Record;
 pub use shape::{Color, Drawing, Props, Shape};
 

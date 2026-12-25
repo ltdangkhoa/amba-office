@@ -41,11 +41,20 @@ impl Img {
         let (_, t, inst) = self.ids();
         let mut body = vec![0x11u8; 16];
         if matches!(self, Img::Wmf | Img::Emf) {
-            // OfficeArtMetafileHeader: size, bounds, size, saved size, no compression, filter.
+            // OfficeArtMetafileHeader: size, bounds, size, saved size, compression (of a large
+            // one), filter.
+            let deflated = (bytes.len() > 1 << 20).then(|| {
+                let mut z = flate2::write::ZlibEncoder::new(vec![], Default::default());
+                std::io::Write::write_all(&mut z, bytes).unwrap();
+                z.finish().unwrap()
+            });
+            let saved = deflated.as_deref().unwrap_or(bytes);
             body.extend((bytes.len() as u32).to_le_bytes());
             body.extend([0u8; 24]);
-            body.extend((bytes.len() as u32).to_le_bytes());
-            body.extend([0xFE, 0xFE]);
+            body.extend((saved.len() as u32).to_le_bytes());
+            body.extend([if deflated.is_some() { 0 } else { 0xFE }, 0xFE]);
+            body.extend(saved);
+            return rec(0, inst, t, &body);
         } else {
             body.push(0xFF);
         }

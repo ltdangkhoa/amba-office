@@ -3,6 +3,8 @@
 use std::io::Read;
 
 use super::records::{self, types, Record};
+use crate::metafile;
+
 use super::{u16_at, u32_at, Limits, OdrawError};
 
 /// The format of a picture.
@@ -221,13 +223,112 @@ impl<'a> BlipStore<'a> {
     /// The picture of `pib` (1-based). An entry that does not embed its BLIP is read from
     /// `delay` at its offset; `None` when the slot is empty, out of range or unreadable.
     pub fn picture(&self, pib: u32, delay: Option<&[u8]>, limits: &Limits) -> Option<Blip> {
+        self.with_record(pib, delay, limits, |rec| read_blip(rec, limits).ok())?
+    }
+
+    /// Runs `f` over the BLIP record of `pib`.
+    fn with_record<R>(
+        &self,
+        pib: u32,
+        delay: Option<&[u8]>,
+        limits: &Limits,
+        f: impl FnOnce(&Record<'_>) -> R,
+    ) -> Option<R> {
         let e = self.entries.get((pib as usize).checked_sub(1)?)?;
         if let Some(rec) = &e.embedded {
-            return read_blip(rec, limits).ok();
+            return Some(f(rec));
         }
         let at = e.delay_offset as usize;
         let rec = records::parse_one(delay?.get(at..)?, at, limits).ok()?;
-        read_blip(&rec, limits).ok()
+        Some(f(&rec))
+    }
+}
+
+/// Most bytes the pictures of one file have together once they are decoded (small in tests).
+const MAX_PICTURES: usize = if cfg!(test) { 4 << 20 } else { 256 << 20 };
+/// Most metafiles that are decoded in vain.
+const MAX_FAILED: usize = 64;
+const PICT_WHY: &str = "PICT is not drawn";
+const TOO_LARGE: &str = "the pictures of this file are too large";
+
+/// Why a picture of a file is not shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Lost {
+    /// Its data is missing or unreadable.
+    Missing,
+    /// A labelled box stands for it: its type and the reason.
+    Stand(&'static str, String),
+}
+
+/// Decodes the pictures of one file, which are bounded together.
+pub(crate) struct Decoder {
+    left: usize,
+    failed: usize,
+}
+
+impl Default for Decoder {
+    fn default() -> Self {
+        Decoder::new(0)
+    }
+}
+
+impl Decoder {
+    /// For a file with `stored` bytes of pictures. They may have twice as many when that is more
+    /// than the bound, so that no sound bitmap is refused.
+    pub fn new(stored: usize) -> Decoder {
+        Decoder {
+            left: MAX_PICTURES.max(stored.saturating_mul(2)),
+            failed: 0,
+        }
+    }
+
+    /// The picture `pib` of `store`, when it can be drawn.
+    pub fn picture(
+        &mut self,
+        store: &BlipStore<'_>,
+        pib: u32,
+        delay: Option<&[u8]>,
+    ) -> Result<Blip, Lost> {
+        let entry = (pib as usize)
+            .checked_sub(1)
+            .and_then(|i| store.entries.get(i));
+        if entry.is_some_and(|e| e.kind == Some(BlipKind::Pict)) {
+            return Err(Lost::Stand("pict", PICT_WHY.into()));
+        }
+        let mut limits = Limits::default();
+        limits.max_inflated = limits.max_inflated.min(self.left);
+        store
+            .with_record(pib, delay, &limits, |rec| self.decode(rec, &limits))
+            .unwrap_or(Err(Lost::Missing))
+    }
+
+    fn decode(&mut self, rec: &Record<'_>, limits: &Limits) -> Result<Blip, Lost> {
+        let kind = BlipKind::from_record_type(rec.rec_type).ok_or(Lost::Missing)?;
+        let stand = |why: String| Err(Lost::Stand(kind.extension(), why));
+        if kind == BlipKind::Pict {
+            return stand(PICT_WHY.into());
+        }
+        if rec.body().len() > self.left || kind.is_metafile() && self.failed >= MAX_FAILED {
+            return stand(TOO_LARGE.into());
+        }
+        let blip = match read_blip(rec, limits) {
+            Ok(b) if b.data.len() <= self.left => b,
+            Ok(_) => return stand(TOO_LARGE.into()),
+            Err(e) => {
+                self.failed += usize::from(kind.is_metafile());
+                return match e {
+                    OdrawError::Limit(_) => stand(TOO_LARGE.into()),
+                    _ => Err(Lost::Missing),
+                };
+            }
+        };
+        self.left -= blip.data.len();
+        if kind.is_metafile() {
+            if let Err(e) = metafile::check(&blip.data, &metafile::Limits::default()) {
+                return stand(e.to_string());
+            }
+        }
+        Ok(blip)
     }
 }
 

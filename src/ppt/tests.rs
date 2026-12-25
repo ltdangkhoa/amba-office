@@ -299,3 +299,25 @@ fn a_metafile_that_cannot_be_drawn_is_a_labelled_box_that_says_why() {
     assert!(slides.contains("WMF picture (not a metafile)"), "{slides}");
     assert!(!p.keys().any(|n| n.ends_with(".wmf")));
 }
+
+/// A picture over the bound is a box that says so, never left out without a word.
+#[test]
+fn a_picture_over_the_bound_is_a_labelled_box() {
+    let mut emf = crate::metafile::writer::chart_emf();
+    emf.resize(5_000_000, 0);
+    let package = convert(&sample_with_metafile(true, &emf)).unwrap().pptx;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap();
+    let mut boxes = 0;
+    for i in 0..zip.len() {
+        let mut part = zip.by_index(i).unwrap();
+        let name = part.name().unwrap().to_string();
+        assert!(!name.ends_with(".emf"), "{name}");
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut part, &mut bytes).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        boxes += text
+            .matches("the pictures of this file are too large")
+            .count();
+    }
+    assert!(boxes >= 1);
+}

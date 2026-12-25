@@ -200,8 +200,8 @@ pub fn convert(bytes: &[u8]) -> Result<Converted, XlsError> {
     check_shared(&stream, &book.sheets)?;
     let names: Vec<String> = book.sheets.iter().map(|s| s.name.clone()).collect();
     let mut sheets = Vec::with_capacity(book.sheets.len());
-    let mut art = pictures::Pictures::default();
-    art.palette = book.palette.clone();
+    let mut art = pictures::Pictures::new(book.palette.clone(), book.drawing_group.len());
+    let store = pictures::store(&book.drawing_group);
     for meta in &book.sheets {
         let parsed = match meta.kind {
             globals::SheetKind::Worksheet => {
@@ -221,7 +221,7 @@ pub fn convert(bytes: &[u8]) -> Result<Converted, XlsError> {
         sheets.push(parsed);
     }
     for s in &mut sheets {
-        let read = art.read(&book.drawing_group, &s.drawing, &s.objects);
+        let read = art.read(&store, &s.drawing, &s.objects);
         s.pictures.extend(read);
         report.pictures += s.pictures.len();
     }

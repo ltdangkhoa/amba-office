@@ -11,10 +11,9 @@
 use std::collections::HashMap;
 
 use super::text_boxes::{ot, ObjectRecords, TextBox};
-use crate::metafile;
 use crate::odraw::records;
 use crate::odraw::shape::{flags, pid, Color};
-use crate::odraw::{to_dml, BlipKind, BlipStore, Drawing, Limits, Shape};
+use crate::odraw::{to_dml, BlipStore, Decoder, Drawing, Limits, Lost, Shape};
 
 /// A picture file of the package (`xl/media/imageN.ext`).
 pub struct Media {
@@ -32,7 +31,7 @@ pub enum Shown {
     File(usize),
     /// The sheet's embedded chart with this index ([`ObjectRecords::charts`], X2P-F4c).
     Chart(usize),
-    /// A metafile that cannot be drawn (`emf`, `wmf`, `pict`) and why: a labelled box.
+    /// A picture that cannot be drawn (its type) and why: a labelled box.
     Placeholder(&'static str, String),
     /// A group: its coordinate space (x, y, width, height) and members, back to front.
     Group([i64; 4], Vec<Member>),
@@ -79,7 +78,8 @@ pub struct Picture {
 #[derive(Default)]
 pub struct Pictures {
     pub media: Vec<Media>,
-    by_pib: HashMap<u32, usize>,
+    by_pib: HashMap<u32, Result<usize, Lost>>,
+    decoder: Decoder,
     /// Shapes of the sheets that are not drawn.
     pub shapes_left: usize,
     /// The workbook palette (`icv` 8 onwards), for shape colours that refer to it.
@@ -121,9 +121,29 @@ impl At<'_> {
     }
 }
 
+/// The pictures in the workbook's drawing `group` bytes.
+pub fn store(group: &[u8]) -> BlipStore<'_> {
+    let parsed = records::parse(group, 0, &Limits::default()).unwrap_or_default();
+    parsed.first().map(BlipStore::read).unwrap_or_default()
+}
+
 impl Pictures {
-    /// The pictures of one sheet's `drawing` bytes, from the workbook's `group` bytes.
-    pub fn read(&mut self, group: &[u8], drawing: &[u8], objects: &ObjectRecords) -> Vec<Picture> {
+    /// For a workbook with `palette` whose drawing group has `stored` bytes.
+    pub fn new(palette: Vec<u32>, stored: usize) -> Pictures {
+        Pictures {
+            palette,
+            decoder: Decoder::new(stored),
+            ..Pictures::default()
+        }
+    }
+
+    /// The pictures of one sheet's `drawing` bytes, from the workbook's [`store`].
+    pub fn read(
+        &mut self,
+        store: &BlipStore<'_>,
+        drawing: &[u8],
+        objects: &ObjectRecords,
+    ) -> Vec<Picture> {
         let limits = Limits::default();
         if drawing.is_empty() {
             return Vec::new();
@@ -131,8 +151,6 @@ impl Pictures {
         let Ok(top) = records::parse(drawing, 0, &limits) else {
             return Vec::new();
         };
-        let parsed = records::parse(group, 0, &limits).unwrap_or_default();
-        let store = parsed.first().map(BlipStore::read).unwrap_or_default();
         let mut out = Vec::new();
         for rec in top
             .iter()
@@ -145,7 +163,7 @@ impl Pictures {
                 txo: 0,
             };
             for s in d.shapes() {
-                self.top(s, &store, &limits, &mut at, &mut out);
+                self.top(s, store, &mut at, &mut out);
             }
         }
         out
@@ -156,7 +174,6 @@ impl Pictures {
         &mut self,
         s: &Shape<'_>,
         store: &BlipStore<'_>,
-        limits: &Limits,
         at: &mut At<'_>,
         out: &mut Vec<Picture>,
     ) {
@@ -170,7 +187,7 @@ impl Pictures {
         let shown = match chart {
             Some(i) if i < at.objects.charts.len() => Some(Shown::Chart(i)),
             Some(_) => None,
-            None => self.shown(s, kind, text, store, limits, at),
+            None => self.shown(s, kind, text, store, at),
         };
         let anchor = s.client_anchor.filter(|a| a.len() >= 18);
         let (Some(shown), Some(a), true) = (shown, anchor, out.len() < MAX_PER_SHEET) else {
@@ -202,7 +219,6 @@ impl Pictures {
         kind: Option<u16>,
         text: Option<TextBox>,
         store: &BlipStore<'_>,
-        limits: &Limits,
         at: &mut At<'_>,
     ) -> Option<Shown> {
         if s.is_group() {
@@ -212,7 +228,7 @@ impl Pictures {
                 let shown = if k == Some(ot::CHART) {
                     None
                 } else {
-                    self.shown(c, k, t, store, limits, at)
+                    self.shown(c, k, t, store, at)
                 };
                 match (shown, c.child_anchor) {
                     (Some(shown), Some([l, t, r, b])) => {
@@ -239,11 +255,7 @@ impl Pictures {
             return (!members.is_empty()).then_some(Shown::Group(space, members));
         }
         if let Some(pib) = s.pib() {
-            let kind = store.entries.get(pib as usize - 1).and_then(|e| e.kind);
-            if kind == Some(BlipKind::Pict) {
-                return Some(Shown::Placeholder("pict", "PICT is not drawn".into()));
-            }
-            return match self.file(store, pib, limits) {
+            return match self.file(store, pib) {
                 Ok(i) => Some(Shown::File(i)),
                 Err(Lost::Stand(ext, why)) => Some(Shown::Placeholder(ext, why)),
                 Err(Lost::Missing) => None,
@@ -309,30 +321,19 @@ impl Pictures {
     }
 
     /// The media file of picture `pib`, added once.
-    fn file(&mut self, store: &BlipStore<'_>, pib: u32, limits: &Limits) -> Result<usize, Lost> {
-        if let Some(i) = self.by_pib.get(&pib) {
-            return Ok(*i);
+    fn file(&mut self, store: &BlipStore<'_>, pib: u32) -> Result<usize, Lost> {
+        if let Some(known) = self.by_pib.get(&pib) {
+            return known.clone();
         }
-        let blip = store.picture(pib, None, limits).ok_or(Lost::Missing)?;
-        if blip.kind.is_metafile() {
-            if let Err(e) = metafile::check(&blip.data, &metafile::Limits::default()) {
-                return Err(Lost::Stand(blip.kind.extension(), e.to_string()));
-            }
-        }
-        self.media.push(Media {
-            ext: blip.kind.extension(),
-            mime: blip.kind.mime(),
-            data: blip.data,
+        let file = self.decoder.picture(store, pib, None).map(|blip| {
+            self.media.push(Media {
+                ext: blip.kind.extension(),
+                mime: blip.kind.mime(),
+                data: blip.data,
+            });
+            self.media.len() - 1
         });
-        self.by_pib.insert(pib, self.media.len() - 1);
-        Ok(self.media.len() - 1)
+        self.by_pib.insert(pib, file.clone());
+        file
     }
-}
-
-/// Why a picture has no media file.
-enum Lost {
-    /// Its data is missing or unreadable.
-    Missing,
-    /// A metafile that cannot be drawn, and why.
-    Stand(&'static str, String),
 }

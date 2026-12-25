@@ -17,6 +17,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   deep, and the paths of all entries have at most 16 MB. Files of Office programs stay below 10 levels.
 - The readers of compound files, `.xls`, `.doc` and `.ppt` refuse a damaged file whose streams, sheets, slides or
   persist objects are together much larger than the file, because they share their bytes.
+- The pictures of an `.xls`, `.doc` or `.ppt` have at most 256 MB together once they are decoded; an `.xls` or
+  `.ppt` that stores more than half of that may have twice what it stores. A picture above it is a labelled box that
+  says so. In a `.doc` it was left out before.
 
 ### Fixed
 

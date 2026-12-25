@@ -16,10 +16,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use crate::metafile;
 use crate::odraw::records::{self, types};
 use crate::odraw::shape::{flags, pid};
-use crate::odraw::{to_dml, BlipKind, BlipStore, Drawing, Limits, Shape};
+use crate::odraw::{to_dml, BlipKind, BlipStore, Decoder, Drawing, Limits, Lost, Shape};
 
 use super::fib::{pair, Fib};
 use super::model::{Para, Story};
@@ -28,12 +27,7 @@ use super::story::Ctx;
 use super::subdoc;
 
 /// EMU per twip.
-/// Why a PICT picture is a placeholder.
-const PICT_WHY: &str = "PICT is not drawn";
-
 const EMU_TWIP: i64 = 635;
-/// Pictures past this many bytes in all are left out.
-const MAX_MEDIA: usize = 256 * 1024 * 1024;
 /// `FSPA` is 26 bytes.
 const FSPA_LEN: usize = 26;
 /// Groups nested deeper than this are not drawn.
@@ -65,7 +59,7 @@ pub(super) enum Content {
         body_pr: String,
         story: Option<(usize, usize)>,
     },
-    /// A metafile (`emf`, `wmf`, `pict`), drawn as a labelled box.
+    /// A picture that cannot be drawn (its type and why), a labelled box.
     Metafile(&'static str, String),
 }
 
@@ -119,6 +113,7 @@ pub(super) struct Art {
     pub boxes: [Vec<Vec<Para>>; 2],
     inline: RefCell<HashMap<u32, Option<Drawn>>>,
     media: RefCell<Vec<Media>>,
+    decoder: RefCell<Decoder>,
     /// Pictures that could not be read and shapes that are not drawn (WordArt).
     pub skipped: Cell<usize>,
     /// Metafile pictures drawn as a placeholder.
@@ -220,13 +215,9 @@ impl Art {
         f(&self.media.borrow())
     }
 
-    /// Adds a picture file; `None` over the size cap.
-    fn add_media(&self, kind: BlipKind, data: Vec<u8>) -> Option<usize> {
+    /// Adds a picture file.
+    fn add_media(&self, kind: BlipKind, data: Vec<u8>) -> usize {
         let mut media = self.media.borrow_mut();
-        let total: usize = media.iter().map(|m| m.data.len()).sum();
-        if total.saturating_add(data.len()) > MAX_MEDIA {
-            return None;
-        }
         let name = format!("image{}.{}", media.len() + 1, kind.extension());
         media.push(Media {
             name,
@@ -234,10 +225,10 @@ impl Art {
             mime: kind.mime(),
             data,
         });
-        Some(media.len() - 1)
+        media.len() - 1
     }
 
-    /// A metafile that cannot be drawn: a labelled box that says why.
+    /// A picture that cannot be drawn: a labelled box that says why.
     fn stand_in(&self, ext: &'static str, why: String) -> Content {
         self.metafiles.set(self.metafiles.get() + 1);
         Content::Metafile(ext, why)
@@ -251,26 +242,19 @@ impl Art {
         source: &Source<'_>,
         (w, h): (i64, i64),
     ) -> Option<Content> {
-        let entry = source.store.entries.get((pib as usize).checked_sub(1)?)?;
-        if entry.kind == Some(BlipKind::Pict) {
-            return Some(self.stand_in("pict", PICT_WHY.into()));
-        }
-        let Some(blip) = source
-            .store
-            .picture(pib, Some(source.delay), &Limits::default())
-        else {
-            self.skipped.set(self.skipped.get() + 1);
-            return None;
-        };
-        if blip.kind == BlipKind::Pict {
-            return Some(self.stand_in(blip.kind.extension(), PICT_WHY.into()));
-        }
-        if blip.kind.is_metafile() {
-            if let Err(e) = metafile::check(&blip.data, &metafile::Limits::default()) {
-                return Some(self.stand_in(blip.kind.extension(), e.to_string()));
+        let read = self
+            .decoder
+            .borrow_mut()
+            .picture(&source.store, pib, Some(source.delay));
+        let blip = match read {
+            Ok(b) => b,
+            Err(Lost::Stand(ext, why)) => return Some(self.stand_in(ext, why)),
+            Err(Lost::Missing) => {
+                self.skipped.set(self.skipped.get() + 1);
+                return None;
             }
-        }
-        let media = self.add_media(blip.kind, blip.data)?;
+        };
+        let media = self.add_media(blip.kind, blip.data);
         let crop = |id| {
             let v = i64::from(shape.props.get(id).unwrap_or(0) as i32);
             (v * 100_000 / 65_536).clamp(0, 100_000)

@@ -251,3 +251,23 @@ fn a_changed_layout_is_saved_or_refused_never_dropped() {
         "saved without the new layout: {dropped:#?}"
     );
 }
+
+/// A picture over the bound of what is decoded is a box in the view. Its bytes stay in the file.
+#[test]
+fn a_picture_that_is_only_a_box_keeps_its_bytes() {
+    let mut emf = crate::metafile::writer::chart_emf();
+    emf.resize(5_000_000, 0);
+    let input = super::test_writer::sample_with_metafile(true, &emf);
+    let edited = run(
+        &input,
+        json!([{ "op": "set_text", "slide": 1, "placeholder": "title", "text": "Năm" }]),
+    )
+    .unwrap();
+    let pictures = |ppt: &[u8]| {
+        let file = crate::cfb::Compound::open(ppt, &Default::default()).unwrap();
+        file.stream("Pictures").unwrap()
+    };
+    assert!(!pictures(&input).is_empty());
+    assert_eq!(pictures(&edited.bytes), pictures(&input));
+    assert_eq!(texts(&slides(&edited.bytes)[0])[0], "Năm");
+}

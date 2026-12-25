@@ -200,3 +200,15 @@ fn chart_edit_ops_on_a_biff_chart_are_refused_not_dropped() {
         assert!(e.code.starts_with("xls_"), "{op}: {} {}", e.code, e.reason);
     }
 }
+
+/// A picture over the bound of what is decoded is a box in the view. Its bytes stay in the file.
+#[test]
+fn a_picture_that_is_only_a_box_keeps_its_bytes() {
+    let mut emf = crate::metafile::writer::chart_emf();
+    emf.resize(5_000_000, 0);
+    let book = crate::xls::test_writer::picture_book_with(&png(), &emf);
+    let out = edit_drawing(&book, "Hình", 1, DrawingEdit::Move(&place(4, 9))).unwrap();
+    let group = |b: &[u8]| globals::read(&workbook(b).unwrap()).unwrap().drawing_group;
+    assert!(twin_anchors(&out.bytes, "Hình")[1].ends_with("sp"));
+    assert_eq!(group(&out.bytes), group(&book));
+}

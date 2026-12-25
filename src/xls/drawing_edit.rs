@@ -148,9 +148,9 @@ pub fn edit_drawing_with(
         ));
     }
     let parsed = sheet::read(&stream, meta, &book, &names, &mut Report::default())?;
-    let mut art_reader = pictures::Pictures::default();
-    art_reader.palette = book.palette.clone();
-    let pics = art_reader.read(&book.drawing_group, &parsed.drawing, &parsed.objects);
+    let mut art_reader = pictures::Pictures::new(book.palette.clone(), book.drawing_group.len());
+    let store = pictures::store(&book.drawing_group);
+    let pics = art_reader.read(&store, &parsed.drawing, &parsed.objects);
     let spid = pics
         .get(anchor as usize)
         .ok_or_else(|| missing(sheet_name, anchor))?
