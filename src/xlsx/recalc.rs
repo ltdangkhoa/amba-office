@@ -46,7 +46,7 @@ pub struct RecalcStats {
     /// over an array that has no value here, and nothing was written; Excel still recalculates on open.
     pub skipped: bool,
     /// Formulas the batch wrote that got no local value, with why (`Sheet!B5 (unsupported
-    /// function LOOKUP)`, at most 5).
+    /// function FORECAST)`, at most 5).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unresolved: Vec<String>,
     /// How many formulas the batch wrote got no local value.
@@ -56,7 +56,7 @@ pub struct RecalcStats {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unsupported: Vec<String>,
     /// [`recalc_package`] only: the formula cells left without a value, with why
-    /// (`unsupported function LOOKUP`, `#N/A: MATCH: no match`, `circular reference`), at most
+    /// (`unsupported function FORECAST`, `#N/A: MATCH: no match`, `circular reference`), at most
     /// [`MAX_UNRESOLVED_CELLS`]; `unresolved_total` counts them all.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unresolved_cells: Vec<UnresolvedCell>,
@@ -660,7 +660,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             // would drop the spilled values on any edit of the workbook.
             let unknown = no_result(&grids[i], (r, c), valued[i].contains(&(r, c)));
             // One typed now that surely needs an array is one without a value too
-            // (`MEDIAN(IF(A1:A9>2,B1:B9))`): stored plain, a spreadsheet takes one row of it.
+            // (`GEOMEAN(IF(A1:A9>2,B1:B9))`): stored plain, a spreadsheet takes one row of it.
             let open = open_arrays.contains(&(r, c))
                 && !(spilled.is_some() || blocked || old.is_some() || known);
             let planned =
@@ -1062,7 +1062,7 @@ mod tests {
         let (out, _) = run(
             &input,
             json!([{ "op": "set_cells", "sheet": "Rec", "cells": [
-                { "ref": "D1", "formula": "LOOKUP(A1,Data!A1:A2,Data!B1:B2)" },
+                { "ref": "D1", "formula": "FORECAST(A1,Data!A1:A2,Data!B1:B2)" },
                 { "ref": "E1", "formula": "B1+C1" }
             ] }]),
         );
@@ -1074,7 +1074,7 @@ mod tests {
         assert!(sheet.contains("</f><v>5</v></c>"), "INDEX/MATCH: {sheet}");
         assert!(sheet.contains("<f>B1+C1</f><v>10</v>"), "{sheet}");
         assert!(
-            sheet.contains("<f>LOOKUP(A1,Data!A1:A2,Data!B1:B2)</f></c>"),
+            sheet.contains("<f>FORECAST(A1,Data!A1:A2,Data!B1:B2)</f></c>"),
             "no <v> at all: {sheet}"
         );
         assert!(

@@ -4,6 +4,7 @@
 //! functions lift is decided by [`ELEMENTWISE`], shared with `SUMPRODUCT`
 //! (`evaluator_arrays.rs`).
 
+use super::super::functions::empty_counts;
 use super::super::{FnArg, Token, Val};
 use super::spill::{Arr, Cell};
 use super::Parser;
@@ -11,6 +12,46 @@ use super::Parser;
 /// One-value functions applied element by element when an argument is an array: every
 /// argument lifts (`ROUND(A1:A3,{0,1})` pairs them as arithmetic does).
 pub(crate) const ELEMENTWISE: &[&str] = &[
+    "ROUND",
+    "ROUNDUP",
+    "ROUNDDOWN",
+    "ABS",
+    "INT",
+    "MOD",
+    "SQRT",
+    "POWER",
+    "LEN",
+    "LEFT",
+    "RIGHT",
+    "MID",
+    "UPPER",
+    "LOWER",
+    "TRIM",
+    "TEXT",
+    "VALUE",
+    "NOT",
+    "YEAR",
+    "MONTH",
+    "DAY",
+    "WEEKDAY",
+    "N",
+    "EXACT",
+    "SUBSTITUTE",
+    "REPLACE",
+    "SEARCH",
+    "FIND",
+    "PROPER",
+    "REPT",
+    "CLEAN",
+    "CHAR",
+    "CODE",
+    "UNICHAR",
+    "UNICODE",
+];
+
+/// Those of [`ELEMENTWISE`] that take an argument left empty for an empty one, and an error that may be
+/// a value in a spreadsheet for that error.
+const LENIENT: &[&str] = &[
     "ROUND",
     "ROUNDUP",
     "ROUNDDOWN",
@@ -81,6 +122,11 @@ impl Parser<'_> {
     /// A lifted function over its array arguments: one call per element of their stretched
     /// shape; an error element or an error of the call stays in its place.
     pub(super) fn lift(&mut self, name: &str, args: Vec<Option<Arr>>) -> Option<Arr> {
+        let strict = !LENIENT.contains(&name);
+        let left_empty = |(i, a): (usize, &Option<Arr>)| a.is_none() && !empty_counts(name, i);
+        if strict && args.iter().enumerate().any(left_empty) {
+            return self.unknown(&format!("{name}: an argument is empty"));
+        }
         let empty = Arr::scalar(Val::Empty);
         let arrs: Vec<&Arr> = args.iter().map(|a| a.as_ref().unwrap_or(&empty)).collect();
         self.zip_cells(&arrs, |p, cells: &[Cell]| {
@@ -91,7 +137,14 @@ impl Parser<'_> {
                 .iter()
                 .map(|c| FnArg::Scalar(c.clone().unwrap_or(Val::Empty)))
                 .collect();
-            p.catch(|p| p.evaluate_function(name, scalars))
+            let mut gap = false;
+            let cell = p.catch(|p| {
+                let v = p.evaluate_function(name, scalars);
+                gap = v.is_none() && p.error_value && p.gap;
+                v
+            });
+            // An element that a spreadsheet may have a value for.
+            cell.filter(|_| !(strict && gap))
         })
     }
 

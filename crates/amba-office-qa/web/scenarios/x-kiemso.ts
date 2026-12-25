@@ -2,7 +2,7 @@
  * The number check against the real app on the synthetic `kiemso-xlsx` (sheet "BCĐKT": amounts in
  * C2:D6; cached values saved by hand: C7 = SUM(C2:C6) stored 2,900,000 (is 3,000,000), E3 =
  * C3-D3 stored 0 (is 50,000), F2 = B2&" ("&A2&")" stored "Tiền" (is "Tiền mặt (111)"), E4 =
- * C4/D4 within 0.005 of its value, F3 = LOOKUP(...) which the app cannot compute). The steps use
+ * C4/D4 within 0.005 of its value, F3 = GEOMEAN(...) which the app cannot compute). The steps use
  * the app's own way to start the check, the bar's buttons and ⌘Z on the grid; every check reads the file back from the host
  * (its cells, the sheet part) and the Office verifier.
  */
@@ -50,7 +50,7 @@ const scenario: Scenario = {
     const opened = await h.step(
       "x-kiemso-1",
       "Kiểm số trong menu ⋯: 3 ô lệch, file không đổi",
-      "Mở BCTC.xlsx, bấm ⋯ → \"Kiểm số\": thanh \"3 ô lệch so với tính lại\" hiện trên lưới, có dấu ở C7, E3, F2; [?] ghi 1 ô chưa kiểm được (hàm LOOKUP); E4 lệch dưới 0,005 không bị đánh dấu; file trên đĩa không đổi.",
+      "Mở BCTC.xlsx, bấm ⋯ → \"Kiểm số\": thanh \"3 ô lệch so với tính lại\" hiện trên lưới, có dấu ở C7, E3, F2; [?] ghi 1 ô chưa kiểm được (hàm GEOMEAN); E4 lệch dưới 0,005 không bị đánh dấu; file trên đĩa không đổi.",
       async (s) => {
         await openFromTree(FILE);
         await testId("canvas-sheet-viewer", document, 20_000);
@@ -122,7 +122,7 @@ const scenario: Scenario = {
     await h.step(
       "x-kiemso-5",
       "Nhận tất cả",
-      "Bấm \"Nhận tất cả\": C7 = 3.000.000 và E3 = 50.000 trên đĩa, thanh ghi \"Không có ô lệch\", không còn dấu; F3 (LOOKUP) giữ nguyên \"Tiền gửi\".",
+      "Bấm \"Nhận tất cả\": C7 = 3.000.000 và E3 = 50.000 trên đĩa, thanh ghi \"Không có ô lệch\", không còn dấu; F3 (GEOMEAN) giữ nguyên \"Tiền gửi\".",
       async (s) => {
         before = (await zipPart(abs, SHEET_XML)) ?? "";
         const prev = version();

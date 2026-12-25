@@ -140,7 +140,7 @@ pub(crate) fn is_not_calculated(name: &str) -> bool {
     ONE_VALUE.contains(&name)
         || ONE_OF_FIRST.contains(&name)
         || OF_PAYMENTS.contains(&name)
-        || matches!(name, "TEXTJOIN" | "AGGREGATE")
+        || name == "AGGREGATE"
 }
 
 /// Functions that give one value whatever ranges they are given, beside [`AGGREGATES`] and those of
@@ -268,6 +268,8 @@ impl Frame<'_> {
             ("SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS", n) if n == 0 || n % 2 == 1 => lookup,
             ("MATCH" | "VLOOKUP" | "HLOOKUP" | "XMATCH", 1) | ("XLOOKUP", 1 | 2) => lookup,
             ("NETWORKDAYS", 2) => lookup,
+            ("TEXTJOIN", 2..) => lookup,
+            ("TEXTJOIN", _) => value,
             (
                 "SUBTOTAL" | "INDEX" | "LOOKUP" | "SUMIF" | "AVERAGEIF" | "COUNTIF" | "COUNTIFS"
                 | "SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS" | "MATCH" | "VLOOKUP" | "HLOOKUP"

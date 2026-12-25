@@ -41,6 +41,12 @@ fn text_format(v: &Val, fmt: &str, date1904: bool) -> Result<String, ()> {
     Ok(out)
 }
 
+/// Whether an argument that is left empty (`FV(1%,12,,-1000)`) is 0 or "" for this function. For any
+/// other it is not known, and the formula has no value.
+pub(super) fn empty_counts(name: &str, at: usize) -> bool {
+    matches!((name, at), ("SUBSTITUTE", 2) | ("REPLACE", 3))
+}
+
 impl Parser<'_> {
     /// `IF(cond, then, else)`, evaluating only the branch taken: `IF(B4=0,0,C4/B4)` has a
     /// value when B4 is 0.
@@ -90,15 +96,7 @@ impl Parser<'_> {
         }
     }
 
-    fn scalar_text(&mut self, a: Option<&FnArg>) -> Option<String> {
-        match a {
-            Some(FnArg::Scalar(v)) => Some(text_of(v)),
-            Some(FnArg::Range(_)) => self.gap_error("#VALUE!", "a range where one value is needed"),
-            None => Some(String::new()),
-        }
-    }
-
-    fn scalar_num(&mut self, a: Option<&FnArg>) -> Option<f64> {
+    pub(super) fn scalar_num(&mut self, a: Option<&FnArg>) -> Option<f64> {
         match a {
             Some(FnArg::Scalar(v)) => self.num(v.clone()),
             Some(FnArg::Range(v)) if v.len() == 1 => Some(v[0]),
@@ -313,6 +311,9 @@ impl Parser<'_> {
                 if let Some(v) = self.date_function(name, &args) {
                     return v;
                 }
+                if let Some(v) = self.text_function(name, &args) {
+                    return v;
+                }
                 self.grid.unsupported.insert(name.to_string());
                 self.note(format!("unsupported function {name}"));
                 None
@@ -420,8 +421,8 @@ mod tests {
     #[test]
     fn unknown_functions_are_named() {
         let mut g = SheetGrid::new();
-        assert_eq!(evaluate_formula("=LOOKUP(1,A1:A3,B1:B3)", &mut g), None);
-        assert!(g.unsupported.contains("LOOKUP"), "{:?}", g.unsupported);
+        assert_eq!(evaluate_formula("=FORECAST(1,A1:A3,B1:B3)", &mut g), None);
+        assert!(g.unsupported.contains("FORECAST"), "{:?}", g.unsupported);
     }
 
     #[test]

@@ -504,4 +504,58 @@ mod tests {
         assert_eq!(s.cell(1, 3).unwrap().value, CellValue::Number(2.0));
         assert_eq!(s.cell(3, 3).unwrap().value, CellValue::Number(0.0));
     }
+
+    /// Every newer function that is calculated is written with its prefix, read with it and shown
+    /// without it; an older one has none. Typed with the prefix, it is the same.
+    #[test]
+    fn calculated_functions_go_into_the_file_and_back() {
+        use crate::xlsx::test_support::{part_text, run};
+        use crate::xlsx::view::{CellValue, ViewWorkbook};
+        use serde_json::json;
+
+        let text = |t: &'static str| CellValue::Text(t);
+        let num = CellValue::Number;
+        // (typed, in the file, value)
+        let cases: Vec<(&str, &str, CellValue)> = vec![
+            ("IFS(A1>2,1,TRUE,2)", "_xlfn.IFS(A1>2,1,TRUE,2)", num(2.0)),
+            ("SWITCH(A1,1,\"x\")", "_xlfn.SWITCH(A1,1,\"x\")", text("x")),
+            (
+                "TEXTJOIN(\"-\",TRUE,A1:A3)",
+                "_xlfn.TEXTJOIN(\"-\",TRUE,A1:A3)",
+                text("1-2-4"),
+            ),
+            ("UNICHAR(66)", "_xlfn.UNICHAR(66)", text("B")),
+            ("UNICODE(\"B\")", "_xlfn.UNICODE(\"B\")", num(66.0)),
+            ("CHOOSE(2,A1,A2)", "CHOOSE(2,A1,A2)", num(2.0)),
+            ("SEARCH(\"b\",\"AB\")", "SEARCH(\"b\",\"AB\")", num(2.0)),
+        ];
+        let mut wb = rust_xlsxwriter::Workbook::new();
+        let ws = wb.add_worksheet().set_name("S").unwrap();
+        for (r, v) in [1.0, 2.0, 4.0].iter().enumerate() {
+            ws.write_number(r as u32, 0, *v).unwrap();
+        }
+        let input = wb.save_to_buffer().unwrap();
+        for prefixed in [false, true] {
+            let cells: Vec<_> = (1..)
+                .zip(&cases)
+                .map(|(r, (typed, file, _))| {
+                    let f = if prefixed { file } else { typed };
+                    json!({ "ref": format!("D{r}"), "formula": format!("={f}") })
+                })
+                .collect();
+            let ops = json!([{ "op": "set_cells", "sheet": "S", "cells": cells }]);
+            let (out, _) = run(&input, ops);
+            let xml = part_text(&out.bytes, "xl/worksheets/sheet1.xml")
+                .replace("&quot;", "\"")
+                .replace("&gt;", ">");
+            let view = ViewWorkbook::from_bytes(out.bytes).unwrap();
+            let sheet = view.sheet("S").unwrap();
+            for (r, (typed, file, value)) in (0..).zip(&cases) {
+                assert!(xml.contains(&format!("<f>{file}</f>")), "{file} in {xml}");
+                let cell = sheet.cell(r, 3).unwrap();
+                assert_eq!(cell.formula.as_deref(), Some(*typed));
+                assert_eq!(&cell.value, value, "{typed}");
+            }
+        }
+    }
 }

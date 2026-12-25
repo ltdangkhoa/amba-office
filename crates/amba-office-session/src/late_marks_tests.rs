@@ -1,5 +1,5 @@
 //! The marks of old values that need other sheets come after the sheet, with an event, on synthetic
-//! workbooks. The writer sets `fullCalcOnLoad`; LOOKUP stands for a function the evaluator does not have.
+//! workbooks. The writer sets `fullCalcOnLoad`; FORECAST stands for a function the evaluator does not have.
 
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
@@ -43,7 +43,7 @@ fn book(rows: u32, far: u32, first: &str, table: bool) -> Vec<u8> {
     wb.save_to_buffer().unwrap()
 }
 
-const UNKNOWN: &str = "LOOKUP(1,A1:A2)";
+const UNKNOWN: &str = "FORECAST(1,A1:A2)";
 
 /// `Data`: `own` formulas in A that all read the last cell of `Other`, and a number in B1. `Other`:
 /// `far` formulas in B that all read the one that cannot be calculated.

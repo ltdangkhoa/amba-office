@@ -8,6 +8,13 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Added
+
+- 16 worksheet functions are calculated that had no value before. Where it is not certain what a spreadsheet
+  answers (listed in the documentation of each module), a formula still has none.
+  - Choosing and texts: `IFS`, `SWITCH`, `CHOOSE`, `TEXTJOIN`, `SUBSTITUTE`, `REPLACE`, `SEARCH`, `FIND`,
+    `PROPER`, `REPT`, `CHAR`, `CODE`, `UNICHAR`, `UNICODE`, `CLEAN`, `NA`.
+
 ## [0.10.1] - 2026-12-26
 
 ### Security

@@ -3,6 +3,7 @@
 //! `=ROWS(A1#)`. The argument is read by the array parser of [`super::spill`]; a function that
 //! wants positions (`INDEX`, `COUNTA`, …) gets the array as a small scratch sheet.
 
+use super::super::parser::may_be_gap;
 use super::super::{ExternalSheet, Token, Val};
 use super::spill::{base_name, Arr, ARRAY_FNS};
 use super::{Arg, Parser, Rect};
@@ -92,6 +93,20 @@ impl Parser<'_> {
             rows: arr.rows,
             cols: arr.cols,
         }
+    }
+
+    /// Whether a block was made of an array, and is no range of the workbook.
+    pub(super) fn is_scratch(rect: &Rect) -> bool {
+        rect.target.as_ref().is_some_and(|t| t.starts_with(SCRATCH))
+    }
+
+    /// [`Self::cell_at`]; the error of an array's element is graded as [`Self::element_error`] does.
+    pub(super) fn cell_in(&mut self, rect: &Rect, dr: usize, dc: usize) -> Option<Val> {
+        let v = self.cell_at(rect, dr, dc).ok();
+        if v.is_none() && self.error_value && Self::is_scratch(rect) {
+            self.gap = self.error_kind.is_some_and(may_be_gap);
+        }
+        v
     }
 
     /// Drops the scratch sheets this formula made.

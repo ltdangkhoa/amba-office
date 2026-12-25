@@ -142,7 +142,7 @@ describe("function hint list", () => {
     expect(t.list.state().index).toBe(0);
     t.list.setIndex(2);
     expect(t.list.accept()).toBe(true);
-    expect(t.h.draft).toBe("=SUMIF(");  // SU: SUBTOTAL, SUM, SUMIF, … (alphabetical, as Excel)
+    expect(t.h.draft).toBe("=SUM(");  // SU: SUBSTITUTE, SUBTOTAL, SUM, SUMIF, … (alphabetical)
   });
 
   it("accept(i) picks row i; nothing to accept without a completion or past the list", () => {
@@ -238,7 +238,7 @@ describe("hint derivations", () => {
     const c = hintCompletion(true, "=SU", 3);
     expect(c?.prefix).toBe("SU");
     const m = hintMatches(c);
-    expect(m.map((f) => f.name).slice(0, 2)).toEqual(["SUBTOTAL", "SUM"]);
+    expect(m.map((f) => f.name).slice(0, 2)).toEqual(["SUBSTITUTE", "SUBTOTAL"]);
     expect(hintMatches(null)).toEqual([]);
     expect(hintMatches(c, FUNCTION_CATALOG.filter((f) => f.name === "SUMIF")).map((f) => f.name)).toEqual(["SUMIF"]);
     expect(hintListOpen(m, null, "=SU")).toBe(true);
@@ -246,7 +246,7 @@ describe("hint derivations", () => {
     expect(hintListOpen(m, "=S", "=SU")).toBe(true);
     expect(hintListOpen([], null, "=SU")).toBe(false);
     const items = hintItems(m.slice(1, 2), "en");
-    expect(items).toEqual([{ name: "SUM", text: expect.any(String) }]);
+    expect(items).toEqual([{ name: "SUBTOTAL", text: expect.any(String) }]);
     expect(hintItems(m.slice(1, 2), "vi")[0].text).not.toBe(items[0].text);
   });
 

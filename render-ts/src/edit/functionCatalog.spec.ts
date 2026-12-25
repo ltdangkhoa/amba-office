@@ -8,7 +8,8 @@ import { FUNCTION_CATALOG, parseArg } from "./functionCatalog.js";
 // The crate's Rust sources: `<crate>/render-ts/src/edit` → `<crate>/src`, the same in the public
 // repository, where render-ts sits next to `src`.
 const DIR = resolve(import.meta.dirname, "../../../src");
-const FILES = ["evaluator_functions.rs", "evaluator_criteria.rs", "evaluator_dates.rs", "evaluator_lookup.rs", "evaluator_xlookup.rs", "evaluator_spill.rs", "evaluator_spill_fns.rs", "evaluator.rs"];
+const FILES = ["evaluator_functions.rs", "evaluator_text_fns.rs", "evaluator_criteria.rs", "evaluator_dates.rs", "evaluator_lookup.rs", "evaluator_xlookup.rs", "evaluator_spill.rs", "evaluator_spill_fns.rs", "evaluator.rs"];
+const WITHOUT_ARGS = new Set(["NA"]);
 /** Arms that are not functions: DATEDIF units and the text of TRUE/FALSE. */
 const NOT_FUNCTIONS = new Set(["D", "M", "Y", "YM", "MD", "YD", "TRUE", "FALSE"]);
 
@@ -42,7 +43,7 @@ describe("function catalogue", () => {
       expect(f.en.length, f.name).toBeGreaterThan(3);
       expect(f.vi.length, f.name).toBeGreaterThan(3);
       expect(f.vi.toLowerCase(), f.name).not.toContain(`t${String.fromCharCode(0x1ec7)}p`); // vi text says "file", not the native word
-      expect(f.args.length, f.name).toBeGreaterThan(0);
+      expect(f.args.length > 0, f.name).toBe(!WITHOUT_ARGS.has(f.name));
     }
   });
 

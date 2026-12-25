@@ -28,7 +28,7 @@ const result = (o: Partial<NumberCheckResult> = {}): NumberCheckResult => ({
   ],
   diffTotal: 3,
   unchecked: 1,
-  uncheckedCells: [{ cell: "Sổ!F3", reason: "unsupported function LOOKUP" }],
+  uncheckedCells: [{ cell: "Sổ!F3", reason: "unsupported function GEOMEAN" }],
   skipped: false,
   ...o,
 });

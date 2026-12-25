@@ -4,7 +4,7 @@
 //!
 //! Sheets: `Đối chiếu` (first tab) reconciles invoices against returns per month with
 //! the same formula shapes as such workbooks (`SUMPRODUCT((MID(range,4,7)=$A2)*range)`,
-//! `INDEX/MATCH` on a quoted sheet, `B2-C2`), totals them, and has one `LOOKUP` (a function
+//! `INDEX/MATCH` on a quoted sheet, `B2-C2`), totals them, and has one `GEOMEAN` (a function
 //! the engine does not compute); `Hoá đơn` holds the invoices (code `HD-MM/yyyy-nn` in D,
 //! amount in H, tax in J); `Tờ khai` the returns (month in A, revenue in E, tax in F).
 
@@ -31,7 +31,7 @@ pub const RETURNS: &[(&str, f64, f64)] = &[
 ];
 /// The reconciliation sheet, first tab.
 pub const SHEET: &str = "Đối chiếu";
-/// Row (1-based) of the `LOOKUP` cell, in column B.
+/// Row (1-based) of the `GEOMEAN` cell, in column B.
 pub const UNSUPPORTED_ROW: usize = 7;
 
 /// Reference values, computed here from the data (not by the engine): per month row (1-based
@@ -106,8 +106,8 @@ fn reconciliation_xml() -> String {
     let u = UNSUPPORTED_ROW;
     rows += &format!(
         r#"<row r="{u}">{}{}</row>"#,
-        inline(&format!("A{u}"), "Kiểm tra LOOKUP"),
-        uncached(&format!("B{u}"), "LOOKUP($A2,'Tờ khai'!$A$2:$A$13,'Tờ khai'!$E$2:$E$13)"),
+        inline(&format!("A{u}"), "Kiểm tra GEOMEAN"),
+        uncached(&format!("B{u}"), "GEOMEAN($A2,'Tờ khai'!$A$2:$A$13,'Tờ khai'!$E$2:$E$13)"),
     );
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><dimension ref="A1:G{u}"/><sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="20" customWidth="1"/><col min="2" max="7" width="18" customWidth="1"/></cols><sheetData>{rows}</sheetData><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>"#

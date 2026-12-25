@@ -218,7 +218,7 @@ fn a_range_between_two_names_is_not_half_calculated() {
 
 #[test]
 fn the_cell_behind_a_name_reaches_the_formulas_of_other_sheets() {
-    let input = book(&[RATE], &["=Rate*20", "=LOOKUP(Rate,Inputs!B3:B5)"]);
+    let input = book(&[RATE], &["=Rate*20", "=FORECAST(Rate,Inputs!B3:B5)"]);
     let edit =
         json!([{"op": "set_cells", "sheet": "Inputs", "cells": [{"ref": "B2", "value": 0.5}]}]);
     let (out, _) = run(&input, edit.clone());
@@ -234,7 +234,7 @@ fn the_cell_behind_a_name_reaches_the_formulas_of_other_sheets() {
     // The mark goes through a name as well.
     let through = book(
         &[("Rate", "=Report!$A$2")],
-        &["=Rate*20", "=LOOKUP(1,A3:A4)"],
+        &["=Rate*20", "=FORECAST(1,A3:A4)"],
     );
     let (out, _) = run(&through, edit.clone());
     assert!(marked(&out.bytes, "A1") && marked(&out.bytes, "A2"));
@@ -504,7 +504,7 @@ fn a_change_in_the_table_reaches_what_reads_the_name() {
 
 #[test]
 fn a_mark_goes_through_the_name_and_the_table() {
-    let input = table_book(&[QTYS], &["=SUM(Qtys)", "=1+1"], Some("=LOOKUP(1,A2:A4)"));
+    let input = table_book(&[QTYS], &["=SUM(Qtys)", "=1+1"], Some("=FORECAST(1,A2:A4)"));
     let (out, _) = run(
         &input,
         json!([{"op": "set_cells", "sheet": "Data", "cells": [{"ref": "B2", "value": 11}]}]),
@@ -557,7 +557,10 @@ fn a_table_of_another_sheet_is_followed_without_a_name() {
     let (out, _) = run(&input, row);
     assert_eq!(saved_value(&out.bytes, FIRST, "A1"), "10");
     // A formula of the column that cannot be calculated.
-    let (out, _) = run(&table_book(&[], &direct, Some("=LOOKUP(1,A2:A4)")), change);
+    let (out, _) = run(
+        &table_book(&[], &direct, Some("=FORECAST(1,A2:A4)")),
+        change,
+    );
     assert_eq!(saved_value(&out.bytes, FIRST, "A1"), "777", "it is kept");
     assert!(marked(&out.bytes, "A1") && !marked(&out.bytes, "A2"));
 }
@@ -575,7 +578,7 @@ fn a_view_after_an_edit_follows_the_table_as_it_is_now() {
         &before,
         json!([
             {"op": "add_table_row", "table": "Sales"},
-            {"op": "set_cells", "sheet": "Data", "cells": [{"ref": "B5", "formula": "=LOOKUP(1,A2:A4)"}]}
+            {"op": "set_cells", "sheet": "Data", "cells": [{"ref": "B5", "formula": "=FORECAST(1,A2:A4)"}]}
         ]),
     );
     std::fs::write(&path, &out.bytes).unwrap();

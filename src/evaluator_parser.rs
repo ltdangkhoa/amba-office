@@ -4,9 +4,11 @@
 use crate::evaluator::decimal::same_number;
 use std::collections::HashSet;
 
+use super::functions::empty_counts;
 use super::number_text::may_be_number;
 use super::own_row::is_not_calculated;
 use super::refs::Take;
+use super::text_fns::wants_text;
 use super::{numeric_text, parse_cell_ref, split_sheet_prefix, unread, SheetGrid, Token, Val};
 
 pub(super) struct Parser<'a> {
@@ -423,8 +425,10 @@ impl<'a> Parser<'a> {
         let mut args = Vec::new();
         if self.read_function_args(name, &mut args).is_none() {
             // A text before the argument without a value may be an error first.
-            let text = |a: &FnArg| matches!(a, FnArg::Scalar(Val::Text(_)));
-            self.doubt |= args.iter().any(text);
+            let text = |(i, a): (usize, &FnArg)| {
+                matches!(a, FnArg::Scalar(Val::Text(_))) && !wants_text(name, i)
+            };
+            self.doubt |= args.iter().enumerate().any(text);
             let word = |a: &FnArg| matches!(a, FnArg::Scalar(Val::Text(t)) if numeric_text(t).is_none() && !may_be_number(t));
             if self.error_value && ADDS_NUMBERS.contains(&name) && args.iter().any(word) {
                 // `SUM("x",A5)` over an `#N/A`.
@@ -459,6 +463,15 @@ impl<'a> Parser<'a> {
         }
 
         loop {
+            if matches!(self.peek(), Some(Token::Comma | Token::RParen))
+                && empty_counts(name, all_args.len())
+            {
+                all_args.push(FnArg::Scalar(Val::Empty));
+                match self.next_token() {
+                    Some(Token::Comma) => continue,
+                    _ => break,
+                }
+            }
             // An array inside the argument: SUM(SEQUENCE(3)), SUM(A1:A3*2)
             if let Some(numbers) = self.aggregate_array_arg(name) {
                 self.doubt = true;
@@ -587,6 +600,21 @@ const PASSES_ERRORS: &[&str] = &[
     "ROUNDUP",
     "ROUNDDOWN",
     "IF",
+    "IFS",
+    "SWITCH",
+    "CHOOSE",
+    "NA",
+    "SUBSTITUTE",
+    "REPLACE",
+    "SEARCH",
+    "FIND",
+    "PROPER",
+    "REPT",
+    "CLEAN",
+    "CHAR",
+    "CODE",
+    "UNICHAR",
+    "UNICODE",
 ];
 
 /// Aggregates for which a word typed as an argument is a `#VALUE!`.

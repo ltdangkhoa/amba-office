@@ -103,8 +103,8 @@ const FORMULAS: &[(&str, &str)] = &[
     ("=IFERROR(YEAR(\"abc\"),0)", "0"),
     ("=IFERROR(DATEVALUE(D3),\"\")", "-45688"),
     ("=IFERROR(DATEVALUE(\"abc\"),\"\")", "-"),
-    ("=IF(ISNUMBER(SEARCH(\"pp\",A1)),\"yes\",\"no\")", "-yes"),
-    ("=IF(ISNUMBER(SEARCH(\"zz\",A1)),\"yes\",\"no\")", "-no"),
+    ("=IF(ISNUMBER(SEARCH(\"pp\",A1)),\"yes\",\"no\")", "yes"),
+    ("=IF(ISNUMBER(SEARCH(\"zz\",A1)),\"yes\",\"no\")", "no"),
     // Empty cells.
     ("=IF(ISBLANK(C2),\"missing\",C2)", "missing"),
     ("=ISBLANK(C1)", "FALSE"),

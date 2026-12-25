@@ -35,7 +35,7 @@ const LEDGER: &str = concat!(
     r#"<c r="E8" t="str"><f>B2&amp;"-x"</f><v>cũ</v></c>"#,
     r#"<c r="F8"><f>C4/3</f><v>100.004</v></c>"#,
     r#"<c r="G8"><f>C2*0.1+C3*0.2</f><v>50.00000000000001</v></c>"#,
-    r#"<c r="H8"><f>LOOKUP(C2,C2:C6,B2:B6)</f><v>7</v></c>"#,
+    r#"<c r="H8"><f>GEOMEAN(C2,C2:C6,B2:B6)</f><v>7</v></c>"#,
     r#"<c r="I8"><f>C2*3</f></c></row>"#,
 );
 
@@ -71,7 +71,7 @@ fn stale_caches_are_listed_and_tolerance_and_unsupported_are_not() {
     assert_eq!(r.diff_total, 3);
     assert_eq!(r.unchecked, 1, "{r:?}");
     assert_eq!(r.unchecked_cells[0].cell, "Sổ!H8");
-    assert!(r.unchecked_cells[0].reason.contains("LOOKUP"));
+    assert!(r.unchecked_cells[0].reason.contains("GEOMEAN"));
     // C8, D8, E8, F8, G8 compared; H8 unchecked; I8 has no cache to compare.
     assert_eq!(r.checked, 5);
     assert!(!r.skipped);
@@ -148,7 +148,7 @@ fn errors_compare_exactly_and_are_accepted_as_errors() {
 fn the_error_code_is_read_from_the_reason() {
     assert_eq!(error_of("#N/A: MATCH: no match").as_deref(), Some("#N/A"));
     assert_eq!(error_of("#DIV/0!").as_deref(), Some("#DIV/0!"));
-    assert_eq!(error_of("unsupported function LOOKUP"), None);
+    assert_eq!(error_of("unsupported function GEOMEAN"), None);
     assert_eq!(error_of("circular reference"), None);
 }
 

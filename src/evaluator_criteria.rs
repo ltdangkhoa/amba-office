@@ -30,6 +30,9 @@ mod spill_wrap;
 #[path = "evaluator_spill_lift.rs"]
 mod spill_lift;
 
+#[path = "evaluator_choice.rs"]
+mod choice;
+
 #[path = "evaluator_subtotal.rs"]
 mod subtotal;
 
@@ -336,6 +339,14 @@ impl Parser<'_> {
                     }
                     .map(Val::Num),
                 )
+            }
+            "IFS" | "SWITCH" | "CHOOSE" => Some(self.choice(name)),
+            "TEXTJOIN" => {
+                let Some(args) = self.criteria_args() else {
+                    self.note("TEXTJOIN: arguments not understood");
+                    return Some(None);
+                };
+                Some(self.text_join(&args))
             }
             "ROWS" | "COLUMNS" => Some(self.rows_cols(name)),
             "CONCAT" => {

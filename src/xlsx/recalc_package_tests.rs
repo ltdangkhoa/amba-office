@@ -112,7 +112,7 @@ fn an_openpyxl_reconciliation_is_filled_and_only_its_sheet_changes() {
 fn every_formula_left_without_a_value_is_reported_with_why() {
     let extra = concat!(
         r#"<row r="5"><c r="A5" t="inlineStr"><is><t>04/2023</t></is></c>"#,
-        r#"<c r="B5"><f>LOOKUP(A1,'Ret'!A1:A3,'Ret'!B1:B3)</f><v/></c>"#,
+        r#"<c r="B5"><f>GEOMEAN(A1,'Ret'!A1:A3,'Ret'!B1:B3)</f><v/></c>"#,
         r#"<c r="C5"><f>INDEX('Ret'!$B$1:$B$12,MATCH($A5,'Ret'!$A$1:$A$12,0))</f><v/></c>"#,
         r#"<c r="D5"><f>E5+1</f><v/></c><c r="E5"><f>D5+1</f><v/></c></row>"#,
     );
@@ -127,14 +127,14 @@ fn every_formula_left_without_a_value_is_reported_with_why() {
             .map(|u: &UnresolvedCell| u.reason.clone())
             .unwrap_or_else(|| panic!("{cell} not reported: {:?}", stats.unresolved_cells))
     };
-    assert_eq!(why("Rec!B5"), "unsupported function LOOKUP");
+    assert_eq!(why("Rec!B5"), "unsupported function GEOMEAN");
     assert_eq!(why("Rec!C5"), "#N/A: MATCH: no match");
     assert!(
         why("Rec!D5").contains("circular reference"),
         "{}",
         why("Rec!D5")
     );
-    assert_eq!(stats.unsupported, vec!["LOOKUP".to_string()]);
+    assert_eq!(stats.unsupported, vec!["GEOMEAN".to_string()]);
     assert_eq!(stats.unresolved.len(), 4);
 }
 
@@ -157,7 +157,8 @@ fn a_package_with_nothing_to_fill_is_left_as_is() {
 fn the_unresolved_list_is_capped() {
     let mut extra = String::new();
     for r in 10..(10 + super::MAX_UNRESOLVED_CELLS + 50) {
-        extra += &format!(r#"<row r="{r}"><c r="B{r}"><f>LOOKUP(1,A1:A2,A1:A2)</f><v/></c></row>"#);
+        extra +=
+            &format!(r#"<row r="{r}"><c r="B{r}"><f>GEOMEAN(1,A1:A2,A1:A2)</f><v/></c></row>"#);
     }
     let (_, stats) = recalc_package(book(&extra)).unwrap();
     assert_eq!(stats.unresolved_total, super::MAX_UNRESOLVED_CELLS + 50);

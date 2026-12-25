@@ -3,7 +3,7 @@
  * (synthetic, made by `qa_fixture`): sheet `Đối chiếu` reconciles invoices against VAT
  * returns with `SUMPRODUCT((MID(range,4,7)=$A2)*range)`, `INDEX/MATCH` on quoted sheets and
  * `B2-C2`, all written the way openpyxl writes them (`<f>…</f><v/>`, `fullCalcOnLoad="1"`),
- * plus one `LOOKUP` the engine does not compute. The fixture builder writes the reference values
+ * plus one `GEOMEAN` the engine does not compute. The fixture builder writes the reference values
  * it computed from the data to `<work>/qa-ref/uncached-xlsx.json`.
  */
 import { byTestId as anyTestId, click, sleep, testId as testIdWait, waitFor } from "../dom";
@@ -22,7 +22,7 @@ interface Reference {
   sheet: string;
   /** A1 → value, B2:G5. */
   cells: Record<string, number>;
-  /** A1 of the LOOKUP cell. */
+  /** A1 of the GEOMEAN cell. */
   unsupported: string;
 }
 
@@ -83,16 +83,16 @@ const scenario: Scenario = {
       s.check(!readout(), "no readout on a stored value");
     });
 
-    await h.step("unc-3", "An unsupported function shows the marker", `${reference.unsupported} (LOOKUP) shows #AMBA?, never a blank; selected, the readout is marked as failed and its [?] tip names LOOKUP.`, async (s) => {
+    await h.step("unc-3", "An unsupported function shows the marker", `${reference.unsupported} (GEOMEAN) shows #AMBA?, never a blank; selected, the readout is marked as failed and its [?] tip names GEOMEAN.`, async (s) => {
       const c = cellAt(reference.unsupported);
       s.check(c?.value.kind === "error" && c.value.value === "#AMBA?", `${reference.unsupported} = ${JSON.stringify(c?.value)}`);
       s.check(c?.text === "#AMBA?", `shown as "${c?.text}"`);
-      s.check(!!c?.amba?.note && /LOOKUP/.test(c.amba.note), `note: ${c?.amba?.note}`);
+      s.check(!!c?.amba?.note && /GEOMEAN/.test(c.amba.note), `note: ${c?.amba?.note}`);
       const [r, col] = rc(reference.unsupported);
       await clickCell(r, col);
       const out = await waitFor(() => readout(), "the readout", 5_000);
       s.check(out.failed === "1", "marked as failed");
-      s.check(/LOOKUP/.test(out.tip), `the tip names the function: "${out.tip.slice(0, 160)}"`);
+      s.check(/GEOMEAN/.test(out.tip), `the tip names the function: "${out.tip.slice(0, 160)}"`);
       await s.shot();
     });
 

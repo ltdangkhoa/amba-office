@@ -81,7 +81,7 @@ fn book() -> Vec<u8> {
         f("C5", "'04_GTGT'!E5"),
         f(
             "B6",
-            "LOOKUP($A2,'04_GTGT'!$A$2:$A$13,'04_GTGT'!$E$2:$E$13)"
+            "GEOMEAN($A2,'04_GTGT'!$A$2:$A$13,'04_GTGT'!$E$2:$E$13)"
         ),
         s("A7", "04/2023"),
         f(
@@ -148,7 +148,7 @@ fn uncached_formulas_show_values_computed_by_amba() {
     let b6 = rec.cell(5, 1).unwrap();
     assert_eq!(b6.value, CellValue::Error(NOT_COMPUTED));
     let why = rec.computed_cell(5, 1).unwrap().note.clone().unwrap();
-    assert!(why.contains("LOOKUP"), "{why}");
+    assert!(why.contains("GEOMEAN"), "{why}");
     // A lookup that finds nothing is Excel's #N/A, as Excel shows it.
     assert_eq!(rec.cell(6, 2).unwrap().value, CellValue::Error("#N/A"));
 
@@ -182,7 +182,7 @@ fn tiles_carry_the_computed_cells() {
     let b2 = tile.computed.iter().find(|c| (c.0, c.1) == (1, 1)).unwrap();
     assert_eq!(b2.2, "");
     let b6 = tile.computed.iter().find(|c| (c.0, c.1) == (5, 1)).unwrap();
-    assert!(b6.2.contains("LOOKUP"), "{}", b6.2);
+    assert!(b6.2.contains("GEOMEAN"), "{}", b6.2);
     let cell = tile
         .cells
         .iter()

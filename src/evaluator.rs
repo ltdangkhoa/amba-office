@@ -331,8 +331,8 @@ pub enum StoredForm {
 
 /// How a formula, with A1 references, has to be stored in a new file to have the value that
 /// [`SheetGrid::set_formula`] gives it. A formula with a function that is not known here is plain as
-/// long as the function gets its ranges as they are (`MEDIAN(A1:A9)`), and so is one that cannot be
-/// read. An array may have no value here: `MEDIAN(IF(A1:A9>2,B1:B9))` has one result for certain,
+/// long as the function gets its ranges as they are (`GEOMEAN(A1:A9)`), and so is one that cannot be
+/// read. An array may have no value here: `GEOMEAN(IF(A1:A9>2,B1:B9))` has one result for certain,
 /// which this crate does not calculate.
 pub fn stored_form(raw: &str) -> StoredForm {
     if !raw.contains([':', '#', '(']) {
@@ -534,6 +534,9 @@ mod dates;
 #[path = "evaluator_decimal.rs"]
 pub(crate) mod decimal;
 
+#[path = "evaluator_text_fns.rs"]
+mod text_fns;
+
 #[path = "evaluator_number_text.rs"]
 mod number_text;
 
@@ -550,6 +553,10 @@ use criteria::{own_row, spill};
 #[cfg(test)]
 use parser::general;
 use parser::{compare, text_of, FnArg, Parser};
+
+#[cfg(test)]
+#[path = "evaluator_try.rs"]
+mod try_formula;
 
 #[cfg(test)]
 #[path = "evaluator_tests.rs"]
