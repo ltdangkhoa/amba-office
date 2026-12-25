@@ -418,7 +418,7 @@ byte-identical and in order, and the output converted again equals the edited tw
 | [`ods`](src/ods/mod.rs) | OpenDocument → xlsx twin, read only |
 | [`delimited`](src/delimited/mod.rs) | CSV/TSV: decode, grid view with text tiles, find and stats, edits saved by splicing, typed values, xlsx both ways |
 | [`offcrypto`](src/offcrypto/mod.rs) | read and re-encrypt password-protected files; never adds new encryption |
-| [`encrypted`](src/encrypted/mod.rs) | password-protected OOXML packages, opened to the package that the readers take |
+| [`encrypted`](src/encrypted/mod.rs) | password-protected OOXML packages, opened to the package that the readers take, and encrypted again for a save |
 
 <details>
 <summary>cfb details</summary>

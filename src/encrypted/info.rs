@@ -31,6 +31,8 @@ pub(super) struct Agile {
     pub password: Password,
     pub hmac_key: Vec<u8>,
     pub hmac_value: Vec<u8>,
+    /// Something else than the password opens the file too, such as a certificate.
+    pub opens_otherwise: bool,
 }
 
 /// How the content is encrypted.
@@ -215,7 +217,7 @@ fn brief(name: &str) -> String {
 fn agile(xml: &[u8]) -> Result<Agile, Error> {
     let mut reader = Reader::from_reader(xml);
     let (mut content, mut integrity, mut password) = (None, None, None);
-    let mut other_ways = false;
+    let mut opens_otherwise = false;
     loop {
         let event = reader.read_event().map_err(|_| unreadable())?;
         let e = match &event {
@@ -231,9 +233,11 @@ fn agile(xml: &[u8]) -> Result<Agile, Error> {
                 let fields = Fields::of(e)?;
                 // A certificate has a key of the same name, without rounds.
                 if fields.text("spinCount").is_err() {
-                    other_ways = true;
+                    opens_otherwise = true;
                 } else if password.is_none() {
                     password = Some(fields);
+                } else {
+                    opens_otherwise = true;
                 }
             }
             _ => {}
@@ -243,7 +247,7 @@ fn agile(xml: &[u8]) -> Result<Agile, Error> {
     let content = content.content()?;
     let password = match password {
         Some(p) => p,
-        None if other_ways => return Err(unsupported("opens with a certificate only")),
+        None if opens_otherwise => return Err(unsupported("opens with a certificate only")),
         None => return Err(damaged("a header without a password")),
     };
     // Nobody could tell whether the content was changed, and whoever changes it could take the
@@ -264,6 +268,7 @@ fn agile(xml: &[u8]) -> Result<Agile, Error> {
             key_bytes: of.key_bytes,
         },
         content,
+        opens_otherwise,
     })
 }
 

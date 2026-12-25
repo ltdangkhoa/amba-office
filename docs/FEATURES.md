@@ -88,8 +88,7 @@ This is our reading of those projects' docs; corrections are welcome.
 | **experimental** | Works on the test set; expect gaps and API changes | legacy `.ppt`, `.xlsb` and `.ods` (read, edit, save); recalculation, docx/pptx page layout and rendering |
 
 Not supported: flat XML `fods`, and setting, changing or removing a password (password-protected
-`.xls`, `.doc` and `.ppt` are read and saved with the same password; `.xlsx`, `.docx` and `.pptx` are
-read).
+files are read and saved with the same password).
 
 ## Legend
 
@@ -147,7 +146,7 @@ They are read into an in-memory xlsx, and saved back in their own format.
 | `ods` saved behind a gate: cells, formats, rows and columns, sheets, layout; chart ranges follow. What it cannot carry is refused with a code | 🚧 | [`ods`](../src/ods/mod.rs) | [`tests_save.rs`](../src/ods/tests_save.rs), [`tests_save_scope.rs`](../src/ods/tests_save_scope.rs) |
 | `csv` and `tsv`: read as UTF-8, or as UTF-16 when it has a byte order mark, and as Windows-1258 otherwise; delimiter detected; shown and searched like a sheet; edits rewrite only their records; converted to `xlsx` | ✅ | [`delimited`](../src/delimited/mod.rs) | [`tests.rs`](../src/delimited/tests.rs), [`tests_view.rs`](../src/delimited/tests_view.rs), [`tests_edit.rs`](../src/delimited/tests_edit.rs), [`tests_typed.rs`](../src/delimited/tests_typed.rs) |
 | Password-protected `xls`, `doc` and `ppt`: opened and saved with the same password (RC4 and XOR; no AES) | ✅ | [`offcrypto`](../src/offcrypto/mod.rs) | [`tests.rs`](../src/offcrypto/tests.rs) |
-| Password-protected `xlsx`, `docx`, `pptx`, `xlsb`: opened with the password; agile encryption (AES with SHA-1, SHA-256, SHA-384, SHA-512) and standard encryption (AES with SHA-1). Refused with a reason: other ciphers, files that open with a certificate only, agile files without a checksum | 🚧 | [`encrypted`](../src/encrypted/mod.rs) | [`tests.rs`](../src/encrypted/tests.rs), [`tests.rs`](../src/preview/tests.rs) |
+| Password-protected `xlsx`, `docx`, `pptx`, `xlsb`: opened with the password and saved with the same one; agile encryption (AES with SHA-1, SHA-256, SHA-384, SHA-512) and standard encryption (AES with SHA-1). Refused with a reason: other ciphers, files that open with a certificate only, agile files without a checksum | ✅ | [`encrypted`](../src/encrypted/mod.rs) | [`tests.rs`](../src/encrypted/tests.rs), [`tests.rs`](../src/preview/tests.rs) |
 | Flat XML `fods` | ❌ | refused with an error | — |
 
 ## docx

@@ -384,6 +384,14 @@ fn open(bytes: &[u8], password: &str, cancel: &Cancel) -> Result<Option<Document
   `encrypted::DEFAULT_WORKBOOK_PASSWORD`. Try it before you ask.
 - `encrypted::unlock` answers the package itself, for the readers beside `preview`, and a `Key` that
   opens the file again without the password.
+- **Saving.** `encrypted::relock` encrypts an edited package for the file it came from, with that `Key`
+  and the cipher, hash and rounds the file has. The key is kept, not the password, so the salt of the
+  password stays; an agile file gets a new content key, a new salt and IVs of the content and a new
+  checksum. Setting, changing or removing a password is not offered.
+
+`amba-office-session` does all of this for files on a disk: `unlock::try_password` once, and every
+view, edit and undo works as without a password. Files, undo copies and temporary files are encrypted.
+A locked file answers `OpenError::LockedPackage`, code `package_encrypted`.
 
 ### A preview pane
 
@@ -970,6 +978,7 @@ as a proxy for an NSIS/LZMA installer:
 | of which `pdf` (lopdf, allsorts, the PDF writer) | ≈ 0.36 MB |
 | of which `legacy` (`.doc`, `.ppt`, `.xls`, `.xlsb`) | ≈ 0.30 MB |
 | `bundled-fonts` on top | +2.33 MB |
+| `encryption` on top (the module by itself with its crates, measured 2026-12-25; less with `pdf`, whose lopdf brings AES too) | ≈ 0.03 MB |
 
 The crate uses zip 9; a host on zip 4.6 links both (about 0.05–0.08 MB). Gating the edit and
 gate side saves nothing: link-time optimisation already drops what a preview does not call.
@@ -982,7 +991,7 @@ gate side saves nothing: link-time optimisation already drops what a preview doe
 | `fallback-fonts` | yes | Noto Sans and Fira Mono (about 2.2 MB): the faces every missing family falls back to. Without it the library starts empty and the host adds faces (see [Fonts](#fonts)). |
 | `pdf` | yes | PDF output (`display::pdf`, `PagedDocument::to_pdf`, `pptx_layout::pdf`, sheet PDFs, `preview::Document::to_pdf`) and its dependencies lopdf and allsorts. |
 | `legacy` | yes | The binary formats `.doc`, `.ppt`, `.xls` and `.xlsb`: `doc`, `ppt`, `xls`, `xlsb`, `offcrypto`, `odraw`, the binary gates and the edit entry points for them. |
-| `encryption` | yes | Password-protected `.docx`, `.xlsx` and `.pptx`: `encrypted`, and `preview::Document::open_with_password` for them. |
+| `encryption` | yes | Password-protected `.docx`, `.xlsx`, `.pptx` and `.xlsb`: `encrypted`, and `preview::Document::open_with_password` for them. |
 | `test-support` | no | Test helpers for the AMBA app. Do not use it. |
 
 The licences of the fonts ask that their texts come with each copy, so an app that ships the fonts

@@ -502,7 +502,7 @@ fn encrypted_file(info: &[u8], package: &[u8]) -> Vec<u8> {
 /// without a checksum, and written over a part of a good header and of a good content. What opens,
 /// opens again with the key and is no larger than the file.
 pub fn encrypted(data: &[u8]) {
-    use amba_office::encrypted::{header_id, unlock, unlock_with, Limits};
+    use amba_office::encrypted::{header_id, relock, unlock, unlock_with, Limits};
     // Few rounds, so that an input takes no time.
     let limits = Limits::default().with_max_spin_count(2_000);
     let open = |file: &[u8]| {
@@ -513,6 +513,11 @@ pub fn encrypted(data: &[u8]) {
         assert_eq!(header_id(file, &limits), Ok(open.key.header_id()));
         let again = unlock_with(file, &open.key, &limits);
         assert_eq!(again.as_ref(), Ok(&open.package), "the key opens it");
+        // A save opens again, or is refused.
+        if let Ok(saved) = relock(&open.package, file, &open.key, &limits) {
+            let saved = unlock_with(&saved, &open.key, &limits);
+            assert_eq!(saved.as_ref(), Ok(&open.package), "a save opens");
+        }
     };
     let (agile, standard) = (
         encrypted_streams(ENCRYPTED_AGILE),

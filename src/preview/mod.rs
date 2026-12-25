@@ -123,6 +123,8 @@ pub use grid_read::{LoadedSheet, SheetLoader};
 pub use info::Info;
 pub use sniff::sniff;
 
+#[cfg(feature = "encryption")]
+pub(crate) use drawings::base64;
 use load::load;
 use render::Laid;
 

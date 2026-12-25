@@ -61,6 +61,100 @@ fn files_of_other_software_open_with_their_password_and_with_the_key() {
     assert_eq!(other, Err(Error::KeyMismatch));
 }
 
+/// An edited package goes back under its password: our own reading is proved above on files of
+/// other software, so it can be the judge here.
+#[test]
+fn an_edited_package_is_encrypted_as_before() {
+    let limits = Limits::default();
+    for vector in [SHA512, SHA1, MIXED, STANDARD, STANDARD_256] {
+        // With a stream this module does not know.
+        let mut w = Writer::copy_of(&Compound::open(&file(vector), &Default::default()).unwrap());
+        w.as_mut().unwrap().stream("Other", b"kept".to_vec());
+        let original = w.unwrap().finish().unwrap();
+        let open = open_with(&original, PASSWORD).unwrap();
+        for len in [open.package.len(), 0, 1, 14, 15, 4094, 4095, 8190] {
+            // Whole blocks, whole segments, and one byte more or less.
+            let package = [b"PK", &vec![7; len][..]].concat();
+            let locked = relock(&package, &original, &open.key, &limits).unwrap();
+            let again = open_with(&locked, PASSWORD).unwrap();
+            assert!(again.package == package, "{len}");
+            assert_eq!(again.key.header_id(), open.key.header_id());
+            assert!(unlock_with(&locked, &open.key, &limits).unwrap() == package);
+            assert_eq!(open_with(&locked, "x").err(), Some(Error::WrongPassword));
+            assert_eq!(header_id(&locked, &limits), header_id(&original, &limits));
+            let new = Compound::open(&locked, &Default::default()).unwrap();
+            assert_eq!(new.stream("Other").unwrap(), b"kept");
+        }
+    }
+    let key = open_with(&file(SHA1), PASSWORD).unwrap().key;
+    let other = relock(b"PK", &file(MIXED), &key, &limits);
+    assert_eq!(other, Err(Error::KeyMismatch));
+    let plain = relock(b"PK", b"PK", &key, &limits);
+    assert_eq!(plain, Err(Error::NotEncrypted));
+}
+
+/// No key, salt or checksum of the content is used twice; what belongs to the password and what
+/// this module does not know stays.
+#[test]
+fn an_agile_file_gets_new_random_values_with_each_save() {
+    let limits = Limits::default();
+    let original = file(SHA1);
+    let open = open_with(&original, PASSWORD).unwrap();
+    let agile = |bytes: &[u8]| {
+        let file = Compound::open(bytes, &Default::default()).unwrap();
+        let info = file.stream(INFO).unwrap();
+        let Info::Agile(a) = parse(&info).unwrap() else {
+            panic!("agile");
+        };
+        (a, String::from_utf8(info[8..].to_vec()).unwrap())
+    };
+    let save = || relock(&open.package, &original, &open.key, &limits).unwrap();
+    let ((a, a_xml), (b, _), (old, old_xml)) = (agile(&save()), agile(&save()), agile(&original));
+    for (x, y) in [(&a, &b), (&a, &old), (&b, &old)] {
+        assert_ne!(x.content.salt, y.content.salt);
+        assert_ne!(x.password.content_key, y.password.content_key);
+        assert_ne!(x.hmac_key, y.hmac_key);
+        assert_ne!(x.hmac_value, y.hmac_value);
+        let key = |a: &Agile| a.content_key(&open.key.secret).unwrap().bytes().to_vec();
+        assert_ne!(key(x), key(y));
+        assert_eq!(x.password.salt, y.password.salt);
+        assert_eq!(x.password.verifier, y.password.verifier);
+    }
+    assert_eq!(a_xml.len(), old_xml.len(), "only values are replaced");
+
+    // The key stays where a certificate holds it too, and so does the element of that.
+    let certificate =
+        "<keyEncryptor uri=\"c\"><c:encryptedKey encryptedKeyValue='kept' /></keyEncryptor>";
+    let two = header(
+        SHA1,
+        "<keyEncryptors>",
+        &format!("<keyEncryptors>{certificate}"),
+    );
+    let saved = relock(&open.package, &two, &open.key, &limits).unwrap();
+    let (saved, xml) = agile(&saved);
+    assert_eq!(saved.password.content_key, old.password.content_key);
+    assert_ne!(saved.content.salt, old.content.salt);
+    assert!(xml.contains(certificate));
+
+    // The name of a value inside another one: refused, not saved as a file that does not open.
+    let odd = header(SHA1, "<keyData ", "<keyData note=' saltValue=\"\" ' ");
+    let refused = relock(&open.package, &odd, &open.key, &limits);
+    assert!(matches!(refused, Err(Error::Damaged(_))), "{refused:?}");
+}
+
+#[test]
+fn a_new_password_opens_its_file_only() {
+    for agile in [true, false] {
+        let one = test_writer::lock_new(b"PK one", "khoá 1", agile).unwrap();
+        let two = test_writer::lock_new(b"PK two", "khoá 1", agile).unwrap();
+        let open = open_with(&one, "khoá 1").unwrap();
+        assert_eq!(open.package, b"PK one");
+        assert_eq!(open_with(&one, "khoá 2").err(), Some(Error::WrongPassword));
+        let other = unlock_with(&two, &open.key, &Limits::default());
+        assert_eq!(other, Err(Error::KeyMismatch));
+    }
+}
+
 #[test]
 fn a_file_without_a_password_is_told_apart() {
     let mut w = Writer::new();
@@ -292,6 +386,8 @@ fn public_files_open() {
         let is = hex(&Sha256::digest(&open.package));
         assert!(is.starts_with(starts), "{name}: {is}");
         assert_eq!(open_with(&bytes, "x").err(), Some(Error::WrongPassword));
+        let saved = relock(b"PK saved", &bytes, &open.key, &Limits::default()).unwrap();
+        assert_eq!(open_with(&saved, password).unwrap().package, b"PK saved");
     }
 }
 

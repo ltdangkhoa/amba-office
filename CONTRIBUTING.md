@@ -112,8 +112,8 @@ request runs:
 | Job | What it checks |
 |---|---|
 | `fmt` | `cargo fmt --all --check` |
-| `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` with default features and with `--all-features`; the root crate alone with `--no-default-features`, `--no-default-features --features pdf` and `--no-default-features --features legacy` |
-| `test` | `cargo test --workspace` on Linux, macOS and Windows with default features; on Linux also the root crate with `--no-default-features --features fallback-fonts,pdf,legacy` |
+| `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` with default features and with `--all-features`; the root crate alone with `--no-default-features`, and the same with `--features pdf`, `--features legacy` or `--features encryption` |
+| `test` | `cargo test --workspace` on Linux, macOS and Windows with default features; on Linux also the root crate with `--no-default-features --features fallback-fonts,pdf,legacy,encryption` |
 | `doc` | `cargo doc --workspace --no-deps --all-features` with `RUSTDOCFLAGS=-D warnings` (allowed to fail until the documentation bar is met) |
 | `wasm` | `cargo check -p amba-office-view --target wasm32-unknown-unknown` |
 | `studio` | the example app: its page is packed, type-checked, tested and built, its Rust side linted and tested, with the QA crate its scenarios use; a release build has nothing of them |

@@ -76,6 +76,7 @@ dependencies = [
  "cosmic-text",
  "encoding_rs",
  "flate2",
+ "getrandom",
  "hmac",
  "image",
  "lopdf",

@@ -12,6 +12,11 @@
 //! file and under the same limits, and a [`Key`] which opens the file again without the password.
 //! The password is not kept, and is in no error and no `Debug` text; neither is a key.
 //!
+//! [`relock`] encrypts an edited package again for the file it came from, so that the same
+//! password opens it. The password is not there to be hashed again, so its salt stays: an agile
+//! file gets a new content key, new salt and IVs of the content and a new checksum, a standard
+//! file, which has one salt and no IV, keeps all but the content.
+//!
 //! Standard encryption has no checksum of the content. Whoever can write to such a file can change
 //! it without knowing the password: what comes out is then a broken package, found by whoever
 //! reads it, or one with wrong bytes in it.
@@ -32,8 +37,12 @@
 
 mod cipher;
 mod info;
+mod relock;
 #[cfg(test)]
 pub(crate) mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_writer;
 #[cfg(test)]
 mod tests;
 
@@ -249,6 +258,29 @@ pub fn unlock_with(bytes: &[u8], key: &Key, limits: &Limits) -> Result<Vec<u8>, 
         return Err(Error::KeyMismatch);
     }
     decrypt(&file, &info, key)
+}
+
+/// Encrypts `package`, an edited form of the package in `original`, with the password and in the
+/// way `original` has. What else is in `original` stays as it is. `key` is the one that opened it.
+pub fn relock(
+    package: &[u8],
+    original: &[u8],
+    key: &Key,
+    limits: &Limits,
+) -> Result<Vec<u8>, Error> {
+    let file = open(original, limits)?;
+    let info = read_info(&file, limits)?;
+    if id_of(&info) != key.header_id {
+        return Err(Error::KeyMismatch);
+    }
+    if !package.starts_with(b"PK") {
+        return Err(damaged("the content is no package"));
+    }
+    let header = file.stream(INFO)?;
+    let (header, stream) = relock::streams(header, &info, &key.secret, package)?;
+    let mut out = cfb::Writer::copy_of(&file)?;
+    out.replace(INFO, header).replace(PACKAGE, stream);
+    Ok(out.finish()?)
 }
 
 fn open<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Compound<'a>, Error> {

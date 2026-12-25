@@ -1,6 +1,9 @@
 //! The hashes and the cipher of an encrypted package.
 
-use aes::cipher::{Array, BlockCipherDecrypt, BlockModeDecrypt, KeyInit, KeyIvInit};
+use aes::cipher::{
+    Array, BlockCipherDecrypt, BlockCipherEncrypt, BlockModeDecrypt, BlockModeEncrypt, KeyInit,
+    KeyIvInit,
+};
 use aes::{Aes128, Aes192, Aes256};
 use hmac::{Hmac, Mac};
 use sha1::Sha1;
@@ -166,39 +169,57 @@ pub(super) enum Chain {
     Cbc([u8; BLOCK]),
 }
 
-impl Chain {
-    /// Decrypts `bytes`, whole blocks, where they are.
-    pub fn decrypt(&self, key: &Secret, bytes: &mut [u8]) -> Result<(), Error> {
-        let key = key.bytes();
-        let (blocks, rest) = Array::slice_as_chunks_mut(bytes);
+/// Runs `$run` of a cipher and of a chain of it over the blocks of `$bytes`.
+macro_rules! over_blocks {
+    ($chain:expr, $key:expr, $bytes:expr, $run:ident, $Chained:ident) => {{
+        let key = $key.bytes();
+        let (blocks, rest) = Array::slice_as_chunks_mut($bytes);
         let bad = |_| super::damaged("a key of an odd length");
         if !rest.is_empty() {
             return Err(super::damaged("a part of a block"));
         }
-        macro_rules! run {
+        macro_rules! with {
             ($Aes:ty) => {
-                match self {
-                    Chain::Ecb => <$Aes>::new_from_slice(key)
+                match $chain {
+                    Chain::Ecb => <$Aes>::new_from_slice(key).map_err(bad)?.$run(blocks),
+                    Chain::Cbc(iv) => cbc::$Chained::<$Aes>::new_from_slices(key, iv)
                         .map_err(bad)?
-                        .decrypt_blocks(blocks),
-                    Chain::Cbc(iv) => cbc::Decryptor::<$Aes>::new_from_slices(key, iv)
-                        .map_err(bad)?
-                        .decrypt_blocks(blocks),
+                        .$run(blocks),
                 }
             };
         }
         match key.len() {
-            16 => run!(Aes128),
-            24 => run!(Aes192),
-            _ => run!(Aes256),
+            16 => with!(Aes128),
+            24 => with!(Aes192),
+            _ => with!(Aes256),
         }
         Ok(())
+    }};
+}
+
+impl Chain {
+    /// Decrypts `bytes`, whole blocks, where they are.
+    pub fn decrypt(&self, key: &Secret, bytes: &mut [u8]) -> Result<(), Error> {
+        over_blocks!(self, key, bytes, decrypt_blocks, Decryptor)
+    }
+
+    /// Encrypts `bytes`, whole blocks, where they are.
+    pub fn encrypt(&self, key: &Secret, bytes: &mut [u8]) -> Result<(), Error> {
+        over_blocks!(self, key, bytes, encrypt_blocks, Encryptor)
     }
 
     /// `bytes` decrypted.
     pub fn opened(&self, key: &Secret, bytes: &[u8]) -> Result<Secret, Error> {
         let mut out = Secret(bytes.to_vec());
         self.decrypt(key, &mut out.0)?;
+        Ok(out)
+    }
+
+    /// `bytes`, filled up with zeros to whole blocks, encrypted.
+    pub fn closed(&self, key: &Secret, bytes: &[u8]) -> Result<Vec<u8>, Error> {
+        let mut out = bytes.to_vec();
+        out.resize(bytes.len().next_multiple_of(BLOCK), 0);
+        self.encrypt(key, &mut out)?;
         Ok(out)
     }
 }

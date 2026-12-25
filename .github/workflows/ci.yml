@@ -63,6 +63,7 @@ jobs:
           # The preview build of a small file browser: OOXML only, PDF, host fonts.
           - { name: pdf, flags: "--no-default-features --features pdf" }
           - { name: legacy, flags: "--no-default-features --features legacy" }
+          - { name: encryption, flags: "--no-default-features --features encryption" }
           - { name: all-features, flags: "--workspace --all-features" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,13 +85,13 @@ jobs:
           - { name: default, flags: "--workspace" }
           # Everything but the metric-twin fonts (text falls back to Noto Sans). Smaller
           # feature sets are compiled by the clippy job; their tests need a face to draw with.
-          - { name: no-bundled-fonts, flags: "--no-default-features --features fallback-fonts,pdf,legacy" }
+          - { name: no-bundled-fonts, flags: "--no-default-features --features fallback-fonts,pdf,legacy,encryption" }
         # Feature combinations are OS-independent: test them on Linux only.
         exclude:
           - os: macos-latest
-            features: { name: no-bundled-fonts, flags: "--no-default-features --features fallback-fonts,pdf,legacy" }
+            features: { name: no-bundled-fonts, flags: "--no-default-features --features fallback-fonts,pdf,legacy,encryption" }
           - os: windows-latest
-            features: { name: no-bundled-fonts, flags: "--no-default-features --features fallback-fonts,pdf,legacy" }
+            features: { name: no-bundled-fonts, flags: "--no-default-features --features fallback-fonts,pdf,legacy,encryption" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal && rustup default stable
