@@ -23,8 +23,8 @@ pub struct Job {
     pub sheets: PrintSheets,
     /// `None` prints by the page setup of the file.
     pub overrides: Option<PrintOverrides>,
-    /// The language of numbers and dates.
-    pub locale: String,
+    /// How the person reads numbers and dates.
+    pub locale: Locale,
 }
 
 /// A PDF that is on the disk.
@@ -37,8 +37,7 @@ pub struct Pdf {
 }
 
 fn options(t: &Target, job: &Job) -> amba_office::xlsx::print::PrintOptions {
-    let locale = Locale::from_tag(&job.locale);
-    print_options(job.overrides.as_ref(), locale, &name_of(Some(&t.path)))
+    print_options(job.overrides.as_ref(), job.locale, &name_of(Some(&t.path)))
 }
 
 pub fn layout(s: &Studio, id: &str, job: &Job) -> Result<PrintLayout> {

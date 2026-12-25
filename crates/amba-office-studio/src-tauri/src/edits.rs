@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use amba_office::numfmt::Locale;
+use amba_office::numfmt::{Locale, NumberLocale};
 use amba_office::verifier::refs::{edit_formula, RefEdit};
 use amba_office_session::{
     Actor, CellBatch, CellEdit, EditedCell, Hash, RevisionId, SessionError, Target, Version,
@@ -35,6 +35,11 @@ pub struct CellInput {
     pub plain: bool,
     /// The row and column a pasted formula was copied from: its relative references move along.
     pub from: Option<[u32; 2]>,
+    /// The signs `value` was typed with, when they are not those of the call.
+    pub numbers: Option<NumberLocale>,
+    /// `value` was pasted: a foreign group of three stands between thousands.
+    #[serde(skip)]
+    pub pasted: bool,
 }
 
 impl From<CellInput> for CellEdit {
@@ -46,6 +51,8 @@ impl From<CellInput> for CellEdit {
         let mut edit = CellEdit::new(c.row, c.col, moved.unwrap_or(c.value));
         edit.format = c.format;
         edit.plain = c.plain;
+        edit.numbers = c.numbers;
+        edit.pasted = c.pasted;
         edit
     }
 }

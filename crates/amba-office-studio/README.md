@@ -81,6 +81,8 @@ the window or press Ctrl-C to stop. The page is served on port 1450.
   text is not saved or a comment is not sent.
 - A note or comment is signed with the name in the field at the top of the window, "Studio user" while that is
   empty. The name stays on this computer, and the app never takes it from the system.
+- Numbers and dates have the signs of this computer's region, whatever language the window has: `1.234,5` or
+  `1,234.5`. The app asks the system for them when it starts; if it says none, those of US English count.
 - Undo ends when the file is closed or another program changes it.
 - Before a change is written, a full copy of the file goes to the `revisions` folder in the app's
   data folder (on a Mac: `~/Library/Application Support/io.github.ltdangkhoa.amba-office-studio`).

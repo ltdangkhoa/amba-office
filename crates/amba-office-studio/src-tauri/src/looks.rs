@@ -130,9 +130,8 @@ pub async fn studio_cell_format(
     id: String,
     sheet: String,
     at: Cell,
-    locale: String,
+    locale: Locale,
 ) -> Result<CellFormat> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| cell_format(s, &id, &sheet, at, locale)).await
 }
 
@@ -143,9 +142,8 @@ pub async fn studio_number_preview(
     sheet: String,
     at: Cell,
     code: String,
-    locale: String,
+    locale: Locale,
 ) -> Result<NumberPreview> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| {
         number_preview(s, &id, &sheet, at, &code, locale)
     })

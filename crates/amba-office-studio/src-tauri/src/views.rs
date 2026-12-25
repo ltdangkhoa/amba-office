@@ -346,8 +346,7 @@ pub async fn studio_stats(
     id: String,
     sheet: String,
     areas: Vec<CellArea>,
-    locale: String,
+    locale: Locale,
 ) -> Result<SelectionStats, StudioError> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| stats(s, &id, &sheet, &areas, locale)).await
 }

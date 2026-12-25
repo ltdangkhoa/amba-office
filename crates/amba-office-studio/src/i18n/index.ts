@@ -3,6 +3,7 @@ import type { OfficeMessages } from "amba-office-vue";
 import { sheetText, type SheetMessages, type SheetTextKey, type SheetTextParams } from "amba-office-vue/sheet";
 import { slideText, type SlideMessages, type SlideTextKey } from "amba-office-vue/slides";
 import { wordText, type WordMessages, type WordTextKey } from "amba-office-vue/word";
+import { NUMBERS_EN_US, type NumberLocale, type OfficeLocale } from "amba-office-render";
 import { computed, ref } from "vue";
 import type { StudioError } from "../host/commands";
 import { en } from "./en";
@@ -68,6 +69,17 @@ export const language = computed(() => current.value);
 export function startLanguage(system: string | null) {
   current.value = stored() ?? languageOf(system) ?? "en";
 }
+
+/** How the person writes numbers and dates: not a matter of the language. */
+const numbers = ref<NumberLocale>(NUMBERS_EN_US);
+
+/** The signs of this computer's region; those of US English where it does not say them. */
+export function startNumbers(region: NumberLocale | null) {
+  numbers.value = region ?? NUMBERS_EN_US;
+}
+
+/** What the editors and the engine get: the language with the signs. */
+export const locale = computed<OfficeLocale>(() => ({ language: current.value, numbers: numbers.value }));
 
 export function chooseLanguage(code: Language) {
   current.value = code;

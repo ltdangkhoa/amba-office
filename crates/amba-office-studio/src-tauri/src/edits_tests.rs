@@ -213,9 +213,8 @@ fn a_pasted_formula_moves_its_references() {
             row,
             col,
             value: value.into(),
-            format: None,
             from,
-            plain: false,
+            ..CellInput::default()
         };
         CellEdit::from(cell).value
     };

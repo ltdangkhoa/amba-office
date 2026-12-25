@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { NUMBERS_EN_US } from "amba-office-render";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
@@ -29,7 +30,7 @@ describe("the PDF of a workbook", () => {
   it("goes where the save dialog said, and the notice names it", async () => {
     const e = await asked(async () => ({ name: "Report.pdf", missingScripts: [] }));
     await e.pdf.exportPdf();
-    expect(sentTo("studio_export_pdf")).toEqual([{ id: "f1", job: { sheets: { kind: "named", names: ["Jan"] }, overrides: {}, locale: "en" } }]);
+    expect(sentTo("studio_export_pdf")).toEqual([{ id: "f1", job: { sheets: { kind: "named", names: ["Jan"] }, overrides: {}, locale: { language: "en", numbers: NUMBERS_EN_US } } }]);
     expect(notice.value).toMatchObject({ text: t("pdf_saved", { name: "Report.pdf" }), warn: false });
     expect(e.pdf.open.value).toBe(false);
   });

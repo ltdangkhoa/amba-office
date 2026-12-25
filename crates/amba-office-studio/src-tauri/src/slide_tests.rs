@@ -1,5 +1,7 @@
+use amba_office::numfmt::NumberLocale;
 #[cfg(all(debug_assertions, feature = "qa"))]
 use amba_office_qa::fixtures::{compound, decks, pictures, write};
+use amba_office_session::DeckLocale;
 use serde_json::{json, Value};
 
 use crate::edits::{save_copy, undo, Written, MAX_PICTURE};
@@ -414,4 +416,17 @@ fn an_older_deck_with_a_password_keeps_it() {
     assert_eq!(e.code, "crypto_copy_unprotected");
     let copy = copy_as_newer(&d.studio, &id, &to, true).unwrap();
     assert_eq!(first_text(&d, &copy.id).1, "Báo cáo năm");
+}
+
+/// The page says the language and the signs of its person, or nothing at all.
+#[test]
+fn a_reader_is_a_language_and_the_signs_beside_it() {
+    let read = |json: &str| serde_json::from_str::<slides::Reader>(json).unwrap();
+    let reader = read(
+        r#"{"language":"en","numbers":{"decimal":",","group":".","dateOrder":"dmy","dateSep":"/"}}"#,
+    );
+    let locale = DeckLocale::from(&reader);
+    assert_eq!(locale.language, "en");
+    assert_eq!(locale.numbers, Some(NumberLocale::VI_VN));
+    assert_eq!(DeckLocale::from(&read("{}")).numbers, None);
 }

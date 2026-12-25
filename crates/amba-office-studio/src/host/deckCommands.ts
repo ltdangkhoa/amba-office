@@ -1,4 +1,5 @@
 /** The commands for a deck. Slides count from 1, but from 0 in `layout` and `slide`. */
+import type { OfficeLocale } from "amba-office-render";
 import type {
   NewTextSpec,
   PptxSlideLayout,
@@ -54,8 +55,8 @@ export interface DeckWritten {
 }
 
 export const deckCommands = {
-  layout: (id: string, locale?: string) => invoke<PptxSlideLayout>("studio_deck_layout", { id, locale }),
-  slide: (id: string, slide: number, version: string, locale?: string) => invoke<ArrayBuffer>("studio_deck_slide", { id, slide, version, locale }),
+  layout: (id: string, locale?: OfficeLocale) => invoke<PptxSlideLayout>("studio_deck_layout", { id, locale }),
+  slide: (id: string, slide: number, version: string, locale?: OfficeLocale) => invoke<ArrayBuffer>("studio_deck_slide", { id, slide, version, locale }),
   layouts: (id: string) => invoke<SlideLayouts>("studio_deck_layouts", { id }),
   chart: (id: string, slide: number, shapeId: number) => invoke<SlideChartRead>("studio_deck_chart", { id, slide, shapeId }),
   table: (id: string, slide: number, shapeId: number) => invoke<SlideTableGrid>("studio_deck_table", { id, slide, shapeId }),

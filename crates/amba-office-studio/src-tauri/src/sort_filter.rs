@@ -18,7 +18,7 @@ use crate::{blocking, App, Result, Studio};
 /// How the person at the screen reads the cells: rules such as "this month" count from `today`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Reader {
-    pub locale: String,
+    pub locale: Locale,
     pub today: Day,
 }
 
@@ -70,9 +70,8 @@ pub async fn studio_sort_plan(
     sheet: String,
     selection: Rect,
     at: Cell,
-    locale: String,
+    locale: Locale,
 ) -> Result<Option<SortPlan>> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| plan(s, &id, &sheet, selection, at, locale)).await
 }
 
@@ -107,8 +106,7 @@ pub fn values(
 ) -> Result<FilterValues> {
     sortable(s, id)?;
     let wb = s.session.workbook(&s.files.target(id)?)?;
-    let locale = Locale::from_tag(&reader.locale);
-    let found = filter_values(&wb, sheet, table, col, locale, reader.today);
+    let found = filter_values(&wb, sheet, table, col, reader.locale, reader.today);
     Ok(found?)
 }
 
@@ -122,8 +120,7 @@ pub fn filter(
     base: &str,
 ) -> Result<Saved> {
     sortable(s, id)?;
-    let locale = Locale::from_tag(&reader.locale);
-    let plan = |wb: &ViewWorkbook| filter_op(wb, sheet, table, action, locale, reader.today);
+    let plan = |wb: &ViewWorkbook| filter_op(wb, sheet, table, action, reader.locale, reader.today);
     let t = s.files.writable(id)?;
     let version = Version::from(base);
     // Worked out before the file is locked, on the version the page read. Whatever stands in the

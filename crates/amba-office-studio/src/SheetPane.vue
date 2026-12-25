@@ -3,7 +3,7 @@
  * One open file in the sheet editor. The pane stays mounted while another file is shown, so its
  * tiles, scroll, zoom and undo steps are kept.
  */
-import { cellA1, numberCodeProblem, statText, type SheetTab } from "amba-office-render";
+import { cellA1, numberCodeProblem, statText, type SheetTab, type StatKey, type StatsResult } from "amba-office-render";
 import { AutoFilterLayer, CellReplaceBar, ContextMenu, Icon, NoteDialog, NoteLayer, NumberFormatDialog, OfficeFormatBar, PasswordPrompt, PivotCreateDialog, PivotFieldPanel, ResizeGuide, SelectionStatsBar, SortDialog, StructureDialog, ZoomControl } from "amba-office-vue";
 import { ComputedValueChip, delayedFlag, SheetDrawingLinkDialog, SheetEditor, SheetNumberCheckBar, SheetPdfDialog, SheetSpillOutline, SheetTidyDialog, SheetTidyProgress, SheetValidationList, useSheetComputedNote, useSheetFrozenView, useSheetShell, useSheetStats, type SheetMenuRequest } from "amba-office-vue/sheet";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
@@ -13,7 +13,7 @@ import { showGrid } from "./host/devHook";
 import { onFinish, type OpenFile } from "./host/files";
 import { shellPort, useTyping } from "./host/shellPort";
 import { dark } from "./host/theme";
-import { errorText, isStudioError, language, sheetT, t } from "./i18n";
+import { errorText, isStudioError, locale, sheetT, t } from "./i18n";
 
 const props = defineProps<{ file: OpenFile; shown: boolean }>();
 // A pane shows one file for its whole life.
@@ -147,6 +147,8 @@ watch(
 // ─── Status bar ───
 /** The Rust side reads no figures from a text file: those come from the cells the grid has, and again as it gets more. */
 const exact = !host.file.sheetless();
+/** The signs of the person, not those of the language. */
+const statOf = (s: StatsResult, k: StatKey) => statText(s, k, locale.value);
 const { stats, visible, shown: shownStats, toggle } = useSheetStats({
   edit: host.edit,
   file: host.file,
@@ -154,7 +156,7 @@ const { stats, visible, shown: shownStats, toggle } = useSheetStats({
   ranges: () => sel.usedRanges.value,
   cell: { loaded: grid.isLoaded, at: grid.cellAt },
   sheetName: () => shell.currentSheet.value?.name,
-  locale: () => language.value,
+  locale: () => locale.value,
   fileVersion: () => (exact ? grid.layout.value?.fileVersion : grid.dataVersion.value),
   exact: () => exact,
   storageKey: "studio_stats",
@@ -263,7 +265,7 @@ const { stats, visible, shown: shownStats, toggle } = useSheetStats({
       </template>
       <template #dock><PivotFieldPanel v-if="pivots.fields.state.value" :fields="pivots.fields" @done="shell.focusGrid()" /></template>
       <template #footer-end>
-        <SelectionStatsBar v-if="visible && stats" :stats="stats" :shown="shownStats" :stat-text="statText" @toggle="toggle" @copied="(value: string) => shell.showNotice(t('stats_copied', { value }))" />
+        <SelectionStatsBar v-if="visible && stats" :stats="stats" :shown="shownStats" :stat-text="statOf" @toggle="toggle" @copied="(value: string) => shell.showNotice(t('stats_copied', { value }))" />
       </template>
     </SheetEditor>
     <ContextMenu v-if="menu?.items" :at="menu" :items="menu.items" :label="t('menu')" @close="menu = null" />

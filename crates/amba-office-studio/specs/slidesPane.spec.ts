@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The real slide editor in its pane, with the page around it, over a Rust side that is not there. It
 // stands outside `src` for the package's test kit, which the package does not deliver.
+import { NUMBERS_EN_US } from "amba-office-render";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import type { DisplayList } from "amba-office-render";
 import { SlideEditor } from "amba-office-vue/slides";
@@ -117,7 +118,7 @@ describe("a deck in the studio", () => {
   it("opens in the slide editor", async () => {
     await open();
     expect(by("slides-indicator").text()).toContain("1");
-    expect(calls("studio_deck_layout")[0][1]).toEqual({ id: "f1", locale: "en" });
+    expect(calls("studio_deck_layout")[0][1]).toEqual({ id: "f1", locale: { language: "en", numbers: NUMBERS_EN_US } });
     expect(w!.find("[data-testid='studio-state']").text()).toContain(t("saved"));
     expect(calls("studio_tabs")).toEqual([]);
   });

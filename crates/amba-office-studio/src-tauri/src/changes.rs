@@ -170,9 +170,8 @@ pub async fn studio_fill_preview(
     id: String,
     sheet: String,
     drag: Drag,
-    locale: String,
+    locale: Locale,
 ) -> Result<FillPreview> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| fill_preview(s, &id, &sheet, drag, locale)).await
 }
 
@@ -220,6 +219,8 @@ impl Block {
             format: None,
             from: c.from,
             plain: false,
+            numbers: c.numbers,
+            pasted: true,
         };
         (self.cut.is_none() && (self.values_only || !looks))
             .then(|| self.cells.iter().map(input).collect())
@@ -301,9 +302,8 @@ pub async fn studio_paste(
     sheet: String,
     block: Block,
     base: String,
-    locale: String,
+    locale: Locale,
 ) -> Result<Pasted> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| paste(s, &id, &sheet, &block, &base, locale)).await
 }
 

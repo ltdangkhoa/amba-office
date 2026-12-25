@@ -7,7 +7,7 @@ import { cellA1, rememberCopy, type CellWaiting, type SheetTab } from "amba-offi
 import { groupCellMenu } from "amba-office-vue";
 import { cellMenuLabels, type SheetCellActions, type SheetEditTransport, type SheetMenuRequest, type SheetShell, type SheetShellPort, type SheetTextKey, type SheetTextParams } from "amba-office-vue/sheet";
 import { computed, ref, watch } from "vue";
-import { language, sheetT, t } from "../i18n";
+import { locale, sheetT, t } from "../i18n";
 import { commands } from "./commands";
 import { isHeld } from "./devHook";
 import { editTransport } from "./editTransport";
@@ -59,7 +59,7 @@ export function shellPort(o: {
       binaryExt: () => (file.format === "xls" ? ".xls" : file.format === "xlsb" ? ".xlsb" : null),
       name: () => file.name,
     },
-    edit: editTransport({ file, locale: () => language.value }),
+    edit: editTransport({ file, locale: () => locale.value }),
     search: {
       find: (sheet, query, locale, page) => commands.find(file.id, sheet, query, locale, page),
       cancel: commands.findCancel,
@@ -73,7 +73,7 @@ export function shellPort(o: {
     activeSheet: { load: () => null, save: () => {} },
     text: (key, params) => elsewhereText(file, key) ?? editorText(file, key, params),
     refusalText: () => null,
-    locale: () => language.value,
+    locale: () => locale.value,
     mac: /mac/i.test(navigator.platform),
     dark: () => dark.value,
     placeKey: (place) => JSON.stringify(place),

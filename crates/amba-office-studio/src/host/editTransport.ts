@@ -2,7 +2,7 @@
  * The writes of one open file, as `amba-office-render`'s edit history calls them. A refused or
  * failed write rejects with `{ kind, message, … }`; the file is then unchanged.
  */
-import { cutRefusalKey, isBinarySaveRefusal, shiftRefusalKey, sortFilterRefusalKey, type SheetRange } from "amba-office-render";
+import { cutRefusalKey, isBinarySaveRefusal, shiftRefusalKey, sortFilterRefusalKey, type OfficeLocale, type SheetRange } from "amba-office-render";
 import { badLinkReason, type SheetEditTransport, type SheetTableCall } from "amba-office-vue/sheet";
 import { errorText, isStudioError, t } from "../i18n";
 import { signature } from "./author";
@@ -26,7 +26,7 @@ const pivotRefused = (reason: string) => /\bpivot_\w+_refused\[/.test(reason);
 const plain = ({ firstRow, firstCol, lastRow, lastCol }: SheetRange) => ({ firstRow, firstCol, lastRow, lastCol });
 
 /** A reader in the language `locale`, on the day this computer shows. */
-function reader(locale: string): Reader {
+function reader(locale: OfficeLocale): Reader {
   const now = new Date();
   return { locale, today: { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() } };
 }
@@ -34,7 +34,7 @@ function reader(locale: string): Reader {
 export function editTransport(o: {
   file: Pick<StudioFile, "id" | "format">;
   /** Typed dates and numbers are read in this language. */
-  locale: () => string;
+  locale: () => OfficeLocale;
 }): SheetEditTransport {
   const { id, format } = o.file;
 

@@ -15,7 +15,7 @@ use crate::changes::{
     change_lines, change_sheets, clear, fill, fill_preview, paste, put_cells, sheet_delete_preview,
     shift_cells, Block, Drag, Lines, Saved,
 };
-use crate::edits::undo;
+use crate::edits::{edit_cells, undo};
 use crate::edits_tests::Desk;
 use crate::error::Kind;
 use crate::looks::{
@@ -372,6 +372,39 @@ fn values_are_pasted_over_merged_cells_as_whole_ones_only() {
 }
 
 /// Every one of these is refused by a check of its own, before or while it is worked out.
+/// Plain texts go the way of typed cells, which must not read them as typed ones.
+#[test]
+fn plain_numbers_are_pasted_by_their_look_and_typed_by_the_signs() {
+    let d = Desk::new();
+    let (id, base, path) = open(&d);
+    let mut old = PasteCell::new(7, 1, "1.234");
+    old.numbers = Some(Locale::ViVn.numbers());
+    let b = block(vec![PasteCell::new(7, 0, "454,800")], None);
+    let done = paste(&d.studio, &id, "Data", &b, &base, Locale::ViVn).unwrap();
+    assert_eq!(number(&path, "Data", 7, 0), Some(454_800.0));
+    let base = done.saved.file_version;
+    let done = paste(
+        &d.studio,
+        &id,
+        "Data",
+        &block(vec![old], None),
+        &base,
+        Locale::EnUs,
+    )
+    .unwrap();
+    assert_eq!(number(&path, "Data", 7, 1), Some(1234.0));
+    // As the page sends a typed cell, with today's signs and with those it was typed with.
+    let base = done.saved.file_version;
+    let cells = json!([
+        { "row": 7, "col": 0, "value": "454,800" },
+        { "row": 7, "col": 1, "value": "1.234", "numbers": Locale::EnUs.numbers() },
+    ]);
+    let cells = serde_json::from_value(cells).unwrap();
+    edit_cells(&d.studio, &id, "Data", cells, &base, Locale::ViVn).unwrap();
+    assert_eq!(number(&path, "Data", 7, 0), Some(454.8));
+    assert_eq!(number(&path, "Data", 7, 1), Some(1.234));
+}
+
 #[test]
 fn a_change_that_is_refused_writes_nothing() {
     let d = Desk::new();

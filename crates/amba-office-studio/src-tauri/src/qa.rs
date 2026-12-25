@@ -236,7 +236,7 @@ pub(crate) fn qa_memory(app: AppHandle) -> Answer<MemReport> {
 
 /// The PDF of every sheet of an open file, by its own page setup, without a dialog and a file.
 #[tauri::command(async)]
-pub(crate) fn qa_pdf_bytes(app: App<'_>, id: String, locale: String) -> Answer<Response> {
+pub(crate) fn qa_pdf_bytes(app: App<'_>, id: String, locale: Locale) -> Answer<Response> {
     config()?;
     let job = Job {
         locale,
@@ -422,7 +422,7 @@ pub(crate) fn qa_cell_format(
     sheet: String,
     row: u32,
     col: u32,
-    locale: String,
+    locale: Locale,
 ) -> Answer<CellFormat> {
     let path = at(&path)?;
     let mut bytes = std::fs::read(&path).map_err(text)?;
@@ -431,7 +431,7 @@ pub(crate) fn qa_cell_format(
         bytes = legacy_sheet::to_xlsx(&ext, &bytes).map_err(text)?;
     }
     let book = ViewWorkbook::from_bytes(bytes).map_err(text)?;
-    cell_format(&book, &sheet, row, col, Locale::from_tag(&locale)).map_err(text)
+    cell_format(&book, &sheet, row, col, locale).map_err(text)
 }
 
 /// A cell to read back, 0-based.

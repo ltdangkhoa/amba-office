@@ -8,6 +8,7 @@ use std::path::Path;
 
 use amba_office::display::pdf::{collect_missing_scripts, PdfOptions};
 use amba_office::edit_pptx::edit_pptx_bytes;
+use amba_office::numfmt::NumberLocale;
 use amba_office::pptx::{apply::Inputs, neutral};
 use amba_office::pptx_layout::pdf::DeckPdfOptions;
 use amba_office_session::deck_objects::{ChartRead, TableGrid};
@@ -15,7 +16,7 @@ use amba_office_session::deck_slides::{apply_slide_ops, SlideEditOp, SlideLayout
 use amba_office_session::deck_text::{is_text_refusal, FormatReadout, TextTarget};
 use amba_office_session::deck_view::DeckLayout;
 use amba_office_session::{
-    Actor, DeckOptions, EditedDeck, Precondition, SessionError, Version, WriteMeta,
+    Actor, DeckLocale, DeckOptions, EditedDeck, Precondition, SessionError, Version, WriteMeta,
 };
 use serde::Deserialize;
 use tauri::ipc::Response;
@@ -75,27 +76,55 @@ pub(crate) fn text_error(e: SessionError) -> StudioError {
     StudioError::refused(e.code, e.message, None)
 }
 
-/// The language of the labels of what is drawn as a stand-in.
-fn language(locale: &str) -> &str {
-    match locale.trim() {
-        "" => "en",
-        locale => locale,
+/// The person who looks, as the page says it: the language of the labels of what is drawn as a
+/// stand-in, and the signs of the numbers on charts.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Reader {
+    #[serde(default)]
+    language: String,
+    numbers: Option<NumberLocale>,
+}
+
+impl<'a> From<&'a Reader> for DeckLocale<'a> {
+    fn from(r: &'a Reader) -> DeckLocale<'a> {
+        DeckLocale {
+            language: &r.language,
+            numbers: r.numbers,
+        }
     }
 }
 
-pub fn layout(s: &Studio, id: &str, locale: &str) -> Result<DeckLayout> {
+/// `locale`, in English when it names no language.
+fn spoken<'a>(locale: impl Into<DeckLocale<'a>>) -> DeckLocale<'a> {
+    let locale = locale.into();
+    match locale.language.trim() {
+        "" => DeckLocale {
+            language: "en",
+            ..locale
+        },
+        _ => locale,
+    }
+}
+
+pub fn layout<'a>(s: &Studio, id: &str, locale: impl Into<DeckLocale<'a>>) -> Result<DeckLayout> {
     let t = s.files.target(id)?;
-    let layout = s.session.deck_layout_with_lines(&t, language(locale));
+    let layout = s.session.deck_layout_with_lines(&t, spoken(locale));
     let layout = layout.map_err(|e| unread(&t, e))?;
     shown(s, id, &t, &layout.file_version);
     Ok(layout)
 }
 
 /// Slide `slide`, from 0, as an encoded drawing.
-pub fn slide(s: &Studio, id: &str, slide: u32, version: &str, locale: &str) -> Result<Vec<u8>> {
+pub fn slide<'a>(
+    s: &Studio,
+    id: &str,
+    slide: u32,
+    version: &str,
+    locale: impl Into<DeckLocale<'a>>,
+) -> Result<Vec<u8>> {
     let t = s.files.target(id)?;
     let held = Version::from(version);
-    let drawing = s.session.deck_slide(&t, slide, &held, language(locale));
+    let drawing = s.session.deck_slide(&t, slide, &held, spoken(locale));
     drawing.map_err(|e| unread(&t, e))
 }
 
@@ -128,16 +157,25 @@ pub fn format(
 }
 
 /// Writes the PDF of the deck `id` to `to`, which the person chose.
-pub fn export(s: &Studio, id: &str, job: &DeckJob, locale: &str, to: &Path) -> Result<Pdf> {
+pub fn export<'a>(
+    s: &Studio,
+    id: &str,
+    job: &DeckJob,
+    locale: impl Into<DeckLocale<'a>>,
+    to: &Path,
+) -> Result<Pdf> {
     let t = s.files.target(id)?;
-    let lang = language(locale);
+    let locale = spoken(locale);
     let title = t.path.file_stem().unwrap_or_default().to_string_lossy();
     let options = DeckPdfOptions {
         slides: job.slides.clone(),
         include_hidden: job.include_hidden,
         notes_pages: job.notes,
-        pdf: PdfOptions::default().with_title(title).with_lang(lang),
-        locale: lang.into(),
+        pdf: PdfOptions::default()
+            .with_title(title)
+            .with_lang(locale.language),
+        locale: locale.language.into(),
+        numbers: locale.numbers,
     };
     save_pdf(s, to, || {
         let (pdf, missing) = collect_missing_scripts(|| s.session.deck_pdf(&t, &options));
@@ -173,7 +211,7 @@ pub fn new_deck(s: &Studio, to: &Path) -> Result<FileInfo> {
 pub async fn studio_deck_layout(
     app: App<'_>,
     id: String,
-    locale: Option<String>,
+    locale: Option<Reader>,
 ) -> Result<DeckLayout> {
     let locale = locale.unwrap_or_default();
     blocking(app, move |s| layout(s, &id, &locale)).await
@@ -186,7 +224,7 @@ pub async fn studio_deck_slide(
     id: String,
     slide: u32,
     version: String,
-    locale: Option<String>,
+    locale: Option<Reader>,
 ) -> Result<Response> {
     let locale = locale.unwrap_or_default();
     let bytes = blocking(app, move |s| self::slide(s, &id, slide, &version, &locale));
@@ -236,7 +274,7 @@ pub async fn studio_deck_export_pdf(
     window: WebviewWindow,
     id: String,
     job: DeckJob,
-    locale: Option<String>,
+    locale: Option<Reader>,
 ) -> Result<Option<Pdf>> {
     let locale = locale.unwrap_or_default();
     blocking(app, move |s| {

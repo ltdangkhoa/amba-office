@@ -7,7 +7,7 @@
 import { createEditOps, type SheetTab } from "amba-office-render";
 import { sheetQuestions, sheetTableItems, useSheetCellActions, useSheetFilter, useSheetFreeze, useSheetNumberCheck, useSheetReplace, useSheetResize, useSheetSort, useSheetSortFilter, useSheetSpill, useSheetStructure, useSheetTableDesign, useSheetValidation, type SheetFrozenView, type SheetMenuItem, type SheetShell, type SheetTextKey, type SheetTools } from "amba-office-vue/sheet";
 import { computed, getCurrentInstance } from "vue";
-import { language, sheetT } from "../i18n";
+import { locale, sheetT } from "../i18n";
 import { useFileTools } from "./fileTools";
 import { useFormatBar } from "./formatBar";
 import { useObjectTools } from "./objectTools";
@@ -58,7 +58,7 @@ export function useCellTools(shell: SheetShell<SheetTab>, frozenView: SheetFroze
     edit,
     file: shell.host.file,
     sheetName: sheet,
-    locale: () => language.value,
+    locale: () => locale.value,
     selection: () => sel.usedRange.value,
     active: () => sel.active.value,
     text: sheetT,

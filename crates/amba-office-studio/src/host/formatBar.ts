@@ -3,7 +3,7 @@ import type { SheetTab } from "amba-office-render";
 import { modKey, type FormatControl } from "amba-office-vue";
 import { useSheetFormat, type SheetShell, type SheetTextKey, type SheetTextParams } from "amba-office-vue/sheet";
 import { computed } from "vue";
-import { language, sheetT, t } from "../i18n";
+import { locale, sheetT, t } from "../i18n";
 
 /** Controls of another tool in the bar. `runBar` is false for a control that is not its own. */
 interface BarTool {
@@ -21,7 +21,7 @@ export function useFormatBar(shell: SheetShell<SheetTab>, [chart, sortFilter]: [
     edit: shell.host.edit,
     file: shell.host.file,
     sheetName: () => shell.currentSheet.value?.name,
-    locale: () => language.value,
+    locale: () => locale.value,
     active: () => sel.active.value,
     // At their full extent: whole rows and columns are written as such.
     selection: () => sel.range.value,

@@ -12,7 +12,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use amba_office::numfmt::Locale;
+use amba_office::numfmt::{Locale, NumberLocale};
 use amba_office::xlsx::view::{SpillRange, ValidationList};
 use amba_office_session::{
     FindMatches, Limits, Session, SessionEvent, SheetCharts, SheetInfo, Target,
@@ -38,6 +38,7 @@ mod objects;
 mod pivots;
 mod ports;
 mod printing;
+mod region;
 // The tests in the running app: debug builds only, and idle outside a QA run.
 #[cfg(all(debug_assertions, feature = "qa"))]
 pub mod qa;
@@ -219,6 +220,8 @@ struct Startup {
     opened: OpenedFiles,
     /// The person's language, such as `vi-VN`, when the system says it.
     language: Option<String>,
+    /// The signs of the system's region, when it says them.
+    numbers: Option<NumberLocale>,
 }
 
 type App<'a> = State<'a, Arc<Studio>>;
@@ -241,6 +244,7 @@ async fn studio_startup(app: App<'_>) -> Result<Startup> {
         Ok(Startup {
             opened: s.open(&named),
             language: language::system_language(),
+            numbers: region::system_numbers(),
         })
     })
     .await
@@ -292,10 +296,9 @@ async fn studio_tile(
     id: String,
     sheet: Option<String>,
     area: Area,
-    locale: String,
+    locale: Locale,
     version: Option<String>,
 ) -> Result<Response> {
-    let locale = Locale::from_tag(&locale);
     let version = version.map(amba_office_session::Version::from);
     let bytes = blocking(app, move |s| {
         views::tile(s, &id, sheet.as_deref(), area, locale, version.as_ref())
@@ -308,9 +311,8 @@ async fn studio_charts(
     app: App<'_>,
     id: String,
     sheet: Option<String>,
-    locale: String,
+    locale: Locale,
 ) -> Result<Arc<SheetCharts>> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| {
         views::charts(s, &id, sheet.as_deref(), locale)
     })
@@ -323,10 +325,9 @@ async fn studio_find(
     id: String,
     sheet: Option<String>,
     query: String,
-    locale: String,
+    locale: Locale,
     page: FindPage,
 ) -> Result<FindMatches> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| {
         views::find(s, &id, sheet.as_deref(), &query, locale, &page)
     })
@@ -348,9 +349,8 @@ async fn studio_validation_list(
     id: String,
     sheet: String,
     at: Cell,
-    locale: String,
+    locale: Locale,
 ) -> Result<Option<ValidationList>> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| {
         views::validation_list(s, &id, &sheet, at, locale)
     })
@@ -364,9 +364,8 @@ async fn studio_validation_list_accepts(
     sheet: String,
     at: Cell,
     value: String,
-    locale: String,
+    locale: Locale,
 ) -> Result<Option<bool>> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| {
         views::validation_accepts(s, &id, &sheet, at, &value, locale)
     })
@@ -385,9 +384,8 @@ async fn studio_edit_cells(
     sheet: String,
     cells: Vec<CellInput>,
     base: String,
-    locale: String,
+    locale: Locale,
 ) -> Result<Edited> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| {
         edits::edit_cells(s, &id, &sheet, cells, &base, locale)
     })

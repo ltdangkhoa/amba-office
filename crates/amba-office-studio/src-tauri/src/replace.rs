@@ -101,9 +101,8 @@ pub async fn studio_replace_find(
     sheet: String,
     find: String,
     options: Options,
-    locale: String,
+    locale: Locale,
 ) -> Result<ReplaceMatches> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| {
         matches(s, &id, &sheet, &find, &options, locale)
     })
@@ -117,9 +116,8 @@ pub async fn studio_replace(
     sheet: String,
     replace: Replace,
     base: String,
-    locale: String,
+    locale: Locale,
 ) -> Result<Replaced> {
-    let locale = Locale::from_tag(&locale);
     blocking(app, move |s| {
         self::replace(s, &id, &sheet, &replace, &base, locale)
     })

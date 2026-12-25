@@ -53,6 +53,8 @@ import type {
   TidyPhase,
   TidyTransport,
   TileRequest,
+  NumberLocale,
+  OfficeLocale,
 } from "amba-office-render";
 import type {
   DocxFormatChange,
@@ -117,6 +119,8 @@ export interface CellInput {
   from?: [number, number];
   /** `value` is a formula that was stored plain, put back by an undo. */
   plain?: boolean;
+  /** The signs `value` was typed with, when they are not today's. */
+  numbers?: NumberLocale;
 }
 
 /** A fill: the dragged range and the one it goes over. `toggle`: Ctrl or ⌥ is held. */
@@ -215,7 +219,7 @@ export type ObjectChange = { kind: "move"; to: DrawingPlacement } | { kind: "del
 
 /** How the person reads the cells. Rules such as "this month" count from `today`, months from 1. */
 export interface Reader {
-  locale: string;
+  locale: OfficeLocale;
   today: { year: number; month: number; day: number };
 }
 
@@ -225,8 +229,8 @@ type Answer<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>;
 export interface PrintJob {
   sheets: SheetPdfSheets;
   overrides: SheetPrintOverrides | null;
-  /** The language of numbers and dates. */
-  locale: string;
+  /** How the person reads numbers and dates. */
+  locale: OfficeLocale;
 }
 
 export interface FontFace {
@@ -240,7 +244,7 @@ export interface FontFace {
 type Chart = Omit<SheetDrawingJson, "ambd"> & { list: string };
 
 export const commands = {
-  startup: () => invoke<{ opened: OpenedFiles; language: string | null }>("studio_startup"),
+  startup: () => invoke<{ opened: OpenedFiles; language: string | null; numbers: NumberLocale | null }>("studio_startup"),
   openDialog: () => invoke<OpenedFiles>("studio_open_dialog"),
   /** Null when the person cancelled. */
   saveCopy: (id: string) => invoke<StudioFile | null>("studio_save_copy", { id }),
@@ -253,33 +257,33 @@ export const commands = {
   close: (id: string) => invoke<void>("studio_close", { id }),
   tabs: (id: string) => invoke<SheetTabList>("studio_tabs", { id }),
   layout: (id: string, sheet: string | null) => invoke<SheetLayoutData>("studio_layout", { id, sheet }),
-  tile: (id: string, sheet: string | null, { row, col, rows, cols }: TileRequest, locale: string, version?: string) =>
+  tile: (id: string, sheet: string | null, { row, col, rows, cols }: TileRequest, locale: OfficeLocale, version?: string) =>
     invoke<ArrayBuffer>("studio_tile", { id, sheet, area: { row, col, rows, cols }, locale, version }),
-  charts: (id: string, sheet: string | null, locale: string) => invoke<{ charts: Chart[] }>("studio_charts", { id, sheet, locale }),
-  find: (id: string, sheet: string | null, query: string, locale: string, page: { from: [number, number] | null; limit: number; searchId: string }) =>
+  charts: (id: string, sheet: string | null, locale: OfficeLocale) => invoke<{ charts: Chart[] }>("studio_charts", { id, sheet, locale }),
+  find: (id: string, sheet: string | null, query: string, locale: OfficeLocale, page: { from: [number, number] | null; limit: number; searchId: string }) =>
     invoke<SheetFindCells>("studio_find", { id, sheet, query, locale, page }),
   findCancel: (searchId: string, release: boolean) => invoke<void>("studio_find_cancel", { searchId, release }),
-  editCells: (id: string, sheet: string, cells: CellInput[], base: string, locale: string) =>
+  editCells: (id: string, sheet: string, cells: CellInput[], base: string, locale: OfficeLocale) =>
     invoke<SpreadsheetCellEditResult>("studio_edit_cells", { id, sheet, cells, base, locale }),
   fill: (id: string, sheet: string, drag: Drag, base: string) => invoke<SpreadsheetFillResult>("studio_fill", { id, sheet, drag, base }),
-  fillPreview: (id: string, sheet: string, drag: Drag, locale: string) => invoke<SpreadsheetFillPreview>("studio_fill_preview", { id, sheet, drag, locale }),
+  fillPreview: (id: string, sheet: string, drag: Drag, locale: OfficeLocale) => invoke<SpreadsheetFillPreview>("studio_fill_preview", { id, sheet, drag, locale }),
   putCells: (id: string, sheet: string, cells: RawCell[], base: string) => invoke<SpreadsheetStructureResult>("studio_put_cells", { id, sheet, cells, base }),
   spills: (id: string, sheet: string) => invoke<SpreadsheetSpillRange[]>("studio_spills", { id, sheet }),
   /** The list rule of a cell; null when it has none. */
-  validationList: (id: string, sheet: string, at: { row: number; col: number }, locale: string) => invoke<SpreadsheetValidationList | null>("studio_validation_list", { id, sheet, at, locale }),
+  validationList: (id: string, sheet: string, at: { row: number; col: number }, locale: OfficeLocale) => invoke<SpreadsheetValidationList | null>("studio_validation_list", { id, sheet, at, locale }),
   /** Whether that rule allows `value`, also past the values it offers. */
-  validationAccepts: (id: string, sheet: string, at: { row: number; col: number }, value: string, locale: string) =>
+  validationAccepts: (id: string, sheet: string, at: { row: number; col: number }, value: string, locale: OfficeLocale) =>
     invoke<boolean | null>("studio_validation_list_accepts", { id, sheet, at, value, locale }),
-  paste: (id: string, sheet: string, block: PasteBlock, base: string, locale: string) => invoke<SpreadsheetPasteResult>("studio_paste", { id, sheet, block, base, locale }),
+  paste: (id: string, sheet: string, block: PasteBlock, base: string, locale: OfficeLocale) => invoke<SpreadsheetPasteResult>("studio_paste", { id, sheet, block, base, locale }),
   changeLines: (id: string, sheet: string, lines: { axis: StructureAxis; action: StructureAction; at: number; count: number }, base: string) =>
     invoke<SpreadsheetStructureResult>("studio_change_lines", { id, sheet, lines, base }),
   shiftCells: (id: string, sheet: string, area: SheetRange, shift: CellShift, base: string) => invoke<SpreadsheetStructureResult>("studio_shift_cells", { id, sheet, area, shift, base }),
   clear: (id: string, sheet: string, areas: SheetRange[], base: string) => invoke<SpreadsheetStructureResult>("studio_clear", { id, sheet, areas, base }),
   format: (id: string, sheet: string, areas: SheetRange[], action: FormatAction, base: string) => invoke<SpreadsheetFormatResult>("studio_format", { id, sheet, areas, action, base }),
   /** The format of a cell, for the format bar. */
-  cellFormat: (id: string, sheet: string, at: { row: number; col: number }, locale: string) => invoke<SpreadsheetCellFormat>("studio_cell_format", { id, sheet, at, locale }),
+  cellFormat: (id: string, sheet: string, at: { row: number; col: number }, locale: OfficeLocale) => invoke<SpreadsheetCellFormat>("studio_cell_format", { id, sheet, at, locale }),
   /** A cell as the number format `code` would show it. */
-  numberPreview: (id: string, sheet: string, at: { row: number; col: number }, code: string, locale: string) =>
+  numberPreview: (id: string, sheet: string, at: { row: number; col: number }, code: string, locale: OfficeLocale) =>
     invoke<SpreadsheetNumberPreview>("studio_number_preview", { id, sheet, at, code, locale }),
   /** A size of 0 hides; a row without a height fits its content. */
   resize: (id: string, sheet: string, sizes: { cols: SpreadsheetColSize[]; rows: SpreadsheetRowSize[] }, base: string) =>
@@ -287,7 +291,7 @@ export const commands = {
   defaultSize: (id: string, sheet: string, size: SpreadsheetDefaultSize, base: string) => invoke<SpreadsheetDefaultSizeResult>("studio_default_size", { id, sheet, size, base }),
   freeze: (id: string, sheet: string, rows: number, cols: number, base: string) => invoke<SpreadsheetStructureResult>("studio_freeze", { id, sheet, rows, cols, base }),
   /** What a sort works on: the selection, or the cells around `at`; null when there is nothing to sort. */
-  sortPlan: (id: string, sheet: string, selection: SheetRange, at: { row: number; col: number }, locale: string) =>
+  sortPlan: (id: string, sheet: string, selection: SheetRange, at: { row: number; col: number }, locale: OfficeLocale) =>
     invoke<SortPlan | null>("studio_sort_plan", { id, sheet, selection, at, locale }),
   sort: (id: string, sheet: string, sort: Sort, base: string) => invoke<SpreadsheetStructureResult>("studio_sort", { id, sheet, sort, base }),
   /** The sheet's own filter and those of its tables. */
@@ -297,9 +301,9 @@ export const commands = {
   filter: (id: string, sheet: string, table: string | null, action: FilterAction, reader: Reader, base: string) =>
     invoke<SpreadsheetStructureResult>("studio_filter", { id, sheet, table, action, reader, base }),
   /** The cells a replace with the same options would visit. */
-  replaceFind: (id: string, sheet: string, find: string, options: ReplaceOptions, locale: string) => invoke<ReplaceMatches>("studio_replace_find", { id, sheet, find, options, locale }),
+  replaceFind: (id: string, sheet: string, find: string, options: ReplaceOptions, locale: OfficeLocale) => invoke<ReplaceMatches>("studio_replace_find", { id, sheet, find, options, locale }),
   /** Writes nothing, and names no revision, when no cell changes. */
-  replace: (id: string, sheet: string, replace: Replace, base: string, locale: string) => invoke<ReplaceResult>("studio_replace", { id, sheet, replace, base, locale }),
+  replace: (id: string, sheet: string, replace: Replace, base: string, locale: OfficeLocale) => invoke<ReplaceResult>("studio_replace", { id, sheet, replace, base, locale }),
   /** `table` is not used for a new table. */
   changeTable: (id: string, sheet: string, table: string, change: TableChange, base: string) => invoke<SpreadsheetStructureResult>("studio_change_table", { id, sheet, table, change, base }),
   /** `anchor`: the place of the object among those of its sheet. */
@@ -334,7 +338,7 @@ export const commands = {
   /** The filled cells around a cell. */
   region: (id: string, sheet: string, at: { row: number; col: number }) => invoke<SheetRange>("studio_region", { id, sheet, at }),
   /** Sum, average and count over the whole sheet. */
-  stats: (id: string, sheet: string, areas: SheetRange[], locale: string) => invoke<SpreadsheetSelectionStats>("studio_stats", { id, sheet, areas, locale }),
+  stats: (id: string, sheet: string, areas: SheetRange[], locale: OfficeLocale) => invoke<SpreadsheetSelectionStats>("studio_stats", { id, sheet, areas, locale }),
   changeSheets: (id: string, ops: SheetOp[], base: string) => invoke<SpreadsheetSheetsResult>("studio_change_sheets", { id, ops, base }),
   sheetDeletePreview: (id: string, sheet: string) => invoke<SheetDeletePreview>("studio_sheet_delete_preview", { id, sheet }),
   undo: (id: string, revision: string, base: string) =>

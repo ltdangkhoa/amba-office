@@ -12,7 +12,8 @@ import { commands, onSheetComplete, type StudioError } from "../src/host/command
 import { deckCommands } from "../src/host/deckCommands";
 import { heldForTests } from "../src/host/devHook";
 import { activeFile, files, started } from "../src/host/files";
-import { catalogues, chooseLanguage, language, sheetTexts, slideTexts, wordTexts, type Language, type TextKey } from "../src/i18n";
+import { numbersOf } from "amba-office-render";
+import { catalogues, chooseLanguage, language, sheetTexts, slideTexts, startNumbers, wordTexts, type Language, type TextKey } from "../src/i18n";
 import { DIFFERENCES, WITHOUT_CONVERTER, WITHOUT_PDF_READER } from "./differences";
 import { hasPdfReader, pdfInfo } from "./pdf";
 
@@ -145,6 +146,8 @@ export const studioHost: QaHost = {
   differences,
   async appReady() {
     await waitFor(() => started.value, "the studio to start", 30_000);
+    // The region of the computer that runs this would change every number.
+    startNumbers(numbersOf(language.value));
     if (!(await invoke<boolean>("qa_has_converter"))) Object.assign(differences, WITHOUT_CONVERTER);
     if (!hasPdfReader()) Object.assign(differences, WITHOUT_PDF_READER);
   },
@@ -231,6 +234,7 @@ export const studioHost: QaHost = {
   setLanguage(code) {
     const before = language.value;
     chooseLanguage(code as Language);
+    startNumbers(numbersOf(code));
     return before;
   },
   texts(key) {

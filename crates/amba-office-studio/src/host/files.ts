@@ -1,7 +1,7 @@
 /** The open files and the notice line. */
 import { askConfirm } from "amba-office-vue";
 import { computed, reactive, ref } from "vue";
-import { errorText, isStudioError, startLanguage, t, type TextKey } from "../i18n";
+import { errorText, isStudioError, startLanguage, startNumbers, t, type TextKey } from "../i18n";
 import { commands, listenForSheets, onStudio, type OpenedFiles, type StudioFile } from "./commands";
 
 /** A cell, from 0, on a sheet by its name. */
@@ -210,8 +210,9 @@ export async function start() {
       say("file_gone", { name: file.name }, true);
     });
     await onStudio("studio-closing", async () => commands.closeReady(await allFinished()));
-    const { opened, language } = await commands.startup();
+    const { opened, language, numbers } = await commands.startup();
     startLanguage(language);
+    startNumbers(numbers);
     showAll(opened);
   } catch (e) {
     sayError(e);
