@@ -524,7 +524,18 @@ impl<'a> Parser<'a> {
 
             // Normal expression argument
             let from = self.pos;
-            let mut val = self.parse_expression()?;
+            let mut val = match name {
+                // An error is no number.
+                "COUNT" => match self.value_or_error()? {
+                    Some(v) => v,
+                    None => match self.next_token() {
+                        Some(Token::Comma) => continue,
+                        Some(Token::RParen) => break,
+                        _ => return None,
+                    },
+                },
+                _ => self.parse_expression()?,
+            };
             if val == Val::Empty && REFERENCE_AGGREGATES.contains(&name) && name != "SUM" {
                 match self.found_empty(from) {
                     None => {}

@@ -443,3 +443,19 @@ fn months_from_a_date_that_is_empty() {
         ],
     );
 }
+#[test]
+fn errors_that_are_typed_are_counted_as_errors() {
+    all(
+        &[],
+        &[
+            ("=COUNT(2,\"A\",\"\",#REF!,#DIV/0!)", "1"),
+            ("=COUNTA(2,\"A\",\"\",#REF!,#DIV/0!)", "5"),
+            ("=COUNT(#N/A)", "0"),
+            ("=COUNTA(#N/A)", "1"),
+            ("=COUNT(#N/A+1,3)", "1"),
+            ("=COUNT(1/0,3)", "1"),
+            ("=COUNT(NOSUCHFN(1),3)", "-"),
+            ("=SUM(1,#N/A)", "#N/A"),
+        ],
+    );
+}

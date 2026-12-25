@@ -424,6 +424,35 @@ impl Parser<'_> {
         })
     }
 
+    /// The value of an argument, `Some(None)` when it surely is an error: the error is not the
+    /// formula's then. `None` without a value.
+    pub(super) fn value_or_error(&mut self) -> Option<Option<Val>> {
+        let start = self.pos;
+        let issue = self.issue.take();
+        let mut gap = false;
+        let value = self.catch(|p| {
+            let v = p.parse_expression();
+            gap = v.is_none() && p.error_value && p.gap;
+            v
+        });
+        match value {
+            Some(Ok(v)) => {
+                self.issue = issue.or(self.issue.take());
+                Some(Some(v))
+            }
+            Some(Err(_)) if !gap => {
+                self.issue = issue;
+                self.pos = start;
+                self.skip_arg();
+                Some(None)
+            }
+            _ => {
+                self.issue = issue.or(self.issue.take());
+                None
+            }
+        }
+    }
+
     /// Advances past one argument (to the next top-level `,` or the closing `)`).
     pub(super) fn skip_arg(&mut self) {
         let mut depth = 0usize;
@@ -480,7 +509,14 @@ impl Parser<'_> {
                 (Some(Token::Comma | Token::RParen), _, _) => Arg::Omitted,
                 _ => {
                     let from = self.pos;
-                    let v = self.parse_expression()?;
+                    let v = match name {
+                        // It counts an error as it counts any value.
+                        "COUNTA" => match self.value_or_error()? {
+                            Some(v) => v,
+                            None => Val::Bool(false),
+                        },
+                        _ => self.parse_expression()?,
+                    };
                     if v == Val::Empty && name == "COUNTA" && self.found_empty(from).is_some() {
                         self.note("COUNTA of an empty cell that a lookup finds");
                         return None;
