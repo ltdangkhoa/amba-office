@@ -13,6 +13,8 @@ may break the API. Changes up to 0.3.0 are in the
 
 - `FUNCTION_CATALOG` describes 74 more functions, those the crate calculates from its next version on. Two of
   them, `NA` and `PI`, take no argument: their `args` is empty.
+- `FnEntry.rank`, optional: common functions such as `SUM`, `IF` and `VLOOKUP` come first in the suggestions,
+  the others in the order of the alphabet.
 
 ## [0.4.1] - 2026-12-26
 

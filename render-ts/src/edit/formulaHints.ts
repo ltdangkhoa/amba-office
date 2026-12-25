@@ -47,8 +47,10 @@ export function completionAt(draft: string, caret: number): Completion | null {
 export function matchFunctions(prefix: string, catalog: readonly FnEntry[], limit = 8): FnEntry[] {
   const p = prefix.toUpperCase();
   if (!p) return [];
-  const starts = catalog.filter((f) => f.name.startsWith(p));
-  const has = catalog.filter((f) => !f.name.startsWith(p) && f.name.includes(p));
+  const rank = (f: FnEntry) => f.rank ?? Number.MAX_SAFE_INTEGER;
+  const common = [...catalog].sort((a, b) => rank(a) - rank(b));
+  const starts = common.filter((f) => f.name.startsWith(p));
+  const has = common.filter((f) => !f.name.startsWith(p) && f.name.includes(p));
   return [...starts, ...has].slice(0, limit);
 }
 

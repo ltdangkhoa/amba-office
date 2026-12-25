@@ -34,10 +34,19 @@ describe("completionAt", () => {
 });
 
 describe("matchFunctions", () => {
+  it("puts common functions first, and those of the same rank in the alphabet's order", () => {
+    const first = (p: string, n: number) => matchFunctions(p, FUNCTION_CATALOG, n).map((f) => f.name);
+    expect(first("SUB", 2)).toEqual(["SUBTOTAL", "SUBSTITUTE"]);
+    expect(first("I", 4)).toEqual(["IF", "IFERROR", "INDEX", "IFNA"]);
+    expect(first("ROUND", 3)).toEqual(["ROUND", "ROUNDDOWN", "ROUNDUP"]);
+    const entry = (name: string, rank?: number) => ({ name, rank, args: [], en: "", vi: "" });
+    const own = [entry("XA"), entry("XB", 2), entry("XC"), entry("XD", 1)];
+    expect(matchFunctions("X", own).map((f) => f.name)).toEqual(["XD", "XB", "XA", "XC"]);
+  });
   it("lists prefix matches first, then names that contain the text", () => {
     const names = matchFunctions("SU", FUNCTION_CATALOG).map((f) => f.name);
-    expect(names.slice(0, 5)).toEqual(["SUBSTITUTE", "SUBTOTAL", "SUM", "SUMIF", "SUMIFS"]);
-    expect(matchFunctions("LOOKUP", FUNCTION_CATALOG).map((f) => f.name)).toEqual(["LOOKUP", "HLOOKUP", "VLOOKUP", "XLOOKUP"]);
+    expect(names.slice(0, 5)).toEqual(["SUBTOTAL", "SUM", "SUMIF", "SUMIFS", "SUMPRODUCT"]);
+    expect(matchFunctions("LOOKUP", FUNCTION_CATALOG).map((f) => f.name)).toEqual(["LOOKUP", "VLOOKUP", "XLOOKUP", "HLOOKUP"]);
     expect(matchFunctions("XLO", FUNCTION_CATALOG)[0].name).toBe("XLOOKUP");
     expect(matchFunctions("", FUNCTION_CATALOG)).toEqual([]);
     expect(matchFunctions("ZZZ", FUNCTION_CATALOG)).toEqual([]);
