@@ -15,6 +15,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use amba_office::activity::TargetSet;
 use amba_office::edit::Edited;
@@ -25,6 +26,7 @@ use amba_office::xlsx::scope::EditScope;
 
 use crate::document_links::{is_current, other_layout};
 use crate::error::read_error;
+use crate::held;
 use crate::lock::{lock, lock_within, FileLock};
 use crate::view_cache::ViewCache;
 use crate::{
@@ -148,14 +150,19 @@ fn next_seq(path: &Path) -> u64 {
 }
 
 /// The file at `path` with the version its bytes belong to; `None` when there is no file.
-pub(crate) fn read_stable(path: &Path) -> Result<Option<(Vec<u8>, Version)>, SessionError> {
+///
+/// On Windows this waits up to `wait` for another program that does not let others read the file.
+pub(crate) fn read_stable(
+    path: &Path,
+    wait: Duration,
+) -> Result<Option<(Vec<u8>, Version)>, SessionError> {
     // A dangling link is there, and not readable.
     if path.symlink_metadata().is_err() {
         return Ok(None);
     }
     let mut version = Version::of_file(path).map_err(read_error)?;
     for _ in 0..3 {
-        let bytes = std::fs::read(path).map_err(read_error)?;
+        let bytes = read_when_free(path, wait)?;
         let after = Version::of_file(path).map_err(read_error)?;
         if after == version {
             return Ok(Some((bytes, version)));
@@ -166,6 +173,18 @@ pub(crate) fn read_stable(path: &Path) -> Result<Option<(Vec<u8>, Version)>, Ses
         Some(version),
         "another program keeps writing the file",
     ))
+}
+
+fn read_when_free(path: &Path, wait: Duration) -> Result<Vec<u8>, SessionError> {
+    let start = Instant::now();
+    loop {
+        match std::fs::read(path) {
+            Err(e) if !held::in_use(&e, path) => return Err(read_error(e)),
+            Err(_) if !held::freed(path, start, wait) => return Err(held::busy()),
+            Err(_) => {}
+            Ok(bytes) => return Ok(bytes),
+        }
+    }
 }
 
 /// A change worked out, not written yet.
@@ -279,7 +298,7 @@ impl Session {
             // Before the whole file is read for nothing.
             check_base(&file, &Version::of_file(&file).map_err(read_error)?, want)?;
         }
-        let now = read_stable(&file)?;
+        let now = read_stable(&file, self.limits().owner_wait)?;
         let mut now_hash = None;
         match (base, &now) {
             (Precondition::Any, _) | (Precondition::MustNotExist, None) => {}
@@ -534,7 +553,8 @@ impl Writing<'_> {
         let Some((_, read)) = &self.now else {
             return atomic::create(&self.file, bytes);
         };
-        atomic::replace(&self.file, bytes, || {
+        let wait = self.session.limits().owner_wait;
+        atomic::replace(&self.file, bytes, wait, || {
             // Programs outside this process take no lock. This leaves them the time of a rename.
             same_version(&Version::of_file(&self.file).map_err(read_error)?, read)
         })

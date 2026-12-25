@@ -91,7 +91,7 @@ fn writes_within_one_tick_have_versions_of_their_own() {
         .enumerate()
     {
         if n % 2 == 0 {
-            let version = replace(&a, bytes, || Ok(())).unwrap();
+            let version = replace(&a, bytes, Duration::ZERO, || Ok(())).unwrap();
             assert_eq!(version, crate::Version::of_file(&a).ok());
         } else {
             atomic_write(&a, bytes).unwrap();
@@ -147,7 +147,7 @@ mod unix {
             assert_eq!(mode(&a), m, "{m:o}");
             let folder = dir.path().to_path_buf();
             fault::on_rename(move || assert_eq!(mode(&temporary(&folder)), m, "{m:o}"));
-            replace(&a, b"newer", || Ok(())).unwrap();
+            replace(&a, b"newer", Duration::ZERO, || Ok(())).unwrap();
             assert_eq!(mode(&a), m, "{m:o}");
             assert_eq!(std::fs::read(&a).unwrap(), b"newer");
         }
@@ -207,7 +207,7 @@ mod unix {
             assert_eq!(run("/usr/bin/xattr", &["-p", tags], &a).trim(), "red");
             assert_eq!(std::fs::read(&a).unwrap(), b"new");
             let before = crate::Version::of_file(&a).unwrap();
-            let after = replace(&a, b"two", || Ok(())).unwrap();
+            let after = replace(&a, b"two", Duration::ZERO, || Ok(())).unwrap();
             assert_ne!(after, Some(before), "the time is that of the write");
             assert_eq!(run("/usr/bin/xattr", &["-p", tags], &a).trim(), "red");
         }

@@ -57,7 +57,8 @@ impl Session {
     pub fn check_numbers(&self, path: &Path) -> Result<CheckedNumbers, SessionError> {
         check_numbers_of(path)?;
         self.check_size(path)?;
-        let (bytes, version) = read_stable(path)?.ok_or(SessionError::NotFound)?;
+        let (bytes, version) =
+            read_stable(path, self.limits().owner_wait)?.ok_or(SessionError::NotFound)?;
         let check = check(&bytes).map_err(|e| SessionError::failed(Stage::Read, e))?;
         Ok(CheckedNumbers { version, check })
     }

@@ -6,6 +6,9 @@ use std::time::Duration;
 pub struct Limits {
     /// How long a write by the owner waits for another write of the same file before it is
     /// refused as [`Busy`](crate::SessionError::Busy). Agents wait until the file is free.
+    ///
+    /// On Windows also how long any write waits for another program that has the file open and does
+    /// not let others read or replace it. Agents are refused then too.
     pub owner_wait: Duration,
     /// The largest workbook opened for viewing or editing, bytes. It is read into memory as a whole.
     pub workbook_bytes: u64,

@@ -3,10 +3,10 @@
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::write::exists;
-use crate::{SessionError, Stage, Version};
+use crate::{held, SessionError, Stage, Version};
 
 /// Replaces the file at `dst` with `bytes`, or creates it and its folder.
 ///
@@ -23,12 +23,21 @@ use crate::{SessionError, Stage, Version};
 /// On macOS it also keeps extended attributes, such as Finder tags, and the access list. Other
 /// systems lose both, and Windows also loses the file's own permissions.
 ///
+/// On Windows another program can have the file open in a way that keeps it from being replaced.
+/// This waits a quarter of a second for that program and then fails.
+///
 /// This does not take the file's lock. When it replaces a damaged file with a sound one it
 /// notes that for [`crate::repaired::take`].
 pub fn atomic_write(dst: &Path, bytes: &[u8]) -> std::io::Result<()> {
     crate::repaired::note_write(dst, bytes);
     let tmp = Temp::write(dst, bytes)?;
-    std::fs::rename(&tmp.0, dst)
+    let start = Instant::now();
+    loop {
+        match std::fs::rename(&tmp.0, dst) {
+            Err(e) if held::in_use(&e, dst) && held::freed(dst, start, held::WAIT) => {}
+            done => return done,
+        }
+    }
 }
 
 /// Puts the names in a folder on disk, on Unix. A file that was just renamed into `dir`, or made
@@ -45,14 +54,16 @@ pub fn sync_folder(dir: &Path) {
 }
 
 /// [`atomic_write`] over an existing file. `still` is asked with the new bytes safe on disk,
-/// just before the rename, and may refuse it.
+/// just before the rename, and may refuse it. On Windows the rename waits up to `wait` for another
+/// program that has the file open, and `still` is asked again after that.
 ///
 /// The version returned is that of the bytes written here. `None` when the file already has
 /// another one: another program was quick, or the disk keeps other times.
 pub(crate) fn replace(
     dst: &Path,
     bytes: &[u8],
-    still: impl FnOnce() -> Result<(), SessionError>,
+    wait: Duration,
+    still: impl Fn() -> Result<(), SessionError>,
 ) -> Result<Option<Version>, SessionError> {
     let tmp = Temp::write(dst, bytes).map_err(write_error)?;
     let written = Version::of_file(&tmp.0).ok();
@@ -60,7 +71,17 @@ pub(crate) fn replace(
     fault::before_rename();
     still()?;
     crate::repaired::note_write(dst, bytes);
-    std::fs::rename(&tmp.0, dst).map_err(write_error)?;
+    let start = Instant::now();
+    while let Err(e) = std::fs::rename(&tmp.0, dst) {
+        if !held::in_use(&e, dst) {
+            return Err(write_error(e));
+        }
+        if !held::freed(dst, start, wait) {
+            return Err(held::busy());
+        }
+        // The other program may have saved the file before it closed it.
+        still()?;
+    }
     Ok(confirmed(dst, bytes, written))
 }
 

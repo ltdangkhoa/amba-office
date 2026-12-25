@@ -35,6 +35,8 @@ The first version.
 - Slide decks: their drawing, and the edits of slides, text, pictures, tables, charts and shapes.
   `deck_layout_with_lines` has the text lines of the slides for an editor.
 - `Limits`: the largest files that are opened, how many stay open, and how long a write waits for another one.
+- On Windows a write waits for another program that has the file open, as long as
+  `Limits::owner_wait` says, and is then `SessionError::Busy`. What that program saved is kept.
 - `atomic_write`, which replaces a file in one step, for the files an app writes without a session.
 - Older and protected files: `.xls`, `.xlsb`, `.ods`, `.doc`, `.ppt`, CSV and TSV, copies in the newer
   types, and files with a password for as long as the app runs.
