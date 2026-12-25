@@ -183,7 +183,8 @@ pub struct Unsupported {
 pub struct Report {
     /// Formulas kept as their cached value.
     pub unsupported: Vec<Unsupported>,
-    /// More cells than the converter keeps per workbook: the rest were dropped.
+    /// More than 5,000,000 cells with a value or a formula: the rest were dropped, whole sheets
+    /// among them. What refers to them has a wrong value, so such a package is not to be saved.
     pub truncated: bool,
 }
 
@@ -202,13 +203,24 @@ pub fn to_xlsx(bytes: &[u8]) -> Result<Vec<u8>, OdsError> {
 
 /// Converts `.ods` bytes to an xlsx package plus a report of what was not kept.
 pub fn convert(bytes: &[u8]) -> Result<Converted, OdsError> {
-    convert_by(bytes, zip::CompressionMethod::Deflated, &Default::default())
+    convert_by(
+        bytes,
+        zip::CompressionMethod::Deflated,
+        &Default::default(),
+        content::MAX_CELLS,
+    )
+    .map(|c| c.0)
 }
 
 /// [`convert`] with stored (uncompressed) zip entries: the xlsx twin of an edit and the
 /// gate's read-back never leave memory, so they skip the deflate and the inflate.
-pub(crate) fn convert_stored(bytes: &[u8]) -> Result<Converted, OdsError> {
-    convert_by(bytes, zip::CompressionMethod::Stored, &Default::default())
+pub(crate) fn convert_stored(bytes: &[u8]) -> Result<(Converted, bool), OdsError> {
+    convert_by(
+        bytes,
+        zip::CompressionMethod::Stored,
+        &Default::default(),
+        content::MAX_CELLS,
+    )
 }
 
 /// [`convert_stored`] without the columns, rows and cells of the sheets named in `skip`.
@@ -216,14 +228,22 @@ pub(crate) fn convert_skipping(
     bytes: &[u8],
     skip: &std::collections::BTreeSet<String>,
 ) -> Result<Converted, OdsError> {
-    convert_by(bytes, zip::CompressionMethod::Stored, skip)
+    convert_by(
+        bytes,
+        zip::CompressionMethod::Stored,
+        skip,
+        content::MAX_CELLS,
+    )
+    .map(|c| c.0)
 }
 
+/// The package, and whether the format of some empty cells was left out ([`content::MAX_CELLS`]).
 fn convert_by(
     bytes: &[u8],
     method: zip::CompressionMethod,
     skip: &std::collections::BTreeSet<String>,
-) -> Result<Converted, OdsError> {
+    max_cells: usize,
+) -> Result<(Converted, bool), OdsError> {
     let mut zip = open_package(bytes)?;
     check_package(&mut zip)?;
 
@@ -248,7 +268,7 @@ fn convert_by(
             .map_err(|_| OdsError::NoContent)?;
         let mut reader =
             quick_xml::Reader::from_reader(BufReader::new(file.take(MAX_CONTENT_BYTES)));
-        content::read(&mut reader, stylesheet, &mut report, skip)?
+        content::read(&mut reader, stylesheet, &mut report, skip, max_cells)?
     };
     for (i, sheet) in book.sheets.iter_mut().enumerate() {
         if let Some(v) = view.sheets.get(&sheet.name) {
@@ -265,7 +285,7 @@ fn convert_by(
         return Err(OdsError::Corrupt("the spreadsheet has no sheets".into()));
     }
     let xlsx = write::package_of(&book, method).map_err(|e| OdsError::Corrupt(e.to_string()))?;
-    Ok(Converted { xlsx, report })
+    Ok((Converted { xlsx, report }, book.formats_cut))
 }
 
 type Package<'a> = zip::ZipArchive<std::io::Cursor<&'a [u8]>>;

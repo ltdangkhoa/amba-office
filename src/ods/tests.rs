@@ -498,3 +498,36 @@ fn corpus_dump() {
         std::fs::write(std::path::Path::new(&dir).join(name), bytes).unwrap();
     }
 }
+
+/// Three empty cells with a format, then a text; and a second sheet with a text.
+fn formats_before_texts() -> Vec<u8> {
+    let auto = r##"<style:style style:name="f" style:family="table-cell"><style:table-cell-properties fo:background-color="#ff0000"/></style:style>"##;
+    let row = r#"<table:table-row><table:table-cell table:style-name="f" table:number-columns-repeated="3"/><table:table-cell office:value-type="string"><text:p>one</text:p></table:table-cell></table:table-row>"#;
+    let two = r#"<table:table-row><table:table-cell office:value-type="string"><text:p>two</text:p></table:table-cell></table:table-row>"#;
+    let tables = format!(
+        r#"<table:table table:name="A">{row}</table:table><table:table table:name="B">{two}</table:table>"#
+    );
+    ods(&content(auto, &tables))
+}
+
+#[test]
+fn empty_cells_with_a_format_never_take_the_place_of_a_text() {
+    let read = |max: usize| {
+        let by = zip::CompressionMethod::Stored;
+        let (c, cut) = convert_by(&formats_before_texts(), by, &Default::default(), max).unwrap();
+        assert_eq!(cut, max < 3);
+        let wb = Workbook::from_bytes(c.xlsx).unwrap();
+        let text = |sheet: usize, col: u32| {
+            let s = wb.sheet_at(sheet, Formulas::Cached).unwrap();
+            s.cell(0, col)
+                .map(|c| s.display_text(&c))
+                .unwrap_or_default()
+        };
+        (text(0, 3), text(1, 0), c.report.truncated)
+    };
+    assert_eq!(read(5), ("one".into(), "two".into(), false));
+    // The formats do not fit, the texts do.
+    assert_eq!(read(2), ("one".into(), "two".into(), false));
+    // A text does not fit, and that is said.
+    assert_eq!(read(1), ("one".into(), String::new(), true));
+}

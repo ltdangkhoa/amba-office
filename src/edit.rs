@@ -418,8 +418,15 @@ fn edit_ods_twin(
     let fail = |code: &'static str, reason: String| SaveError { code, reason };
     let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
     let t = std::time::Instant::now();
-    let converted = crate::ods::convert_stored(input)?;
-    let (original, truncated) = (converted.xlsx, converted.report.truncated);
+    let (converted, formats_cut) = crate::ods::convert_stored(input)?;
+    if converted.report.truncated {
+        // Formulas that refer to the cells left out would be saved with a wrong value.
+        return Err(fail(
+            "ods_too_large",
+            "the spreadsheet has too many cells".into(),
+        ));
+    }
+    let original = converted.xlsx;
     let mut timings = vec![("convert", ms(t))];
     let t = std::time::Instant::now();
     let fast = match hook {
@@ -489,7 +496,8 @@ fn edit_ods_twin(
     if !out.gate.ok {
         return Err(fail("gate_rejected", out.gate.problems.join("; ")));
     }
-    Ok(if truncated {
+    Ok(if formats_cut {
+        // Without some sheets others would be left out: the check reads all of them.
         OdsTwin {
             unchanged: Default::default(),
             ..out

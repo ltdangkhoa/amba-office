@@ -16,7 +16,8 @@ use super::model::{
 use super::styles::StyleSheet;
 use super::{OdsError, Report, Unsupported};
 
-/// Cells kept per workbook; a sheet that would pass it is cut and reported.
+/// Cells with a value or a formula kept per workbook; the rest are cut and reported. As many empty
+/// cells with a format are kept beside them, so that these never take the place of a value.
 pub(super) const MAX_CELLS: usize = 5_000_000;
 /// An empty styled run longer than this is a column or row default, not a run of cells.
 const MAX_STYLED_RUN: u32 = 100;
@@ -43,8 +44,9 @@ pub(super) fn read<R: BufRead>(
     styles: StyleSheet,
     report: &mut Report,
     skip: &BTreeSet<String>,
+    max_cells: usize,
 ) -> Result<Book, OdsError> {
-    let mut w = Walker::new(styles, report);
+    let mut w = Walker::new(styles, report, max_cells);
     let mut buf = Vec::new();
     let mut skipped = Vec::new();
     loop {
@@ -129,7 +131,11 @@ struct Walker<'a> {
     names: Vec<DefinedName>,
     date1904: bool,
     report: &'a mut Report,
-    cells_total: usize,
+    /// The most cells of each kind.
+    max_cells: usize,
+    filled_total: usize,
+    blank_total: usize,
+    formats_cut: bool,
     cur: Option<SheetState>,
     cell: Option<CellState>,
     skip: u32,
@@ -152,7 +158,7 @@ fn repeat(attrs: &[(String, String)], name: &str) -> u32 {
 }
 
 impl<'a> Walker<'a> {
-    fn new(styles: StyleSheet, report: &'a mut Report) -> Self {
+    fn new(styles: StyleSheet, report: &'a mut Report, max_cells: usize) -> Self {
         Self {
             styles,
             xfs: None,
@@ -160,7 +166,10 @@ impl<'a> Walker<'a> {
             names: Vec::new(),
             date1904: false,
             report,
-            cells_total: 0,
+            max_cells,
+            filled_total: 0,
+            blank_total: 0,
+            formats_cut: false,
             cur: None,
             cell: None,
             skip: 0,
@@ -174,6 +183,7 @@ impl<'a> Walker<'a> {
             .take()
             .unwrap_or_else(|| XfTable::new(&self.styles));
         Book {
+            formats_cut: self.formats_cut,
             date1904: self.date1904,
             sheets: self.sheets,
             names: self.names,
@@ -545,16 +555,30 @@ impl<'a> Walker<'a> {
             }
             return;
         }
+        let is_blank = |c: &Cell| c.value == Value::Blank && c.formula.is_none();
+        let blank = row.cells.iter().filter(|(_, c)| is_blank(c)).count();
+        let filled = row.cells.len() - blank;
         for r in 0..times {
-            if self.cells_total + row.cells.len() > MAX_CELLS {
+            let blanks_fit = self.blank_total + blank <= self.max_cells;
+            self.formats_cut |= !blanks_fit;
+            if filled == 0 && !blanks_fit {
+                return;
+            }
+            if self.filled_total + filled > self.max_cells {
                 self.report.truncated = true;
                 return;
             }
-            self.cells_total += row.cells.len();
+            self.filled_total += filled;
+            if blanks_fit {
+                self.blank_total += blank;
+            }
             if has_info {
                 s.sheet.rows.insert(first + r, row.info);
             }
             for (col, cell) in &row.cells {
+                if !blanks_fit && is_blank(cell) {
+                    continue;
+                }
                 s.sheet.cells.insert(
                     (first + r, *col),
                     Cell {

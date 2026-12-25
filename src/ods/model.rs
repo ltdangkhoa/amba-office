@@ -80,6 +80,8 @@ pub(super) struct DefinedName {
 }
 
 pub(super) struct Book {
+    /// The format of some empty cells was left out.
+    pub formats_cut: bool,
     pub date1904: bool,
     pub sheets: Vec<Sheet>,
     pub names: Vec<DefinedName>,

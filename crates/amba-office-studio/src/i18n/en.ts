@@ -101,6 +101,7 @@ export const en = {
   error_nothing_to_merge: "Select at least two cells to merge. Nothing was written.",
   error_ods_encrypted: "An .ods file with a password cannot be opened yet.",
   error_ods_flat_xml: "This .ods file is in a form (flat XML) that cannot be opened yet.",
+  error_ods_too_large: "This .ods file has more cells than can be opened.",
   error_only_visible_sheet: "A workbook needs at least one visible sheet. Nothing was written.",
   error_open_elsewhere: "Another program has this file open. Close it there, then try again.",
   error_open_link: "The link could not be opened.",

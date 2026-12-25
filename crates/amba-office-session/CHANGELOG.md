@@ -16,6 +16,8 @@ may break the API.
   two saves within one step of the file system's clock do, is a `SessionError::Conflict` when the
   session read or wrote that version. It went through before. Of a package the list of its parts
   with their checksums is compared, of any other file the whole content.
+- An `.ods` with more cells than can be read is refused with the code `ods_too_large`. It opened without its last
+  cells or sheets, and a copy as `.xlsx` did not have them either.
 
 ### Changed
 

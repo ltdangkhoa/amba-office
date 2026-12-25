@@ -18,6 +18,10 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A very large `.ods` could open with its last sheets empty, and a copy as `.xlsx` was saved like that. Empty cells
+  with a format counted towards the limit of 5,000,000 cells; now only cells with a value or a formula do. The
+  format of empty cells is kept for another 5,000,000. An `.ods` above the limit has `Report::truncated` as before,
+  and an edit of it is refused with the code `ods_too_large`.
 - **Some formulas give another answer than before, now the right one.** Two numbers that differ in one of the
   15 digits a sheet keeps are different, however small the difference. Until now a small difference was lost:
 

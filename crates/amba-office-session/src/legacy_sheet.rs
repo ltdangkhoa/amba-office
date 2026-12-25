@@ -28,11 +28,23 @@ pub fn convert(ext: &str, bytes: &[u8]) -> Result<(Vec<u8>, bool), OpenError> {
         Ok((c.xlsx, c.report.macros_dropped))
     } else if ext.eq_ignore_ascii_case("ods") {
         let c = amba_office::ods::convert(bytes).map_err(|e| OpenError::refused(e.code(), &e))?;
+        whole(&c.report)?;
         Ok((c.xlsx, false))
     } else {
         let plain = crate::unlock::plain(bytes)?;
         let c = amba_office::xls::convert(&plain).map_err(|e| OpenError::refused(e.code(), &e))?;
         Ok((c.xlsx, c.report.macros_dropped))
+    }
+}
+
+/// A converted `.ods` without its last cells or sheets is not opened: nobody would see what is missing.
+fn whole(report: &amba_office::ods::Report) -> Result<(), OpenError> {
+    match report.truncated {
+        true => Err(OpenError::refused(
+            "ods_too_large",
+            "the spreadsheet has more cells than can be opened",
+        )),
+        false => Ok(()),
     }
 }
 
@@ -49,4 +61,17 @@ pub fn read_xlsx(path: &Path) -> Result<Vec<u8>, OpenError> {
 /// A legacy file opened as a workbook of the xlsx reader.
 pub fn open(path: &Path) -> Result<Workbook, OpenError> {
     Workbook::from_bytes(read_xlsx(path)?).map_err(|e| OpenError::Unreadable(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::whole;
+
+    #[test]
+    fn a_file_with_cells_left_out_is_not_opened() {
+        let mut report = amba_office::ods::Report::default();
+        assert!(whole(&report).is_ok());
+        report.truncated = true;
+        assert_eq!(whole(&report).unwrap_err().code(), Some("ods_too_large"));
+    }
 }

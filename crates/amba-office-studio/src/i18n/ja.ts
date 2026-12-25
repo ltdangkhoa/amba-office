@@ -103,6 +103,7 @@ export const ja: Texts = {
   error_nothing_to_merge: "結合するには 2 つ以上のセルを選択してください。何も書き込んでいません。",
   error_ods_encrypted: "パスワード付きの .ods ファイルはまだ開けません。",
   error_ods_flat_xml: "この .ods ファイルはフラット XML 形式のため、まだ開けません。",
+  error_ods_too_large: "この .ods ファイルはセルが多すぎるため、開けません。",
   error_only_visible_sheet: "表示されているシートが少なくとも 1 つ必要です。何も書き込んでいません。",
   error_open_elsewhere: "別のプログラムがこのファイルを開いています。そちらで閉じてから、もう一度お試しください。",
   error_open_link: "リンクを開けませんでした。",

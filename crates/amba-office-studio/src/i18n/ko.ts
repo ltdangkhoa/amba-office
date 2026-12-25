@@ -103,6 +103,7 @@ export const ko: Texts = {
   error_nothing_to_merge: "병합하려면 셀을 두 개 이상 선택하세요. 아무것도 쓰지 않았습니다.",
   error_ods_encrypted: "암호가 있는 .ods 파일은 아직 열 수 없습니다.",
   error_ods_flat_xml: "이 .ods 파일은 플랫 XML 형식이라 아직 열 수 없습니다.",
+  error_ods_too_large: "이 .ods 파일은 셀이 너무 많아 열 수 없습니다.",
   error_only_visible_sheet: "표시된 시트가 하나 이상 있어야 합니다. 아무것도 쓰지 않았습니다.",
   error_open_elsewhere: "다른 프로그램에서 이 파일을 열어 두었습니다. 그쪽에서 닫은 뒤 다시 시도하세요.",
   error_open_link: "링크를 열 수 없습니다.",

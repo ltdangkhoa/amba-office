@@ -103,6 +103,7 @@ export const vi: Texts = {
   error_nothing_to_merge: "Hãy chọn ít nhất hai ô để gộp. Chưa ghi gì vào file.",
   error_ods_encrypted: "Chưa mở được file .ods có mật khẩu.",
   error_ods_flat_xml: "File .ods này ở dạng XML phẳng, chưa mở được.",
+  error_ods_too_large: "File .ods này có quá nhiều ô, chưa mở được.",
   error_only_visible_sheet: "File phải còn ít nhất một sheet hiện. Chưa ghi gì vào file.",
   error_open_elsewhere: "Chương trình khác đang mở file này. Hãy đóng file ở đó rồi thử lại.",
   error_open_link: "Không mở được liên kết.",
