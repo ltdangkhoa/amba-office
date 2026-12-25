@@ -349,6 +349,7 @@ impl SheetGrid {
                     if let Some(arr) = array {
                         if !self.place_spill(row, col, &arr) {
                             value = None;
+                            self.blocked.insert((row, col));
                             error = Some(("#SPILL!", false, false));
                             issue = Some("spill range is not empty".into());
                         }

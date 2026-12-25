@@ -184,6 +184,8 @@ pub struct SheetGrid {
     /// Formulas that are stored plain, by cell: where one value is needed they take from a range the
     /// cell of their own row or column, and they fill no other cell.
     pub(crate) plain: HashSet<(usize, usize)>,
+    /// Formulas whose array has no room: `#SPILL!` is theirs, and not of a cell they read.
+    pub(crate) blocked: HashSet<(usize, usize)>,
     /// Hidden rows (1-based) of this sheet, which `SUBTOTAL(101…111, …)` skips.
     pub hidden_rows: HashSet<usize>,
     /// Rows (1-based) a filter hides: hidden rows inside the data rows of a sheet AutoFilter

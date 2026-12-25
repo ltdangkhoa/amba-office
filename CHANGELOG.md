@@ -71,6 +71,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - An `.xlsb` with many hyperlinks, notes or shared formulas opens and saves in time that grows with their number;
   20,000 links and notes on a sheet took minutes. The links of an `.xlsx` sheet are listed faster too.
 - A `.doc` whose paragraphs share a large block of properties opens in a fraction of the time.
+- A cell that reads an array formula of the older kind (Ctrl+Shift+Enter) over several cells whose first value is an
+  error stays as it is. An edit made it an array formula with `#SPILL!`.
 
 ### Changed
 

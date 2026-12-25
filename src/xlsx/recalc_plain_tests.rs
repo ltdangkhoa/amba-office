@@ -336,3 +336,35 @@ fn a_copied_formula_stays_plain_and_a_typed_one_does_not() {
     let own: Vec<_> = s.array_formulas().map(|(at, r)| (at, r.last_row)).collect();
     assert_eq!(own, [((6, 3), 6)]);
 }
+
+/// An array formula of an older kind over several cells is not calculated. What reads it is no array and
+/// has no `#SPILL!`, whether the first cell has an error or no value.
+#[test]
+fn a_reader_of_an_older_array_stays_a_plain_formula() {
+    let array = |v: &str| format!(r#"{v}<f t="array" ref="D2:D4">1/($A$2:$A$4-2)</f>"#);
+    let first = array(r#" t="e">"#) + "<v>#DIV/0!</v>";
+    let with = |first: &str, saved: &str| {
+        book(&[
+            ("D2", first),
+            ("D3", "><v>1</v>"),
+            ("D4", "><v>0.5</v>"),
+            ("E2", &format!("><f>D2+$A$9</f>{saved}")),
+            ("E3", "><f>D3+$A$9</f><v>10</v>"),
+            ("E4", "><f>IFERROR(D2,$A$9)</f><v>9</v>"),
+        ])
+    };
+    let ops = json!([{ "op": "set_cells", "sheet": "S", "cells": [{ "ref": "A9", "value": 7 }] }]);
+    let out = run(&with(&first, ""), ops).0.bytes;
+    let xml = part_text(&out, SHEET);
+    assert_eq!(xml.matches("t=\"array\"").count(), 1, "{xml}");
+    assert!(!xml.contains("#SPILL!"), "{xml}");
+    assert_eq!(saved(&out, &["E3", "E4"]), ["8", "7"]);
+    let empty = with(&array(">"), "<v>3</v>");
+    let (out, stats) = crate::xlsx::recalc::recalc_package(empty).unwrap();
+    let xml = part_text(&out, SHEET);
+    assert_eq!(xml.matches("t=\"array\"").count(), 1, "{xml}");
+    assert!(!xml.contains("#SPILL!"), "{xml}");
+    // The first cell may have a value for a spreadsheet: no value for E2, and no fallback in E4.
+    assert_eq!(saved(&out, &["E2", "E3", "E4"]), ["3", "10", "9"]);
+    assert_eq!(stats.unresolved_total, 2, "{stats:?}");
+}

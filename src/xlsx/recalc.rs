@@ -128,6 +128,8 @@ struct SheetCells {
     /// Cells with a value this crate does not read: a picture or a record, which is stored as an error
     /// with `vm`, or a date (`t="d"`) in another form.
     unread: Vec<(u32, u32)>,
+    /// Arrays of the older kind over several cells without a number or a text: their error, or none.
+    open_blocks: HashMap<(u32, u32), Option<String>>,
     /// Formulas whose cached value is a logical (`t="b"`).
     formula_bools: HashSet<(u32, u32)>,
     /// Formulas that are stored plain, with a value or without.
@@ -173,6 +175,7 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
         bools: vec![],
         errors: vec![],
         unread: vec![],
+        open_blocks: HashMap::new(),
         formula_bools: HashSet::new(),
         plain: HashSet::new(),
         hidden: vec![],
@@ -206,10 +209,16 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
                 if !array && range.is_none() {
                     out.plain.insert(at);
                 }
+                let error = (c.get("t") == Some("e")).then(|| v.clone()).flatten();
                 let text = match c.get("t") {
                     Some("str") => Some(v.unwrap_or_default()),
                     _ => None,
                 };
+                let cells = c.child("f").and_then(|f| parse_range(f.get("ref")?).ok());
+                if array && number.is_none() && text.is_none() && cells.is_some_and(|(a, b)| a != b)
+                {
+                    out.open_blocks.insert(at, error);
+                }
                 out.formulas
                     .push((at, f.clone(), number, text, array, range));
                 continue;
@@ -510,6 +519,11 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             for ((r, c), f, number, text, array, range) in &s.formulas {
                 let (r1, c1) = (*r as usize + 1, *c as usize + 1);
                 let uncached = number.is_none() && text.is_none();
+                if let Some(error) = s.open_blocks.get(&(*r, *c)) {
+                    // It is not calculated: its other cells have values and would be in its way.
+                    g.set_unsure_error(r1, c1, error.as_deref().unwrap_or("#VALUE!"));
+                    continue;
+                }
                 // An anchor kept as the file has it still spills over its range: `A1#` reads it.
                 if let (Some((r0, c0, r2, c2)), false) = (range, recompute[i] || uncached) {
                     g.spills
@@ -622,7 +636,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                 .get(&(r1, c1))
                 .copied()
                 .filter(|d| *d != (1, 1) || old.is_some() || typed.contains(&(r, c)));
-            let blocked = grids[i].formula_error(r1, c1) == Some("#SPILL!");
+            let blocked = grids[i].blocked.contains(&(r1, c1));
             let known = grids[i].formula_value(r1, c1).is_some()
                 || (!circular && grids[i].sure_error(r1, c1).is_some());
             let one_cell = arrays.contains(&(r, c)) && spilled.is_none() && !blocked && known;
@@ -781,7 +795,7 @@ fn no_result(grid: &SheetGrid, (r, c): (u32, u32), valued: bool) -> bool {
     let (r, c) = (r as usize + 1, c as usize + 1);
     let error = match grid.formula_error(r, c) {
         None => false,
-        Some("#SPILL!") => true,
+        Some(_) if grid.blocked.contains(&(r, c)) => true,
         Some(_) if valued => grid.sure_error(r, c).is_some(),
         Some(_) => !grid.gap_errors.contains(&(r, c)),
     };
