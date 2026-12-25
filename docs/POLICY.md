@@ -13,9 +13,8 @@ interprets it.
   with defaults, documentation.
 - Breaking changes are listed under a **Breaking** heading in [CHANGELOG.md](../CHANGELOG.md),
   with migration notes.
-- From 0.1, CI runs `cargo-semver-checks` (the `semver` job, switched on by the repository
-  variable `SEMVER_CHECKS=true` after the first real release) so that an accidental break in a
-  patch release fails the build.
+- CI runs `cargo-semver-checks` (the `semver` job), so that an accidental break in a patch
+  release fails the build.
 
 **From 1.0:** only a major bump breaks the public API.
 
@@ -39,12 +38,10 @@ Why 1.89: the dependency tree sets the floor. The locked `zip` 9.9 and `calamine
 `rust-version = "1.89"` (the patched releases of both; see the CHANGELOG); `lopdf` 0.47 and
 `time` ask for 1.88, and the rest for 1.85 or less. The crate itself uses the 2021 edition and nothing newer than the dependencies need:
 with `rust-version` set, Clippy's `incompatible_msrv` lint checks every standard-library API
-the crate calls against the MSRV. The `msrv` job in CI builds the crate and its
-tests with exactly that toolchain from the committed `Cargo.lock`. (Until the standalone
-repository runs that job, 1.89 is derived from metadata and Clippy, not yet from a build on a
-1.89 toolchain.)
+the crate calls against the MSRV. The `msrv` job in CI checks the crates and their
+tests with exactly that toolchain from the committed `Cargo.lock`.
 
-**Policy (proposed): the latest stable Rust release minus 2.** With a new stable release every
+**Policy: the latest stable Rust release minus 2.** With a new stable release every
 six weeks, that gives users about three months to upgrade. The actual MSRV may stay lower
 than that window when the dependencies allow it; it is never raised without a reason.
 

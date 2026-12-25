@@ -215,27 +215,6 @@ and `source.label` is display text only: never use either for a permission check
 
 ## Roadmap
 
-```mermaid
-timeline
-    0.1–0.5 : standalone repository, crates.io
-            : typed errors, edit-op JSON schema
-            : CI on Linux, macOS, Windows
-    0.6 : page viewer (preview API, AMBD display lists)
-        : amba-office-render, a TypeScript canvas viewer
-    0.7 : read-only spreadsheet grid viewer
-        : fast first tile, per-sheet caches, prefetch
-        : charts, pictures and shapes on the grid
-    0.8 : Excel's Insert / Delete Cells with shift
-        : Excel parity of list validation
-        : headless editing building blocks in amba-office-render
-        : first npm releases of amba-office-render and amba-office-vue
-    0.9 : large sheets: styled blanks, fast edit, find and filter
-        : CSV, TSV and OpenDocument spreadsheets (.ods)
-        : drawing hyperlinks
-        : AutoFilter fixes
-    Next : xls and doc to stable
-         : ppt and xlsb to stable
-         : docx and pptx layout fidelity
-```
+What comes next, release by release: [ROADMAP.md](https://github.com/ltdangkhoa/amba-office/blob/main/ROADMAP.md).
 
 Changes: [CHANGELOG.md](../CHANGELOG.md) · versioning and MSRV: [POLICY.md](POLICY.md).

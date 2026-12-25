@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please check the feature matrix in the README and the open issues first. Do not attach real documents; describe the file structure or attach a synthetic example.
+        Please check the [feature matrix](https://github.com/ltdangkhoa/amba-office/blob/main/docs/FEATURES.md), the [roadmap](https://github.com/ltdangkhoa/amba-office/blob/main/ROADMAP.md) and the open issues first. Do not attach real documents; describe the file structure or attach a synthetic example.
   - type: dropdown
     id: format
     attributes:

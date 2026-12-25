@@ -17,6 +17,9 @@ body:
         - xlsx
         - docx
         - pptx
+        - xls / doc / ppt
+        - xlsb / ods
+        - csv / tsv
         - other / not format-specific
     validations:
       required: true
@@ -31,6 +34,9 @@ body:
         - Styles / number formats / conditional formats
         - Tiles
         - Layout
+        - Sessions (open files, locks, undo)
+        - Editors (amba-office-vue)
+        - Canvas viewers (amba-office-render)
         - Other
     validations:
       required: true
@@ -64,8 +70,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Crate version or commit
-      placeholder: "0.1.0 or a commit hash"
+      label: Versions of the packages you use, or a commit
+      placeholder: "amba-office 0.10.0, amba-office-vue 0.3.0"
     validations:
       required: true
   - type: input

@@ -64,7 +64,8 @@ fn main() -> Result<(), String> {
 ## More
 
 - 📘 [Integrating guide](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md): the model, recipes, viewers, errors, limits, fonts, features, with sequence diagrams
-- ✅ [Feature matrix](https://github.com/ltdangkhoa/amba-office/blob/main/docs/FEATURES.md): every feature with its module and tests, where it fits, roadmap
+- ✅ [Feature matrix](https://github.com/ltdangkhoa/amba-office/blob/main/docs/FEATURES.md): every feature with its module and tests, where it fits
+- 🗺️ [Roadmap](https://github.com/ltdangkhoa/amba-office/blob/main/ROADMAP.md): what comes next, release by release
 - 🧪 [Examples](https://github.com/ltdangkhoa/amba-office/blob/main/docs/EXAMPLES.md) · runnable: `cargo run --example edit_xlsx` ([list](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#runnable-examples))
 - 🌐 [Web demo](https://github.com/ltdangkhoa/amba-office/tree/main/examples/web-demo)
 - 🏗️ [Architecture](https://github.com/ltdangkhoa/amba-office/blob/main/ARCHITECTURE.md) · 📝 [Changelog](https://github.com/ltdangkhoa/amba-office/blob/main/CHANGELOG.md)
