@@ -399,8 +399,12 @@ A locked file answers `OpenError::LockedPackage`, code `package_encrypted`.
 
 - **No write takes a password off unasked**, also not `Session::replace`. It is refused with the code
   `crypto_copy_unprotected` until the person agreed: `WriteMeta::with_unprotected(true)`, and for a copy in
-  a newer format `CopyOptions::with_unprotected(true)`. An undo compares the content. When another
-  program changed the password meanwhile, or removed it, the file stays with what it has now.
+  a newer format `CopyOptions::with_unprotected(true)`. The default password of a workbook counts as none:
+  `unlock::has_chosen_password` says whether a write would be refused. An `.xls`, `.doc` or `.ppt` whose
+  encryption cannot be read counts as protected. One of over 200 MB, or with damaged tables or damage before
+  the place that says that it is encrypted, cannot be told from a plain file and is written over.
+- **Undo.** An undo of a write that changed or removed the password brings the old one back. When another
+  program did that after the write, the file stays with the password it has now, or with none.
 - **Your revision store** gets the encrypted bytes. The summary and the cells of a change are text of the
   file, so for a file with a password (`NewRevision::protected`) the summary is a neutral sentence and
   there are no cells. A store that keeps its records in memory only, or encrypts them, answers `true` in

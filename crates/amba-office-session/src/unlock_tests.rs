@@ -514,3 +514,162 @@ fn the_store_gets_no_text_of_a_file_with_a_password() {
     edit(8.0);
     assert_eq!(last(), (1, "Sheet1: set 1 cell(s)".to_string()));
 }
+
+/// The same package in other bytes, as a later change that was typed back leaves it.
+fn packed_again(package: &[u8]) -> Vec<u8> {
+    use std::io::{Cursor, Read, Write};
+    let mut zip = zip::ZipArchive::new(Cursor::new(package)).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for i in 0..zip.len() {
+        let mut part = zip.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        part.read_to_end(&mut bytes).unwrap();
+        out.start_file(part.name().unwrap(), stored).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}
+
+/// The write that is undone took the password off, set one or set another one. The file gets back
+/// what it had before, also when later changes left the same content in other bytes.
+#[test]
+fn an_undo_brings_back_the_password_its_write_changed() {
+    // One value: a workbook has the time it was made in it.
+    let book = book();
+    let put = |d: &Desk, bytes: &[u8]| {
+        let base = Precondition::Version(d.version());
+        let bytes = bytes.to_vec();
+        d.session
+            .replace(&d.target, bytes, &base, &agreed())
+            .unwrap()
+    };
+    let (locked, other) = (
+        lock_new(&book, PASSWORD, true).unwrap(),
+        lock_new(&book, "khoá-gói-5", true).unwrap(),
+    );
+    unlock::try_password(&locked, PASSWORD).unwrap();
+    unlock::try_password(&other, "khoá-gói-5").unwrap();
+    let relocked = unlock::relock(&packed_again(&book), &other).unwrap();
+    let plain = packed_again(&book);
+    for (before, written, later) in [
+        (&locked, &book, &plain),
+        (&locked, &other, &relocked),
+        (&book, &other, &relocked),
+    ] {
+        let d = Desk::new("a.xlsx", before.clone());
+        let one = put(&d, written);
+        put(&d, later);
+        assert!(d.bytes() != *written);
+        undo(&d, &one);
+        assert!(d.bytes() == *before);
+    }
+}
+
+/// An older file with an encryption that is not read, or one that is damaged behind the place that
+/// says that it is encrypted.
+fn unreadable() -> Vec<(&'static str, Vec<u8>)> {
+    use amba_office::offcrypto::{lock_new, Format};
+    let change = |file: &[u8], name: &str, change: &dyn Fn(&mut Vec<u8>)| {
+        let file = amba_office::cfb::Compound::open(file, &Default::default()).unwrap();
+        let mut stream = file.stream(name).unwrap();
+        change(&mut stream);
+        let mut out = amba_office::cfb::Writer::copy_of(&file).unwrap();
+        out.replace(name, stream);
+        out.finish().unwrap()
+    };
+    let xls = amba_office::xls::test_writer::sample_book();
+    let xls = lock_new(&xls, Method::CryptoApi, PASSWORD).unwrap();
+    let at = |s: &[u8]| s.windows(2).position(|w| w == [0x2F, 0]).unwrap();
+    let doc = amba_office::doc::test_writer::sample(amba_office::doc::test_writer::Pieces::Unicode);
+    let doc = lock_new(&doc, Method::CryptoApi, PASSWORD).unwrap();
+    let ppt = amba_office::ppt::test_writer::sample(false);
+    let ppt = lock_new(&ppt, Method::CryptoApi, PASSWORD).unwrap();
+    assert_eq!(
+        amba_office::offcrypto::lock_of(&ppt).map(|l| l.format),
+        Some(Format::Ppt)
+    );
+    vec![
+        // Another kind of encryption.
+        (
+            "a.xls",
+            change(&xls, "Workbook", &|s| {
+                let i = at(s);
+                s[i + 4] = 9;
+            }),
+        ),
+        // Cut in the middle of a record behind it.
+        (
+            "b.xls",
+            change(&xls, "Workbook", &|s| {
+                let half = s.len() - 5;
+                s.truncate(half);
+            }),
+        ),
+        // The length of the encryption header.
+        (
+            "c.doc",
+            change(&doc, "WordDocument", &|s| s[0x0E..0x12].fill(0xFF)),
+        ),
+        // No user edit where the file names one. The mark of encryption is still there.
+        (
+            "d.ppt",
+            change(&ppt, "Current User", &|s| s[16..20].fill(0xFF)),
+        ),
+    ]
+}
+
+/// Whether the encryption can be read or not, the file has a password.
+#[test]
+fn a_password_that_cannot_be_tried_is_one() {
+    for (name, bytes) in unreadable() {
+        assert!(unlock::is_protected(&bytes), "{name}");
+        let d = Desk::new(name, bytes);
+        let write = |m: &WriteMeta<'_>| {
+            let base = Precondition::Any;
+            d.session.replace(&d.target, b"plain".to_vec(), &base, m)
+        };
+        assert_eq!(
+            refusal(write(&owner())).0,
+            "crypto_copy_unprotected",
+            "{name}"
+        );
+        assert!(d.bytes() == d.original);
+        write(&agreed()).unwrap();
+        let kept = d.host.kept.lock().unwrap().last().unwrap().clone();
+        assert!(kept.protected, "{name}");
+    }
+}
+
+/// Nobody chose the password that opens a workbook without a question, so nobody is asked before
+/// it goes. It does not stand for one that somebody chose.
+#[test]
+fn the_default_password_is_nobodys() {
+    let book = book();
+    let (any, o) = (Precondition::Any, OpsOptions::default());
+    let default = lock_new(&book, DEFAULT_WORKBOOK_PASSWORD, true).unwrap();
+    let d = Desk::new("a.xlsx", default.clone());
+    d.session
+        .replace(&d.target, book.clone(), &any, &owner())
+        .unwrap();
+    assert!(d.bytes() == book);
+
+    let old = amba_office::xls::test_writer::sample_book();
+    let old = amba_office::offcrypto::lock_new(&old, Method::Rc4, DEFAULT_WORKBOOK_PASSWORD);
+    let d = Desk::new("b.xls", old.unwrap());
+    let to = Target::without_revisions(d.dir.path().join("b.xlsx"));
+    let copy = CopyOptions::default();
+    d.session
+        .copy_as_xlsx(&d.target, &to, copy, &owner())
+        .unwrap();
+    let new = Desk::new("c.xlsx", book.clone());
+    let from = d.bytes();
+    new.session
+        .write_from(&new.target, from, &[], &any, o, &owner())
+        .unwrap();
+
+    let d = Desk::new("d.xlsx", lock_new(&book, PASSWORD, true).unwrap());
+    let r = d.session.replace(&d.target, default, &any, &owner());
+    assert_eq!(refusal(r).0, "crypto_copy_unprotected");
+}

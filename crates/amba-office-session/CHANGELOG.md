@@ -27,6 +27,8 @@ may break the API.
 - `unlock::relock` encrypts an edited package for the file it came from, for a host that writes files itself.
 - `WriteMeta::unprotected`: the person agreed that what is written has no password.
 - `NewRevision::protected` and `RevisionStore::takes_protected_content`.
+- `unlock::has_chosen_password`: the file has a password, and not the default one of a workbook, which opens
+  without a question.
 
 ### Changed
 
@@ -37,13 +39,17 @@ may break the API.
   changelog of `amba-office`.
 - Numbers in the JSON of an agent, and what it is given to read, are the same bytes under every locale.
 - Needs the `amba-office` of the same release.
-- `unlock::is_protected` is true for an encrypted package too, and `unlock::plain` decrypts it.
+- `unlock::is_protected` is true for an encrypted package too, and `unlock::plain` decrypts it. It is also true for
+  an `.xls`, `.doc` or `.ppt` whose encryption is not read, or that is damaged behind the place that says that it
+  is encrypted.
 - A file written from another one (`write_from`, `write_document_from`, `write_deck_from`) gets the password of
   that one if it is an encrypted package.
 - **No write takes a password off unasked.** One that would is refused, code `crypto_copy_unprotected`, until
   `WriteMeta::unprotected` says that this is wanted. This is new for `Session::replace`, when the file that is
   there has a password and the new bytes have none; for `write_from` and `write_document_from` over such a file
   or from an older protected one; and for an edit of an older protected file under the name of a newer one.
+  The default password of a workbook counts as none. A copy of such a workbook in a newer format needs no agreement
+  any more either.
 - The store gets a neutral summary and no cells for a file with a password, unless it answers `true` in
   `takes_protected_content`: they are decrypted text of the file.
 - `unlock::key_for` refuses an encrypted package, code `package_key`. It answered `None`, as for a file without a

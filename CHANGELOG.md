@@ -45,6 +45,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - `encrypted::relock` encrypts an edited package again, with the password, cipher and rounds of the file it came
   from, and new keys, salts and IVs of the content. Streams beside the package, such as properties with a
   title and an author, stay as they are.
+- `encrypted::Key::is_default_password`: the workbook has the password nobody chose.
+- `offcrypto::is_protected`: whether an `.xls`, `.doc` or `.ppt` says that it is encrypted, also with an
+  encryption that is not read or with damage behind the place that says so. `lock_of` has no answer for these.
 - `preview::Document::open_with_password`, for these files and for protected `.doc`, `.xls` and `.ppt`.
   New errors `WrongPassword` and `UnsupportedEncryption`, new limit `Limits::max_spin_count`.
 

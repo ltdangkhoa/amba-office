@@ -312,7 +312,7 @@ impl Session {
         from: &[u8],
     ) -> Result<Writing<'a>, SessionError> {
         let mut w = self.begin_over(target, base, meta)?;
-        w.source_protected = unlock::is_protected(from);
+        w.source_protected = unlock::has_chosen_password(from);
         if unlock::is_package(from) {
             w.password_of = PasswordOf::Other(from.to_vec());
         }
@@ -457,6 +457,15 @@ impl Writing<'_> {
         Ok(())
     }
 
+    fn has_chosen_password(&self) -> bool {
+        self.on_disk().is_some_and(unlock::has_chosen_password)
+    }
+
+    /// Writes the bytes as they are, with the password they have or none.
+    pub fn as_they_are(&mut self) {
+        self.password_of = PasswordOf::Nothing;
+    }
+
     /// Lets the write take the password off.
     pub fn may_unprotect(&mut self) {
         self.unprotected = true;
@@ -466,8 +475,11 @@ impl Writing<'_> {
     fn check_password(&mut self, written: &[u8]) -> Result<(), SessionError> {
         let was = self.on_disk().is_some_and(unlock::is_protected);
         let is = unlock::is_protected(written);
-        if (was || self.source_protected) && !is && !self.unprotected {
-            return Err(unprotected("what is written will have no password"));
+        if !self.unprotected {
+            let had = self.source_protected || (was && self.has_chosen_password());
+            if had && !unlock::has_chosen_password(written) {
+                return Err(unprotected("what is written will have no password"));
+            }
         }
         self.private = was || is;
         Ok(())

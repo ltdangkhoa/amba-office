@@ -75,6 +75,8 @@ fn default_password_opens_without_prompt() {
     let locked = lock_new(&xls_plain(), Method::Rc4, DEFAULT_XLS_PASSWORD).unwrap();
     let u = unlock_default(&locked).unwrap();
     assert!(u.key.is_default_password());
+    let typed = unlock(&locked, DEFAULT_XLS_PASSWORD).unwrap();
+    assert!(typed.key.is_default_password());
     assert!(unlock_default(&lock_new(&xls_plain(), Method::Rc4, PW).unwrap()).is_none());
     let doc = lock_new(&doc_plain(), Method::Rc4, DEFAULT_XLS_PASSWORD).unwrap();
     assert!(
@@ -377,4 +379,43 @@ fn locked_ppt_edit_with_another_files_key_writes_nothing() {
     let ops = serde_json::json!([{ "op": "set_notes", "slide": 1, "text": "x" }]);
     let err = crate::edit_pptx::edit_locked_ppt_with(&a, &key, ppt_edit(ops)).err();
     assert_eq!(err.map(|e| e.code), Some("crypto_key_mismatch"));
+}
+
+/// The file says that it is encrypted before it says how.
+#[test]
+fn a_protection_that_cannot_be_read_is_one() {
+    let change = |file: &[u8], name: &str, change: &dyn Fn(&mut Vec<u8>)| {
+        let compound = crate::cfb::Compound::open(file, &crate::cfb::Limits::default()).unwrap();
+        let mut bytes = compound.stream(name).unwrap();
+        change(&mut bytes);
+        let mut out = crate::cfb::Writer::copy_of(&compound).unwrap();
+        out.replace(name, bytes);
+        out.finish().unwrap()
+    };
+    for plain in [xls_plain(), doc_plain(), ppt_plain()] {
+        assert!(!is_protected(&plain));
+        assert!(is_protected(
+            &lock_new(&plain, Method::CryptoApi, PW).unwrap()
+        ));
+        assert!(!is_protected(&plain[..plain.len() / 2]));
+    }
+    let xls = lock_new(&xls_plain(), Method::CryptoApi, PW).unwrap();
+    let at = |s: &[u8]| s.windows(2).position(|w| w == [0x2F, 0]).unwrap();
+    let kind = change(&xls, "Workbook", &|s| {
+        let at = at(s);
+        s[at + 4] = 9;
+    });
+    let cut = change(&xls, "Workbook", &|s| s.truncate(s.len() - 5));
+    // The stream of an older version.
+    let mut book = crate::cfb::Writer::new();
+    book.stream("Book", stream(&xls, "Workbook"));
+    let book = book.finish().unwrap();
+    let doc = lock_new(&doc_plain(), Method::CryptoApi, PW).unwrap();
+    let doc = change(&doc, "WordDocument", &|s| s[0x0E..0x12].fill(0xFF));
+    let ppt = lock_new(&ppt_plain(), Method::CryptoApi, PW).unwrap();
+    let ppt = change(&ppt, "Current User", &|s| s[16..20].fill(0xFF));
+    for file in [kind, cut, book, doc, ppt] {
+        assert_eq!(lock_of(&file), None);
+        assert!(is_protected(&file));
+    }
 }

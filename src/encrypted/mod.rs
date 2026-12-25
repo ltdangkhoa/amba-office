@@ -189,6 +189,7 @@ pub struct Key {
     header_id: [u8; 32],
     /// Agile: the hashed password. Standard: the key of the content.
     secret: Secret,
+    default_password: bool,
 }
 
 impl std::fmt::Debug for Key {
@@ -201,6 +202,11 @@ impl Key {
     /// The [`header_id`] of the files this key opens.
     pub fn header_id(&self) -> [u8; 32] {
         self.header_id
+    }
+
+    /// Whether the password was [`DEFAULT_WORKBOOK_PASSWORD`], which nobody chose.
+    pub fn is_default_password(&self) -> bool {
+        self.default_password
     }
 }
 
@@ -232,6 +238,7 @@ pub fn unlock(bytes: &[u8], password: &str, limits: &Limits) -> Result<Unlocked,
     if password.encode_utf16().count() > MAX_PASSWORD {
         return Err(Error::WrongPassword);
     }
+    let default_password = password == DEFAULT_WORKBOOK_PASSWORD;
     let password: Vec<u8> = password.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let password = Secret::new(password);
     let stop = || limits.stop();
@@ -245,6 +252,7 @@ pub fn unlock(bytes: &[u8], password: &str, limits: &Limits) -> Result<Unlocked,
     let key = Key {
         header_id: id_of(&info),
         secret,
+        default_password,
     };
     let package = decrypt(&file, &info, &key)?;
     Ok(Unlocked { package, key })

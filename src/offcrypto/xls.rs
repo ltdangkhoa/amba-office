@@ -44,6 +44,23 @@ fn filepass(recs: &[(usize, u16, usize)]) -> Option<usize> {
     None
 }
 
+/// Whether the stream `name` has a FILEPASS in its globals. Reads no further than that.
+pub(super) fn says_encrypted(file: &crate::cfb::Compound<'_>, name: &str) -> bool {
+    let Ok(stream) = file.stream(name) else {
+        return false;
+    };
+    let mut at = 0;
+    while let Some(head) = stream.get(at..at + 4) {
+        match u16::from_le_bytes([head[0], head[1]]) {
+            FILEPASS => return true,
+            EOF => return false,
+            t if at == 0 && t != BOF => return false,
+            _ => at += 4 + u16::from_le_bytes([head[2], head[3]]) as usize,
+        }
+    }
+    false
+}
+
 pub(super) fn find(file: &crate::cfb::Compound<'_>) -> Result<Found, CryptoError> {
     let stream = file
         .stream("Workbook")

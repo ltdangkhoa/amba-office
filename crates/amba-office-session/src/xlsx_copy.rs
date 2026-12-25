@@ -70,7 +70,7 @@ pub(crate) fn source_of(
     // Without the lock: a writer replaces a file in one step, so this is one whole version.
     let bytes = std::fs::read(&from.path).map_err(read_error)?;
     if unlock::is_protected(&bytes) {
-        if !o.unprotected {
+        if !o.unprotected && unlock::has_chosen_password(&bytes) {
             return Err(unprotected("the copy will have no password"));
         }
         unlock::plain(&bytes)?;

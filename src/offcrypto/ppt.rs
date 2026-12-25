@@ -109,6 +109,14 @@ fn body(stream: &[u8], at: usize, t: u16) -> Option<&[u8]> {
     stream.get(at + 8..at.checked_add(8)?.checked_add(len)?)
 }
 
+/// Whether the file has the mark of an encrypted one, or names a crypt session.
+pub(super) fn says_encrypted(file: &crate::cfb::Compound<'_>) -> bool {
+    let Ok((doc, user)) = streams(file) else {
+        return false;
+    };
+    u32_at(&user, 12) == Some(ENCRYPTED_TOKEN) || chain(&doc, &user).is_ok_and(|c| c.session != 0)
+}
+
 pub(super) fn find(file: &crate::cfb::Compound<'_>) -> Result<Found, CryptoError> {
     let (doc, user) = streams(file)?;
     let c = chain(&doc, &user)?;

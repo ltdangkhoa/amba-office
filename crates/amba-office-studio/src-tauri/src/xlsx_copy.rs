@@ -28,7 +28,7 @@ pub(crate) fn agreed(path: &Path, unprotected: bool) -> Result<()> {
         return Ok(());
     }
     let bytes = std::fs::read(path).map_err(|e| StudioError::failed("read", e.to_string()))?;
-    if unlock::is_protected(&bytes) {
+    if unlock::has_chosen_password(&bytes) {
         return Err(StudioError::invalid(
             "crypto_copy_unprotected",
             "the copy will have no password",

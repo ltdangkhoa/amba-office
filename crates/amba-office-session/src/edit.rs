@@ -503,20 +503,25 @@ impl Session {
         // A password that was set or removed since is as much a change as any other.
         w.may_unprotect();
         let (info, mut snapshot) = w.store(|s| snapshot_of(s, key, rev, m.actor))?;
+        let password_now = w.on_disk().and_then(unlock::header_id);
         let mut unchanged = info
             .after_hash
             .is_some_and(|after| w.hash_now() == Some(after));
         if !unchanged {
-            // The content is compared without the password, and keeps the one it has now.
+            // The content is compared without the password.
             w.decrypt()?;
             let written = info
                 .after_hash
-                .and_then(|after| w.store(|s| s.bytes_with_hash(key, &after)).ok().flatten())
-                .and_then(|written| unlock::package(written).ok());
+                .and_then(|after| w.store(|s| s.bytes_with_hash(key, &after)).ok().flatten());
+            let password_then = written.as_deref().and_then(unlock::header_id);
+            let written = written.and_then(|written| unlock::package(written).ok());
             let now = w.now.as_ref().map(|(now, _)| now);
             unchanged = matches!((now, written), (Some(now), Some(w)) if same_content(now, &w));
-            if unchanged {
-                // Its own password may be an older one.
+            if unchanged && password_now == password_then {
+                // What the password was before the change comes back with the content.
+                w.as_they_are();
+            } else if unchanged {
+                // Another program changed it since. The file keeps what it has now.
                 snapshot = unlock::package(snapshot)?;
             }
         }

@@ -158,7 +158,7 @@ impl Key {
         self.lock
     }
 
-    /// Whether the key came from Excel's default password (no prompt was shown).
+    /// Whether the key is of a workbook with Excel's default password, which nobody chose.
     pub fn is_default_password(&self) -> bool {
         self.default_password
     }
@@ -229,6 +229,22 @@ pub fn lock_of(bytes: &[u8]) -> Option<Lock> {
     find(&file).ok().map(|f| f.lock)
 }
 
+/// Whether an `.xls`, `.doc` or `.ppt` file says that it is encrypted, also where [`lock_of`] has no
+/// answer: with an encryption this module does not read, or damage behind the place that says so.
+///
+/// `false` is no promise for a file that cannot be read that far: one over [`MAX_INPUT`], or one
+/// with damaged tables.
+pub fn is_protected(bytes: &[u8]) -> bool {
+    let Ok(file) = open(bytes) else {
+        return false;
+    };
+    ["Workbook", "Book"]
+        .iter()
+        .any(|name| xls::says_encrypted(&file, name))
+        || doc::says_encrypted(&file)
+        || ppt::says_encrypted(&file)
+}
+
 /// The id of the file's encryption header: two files share it only when they share the
 /// header (a save locked with [`relock`] keeps it), so a key found by id fits the file.
 pub fn header_id(bytes: &[u8]) -> Option<[u8; 32]> {
@@ -263,7 +279,7 @@ pub fn unlock(bytes: &[u8], password: &str) -> Result<Unlocked, CryptoError> {
         secret,
         header: found.header,
         extra: found.extra,
-        default_password: false,
+        default_password: found.lock.format == Format::Xls && password == DEFAULT_XLS_PASSWORD,
     };
     let plain = transform(&file, &key, Direction::Decrypt)?;
     Ok(Unlocked { plain, key })
@@ -274,9 +290,7 @@ pub fn unlock_default(bytes: &[u8]) -> Option<Unlocked> {
     if lock_of(bytes)?.format != Format::Xls {
         return None;
     }
-    let mut u = unlock(bytes, DEFAULT_XLS_PASSWORD).ok()?;
-    u.key.default_password = true;
-    Some(u)
+    unlock(bytes, DEFAULT_XLS_PASSWORD).ok()
 }
 
 /// Opens a protected file with a key from an earlier [`unlock`] of the same file.

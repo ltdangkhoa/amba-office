@@ -157,9 +157,21 @@ pub fn relock(package: &[u8], original: &[u8]) -> Result<Vec<u8>, SessionError> 
     Ok(locked)
 }
 
-/// Whether `bytes` is a protected file (whatever its key state).
+/// Whether `bytes` is a protected file, whatever its key state and also when its encryption cannot
+/// be read. A compound file that is too large or too damaged to tell counts as unprotected.
 pub fn is_protected(bytes: &[u8]) -> bool {
-    is_package(bytes) || offcrypto::lock_of(bytes).is_some()
+    is_package(bytes) || offcrypto::is_protected(bytes)
+}
+
+/// Whether `bytes` is a protected file with a password that somebody chose: not the default one of
+/// a workbook, which opens without a question. A write takes such a password off only when
+/// [`WriteMeta::unprotected`](crate::WriteMeta::unprotected) says so.
+pub fn has_chosen_password(bytes: &[u8]) -> bool {
+    let default = || match is_package(bytes) {
+        true => package_key(bytes).is_ok_and(|k| k.is_default_password()),
+        false => key_for(bytes).is_ok_and(|k| k.is_some_and(|k| k.is_default_password())),
+    };
+    is_protected(bytes) && !default()
 }
 
 /// Identifies the password of the file, for [`forget`]. `None` for an unprotected file.

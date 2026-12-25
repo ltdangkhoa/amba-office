@@ -39,6 +39,12 @@ fn table_name(flags: u16) -> &'static str {
     }
 }
 
+/// Whether the FIB has the flag of an encrypted file.
+pub(super) fn says_encrypted(file: &crate::cfb::Compound<'_>) -> bool {
+    let flags = stream(file, "WordDocument").and_then(|wd| u16_at(&wd, 0x0A));
+    flags.is_ok_and(|flags| flags & ENCRYPTED != 0)
+}
+
 pub(super) fn find(file: &crate::cfb::Compound<'_>) -> Result<Found, CryptoError> {
     let wd = stream(file, "WordDocument")?;
     let flags = u16_at(&wd, 0x0A)?;
