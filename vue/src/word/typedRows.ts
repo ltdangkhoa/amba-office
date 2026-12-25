@@ -8,6 +8,7 @@
  * they stand follows from their widths. So whatever is typed, the letters drawn are those of the text, each
  * once.
  */
+import { ref } from "vue";
 import { cssFont, graphemes, rgbaToCss, type DisplayList, type Item, type LineStyle, type LaidTextLine } from "amba-office-render";
 import { wordFonts } from "./port";
 import type { DocxFormatChange, DocxFragmentInfo, DocxPtRect } from "./types";
@@ -113,7 +114,14 @@ const TAB = 36;
 
 const widths = new Map<string, number>();
 // A face still loading is measured with another family: those widths go once it is in.
-wordFonts.onLoaded(() => widths.clear());
+/** Counts the faces that came: what is drawn with measured widths depends on it. */
+const faces = ref(0);
+wordFonts.onLoaded(() => {
+  widths.clear();
+  faces.value++;
+});
+/** How many faces have come; read in a drawing, it is made anew when one does. */
+export const facesLoaded = () => faces.value;
 
 /** The width of `text`; NaN without a canvas to measure on. */
 function widthOf(measure: Measure, text: string, font: string): number {

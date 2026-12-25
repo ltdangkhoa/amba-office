@@ -15,6 +15,7 @@ may break the API. Changes up to 0.2.0 are in the
   are written and laid out, which took a fifth of a second in a long document. The new paragraph is there at once, as
   behind plain text; text, format and split are written behind it in that order, and the pages are laid out once.
   The undo steps are the same. With an engine before 0.10.1 the new paragraph shows when the file has it.
+- Word: a font that arrives while typing rests moves the caret with the letters at once, not at the next key.
 
 ## [0.3.0] - 2026-12-26
 

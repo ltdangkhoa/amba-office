@@ -21,7 +21,7 @@ import { typedAnswers, type TypedAnswer } from "./typedAnswers";
 import { drawnFormat, spanOf } from "./typedFormat";
 import { restingQuestion, typedQuestion, withComposition } from "./typedAsk";
 import { drawnPage, typedLines, type DrawnPage, type TypedLine, type TypedOnPage } from "./typedPage";
-import { barsOf, movedRow, NEXT_PARAGRAPH, picturesOf, piecesOf, placeIn, rightOf, rowsFrom, rowsOfPage, sameRow, typedInto, type PagePart, type Row, type TypedBar, type TypedPiece, type TypedRows } from "./typedRows";
+import { barsOf, facesLoaded, movedRow, NEXT_PARAGRAPH, picturesOf, piecesOf, placeIn, rightOf, rowsFrom, rowsOfPage, sameRow, typedInto, type PagePart, type Row, type TypedBar, type TypedPiece, type TypedRows } from "./typedRows";
 import { wrapTyped } from "./typedWrap";
 import { movedOffset } from "./ownTrail";
 import { storyAt } from "./storyTarget";
@@ -396,7 +396,7 @@ export function typedDraw(c: TypingCore) {
     const v = c.shown(s);
     const w = v && waitingFor(s, v);
     const frags = v ? [v.paragraph, ...(v.absorb ? [v.paragraph + v.absorb] : [])].flatMap((p) => c.paraFrags(p)) : [];
-    const key = [s, o.layout.value, answers.last.value, v?.paragraph, v?.text, v?.caret, v?.absorb, compositionOf(s), w?.at, w?.len, w?.change, v && enteredFor(s, v, "")?.change, s.held?.place, ed.line(), ...new Set(frags.map((f) => o.textOf(f.page)))];
+    const key = [facesLoaded(), s, o.layout.value, answers.last.value, v?.paragraph, v?.text, v?.caret, v?.absorb, compositionOf(s), w?.at, w?.len, w?.change, v && enteredFor(s, v, "")?.change, s.held?.place, ed.line(), ...new Set(frags.map((f) => o.textOf(f.page)))];
     if (!kept || !same(kept.key, key)) kept = { key, pages: new Map() };
     let hit = kept.pages.get(page);
     if (!hit) kept.pages.set(page, (hit = { d: draw(s, page) }));
