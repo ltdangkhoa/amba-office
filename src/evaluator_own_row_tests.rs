@@ -207,8 +207,9 @@ fn the_form_a_new_formula_is_stored_in() {
                 "=IFERROR(B2/SUM(B1:B5),0)",
                 "=IF(SUM(A1:A5)>2,\"a\",\"b\")",
                 "=\"A1:A5\"&A1",
-                // Functions that are not calculated here, with ranges as they are.
                 "=MEDIAN(A1:A5)",
+                // Functions that are not calculated here, with ranges as they are.
+                "=GEOMEAN(A1:A5)",
                 "=ROUND(STDEV(A1:A5)/SUM(A1:A5),2)",
                 "=RANK(A2,$A$1:$A$5)",
                 "=LARGE((A1:A5,B1:B5),1)",
@@ -250,7 +251,9 @@ fn the_form_a_new_formula_is_stored_in() {
                 "=MIN(IF(A1:A5=\"x\",B1:B5))",
                 "=AVERAGE(IF(A1:A5=\"x\",B1:B5))",
                 "=INDEX(C2:C9,MATCH(1,(A2:A9=\"x\")*(B2:B9=\"y\"),0))",
-                // Not calculated here, and one value for certain.
+                "=RANK(SUM(A1:A5*B1:B5),C1:C5)",
+                // One value for certain, also of those that are not calculated here.
+                "=GEOMEAN(IF(A1:A5=\"x\",B1:B5))",
                 "=MEDIAN(IF(A1:A5=\"x\",B1:B5))",
                 "=ROUND(STDEV.S(IF(A1:A5>2,B1:B5)),2)",
                 "=LARGE(A1:A5*B1:B5,1)",
@@ -287,7 +290,6 @@ fn the_form_a_new_formula_is_stored_in() {
                 "=INDEX(B1:B5,MATCH(E1:E3,A1:A5,0))",
                 // Not certain: the function is not known here.
                 "=FORECAST(A1:A5*2,B1:B5,C1:C5)",
-                "=RANK(SUM(A1:A5*B1:B5),C1:C5)",
                 // One value for each place asked for.
                 "=LARGE(A1:A5*B1:B5,E1:E3)",
                 "=LARGE(A1:A5*B1:B5,{1,2})",

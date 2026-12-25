@@ -528,6 +528,37 @@ mod tests {
             ("UNICODE(\"B\")", "_xlfn.UNICODE(\"B\")", num(66.0)),
             ("CHOOSE(2,A1,A2)", "CHOOSE(2,A1,A2)", num(2.0)),
             ("SEARCH(\"b\",\"AB\")", "SEARCH(\"b\",\"AB\")", num(2.0)),
+            ("RANK.EQ(A2,A1:A3)", "_xlfn.RANK.EQ(A2,A1:A3)", num(2.0)),
+            ("RANK.AVG(A2,A1:A3)", "_xlfn.RANK.AVG(A2,A1:A3)", num(2.0)),
+            ("STDEV.S(A1,A1)", "_xlfn.STDEV.S(A1,A1)", num(0.0)),
+            ("STDEV.P(A1,A1)", "_xlfn.STDEV.P(A1,A1)", num(0.0)),
+            ("VAR.S(A1,A1)", "_xlfn.VAR.S(A1,A1)", num(0.0)),
+            ("VAR.P(A1,A1)", "_xlfn.VAR.P(A1,A1)", num(0.0)),
+            (
+                "PERCENTILE.INC(A1:A3,0.5)",
+                "_xlfn.PERCENTILE.INC(A1:A3,0.5)",
+                num(2.0),
+            ),
+            (
+                "PERCENTILE.EXC(A1:A3,0.5)",
+                "_xlfn.PERCENTILE.EXC(A1:A3,0.5)",
+                num(2.0),
+            ),
+            (
+                "QUARTILE.INC(A1:A3,2)",
+                "_xlfn.QUARTILE.INC(A1:A3,2)",
+                num(2.0),
+            ),
+            (
+                "QUARTILE.EXC(A1:A3,2)",
+                "_xlfn.QUARTILE.EXC(A1:A3,2)",
+                num(2.0),
+            ),
+            ("CEILING.MATH(1.2)", "_xlfn.CEILING.MATH(1.2)", num(2.0)),
+            ("FLOOR.MATH(1.2)", "_xlfn.FLOOR.MATH(1.2)", num(1.0)),
+            ("STDEV(A1,A1)", "STDEV(A1,A1)", num(0.0)),
+            ("CEILING(1.2,1)", "CEILING(1.2,1)", num(2.0)),
+            //GROUP3
         ];
         let mut wb = rust_xlsxwriter::Workbook::new();
         let ws = wb.add_worksheet().set_name("S").unwrap();

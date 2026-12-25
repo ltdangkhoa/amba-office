@@ -133,7 +133,7 @@ fn a_formula_put_back_has_its_saved_value_unless_there_is_a_sure_one() {
 /// An array formula put back has it too; beside a typed one a value is no saved one.
 #[test]
 fn an_array_formula_put_back_has_its_saved_value_unless_there_is_a_sure_one() {
-    let median = "MEDIAN(IF($A$2:$A$10>5,$B$2:$B$10))";
+    let median = "GEOMEAN(IF($A$2:$A$10>5,$B$2:$B$10))";
     let input = book(&[("D5", "><v>1</v>"), ("D6", "><v>1</v>")]);
     for (copy, value) in [(true, "<v>380</v>"), (false, "")] {
         let ops = json!([{ "op": "set_cells", "sheet": "S", "cells": [
@@ -164,20 +164,21 @@ fn another_reader_opens_a_marked_formula() {
 }
 
 /// The whole engine and the splice write the mark on the `<f>` of each member of a shared formula, and
-/// the group stays. LOOKUP stands for a function the evaluator does not have.
+/// the group stays. FORECAST stands for a function the evaluator does not have.
 #[test]
 fn members_of_a_shared_formula_are_marked_and_stay_members() {
     let input = book(&[
         (
             "D2",
-            r#"><f t="shared" ref="D2:D3" si="0">LOOKUP(A2,$A$2:$A$10)</f><v>2</v>"#,
+            r#"><f t="shared" ref="D2:D3" si="0">FORECAST(A2,$A$2:$A$10)</f><v>2</v>"#,
         ),
         ("D3", r#"><f t="shared" si="0"/><v>3</v>"#),
         ("D5", "><f>A5*2</f><v>10</v>"),
     ]);
     for out in edited(&input, "A5", 7) {
         let xml = part_text(&out, SHEET);
-        let master = r#"<f t="shared" ref="D2:D3" si="0" ca="1">LOOKUP(A2,$A$2:$A$10)</f><v>2</v>"#;
+        let master =
+            r#"<f t="shared" ref="D2:D3" si="0" ca="1">FORECAST(A2,$A$2:$A$10)</f><v>2</v>"#;
         assert!(xml.contains(master), "{xml}");
         let member = r#"<f t="shared" si="0" ca="1"/><v>3</v>"#;
         assert!(xml.contains(member), "{xml}");
@@ -194,7 +195,7 @@ fn an_attribute_that_was_there_goes_only_with_a_sure_value() {
         ("D3", r#"><f ca="1">TODAY()</f><v>46000</v>"#),
         ("D4", "><f>NOW()</f><v>46000</v>"),
         ("D5", r#"><f ca="1">A5*2</f><v>10</v>"#),
-        ("D6", r#"><f ca="1">LOOKUP(A5,A2:A10)</f><v>5</v>"#),
+        ("D6", r#"><f ca="1">FORECAST(A5,A2:A10)</f><v>5</v>"#),
         ("D7", r#"><f ca="1">SUM(OFFSET(A2,1,0))</f><v>3</v>"#),
     ]);
     let xml = part_text(&set(&input, "A5", 7), SHEET);
@@ -202,7 +203,7 @@ fn an_attribute_that_was_there_goes_only_with_a_sure_value() {
         r#"<f ca="1">TODAY()</f><v>46000</v>"#,
         "<f>NOW()</f><v>46000</v>",
         "<f>A5*2</f><v>14</v>",
-        r#"<f ca="1">LOOKUP(A5,A2:A10)</f><v>5</v>"#,
+        r#"<f ca="1">FORECAST(A5,A2:A10)</f><v>5</v>"#,
         r#"<f ca="1">SUM(OFFSET(A2,1,0))</f>"#,
     ] {
         assert!(xml.contains(cell), "{cell}: {xml}");
@@ -214,12 +215,12 @@ fn an_attribute_that_was_there_goes_only_with_a_sure_value() {
 fn a_package_that_is_calculated_whole_gets_no_mark() {
     let input = book(&[
         ("D5", "><f>A5*2</f>"),
-        ("D6", "><f>LOOKUP(A5,A2:A10)</f><v>5</v>"),
+        ("D6", "><f>FORECAST(A5,A2:A10)</f><v>5</v>"),
     ]);
     let (out, stats) = recalc_package(input).unwrap();
     assert_eq!(stats.updated, 1);
     let xml = part_text(&out, SHEET);
-    assert!(xml.contains("<f>LOOKUP(A5,A2:A10)</f><v>5</v>"), "{xml}");
+    assert!(xml.contains("<f>FORECAST(A5,A2:A10)</f><v>5</v>"), "{xml}");
 }
 
 /// An edit of a sheet with 100,000 formulas: none kept, all kept, and all kept a second time.
@@ -227,7 +228,10 @@ fn a_package_that_is_calculated_whole_gets_no_mark() {
 #[ignore = "timing report; run on demand"]
 fn many_kept_values_are_marked_in_time() {
     use std::fmt::Write as _;
-    for (kind, formula) in [("calculated", "$A$1*2"), ("kept", "LOOKUP($A$1,$A$1:$A$1)")] {
+    for (kind, formula) in [
+        ("calculated", "$A$1*2"),
+        ("kept", "FORECAST($A$1,$A$1:$A$1)"),
+    ] {
         let mut rows = String::from(r#"<row r="1"><c r="A1"><v>1</v></c></row>"#);
         for r in 2..=100_001 {
             write!(

@@ -8,6 +8,7 @@ use super::functions::empty_counts;
 use super::number_text::may_be_number;
 use super::own_row::is_not_calculated;
 use super::refs::Take;
+use super::stats::is_statistic;
 use super::text_fns::wants_text;
 use super::{numeric_text, parse_cell_ref, split_sheet_prefix, unread, SheetGrid, Token, Val};
 
@@ -558,6 +559,13 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
+            if is_statistic(name) && !matches!(val, Val::Num(_)) {
+                // `MEDIAN(IF(A1>0,B1))`: a cell that a function gives is left out when it is no number,
+                // a value counts. Which of the two it is, is not known here.
+                if self.tokens[from..self.pos].contains(&Token::LParen) {
+                    return self.unknown(&format!("{name}: a value that is no number"));
+                }
+            }
             all_args.push(FnArg::Scalar(val));
 
             match self.peek() {
@@ -615,15 +623,54 @@ const PASSES_ERRORS: &[&str] = &[
     "CODE",
     "UNICHAR",
     "UNICODE",
+    "MEDIAN",
+    "STDEV",
+    "STDEV.S",
+    "STDEV.P",
+    "VAR",
+    "VAR.S",
+    "VAR.P",
+    "SUMSQ",
+    "LARGE",
+    "SMALL",
+    "PERCENTILE",
+    "PERCENTILE.INC",
+    "PERCENTILE.EXC",
+    "QUARTILE",
+    "QUARTILE.INC",
+    "QUARTILE.EXC",
+    "RANK",
+    "RANK.EQ",
+    "RANK.AVG",
+    "CEILING",
+    "CEILING.MATH",
+    "FLOOR",
+    "FLOOR.MATH",
+    "MROUND",
+    "TRUNC",
+    "SIGN",
+    "EXP",
+    "LN",
+    "LOG",
+    "LOG10",
+    "ISEVEN",
+    "ISODD",
+    "QUOTIENT",
+    "EVEN",
+    "ODD",
 ];
 
 /// Aggregates for which a word typed as an argument is a `#VALUE!`.
-const ADDS_NUMBERS: &[&str] = &["SUM", "AVERAGE", "MIN", "MAX", "PRODUCT"];
+const ADDS_NUMBERS: &[&str] = &[
+    "SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "MEDIAN", "STDEV", "STDEV.S", "STDEV.P", "VAR",
+    "VAR.S", "VAR.P", "SUMSQ",
+];
 
 /// Aggregates whose cell-reference arguments count only numbers (and, for `AND`/`OR`,
 /// logicals), as ranges do.
 const REFERENCE_AGGREGATES: &[&str] = &[
-    "SUM", "AVERAGE", "AVG", "COUNT", "MIN", "MAX", "PRODUCT", "AND", "OR", "XOR",
+    "SUM", "AVERAGE", "AVG", "COUNT", "MIN", "MAX", "PRODUCT", "AND", "OR", "XOR", "MEDIAN",
+    "STDEV", "STDEV.S", "STDEV.P", "VAR", "VAR.S", "VAR.P", "SUMSQ",
 ];
 
 /// Functions that give the value of the cell they find; others, such as `INDEX`, give the cell.

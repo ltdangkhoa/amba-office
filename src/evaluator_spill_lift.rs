@@ -47,6 +47,18 @@ pub(crate) const ELEMENTWISE: &[&str] = &[
     "CODE",
     "UNICHAR",
     "UNICODE",
+    "CEILING",
+    "CEILING.MATH",
+    "FLOOR",
+    "FLOOR.MATH",
+    "TRUNC",
+    "SIGN",
+    "EXP",
+    "LN",
+    "LOG",
+    "LOG10",
+    "EVEN",
+    "ODD",
 ];
 
 /// Those of [`ELEMENTWISE`] that take an argument left empty for an empty one, and an error that may be

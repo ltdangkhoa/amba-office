@@ -314,6 +314,12 @@ impl Parser<'_> {
                 if let Some(v) = self.text_function(name, &args) {
                     return v;
                 }
+                if let Some(v) = self.math_function(name, &args) {
+                    return v;
+                }
+                if let Some(v) = self.statistic(name, &args) {
+                    return v;
+                }
                 self.grid.unsupported.insert(name.to_string());
                 self.note(format!("unsupported function {name}"));
                 None

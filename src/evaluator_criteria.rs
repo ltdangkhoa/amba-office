@@ -33,6 +33,9 @@ mod spill_lift;
 #[path = "evaluator_choice.rs"]
 mod choice;
 
+#[path = "evaluator_order.rs"]
+mod order;
+
 #[path = "evaluator_subtotal.rs"]
 mod subtotal;
 
@@ -347,6 +350,14 @@ impl Parser<'_> {
                     return Some(None);
                 };
                 Some(self.text_join(&args))
+            }
+            "LARGE" | "SMALL" | "PERCENTILE" | "PERCENTILE.INC" | "PERCENTILE.EXC" | "QUARTILE"
+            | "QUARTILE.INC" | "QUARTILE.EXC" | "RANK" | "RANK.EQ" | "RANK.AVG" => {
+                let Some(args) = self.criteria_args() else {
+                    self.note(format!("{name}: arguments not understood"));
+                    return Some(None);
+                };
+                Some(self.order(name, &args))
             }
             "ROWS" | "COLUMNS" => Some(self.rows_cols(name)),
             "CONCAT" => {

@@ -300,7 +300,10 @@ const ONE_VALUE: [&str; 9] = [
 ];
 
 /// Functions of a flat list of numbers.
-const OF_NUMBERS: [&str; 6] = ["SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "COUNT"];
+const OF_NUMBERS: [&str; 14] = [
+    "SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "COUNT", "MEDIAN", "STDEV", "STDEV.S", "STDEV.P",
+    "VAR", "VAR.S", "VAR.P", "SUMSQ",
+];
 
 /// Whether a list in braces, at the start of `chars`, is an argument of a function that reads its
 /// numbers as if they were arguments of their own: `SUM({1,2,3})`. Any other list is an array.

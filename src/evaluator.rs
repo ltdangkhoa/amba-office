@@ -537,6 +537,12 @@ pub(crate) mod decimal;
 #[path = "evaluator_text_fns.rs"]
 mod text_fns;
 
+#[path = "evaluator_math_fns.rs"]
+mod math_fns;
+
+#[path = "evaluator_stats.rs"]
+mod stats;
+
 #[path = "evaluator_number_text.rs"]
 mod number_text;
 

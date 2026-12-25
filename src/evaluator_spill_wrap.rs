@@ -9,7 +9,8 @@ use super::Parser;
 
 /// Aggregates that read an array expression argument as a list of numbers.
 const ARRAY_AGGREGATES: &[&str] = &[
-    "SUM", "AVERAGE", "AVG", "COUNT", "MIN", "MAX", "PRODUCT", "AND", "OR", "XOR",
+    "SUM", "AVERAGE", "AVG", "COUNT", "MIN", "MAX", "PRODUCT", "AND", "OR", "XOR", "MEDIAN",
+    "STDEV", "STDEV.S", "STDEV.P", "VAR", "VAR.S", "VAR.P", "SUMSQ",
 ];
 
 /// Whether `IF` takes a value as true: a number other than 0, or the text TRUE.

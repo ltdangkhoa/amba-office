@@ -33,7 +33,7 @@ enum Takes {
 enum Kept {
     /// None: the place is one of a function that is known.
     No,
-    /// Those with a range that is all there is in the place: `MEDIAN(A1:A3)`.
+    /// Those with a range that is all there is in the place: `GEOMEAN(A1:A3)`.
     Alone,
     /// All: a function that is not known, among arrays (`SUMPRODUCT(N(A1:A3>2))`).
     All,
@@ -79,25 +79,19 @@ const AS_IT_IS: Place = Place {
 /// Aggregates: they take ranges, and one value of anything calculated from them.
 const AGGREGATES: &[&str] = &[
     "SUM", "AVERAGE", "AVG", "COUNT", "MIN", "MAX", "PRODUCT", "AND", "OR", "XOR", "COUNTA",
+    "MEDIAN", "STDEV", "STDEV.S", "STDEV.P", "VAR", "VAR.S", "VAR.P", "SUMSQ",
 ];
 
 /// Functions that are not calculated here and make one value of all they are given.
 const ONE_VALUE: &[&str] = &[
-    "MEDIAN",
     "MODE",
     "MODE.SNGL",
     "AVERAGEA",
     "MINA",
     "MAXA",
-    "STDEV",
-    "STDEV.S",
-    "STDEV.P",
     "STDEVP",
     "STDEVA",
     "STDEVPA",
-    "VAR",
-    "VAR.S",
-    "VAR.P",
     "VARP",
     "VARA",
     "VARPA",
@@ -105,7 +99,6 @@ const ONE_VALUE: &[&str] = &[
     "HARMEAN",
     "AVEDEV",
     "DEVSQ",
-    "SUMSQ",
     "SKEW",
     "SKEW.P",
     "KURT",
@@ -138,9 +131,8 @@ const OF_PAYMENTS: &[&str] = &["NPV", "IRR", "MIRR", "XNPV", "XIRR"];
 /// Whether a function is known here, but not calculated.
 pub(crate) fn is_not_calculated(name: &str) -> bool {
     ONE_VALUE.contains(&name)
-        || ONE_OF_FIRST.contains(&name)
         || OF_PAYMENTS.contains(&name)
-        || name == "AGGREGATE"
+        || matches!(name, "TRIMMEAN" | "AGGREGATE")
 }
 
 /// Functions that give one value whatever ranges they are given, beside [`AGGREGATES`] and those of
@@ -268,8 +260,14 @@ impl Frame<'_> {
             ("SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS", n) if n == 0 || n % 2 == 1 => lookup,
             ("MATCH" | "VLOOKUP" | "HLOOKUP" | "XMATCH", 1) | ("XLOOKUP", 1 | 2) => lookup,
             ("NETWORKDAYS", 2) => lookup,
-            ("TEXTJOIN", 2..) => lookup,
-            ("TEXTJOIN", _) => value,
+            // Not calculated here.
+            ("TRIMMEAN", _) => unknown,
+            (n, k) if ONE_OF_FIRST.contains(&n) => match k {
+                0 => lookup,
+                _ => value,
+            },
+            ("RANK" | "RANK.EQ" | "RANK.AVG", 1) | ("TEXTJOIN", 2..) => lookup,
+            ("RANK" | "RANK.EQ" | "RANK.AVG" | "TEXTJOIN", _) => value,
             (
                 "SUBTOTAL" | "INDEX" | "LOOKUP" | "SUMIF" | "AVERAGEIF" | "COUNTIF" | "COUNTIFS"
                 | "SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS" | "MATCH" | "VLOOKUP" | "HLOOKUP"
