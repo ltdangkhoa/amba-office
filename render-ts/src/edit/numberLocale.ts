@@ -64,10 +64,9 @@ export function shortDateOf(n: NumberLocale): string {
 /** `value` in all its digits, not grouped: what an editor shows, and `readTyped` reads back. */
 export const plainNumberText = (value: number, n: NumberLocale): string => String(value).replace(".", n.decimal);
 
-/** `value` grouped, with at most ten decimals. A language alone writes it its own way (`Intl`). */
+/** `value` grouped with the signs of `locale` (`numbersOf`, as in cells), with at most ten decimals. */
 export function groupedNumberText(value: number, locale: OfficeLocale): string {
   const options = { maximumFractionDigits: 10, useGrouping: true };
-  if (typeof locale === "string") return new Intl.NumberFormat(locale, options).format(value);
   const n = numbersOf(locale);
   return new Intl.NumberFormat("en-US", options).format(value).replace(/[.,]/g, (c) => (c === "." ? n.decimal : (n.group ?? "")));
 }

@@ -1037,7 +1037,7 @@ changelogs have the reasons.
 could be a decimal sign the operation is refused, with the way to write it.
 
 To show an English page with `1.234,5`, pass a locale with `numbers`. A host that gives a language alone gets the signs of
-that language.
+Vietnamese for `vi` and of US English for every other one, in cells and in statistics.
 
 ## Features
 

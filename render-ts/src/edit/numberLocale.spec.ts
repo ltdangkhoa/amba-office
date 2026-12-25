@@ -48,6 +48,12 @@ describe("the signs of a locale", () => {
     expect(languageOf({ language: "en", numbers: NUMBERS_VI_VN })).toBe("en");
   });
 
+  it("a tag alone gives statistics the signs that cells have", () => {
+    const shown = ["de", "fr-FR", "en-IN", "en", "vi"].map((tag) => [groupedNumberText(1234567.5, tag), plainNumberText(1234567.5, numbersOf(tag))]);
+    const us = ["1,234,567.5", "1234567.5"];
+    expect(shown).toEqual([us, us, us, us, ["1.234.567,5", "1234567,5"]]);
+  });
+
   it("signs that cannot be told apart are left out", () => {
     const of = (n: Partial<NumberLocale>) => numbersOf({ language: "en", numbers: { ...NUMBERS_EN_US, ...n } });
     expect(of({ group: "." }).group).toBe("");

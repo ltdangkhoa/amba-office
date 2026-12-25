@@ -43,7 +43,8 @@ may break the API. Changes up to 0.3.0 are in the
 - **A number is shown for editing, typed and read with the person's signs**: 12.345 opens as `12,345` in Vietnamese (before
   `12.345`), and `12,345` typed there is 12.345 (before 12345). Use it with the engine of the same release.
 - Statistics, filter rules, value lists and the short date follow those signs, not the language of the page.
-  A host that gives only a language sees the signs of that language.
+  A host that gives a tag alone sees the signs of Vietnamese for `vi`, and those of US English for every other one, as in cells:
+  statistics with `de` have `1,234.5` (before `1.234,5`). Pass `numbers` for others.
 - `rawValue(ref, locale?)` writes a number with the person's signs: "Copy values only" of 12.345 is `12,345` in
   Vietnamese (before `12.345`, which is 12345 there). Without a locale it has a point as before.
 
