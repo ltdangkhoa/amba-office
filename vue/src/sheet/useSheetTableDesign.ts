@@ -18,7 +18,7 @@
  * `sheetTableItems` builds the cell menu's other table entries (insert and delete rows and columns).
  */
 import { getCurrentInstance } from "vue";
-import { isWholeSheet, rangeA1, rectOf, tableAt, type CellRect, type GridCell, type TableStyleOptions, type OfficeLocale } from "amba-office-render";
+import { isWholeSheet, numbersOf, rangeA1, readTyped, rectOf, tableAt, type CellRect, type GridCell, type TableStyleOptions, type OfficeLocale } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo, SheetMenuItem, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import { sheetQuestions, type SheetQuestions } from "./sheetQuestions";
 import type { SheetGridTable, SheetTableEdit, TableDesignWrites } from "./useSheetTableEdit";
@@ -38,9 +38,10 @@ export function typedRange(text: string, sheet?: string): CellRect | null {
   return rectOf((bang >= 0 ? s.slice(bang + 1) : s).replace(/\s+/g, ""));
 }
 
-/** Whether every cell of a first row shows text (the default of "My table has headers"). */
-export function firstRowIsText(cells: readonly string[] | undefined): boolean {
-  return !!cells?.length && cells.every((c) => c.trim() !== "" && !Number.isFinite(Number(c.replace(/[\s,]/g, ""))));
+/** Whether every cell of a first row shows text (the default of "My table has headers"); `locale`: the signs of its numbers. */
+export function firstRowIsText(cells: readonly string[] | undefined, locale?: OfficeLocale): boolean {
+  const isNumber = (c: string) => Number.isFinite(Number(c.replace(/[\s,]/g, ""))) || readTyped(c, numbersOf(locale)) !== null;
+  return !!cells?.length && cells.every((c) => c.trim() !== "" && !isNumber(c));
 }
 
 /** One Table Style Options check box: its id, label, tip, current state and the option it flips. */
@@ -106,7 +107,7 @@ export function useSheetTableDesign(o: SheetTableDesignOptions) {
     const plan = o.file.has() && o.edit.planSort ? await o.edit.planSort(sheet, sel, a.row, a.col, o.locale()).catch(() => null) : null;
     const range = single && plan ? plan.range : sel;
     const samePlan = !!plan && plan.range.firstRow === range.firstRow && plan.range.firstCol === range.firstCol && plan.range.lastCol === range.lastCol;
-    const headers = samePlan ? firstRowIsText(plan?.headers) : (plan?.header ?? true);
+    const headers = samePlan ? firstRowIsText(plan?.headers, o.locale()) : (plan?.header ?? true);
     const answer = await ask.promptCheck({
       title: o.text("canvas_table_create"),
       inputLabel: o.text("canvas_table_range_label"),

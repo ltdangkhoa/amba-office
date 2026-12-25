@@ -39,6 +39,7 @@ may break the API. Changes up to 0.2.0 are in the
   Vietnamese, and `1.234` typed there is 1234 (before 1.234). A text that is no number is marked.
 - The font size in the bars of sheets and slides has the person's decimal sign (`10,5`); both signs are read as before. So has the
   width or height at a dragged boundary, for a host that gives `useSheetResize` its new option `locale`.
+- "My table has headers" is off for a first row of numbers with the person's signs too, such as `1.234.567` in Vietnamese.
 - `PasswordPrompt` shows a note without a field when no password can open the file: an encryption that is not
   supported, a file that is damaged or over a limit.
 

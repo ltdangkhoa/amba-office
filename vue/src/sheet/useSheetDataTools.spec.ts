@@ -151,6 +151,17 @@ describe("useSheetTableDesign", () => {
     expect(said).toEqual([]);
   });
 
+  it("a first row of numbers with the person's signs is no header", async () => {
+    const checked = async (headers: string[], locale: string) => {
+      const asked: unknown[] = [];
+      const edit = { planSort: async () => ({ ...PLAN, headers }) };
+      const { tool } = make({ row: 6, col: 0 }, { promptCheck: async (q) => (asked.push(q.checked), null) }, { edit, locale: () => locale });
+      await tool.openCreate();
+      return asked[0];
+    };
+    expect([await checked(["1.234.567", "2.345.678,5"], "vi"), await checked(["Q1", "Q2"], "vi"), await checked(["1,234,567", "2.5"], "en")]).toEqual([false, true, false]);
+  });
+
   it("toggles an option, asks before converting and refuses a text that is no range", async () => {
     const { tool, done, said } = make({ row: 1, col: 1 }, { confirm: async () => false, prompt: async () => "nowhere" });
     const items = tool.menuItems()[0].children!;
