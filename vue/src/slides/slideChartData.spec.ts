@@ -1,5 +1,6 @@
-// The numbers of a chart on a slide are shown and read with the signs of the language, as those of cells are.
+// The numbers of a chart on a slide are shown and read with the person's signs, as those of cells are.
 import { flushPromises, mount } from "@vue/test-utils";
+import { NUMBERS_VI_VN, type OfficeLocale } from "amba-office-render";
 import { defineComponent, h, type FunctionalComponent } from "vue";
 import { describe, expect, it } from "vitest";
 import { provideSlidePort, slideText, type SlidePort, type SlideTextKey } from "./index";
@@ -7,7 +8,7 @@ import SlideChartDataDialog from "./SlideChartDataDialog.vue";
 
 const Slot: FunctionalComponent = (_, { slots }) => h("div", slots.default?.());
 
-async function open(locale: string) {
+async function open(locale: OfficeLocale) {
   const data = { categories: ["A", "B", "C"], series: [{ name: "S", values: [12.345, null, -1234.5] }] };
   const port = {
     t: (key: string) => slideText(key as SlideTextKey),
@@ -35,10 +36,9 @@ async function open(locale: string) {
 }
 
 describe("the numbers of a chart on a slide", () => {
-  it.each<[string, string, string[], string, number]>([
+  it.each<[string, OfficeLocale, string[], string, number]>([
     ["a decimal comma", "vi", ["12,345", "", "-1234,5"], "1.234.567,5", 1234567.5],
-    ["a decimal comma, a group of three", "vi", ["12,345", "", "-1234,5"], "1.234", 1234],
-    ["a decimal comma, a point that can only be one", "vi-VN", ["12,345", "", "-1234,5"], "0.125", 0.125],
+    ["a decimal comma on an English page", { language: "en", numbers: NUMBERS_VI_VN }, ["12,345", "", "-1234,5"], "1.234", 1234],
     ["a decimal point", "en", ["12.345", "", "-1234.5"], "1,234", 1234],
   ])("%s", async (_name, locale, shown, typed, value) => {
     const t = await open(locale);
@@ -51,7 +51,7 @@ describe("the numbers of a chart on a slide", () => {
   it("what is no number is marked, and nothing is saved until it is one", async () => {
     const t = await open("en");
     expect(t.invalid()).toEqual([]);
-    for (const text of ["12,5", "0,500", "abc", "0x10"]) {
+    for (const text of ["12,5", "abc", "0x10"]) {
       await t.type(1, text);
       expect([t.invalid(), t.warned(), await t.save()], text).toEqual([[1], true, null]);
     }

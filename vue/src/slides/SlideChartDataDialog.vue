@@ -5,7 +5,7 @@
  * scatter, …) is shown read-only with a note.
  */
 import { computed, onMounted, ref } from "vue";
-import { localeNumber } from "amba-office-render";
+import { numbersOf, plainNumberText, readTyped } from "amba-office-render";
 import { Icon } from "../icon";
 import { HelpTip } from "../help-tip";
 import { useSlidePort } from "./port";
@@ -25,22 +25,12 @@ const loading = ref(true);
 const editable = ref(true);
 const categories = ref<string[]>([]);
 const names = ref<string[]>([]);
-/** Cell text, `cells[series][category]`, with the signs of the language; a number or empty. */
+/** Cell text, `cells[series][category]`, with the person's signs; a number or empty. */
 const cells = ref<string[][]>([]);
 
-/** The language when the dialog opened: Vietnamese has a decimal comma, every other one a point, as in the cells of a sheet. */
-const locale = port.locale();
-const comma = /^vi/i.test(locale);
-/** The number a text is, null for none: `1,234` is 1234, and 1.234 in Vietnamese. */
-function numberOf(text: string): number | null {
-  const s = text.trim();
-  if (!/^[-+]?[\d.,]+(e[-+]?\d+)?$/i.test(s)) return null;
-  // Thousands do not start with 0.
-  const grouped = /^[-+]?0[.,]/.test(s) ? null : localeNumber(s, locale);
-  const n = Number(grouped ?? (comma ? s.replace(",", ".") : s));
-  return Number.isFinite(n) ? n : null;
-}
-const isInvalid = (text: string) => text.trim() !== "" && numberOf(text) === null;
+/** The signs the texts are written with: those of when the dialog opened. */
+const signs = numbersOf(port.locale());
+const isInvalid = (text: string) => text.trim() !== "" && readTyped(text, signs) === null;
 const invalid = computed(() => cells.value.some((col) => col.some(isInvalid)));
 const canSave = computed(() => editable.value && !invalid.value && categories.value.length > 0 && names.value.length > 0);
 
@@ -51,7 +41,7 @@ onMounted(async () => {
     editable.value = r.editable;
     categories.value = [...r.data.categories];
     names.value = r.data.series.map((s) => s.name);
-    cells.value = r.data.series.map((s) => s.values.map((v) => (v === null ? "" : comma ? String(v).replace(".", ",") : String(v))));
+    cells.value = r.data.series.map((s) => s.values.map((v) => (v === null ? "" : plainNumberText(v, signs))));
   } catch {
     editable.value = false;
   } finally {
@@ -86,7 +76,7 @@ function save() {
     categories: [...categories.value],
     series: names.value.map((name, s) => ({
       name,
-      values: cells.value[s].map(numberOf),
+      values: cells.value[s].map((v) => readTyped(v, signs)),
     })),
   });
 }

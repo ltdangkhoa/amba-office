@@ -35,6 +35,8 @@ may break the API. Changes up to 0.2.0 are in the
 - A formula may be typed with `;` between its arguments; the cell gets it with `,`.
 - A number in a cell is shown for editing and typed with the person's signs: 12.345 opens as `12,345` in Vietnamese
   (before `12.345`). A text that was typed before the signs changed is still written as it was meant.
+- The numbers of a chart on a slide are shown and read with the person's signs, as those of cells are: 12.345 is `12,345` in
+  Vietnamese, and `1.234` typed there is 1234 (before 1.234). A text that is no number is marked.
 - `PasswordPrompt` shows a note without a field when no password can open the file: an encryption that is not
   supported, a file that is damaged or over a limit.
 
