@@ -115,7 +115,8 @@ fn iso_week(s: i64) -> i64 {
     (thursday - serial(ymd(thursday).0, 1, 1)) / 7 + 1
 }
 
-/// `y-m-d` of a real date plus `months`, the day clamped to the month's end (`EDATE`).
+/// `y-m-d` of a real date plus `months`, the day clamped to the month's end (`EDATE`). Day 0, an
+/// empty cell, is the day before a month: a month on it is 31.
 fn add_months(s: i64, months: i64, end_of_month: bool) -> Option<i64> {
     let (y, m, d) = ymd(s);
     let total = y * 12 + (m - 1) + months;
@@ -124,7 +125,11 @@ fn add_months(s: i64, months: i64, end_of_month: bool) -> Option<i64> {
         return None;
     }
     let last = days_in_month(y, m);
-    let r = serial(y, m, if end_of_month { last } else { d.clamp(1, last) });
+    let r = match (end_of_month, d) {
+        (true, _) => serial(y, m, last),
+        (false, 0) => serial(y, m, 1) - 1,
+        (false, d) => serial(y, m, d.min(last)),
+    };
     (0..=MAX_SERIAL).contains(&r).then_some(r)
 }
 
@@ -279,6 +284,15 @@ impl Parser<'_> {
             "EDATE" | "EOMONTH" => {
                 let s = self.serial_arg(args.first())?;
                 let months = self.number_arg(args.get(1), None)?.trunc() as i64;
+                let (y, m, d) = ymd(s);
+                let month = y * 12 + m + months;
+                let february = 1900 * 12 + 2;
+                if (month == february && (name == "EOMONTH" || d > 28))
+                    || (month == february + 1 && name == "EDATE" && d == 0)
+                {
+                    self.note(format!("{name}: the end of February 1900"));
+                    return None;
+                }
                 match add_months(s, months, name == "EOMONTH") {
                     Some(r) => num(r),
                     None => self.excel_error("date out of range"),
@@ -313,6 +327,10 @@ impl Parser<'_> {
                 let Some(start) = week_start(kind) else {
                     return self.excel_error("WEEKNUM return type");
                 };
+                if s == 0 {
+                    self.note("WEEKNUM of an empty date");
+                    return None;
+                }
                 let jan1 = serial(ymd(s).0, 1, 1);
                 num((s - jan1 + (dow(jan1) - start).rem_euclid(7)) / 7 + 1)
             }

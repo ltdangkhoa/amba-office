@@ -422,3 +422,24 @@ fn an_empty_cell_that_a_lookup_finds_counts_as_false() {
         ],
     );
 }
+#[test]
+fn months_from_a_date_that_is_empty() {
+    all(
+        &[],
+        &[
+            ("=EDATE(A1,1)", "31"),
+            ("=EDATE(A1,0)", "0"),
+            ("=EDATE(0,12)", "366"),
+            ("=EOMONTH(A1,0)", "31"),
+            ("=DAY(A1)", "0"),
+            ("=MONTH(A1)", "1"),
+            ("=YEAR(A1)", "1900"),
+            ("=WEEKDAY(A1)", "7"),
+            ("=EDATE(DATE(2026,1,31),1)-DATE(2026,2,28)", "0"),
+            // February 1900 has a day too many in the calendar of spreadsheets.
+            ("=EOMONTH(A1,1)", "-"),
+            ("=EDATE(31,1)", "-"),
+            ("=WEEKNUM(A1)", "-"),
+        ],
+    );
+}

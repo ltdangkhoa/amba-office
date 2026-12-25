@@ -54,6 +54,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `=AND(TRUE,VLOOKUP("a",A1:B9,2,FALSE))` is FALSE when the cell beside "a" is empty, and was TRUE.
   `AVERAGE`, `COUNT`, `COUNTA`, `MIN`, `MAX` and `PRODUCT` of such a cell have no value, as before with a
   function that is not known.
+- `EDATE` of an empty cell was a day too late: `=EDATE(A1,1)` is 31, and was 32. Results at the end of February
+  1900, which has a day too many in spreadsheets, and `WEEKNUM` of an empty cell have no value.
 - `cfb::Writer` writes the directory entries of storages as the format asks: the first sector is 0, not the end of
   a chain. A stream has no class and no times, and the root has no creation time.
 - An `.xlsb` with many hyperlinks, notes or shared formulas opens and saves in time that grows with their number;
