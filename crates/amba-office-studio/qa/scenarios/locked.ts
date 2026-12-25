@@ -131,6 +131,8 @@ async function everyday(h: Harness, k: Kind, abs: string) {
     s.check(said("office-password-name") === k.file.split("/")[1], `the box names: ${said("office-password-name")}`);
     s.check(field()!.type === "password" && document.activeElement === field(), "the field is masked and has the focus");
     s.check(!lock(k.file), "the tab has no lock yet");
+    const grid = inPane("canvas-sheet-viewer");
+    if (grid) s.check(getComputedStyle(grid).visibility === "hidden" && !!grid.closest("[inert]"), "nothing of the editor is there beside the box");
     await s.shot("box");
     await give(WRONG);
     await waitFor(() => said("office-password-error") !== "", "the answer to a wrong password", 20_000);

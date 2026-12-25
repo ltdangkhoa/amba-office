@@ -237,12 +237,6 @@ textarea {
   background: transparent;
 }
 
-/* The prompt has a frame of its own. */
-.pane-password {
-  padding: 0;
-  border: 0;
-}
-
 /* The notice itself lets clicks through to the cells. */
 .pane-editor [data-testid="canvas-notice"] button {
   pointer-events: auto;

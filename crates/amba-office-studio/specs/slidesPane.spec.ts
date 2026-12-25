@@ -252,6 +252,61 @@ describe("a deck in the studio", () => {
     expect(JSON.stringify([document.documentElement.outerHTML, others, files, notice.value])).not.toContain(secret);
   });
 
+  it("a workbook shows nothing but the box until it is open, and then its grid has the focus", async () => {
+    let why: string | null = "password";
+    let answerTry = () => {};
+    rust.layout = async () => {
+      if (why) throw error("invalid", why);
+    };
+    const known = tauri.invoke.getMockImplementation()!;
+    let refusal = "crypto_wrong_password";
+    tauri.invoke.mockImplementation((command: string, args: object) =>
+      command === "studio_unlock" ? new Promise<void>((done, fail) => (answerTry = () => (why ? fail(error("invalid", refusal)) : done()))) : known(command, args),
+    );
+    /** Neither seen nor reached (the page's test browser keeps `inert` as text): the format bar, the formula bar, the grid and the sheets with their "+". */
+    const editor = () => [by("canvas-sheet-viewer").isVisible(), !by("canvas-sheet-viewer").element.closest("[inert='true']")];
+    const nothingElse = () => expect([...editor(), by("canvas-sheet-viewer").element.contains(w!.find(".pane-state").element)]).toEqual([false, false, false]);
+    const submit = async (password: string) => {
+      await by("office-password-input").setValue(password);
+      await by("office-password-prompt").trigger("submit");
+      await settle();
+    };
+    await open({ name: "Book.xlsx", format: "xlsx" });
+    nothingElse();
+    expect(document.activeElement).toBe(by("office-password-input").element);
+    await submit("nope");
+    nothingElse();
+    answerTry();
+    await settle();
+    nothingElse();
+    await submit("right");
+    why = null;
+    answerTry();
+    await settle();
+    expect(w!.find(".pane-state").exists()).toBe(false);
+    expect(editor()).toEqual([true, true]);
+    expect(by("canvas-scroller").element.contains(document.activeElement)).toBe(true);
+    // Another program gave it another password, one that is not supported.
+    [why, refusal] = ["password", "crypto_unsupported"];
+    tauri.heard.get("studio-file-changed")!({ payload: { id: "f1", fileVersion: "v9" } });
+    await settle();
+    nothingElse();
+    await submit("right");
+    answerTry();
+    await settle();
+    expect(by("office-password-closed").exists()).toBe(true);
+    nothingElse();
+  });
+
+  it("a workbook that cannot be read shows the reason alone", async () => {
+    rust.layout = async () => {
+      throw error("invalid", "crypto_unsupported");
+    };
+    await open({ name: "Book.xlsx", format: "xlsx" });
+    expect(w!.find(".pane-state").text()).toBe(t("error_crypto_unsupported"));
+    expect(by("canvas-sheet-viewer").isVisible()).toBe(false);
+  });
+
   it("Cancel stops the try on the Rust side too, and the file stays closed", async () => {
     rust.layout = async () => {
       throw error("invalid", "password");

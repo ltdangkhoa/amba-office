@@ -117,6 +117,12 @@ watch(shell.notice, (text) => {
 
 const noCells = () => !sheets.value.length || !!shell.tabs.tabs.value[shell.activeSheetIndex.value]?.chart;
 const empty = computed(() => tabsError.value ?? (read.value && noCells() ? t("chart_sheet") : null));
+/**
+ * No file is open here: it waits for its password, or could not be read. The editor is neither seen
+ * nor reached then. It keeps its place, because a grid without a size would lose its scroll. A file
+ * that was open and cannot be read any more stays in view.
+ */
+const shut = computed(() => locked.value || (!read.value && tabsError.value !== null));
 
 // ─── What the window shows about this file ───
 const saving = delayedFlag();
@@ -131,8 +137,8 @@ onMounted(() => (hideGrid = showGrid(shell, cellTools.drawing)));
 onBeforeUnmount(() => hideGrid());
 
 function focus() {
-  // The prompt has it.
-  if (locked.value) return;
+  // The prompt has it, or nothing is open.
+  if (shut.value) return;
   if (editor.editing.value) shell.editorView.input.value?.focus({ preventScroll: true });
   else shell.focusGrid();
 }
@@ -169,7 +175,9 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
 
 <template>
   <section class="pane" :class="{ away: !shown }" :inert="!shown" :aria-hidden="!shown" data-testid="studio-pane" :data-id="file.id" @keydown.capture="typing.onPaste" @paste.capture="typing.onPaste">
-    <SheetEditor class="pane-editor" :shell="shell" :has-chips="!!note">
+    <PasswordPane v-if="locked" :file="file" :shown="shown" @unlocked="unlocked" />
+    <p v-else-if="shut" class="pane-state" role="alert">{{ tabsError }}</p>
+    <SheetEditor class="pane-editor" :shell="shell" :has-chips="!!note" :inert="shut" :style="shut ? { visibility: 'hidden' } : undefined">
       <template #bar>
         <div class="pane-bar">
           <OfficeFormatBar fit :controls="bar.controls.value" :disabled="bar.disabled.value" @run="bar.run" @done="shell.focusGrid()">
@@ -217,8 +225,7 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
       </template>
       <template #dialogs>
         <SheetNumberCheckBar v-if="numberCheck.open.value" :check="numberCheck" :editable="editor.editable.value" :text="sheetT" @done="shell.focusGrid()" />
-        <PasswordPane v-if="locked" :file="file" :shown="shown" @unlocked="unlocked" />
-        <p v-else-if="empty" class="pane-state" role="alert">{{ empty }}</p>
+        <p v-if="empty && !shut" class="pane-state" role="alert">{{ empty }}</p>
         <StructureDialog v-if="structure.dialog.value" :structure="structure" @done="shell.focusGrid()" />
         <SortDialog v-if="sort.dialog.value" :sort="sort" @done="shell.focusGrid()" />
         <NoteDialog
