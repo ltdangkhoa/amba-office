@@ -263,6 +263,11 @@ pub trait CellLookup {
     /// The value of the cell at 1-based `row`, `col`; [`Val::Empty`] for an empty cell.
     fn value(&self, row: u32, col: u32) -> Val;
 
+    /// The workbook counts its days from 1904: dates of `timePeriod` rules and in formulas.
+    fn date1904(&self) -> bool {
+        false
+    }
+
     /// Calls `f` with the value of each non-empty cell of `r`. The default walks the
     /// rectangle through [`CellLookup::value`] (at most a million cells); sparse storage
     /// overrides it.
@@ -566,6 +571,7 @@ fn eval(
         return Some(Val::Text(s.clone()));
     }
     let mut grid = SheetGrid::new();
+    grid.date1904 = cells.date1904();
     let mut seen = HashSet::new();
     for t in &toks {
         if let Token::Ident(name) = t {
@@ -697,6 +703,10 @@ impl CfRule {
                     chrono::Local::now().date_naive()
                 };
                 let (a, b) = period_days(period, today)?;
+                let n = match cells.date1904() {
+                    true => n + crate::evaluator::DAYS_TO_1904 as f64,
+                    false => n,
+                };
                 Some(serial_date(n).is_some_and(|d| a <= d && d <= b))
             }
             _ => None,

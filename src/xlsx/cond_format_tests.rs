@@ -207,3 +207,29 @@ fn a_small_number_is_not_equal_to_nothing() {
     assert_eq!(order(1e-13, 0.0), Greater);
     assert_eq!(order(0.1 + 0.2, 0.3), Equal);
 }
+
+#[test]
+fn dates_of_a_workbook_that_counts_from_1904() {
+    struct Cells(bool, f64);
+    impl CellLookup for Cells {
+        fn value(&self, _: u32, col: u32) -> Val {
+            match col {
+                1 => Val::Num(self.1),
+                _ => Val::Text("1952-10-11".into()),
+            }
+        }
+        fn date1904(&self) -> bool {
+            self.0
+        }
+    }
+    let xml = br#"<worksheet><conditionalFormatting sqref="A1"><cfRule type="expression" dxfId="0" priority="1"><formula>A1=VALUE(B1)</formula></cfRule></conditionalFormatting><conditionalFormatting sqref="A1"><cfRule type="timePeriod" dxfId="1" priority="2" timePeriod="today"><formula>FLOOR(A1,1)=TODAY()</formula></cfRule></conditionalFormatting></worksheet>"#;
+    let formats = parse_conditional_formats(xml);
+    let shown = |date1904, n| matching_dxfs(&formats, 1, 1, &Cells(date1904, n));
+    assert_eq!(shown(true, 17816.0), [0]);
+    assert!(shown(false, 17816.0).is_empty());
+    assert_eq!(shown(false, 17816.0 + 1462.0), [0]);
+    let first = NaiveDate::from_ymd_opt(1904, 1, 1).unwrap();
+    let today = (chrono::Local::now().date_naive() - first).num_days() as f64;
+    assert_eq!(shown(true, today), [1]);
+    assert!(shown(false, today).is_empty());
+}

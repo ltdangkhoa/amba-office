@@ -245,6 +245,8 @@ pub struct ViewSheet {
     rows_hidden_by_default: bool,
     /// Maximum digit width of the Normal font in pixels, set when the sheet loads.
     mdw: f64,
+    /// The workbook counts its days from 1904, set when the sheet loads.
+    date1904: bool,
     frozen: Option<Frozen>,
     show_grid_lines: bool,
     /// The sheet's top-level `<conditionalFormatting>` elements, re-serialised as read.
@@ -298,6 +300,7 @@ impl ViewSheet {
             base_col_width: None,
             rows_hidden_by_default: false,
             mdw: MAX_DIGIT_WIDTH_PX,
+            date1904: false,
             frozen: None,
             show_grid_lines: true,
             cf_xml: Vec::new(),
@@ -541,6 +544,7 @@ impl ViewSheet {
             base_col_width: self.base_col_width,
             rows_hidden_by_default: self.rows_hidden_by_default,
             mdw: self.mdw,
+            date1904: self.date1904,
             frozen: self.frozen.clone(),
             show_grid_lines: self.show_grid_lines,
             cf_xml: self.cf_xml.clone(),
@@ -886,6 +890,10 @@ impl ViewSheet {
 
 /// Cell values for conditional-format rules (1-based row and column).
 impl CellLookup for ViewSheet {
+    fn date1904(&self) -> bool {
+        self.date1904
+    }
+
     fn value(&self, row: u32, col: u32) -> Val {
         if row == 0 || col == 0 {
             return Val::Empty;

@@ -169,6 +169,7 @@ impl ViewSheet {
             base_col_width: self.base_col_width,
             rows_hidden_by_default: self.rows_hidden_by_default,
             mdw: self.mdw,
+            date1904: self.date1904,
             frozen: self.frozen.clone(),
             show_grid_lines: self.show_grid_lines,
             cf_xml: self.cf_xml.clone(),

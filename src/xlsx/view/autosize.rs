@@ -355,6 +355,7 @@ impl ViewSheet {
     pub(in crate::xlsx::view) fn fit_rows(&mut self, table: &StyleTable) {
         let normal = table.normal_font();
         self.mdw = super::max_digit_width(normal);
+        self.date1904 = table.date1904;
         if !self.default_row_height_set {
             self.default_row_height = line_height_pt_for(&normal.name, normal.size);
         }

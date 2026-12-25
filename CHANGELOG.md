@@ -35,6 +35,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   and `=LEN("a😀")` was always 2. All other texts, Vietnamese and Chinese among them, are counted as before.
 - Pivot tables in a workbook that counts its days from 1904 have dates again: they are created with them, grouped by
   years, quarters and months, and refreshed.
+- Conditional formats in a workbook that counts its days from 1904: rules such as "today" and "last 7 days", and
+  dates as texts in formulas, took its days for days of the 1900 system.
 
 ## [0.10.1] - 2026-12-26
 
