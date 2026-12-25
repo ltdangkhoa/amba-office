@@ -40,7 +40,7 @@ pub struct CellEdit {
     /// undone after the person changed them. [`EditedCell::previous`] is written with them too.
     #[serde(default)]
     pub numbers: Option<NumberLocale>,
-    /// `value` was pasted, not typed: it is read as [`PasteCell::value`](crate::PasteCell::value) is.
+    /// `value` was pasted, not typed: it is read as [`PasteCell::value`](crate::plan_paste::PasteCell::value) is.
     #[serde(default)]
     pub pasted: bool,
 }

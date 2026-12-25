@@ -51,7 +51,7 @@ use std::sync::OnceLock;
 #[cfg(feature = "pdf")]
 use crate::display::pdf::{render_pdf, PdfOptions};
 use crate::display::DisplayList;
-use crate::numfmt::{Language, Locale};
+use crate::numfmt::Locale;
 use crate::text::FontLibrary;
 use crate::xlsx::view::{
     sheet_layout, CellRange, CellValue, Margins, Orientation, PageSetup, SheetKind, SheetState,
@@ -451,7 +451,7 @@ pub fn workbook_pdf_with(
         pdf = pdf.with_title(t.clone());
     }
     pdf = pdf.with_lang(match opts.locale.language() {
-        Language::ViVn => "vi",
+        crate::numfmt::Language::ViVn => "vi",
         _ => "en",
     });
     if let Some(d) = opts.creation_date {
