@@ -1,5 +1,5 @@
 // Specs run against the package's own modules (`.js` imports; no formula view, tile client, charts or host-computed marks).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Axis } from "./axis.js";
 import { defaultColPx, SheetGeometry } from "./geometry.js";
 import type { SheetLayoutJson } from "./sheetLayout.js";
@@ -127,5 +127,27 @@ describe("sheet geometry", () => {
     const right = g.reveal(3, 40, v);
     expect(g.cols.offset(41) - right.scrollLeft).toBe(500 - g.headerW);
     expect(g.reveal(0, 0, { ...v, scrollTop: 900, scrollLeft: 900 })).toEqual({ scrollLeft: 900, scrollTop: 900 });
+  });
+});
+
+describe("merges in a range", () => {
+  const merges = [{ firstRow: 2, firstCol: 1, lastRow: 3, lastCol: 3 }, { firstRow: 700, firstCol: 0, lastRow: 1400, lastCol: 0 }];
+
+  it("finds them wherever the range starts and ends", () => {
+    const g = SheetGeometry.fromLayout(layout({ merges }));
+    expect(g.mergesIn(0, 1_048_575, 0, 16_383)).toEqual(merges);
+    expect(g.mergesIn(0, 3, 0, 5)).toEqual([merges[0]]);
+    expect(g.mergesIn(1400, 1400, 0, 0)).toEqual([merges[1]]);
+    expect(g.mergesIn(1401, 1_048_575, 0, 5)).toEqual([]);
+    expect(SheetGeometry.fromLayout(layout()).mergesIn(0, 1_048_575, 0, 5)).toEqual([]);
+  });
+
+  it("a whole-column range reads no bucket past the last merge", () => {
+    const g = SheetGeometry.fromLayout(layout({ merges }));
+    const get = vi.spyOn(Map.prototype, "get");
+    g.mergesIn(0, 1_048_575, 0, 5);
+    const reads = get.mock.calls.length;
+    get.mockRestore();
+    expect(reads).toBeLessThan(100);
   });
 });

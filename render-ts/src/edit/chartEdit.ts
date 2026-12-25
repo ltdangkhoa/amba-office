@@ -8,6 +8,7 @@
  */
 import type { ChartEditRequest, ChartEditTransport, ChartLegendPosition, ChartTypeName } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
+import { placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 
 /** The chart types `setType` takes, in Excel's Change Chart Type order. */
 export const CHART_TYPE_NAMES: readonly ChartTypeName[] = [
@@ -32,6 +33,10 @@ export interface ChartEditOptions {
   transport: ChartEditTransport;
   writer: EditWriter;
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
+  /** Why a write that had waited is not made. */
+  notify?: (key: "canvas_edit_busy_notice" | "canvas_edit_conflict") => void;
   /** Whether a chart may be written now (editable, no editor open, nothing saving). */
   canEdit: () => boolean;
 }
@@ -50,10 +55,27 @@ export interface ChartEdit {
   setAxisTitle(anchor: number, axis: "category" | "value", text: string | null): Promise<boolean>;
 }
 
-export function createChartEdit(o: ChartEditOptions): ChartEdit {
-  async function edit(anchor: number, req: ChartEditRequest): Promise<boolean> {
-    const sheet = o.sheetName();
-    if (!sheet || anchor < 0 || !o.canEdit()) return false;
+/** `ChartEdit` for the sheet shown, and a way to hold on to that sheet. */
+export interface ShownChartEdit extends ChartEdit {
+  /**
+   * The writes of a command chosen now that asks first (a title, a range): they go to the sheet of
+   * this moment, and are refused with the notice when the file was changed since.
+   */
+  pinned(): ChartEdit;
+}
+
+export function createChartEdit(o: ChartEditOptions): ShownChartEdit {
+  async function write(anchor: number, req: ChartEditRequest, at?: WritePlace): Promise<boolean> {
+    if (at && !placeHolds(o, at)) {
+      o.notify?.("canvas_edit_conflict");
+      return false;
+    }
+    const sheet = at ? at.sheet : o.sheetName();
+    if (!sheet || anchor < 0) return false;
+    if (!o.canEdit()) {
+      o.notify?.("canvas_edit_busy_notice");
+      return false;
+    }
     const send = () => o.writer.send((base) => o.transport.editChart(sheet, anchor, req, base));
     const res = await send();
     if (!res) return false;
@@ -75,19 +97,23 @@ export function createChartEdit(o: ChartEditOptions): ChartEdit {
     }
     return true;
   }
-  return {
-    edit,
-    setTitle: (anchor, text) => edit(anchor, { op: "set_chart_title", text }),
-    setType: (anchor, type) => edit(anchor, { op: "set_chart_type", type }),
-    setSeriesRange: (anchor, series, values, categories, name) =>
-      edit(anchor, {
-        op: "set_chart_series_range",
-        series,
-        values,
-        ...(categories !== undefined ? { categories } : {}),
-        ...(name !== undefined ? { name } : {}),
-      }),
-    setLegend: (anchor, position) => edit(anchor, { op: "set_chart_legend", position }),
-    setAxisTitle: (anchor, axis, text) => edit(anchor, { op: "set_axis_title", axis, text }),
+  const editsAt = (at?: WritePlace): ChartEdit => {
+    const edit = (anchor: number, req: ChartEditRequest) => write(anchor, req, at);
+    return {
+      edit,
+      setTitle: (anchor, text) => edit(anchor, { op: "set_chart_title", text }),
+      setType: (anchor, type) => edit(anchor, { op: "set_chart_type", type }),
+      setSeriesRange: (anchor, series, values, categories, name) =>
+        edit(anchor, {
+          op: "set_chart_series_range",
+          series,
+          values,
+          ...(categories !== undefined ? { categories } : {}),
+          ...(name !== undefined ? { name } : {}),
+        }),
+      setLegend: (anchor, position) => edit(anchor, { op: "set_chart_legend", position }),
+      setAxisTitle: (anchor, axis, text) => edit(anchor, { op: "set_axis_title", axis, text }),
+    };
   };
+  return { ...editsAt(), pinned: () => editsAt(writePlace(o)) };
 }

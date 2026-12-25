@@ -1,0 +1,144 @@
+.wpv-toolbar,
+.wpv-findbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: var(--ao-color-card);
+  border-bottom: 1px solid var(--ao-color-border);
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+.wpv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--ao-color-muted-foreground);
+}
+
+.wpv-btn:hover, .wpv-btn.active {
+  color: var(--ao-color-foreground);
+  background: var(--ao-color-muted);
+}
+
+.wpv-seg {
+  display: inline-flex;
+  border: 1px solid var(--ao-color-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.wpv-seg button {
+  padding: 3px 8px;
+  color: var(--ao-color-muted-foreground);
+}
+
+.wpv-seg button.active {
+  color: var(--ao-color-foreground);
+  background: var(--ao-color-muted);
+}
+
+.wpv-indicator {
+  font-variant-numeric: tabular-nums;
+  padding: 0 6px;
+  user-select: none;
+}
+
+.wpv-warn {
+  color: var(--ao-color-warning-strong);
+  display: inline-flex;
+}
+
+.wpv-tip {
+  cursor: help;
+  font-weight: 600;
+}
+
+.wpv-notice {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--ao-color-border);
+  color: var(--ao-color-success);
+}
+
+.wpv-notice.warn {
+  color: var(--ao-color-warning);
+}
+
+.wpv-writer {
+  color: var(--ao-color-muted-foreground);
+}
+
+.wpv-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  color: var(--ao-color-muted-foreground);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.wpv-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--ao-color-border);
+  margin: 0 4px;
+}
+
+.wpv-find-input {
+  flex: 1;
+  min-width: 80px;
+  max-width: 320px;
+  font-size: 12px;
+  padding: 3px 8px;
+  border: 1px solid var(--ao-color-border);
+  border-radius: 6px;
+  background: var(--ao-color-muted);
+  color: var(--ao-color-foreground);
+}
+
+.wpv-find-count {
+  color: var(--ao-color-muted-foreground);
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+}
+
+.wpv-findbar {
+  flex-wrap: wrap;
+}
+
+/* The Replace row: under the find field, the full width of the bar. */
+.wpv-find-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-basis: 100%;
+  padding-left: 32px;
+}
+
+.wpv-textbtn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--ao-color-border);
+  border-radius: 6px;
+  color: var(--ao-color-foreground);
+  white-space: nowrap;
+}
+
+.wpv-textbtn:hover:not(:disabled) {
+  background: var(--ao-color-muted);
+}
+
+.wpv-textbtn:disabled {
+  color: var(--ao-color-muted-foreground);
+  opacity: 0.6;
+}

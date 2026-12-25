@@ -1,0 +1,214 @@
+/**
+ * Layout and slides of the canvas slide view: loads `pptx_slide_layout`, fetches
+ * and decodes the slides asked for (`pptx_slide`, deduplicated, at most three at a time), and
+ * reads the deck again when the host's file version changes or a slide answers with a conflict.
+ * Decks are small (tens of slides), so every decoded slide is kept for the thumbnails. A new
+ * version of the same deck keeps the decoded slides its digests say are unchanged and draws the
+ * changed current slide before it swaps in (office-perf): an edit fetches one slide, not all.
+ */
+import { getCurrentScope, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
+import { decodeDisplayList, type DisplayList, decodedImageCount, loadDisplayListImages, releaseDisplayListImages } from "amba-office-render";
+import type { SlidePort } from "./port";
+import type { PptxSlideLayout } from "./types";
+
+/** Slide requests in flight at once. */
+const PARALLEL = 3;
+
+export interface SlideDeckOptions {
+  /** The file, its reads and the language chart and object stand-ins are labelled in.
+   * A view that goes away but still writes what was typed keeps its deck until that is done. */
+  port: Pick<SlidePort, "file" | "host" | "errorText" | "isStale" | "locale" | "closing" | "live" | "onMemoryReport">;
+  /** Slides on screen first (the current one): a new version swaps in with them drawn. */
+  first?: () => number[];
+}
+
+/** Decodes a slide's pictures (never rejects). */
+function imagesOf(list: DisplayList): Promise<void> {
+  if (!list.images.length) return Promise.resolve();
+  try {
+    return loadDisplayListImages(list).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
+}
+
+/**
+ * The decoded slides of `prev` that `next` draws the same (equal digests), at their new
+ * indexes: an edit of one slide fetches that slide again, not the deck (office-perf).
+ */
+export function carried(prev: PptxSlideLayout | null, have: Map<number, DisplayList>, next: PptxSlideLayout): Map<number, DisplayList> {
+  const out = new Map<number, DisplayList>();
+  if (!prev) return out;
+  const byDigest = new Map<string, DisplayList>();
+  prev.slides.forEach((s, i) => {
+    const list = have.get(i);
+    if (s.digest && list) byDigest.set(s.digest, list);
+  });
+  next.slides.forEach((s, i) => {
+    const list = s.digest ? byDigest.get(s.digest) : undefined;
+    if (list) out.set(i, list);
+  });
+  return out;
+}
+
+export function useSlideDeck(o: SlideDeckOptions) {
+  const { port } = o;
+  const decoded = (bytes: ArrayBuffer | Uint8Array): DisplayList => {
+    const list = decodeDisplayList(bytes);
+    port.live?.slide(list);
+    return list;
+  };
+  const layout = shallowRef<PptxSlideLayout | null>(null);
+  /** Decoded slides of `layout`'s version; replaced (not mutated) so views update. */
+  const lists = shallowRef<Map<number, DisplayList>>(new Map());
+  const loading = ref(false);
+  /** The first layout failed: the host shows the existing preview instead. */
+  const error: Ref<string | null> = ref(null);
+
+  let queue: number[] = [];
+  let running = 0;
+  /** Slides being fetched now. */
+  let inflight = new Set<number>();
+  let loadSeq = 0;
+  let reloadedFor: PptxSlideLayout | null = null;
+
+  function pump() {
+    const l = layout.value;
+    const host = port.host();
+    if (!l || !host) return;
+    while (running < PARALLEL && queue.length) {
+      const slide = queue.shift()!;
+      if (lists.value.has(slide) || inflight.has(slide)) continue;
+      running++;
+      const mine = inflight;
+      mine.add(slide);
+      host
+        .slide(slide, l.fileVersion, port.locale())
+        .then((bytes) => {
+          if (layout.value !== l) return;
+          const next = new Map(lists.value);
+          next.set(slide, decoded(bytes));
+          lists.value = next;
+        })
+        .catch((e) => {
+          if (layout.value !== l) return;
+          if (port.isStale(e)) {
+            if (reloadedFor !== l) {
+              reloadedFor = l;
+              void load(true);
+            }
+          } else console.warn(`Slide ${slide + 1} could not be drawn:`, port.errorText(e));
+        })
+        .finally(() => {
+          running--;
+          mine.delete(slide);
+          pump();
+        });
+    }
+  }
+
+  /** Asks for slides (in this order, ahead of those already queued; `fresh`: instead of them,
+   * so what the view scrolled past is not fetched). */
+  function ensure(slides: number[], fresh = false) {
+    const l = layout.value;
+    if (!l) return;
+    const want = [...new Set(slides)].filter((s) => s >= 0 && s < l.slideCount && !lists.value.has(s) && !inflight.has(s));
+    queue = fresh ? want : [...want, ...queue.filter((s) => !want.includes(s))];
+    pump();
+  }
+
+  /** The load begun last. */
+  let newest: Promise<void> = Promise.resolve();
+  const load = (keepSlides = false) => (newest = read(keepSlides));
+
+  /** Reads the deck again; done when the newest version asked for is shown, also when someone else asked
+   * for it meanwhile. */
+  async function reload() {
+    void load(true);
+    for (let last = null as Promise<void> | null; last !== newest; ) await (last = newest);
+  }
+
+  async function read(keepSlides: boolean) {
+    const seq = ++loadSeq;
+    const host = port.host();
+    if (!keepSlides) {
+      layout.value = null;
+      error.value = null;
+    }
+    queue = [];
+    inflight = new Set();
+    if (!host) return;
+    loading.value = !layout.value;
+    // Closed a moment ago and still being written: shown once the file has its last text.
+    const lastWrites = port.closing.leaving() ? null : port.closing.held();
+    if (lastWrites) {
+      await lastWrites;
+      if (seq !== loadSeq) return;
+    }
+    try {
+      const l = await host.layout(port.locale());
+      port.live?.layout(l);
+      if (seq !== loadSeq) return;
+      if (layout.value && l.fileVersion === layout.value.fileVersion) return;
+      const next = keepSlides ? carried(layout.value, lists.value, l) : new Map<number, DisplayList>();
+      // The slides shown first that changed are drawn before the swap: never a blank frame.
+      const first = [...new Set(o.first?.() ?? [])].filter((s) => s >= 0 && s < l.slideCount && !next.has(s));
+      if (keepSlides && layout.value && first.length) {
+        const got = await Promise.allSettled(first.map((s) => host.slide(s, l.fileVersion, port.locale()).then(decoded)));
+        if (seq !== loadSeq) return;
+        if (got.some((r) => r.status === "rejected" && port.isStale(r.reason))) return void load(true);
+        got.forEach((r, i) => r.status === "fulfilled" && next.set(first[i], r.value));
+        await Promise.all([...got].map((r) => (r.status === "fulfilled" ? imagesOf(r.value) : null)));
+        if (seq !== loadSeq) return;
+      }
+      lists.value = next;
+      layout.value = l;
+    } catch (e) {
+      if (seq !== loadSeq) return;
+      if (!layout.value) error.value = port.errorText(e);
+      else console.warn("Failed to draw the changed deck again:", port.errorText(e));
+    } finally {
+      if (seq === loadSeq) loading.value = false;
+    }
+  }
+
+  let shownKey = "";
+  watch(
+    () => JSON.stringify([port.file.key(), port.file.version() ?? null, port.locale()]),
+    () => {
+      // A language change draws the deck again from the start (its labels change).
+      const key = JSON.stringify([port.file.key(), port.locale()]);
+      const same = key === shownKey;
+      shownKey = key;
+      void load(same);
+    },
+    { immediate: true },
+  );
+
+  // Memory readout: decoded slides plus the images decoded for them.
+  const offMemory = port.onMemoryReport?.(() => {
+    let images = 0;
+    for (const list of lists.value.values()) images += decodedImageCount(list);
+    return lists.value.size + images;
+  });
+  if (offMemory && getCurrentScope()) onScopeDispose(offMemory);
+  // The view closed: answers still on their way are dropped and the decoded slides (and their
+  // bitmaps) are let go at once, or as soon as the text typed last is written.
+  if (getCurrentScope()) {
+    const free = () => {
+      loadSeq++;
+      queue = [];
+      inflight = new Set();
+      releaseDisplayListImages(lists.value.values());
+      lists.value = new Map();
+      layout.value = null;
+    };
+    onScopeDispose(() => {
+      const last = port.closing.leaving();
+      if (last) void last.then(free);
+      else free();
+    });
+  }
+
+  return { layout, lists, loading, error, ensure, reload };
+}

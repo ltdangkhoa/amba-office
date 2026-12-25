@@ -59,6 +59,30 @@ fn set_cells_keeps_formats_and_leaves_other_parts_byte_identical() {
 }
 
 #[test]
+fn set_cells_writes_an_error_value() {
+    let input = small_book();
+    let cells = json!([
+        { "ref": "A10", "value": "#N/A", "error": true },
+        { "ref": "A11", "value": "#N/A" },
+        { "ref": "A12", "formula": "ISNA(A10)" },
+        { "ref": "A13", "formula": "ISNA(A11)" }
+    ]);
+    let (out, _) = run(
+        &input,
+        json!([{ "op": "set_cells", "sheet": "Data", "cells": cells }]),
+    );
+    let xml = part_text(&out.bytes, "xl/worksheets/sheet1.xml");
+    assert!(xml.contains(r#"<c r="A10" t="e"><v>#N/A</v></c>"#), "{xml}");
+    assert!(xml.contains(r#"<c r="A11" t="s">"#), "{xml}");
+    let saved = |at| saved_value(&out.bytes, "xl/worksheets/sheet1.xml", at);
+    // TRUE and FALSE.
+    assert_eq!([saved("A12"), saved("A13")], ["1", "0"]);
+    let bad = json!([{ "op": "set_cells", "sheet": "Data",
+        "cells": [{ "ref": "A10", "value": "no error", "error": true }] }]);
+    assert!(try_run(&input, bad).is_err());
+}
+
+#[test]
 fn set_cells_keeps_flagged_text_that_starts_with_equals() {
     let out = try_run(&small_book(), json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "B2", "value": "=SUM(A1)", "text": true }] }])).unwrap();
     let m = model(&out.bytes);

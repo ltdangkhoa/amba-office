@@ -1,18 +1,19 @@
 //! Applying [`Op`]s to a [`Workbook`]; each op records what it changes in the
 //! [`EditScope`] the verification gate checks against.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::verifier::refs::{self, Axis, RefEdit};
 use serde_json::Value;
 
 use super::axis_format::{whole_of, Restyle};
-use super::cells::{check_cell_count, iso_date_serial, CellValue};
+use super::cells::{check_cell_count, iso_date_serial, CellValue, ERROR_VALUES};
 use super::chart_xml::Series;
 use super::clear_sheet::covers_sheet;
 use super::objects::{CfRule, Validation};
 use super::ops::{CellSpec, Op, StyleSpec};
 use super::scope::{EditScope, Obj};
+use super::sheets::clean_sheet_name;
 use super::{fmt_num, parse_range, EResult, Workbook};
 
 fn cell_pos(r: &str) -> EResult<(u32, u32)> {
@@ -77,31 +78,27 @@ fn range_cells(start: &str, rows: &[Vec<Value>]) -> EResult<Vec<CellSpec>> {
             let spec = match v {
                 Value::Null => continue,
                 Value::String(s) if s.starts_with('=') && s.len() > 1 => CellSpec {
-                    cell,
-                    value: None,
                     formula: Some(s.clone()),
-                    date: None,
-                    style_from: None,
-                    text: false,
+                    ..CellSpec::new(cell)
                 },
-                Value::Object(o) => CellSpec {
-                    cell,
-                    value: o.get("value").cloned(),
-                    formula: o.get("formula").and_then(Value::as_str).map(str::to_string),
-                    date: o.get("date").and_then(Value::as_str).map(str::to_string),
-                    style_from: o
-                        .get("style_from")
-                        .and_then(Value::as_str)
-                        .map(str::to_string),
-                    text: o.get("text").and_then(Value::as_bool).unwrap_or(false),
-                },
+                Value::Object(o) => {
+                    let text = |key: &str| o.get(key).and_then(Value::as_str).map(str::to_string);
+                    let on = |key: &str| o.get(key).and_then(Value::as_bool).unwrap_or(false);
+                    CellSpec {
+                        value: o.get("value").cloned(),
+                        formula: text("formula"),
+                        date: text("date"),
+                        style_from: text("style_from"),
+                        text: on("text"),
+                        error: on("error"),
+                        plain: on("plain"),
+                        array: on("array"),
+                        ..CellSpec::new(cell)
+                    }
+                }
                 other => CellSpec {
-                    cell,
                     value: Some(other.clone()),
-                    formula: None,
-                    date: None,
-                    style_from: None,
-                    text: false,
+                    ..CellSpec::new(cell)
                 },
             };
             out.push(spec);
@@ -141,13 +138,21 @@ impl Workbook {
     ) -> EResult<Vec<Option<u32>>> {
         let change = style.map(|s| s.change()).unwrap_or_default();
         let mut cache: HashMap<u32, u32> = HashMap::new();
+        // The current formats of the cells that start from them, read in one go.
+        let own: Vec<(u32, u32)> = cells
+            .iter()
+            .filter(|(_, _, f)| f.is_none() && style_from.is_none())
+            .filter(|_| !change.is_empty() && !change.from_default)
+            .map(|(r, c, _)| (*r, *c))
+            .collect();
+        let mut own = self.style_indexes(part, &own)?.into_iter();
         let mut out = vec![];
-        for (row, col, own_from) in cells {
+        for (_, _, own_from) in cells {
             let from = own_from.as_deref().or(style_from);
             let base = match from {
                 Some(f) => Some(self.style_from(part, f)?),
                 None if change.from_default => Some(0),
-                None if !change.is_empty() => Some(self.style_index(part, *row, *col)?),
+                None if !change.is_empty() => own.next(),
                 None => None,
             };
             out.push(match base {
@@ -200,6 +205,12 @@ impl Workbook {
                             Some(Value::String(s)) if s.starts_with('=') && s.len() > 1 && !c.text => {
                                 return Err(format!("{}: put formulas in \"formula\", not \"value\" ('{s}')", c.cell));
                             }
+                            Some(Value::String(s)) if c.error => {
+                                if !ERROR_VALUES.contains(&s.as_str()) {
+                                    return Err(format!("{}: '{s}' is no error value", c.cell));
+                                }
+                                CellValue::Error(s.clone())
+                            }
                             Some(Value::String(s)) => CellValue::Text(s.clone()),
                             Some(other) => return Err(format!("{}: unsupported value {other}", c.cell)),
                         }
@@ -215,7 +226,41 @@ impl Workbook {
                     .zip(styles)
                     .map(|(((r, c, _), v), s)| (*r, *c, v, s))
                     .collect();
-                self.write_cells(&part, &items)?;
+                let asks: Vec<_> = cells
+                    .iter()
+                    .zip(&items)
+                    .map(|(c, item)| match &item.2 {
+                        CellValue::Text(t) => (c.runs.as_ref(), t.as_str()),
+                        _ => (None, ""),
+                    })
+                    .collect();
+                let kept = self.kept_strings(&asks)?;
+                self.write_cells_kept(&part, &items, &kept)?;
+                // A cell given twice is what it is given last.
+                let mut copies = BTreeMap::new();
+                for (c, item) in cells.iter().zip(&items) {
+                    let at = (item.0, item.1);
+                    if (c.plain || c.array) && c.formula.is_some() {
+                        copies.insert(at, c);
+                    } else {
+                        copies.remove(&at);
+                    }
+                }
+                let plain = copies.iter().filter(|(_, c)| c.plain).map(|(at, _)| *at);
+                self.keep_plain(&part, &plain.collect::<Vec<_>>())?;
+                let saved = copies.iter().filter_map(|(at, c)| {
+                    let value = match c.value.as_ref()? {
+                        Value::Number(n) => CellValue::Number(n.as_f64()?),
+                        Value::Bool(b) => CellValue::Bool(*b),
+                        Value::String(s) if !c.error => CellValue::Text(s.clone()),
+                        Value::String(s) if ERROR_VALUES.contains(&s.as_str()) => {
+                            CellValue::Error(s.clone())
+                        }
+                        _ => return None,
+                    };
+                    Some((*at, value))
+                });
+                self.save_values(&part, &saved.collect::<Vec<_>>())?;
                 for (r, c, _, _) in &items {
                     scope.cell(&name, *r, *c);
                 }
@@ -474,12 +519,14 @@ impl Workbook {
                 self.append_rows(&spec, scope)
             }
             Op::AddSheet { name } => {
+                let name = &clean_sheet_name(name);
                 self.add_sheet(name)?;
                 scope.add_sheet(name);
                 Ok(format!("added sheet '{name}'"))
             }
             Op::RenameSheet { from, to } => {
                 let from = self.sheet(from)?.name;
+                let to = &clean_sheet_name(to);
                 self.rename_sheet(&from, to)?;
                 scope.edit(RefEdit::Rename {
                     from: from.clone(),
@@ -498,6 +545,7 @@ impl Workbook {
             }
             Op::CopySheet { from, name } => {
                 let from = self.sheet(from)?.name;
+                let name = &clean_sheet_name(name);
                 self.copy_sheet(&from, name)?;
                 scope.add_sheet(name);
                 // Sheet-scoped names (print area) are copied with the sheet.

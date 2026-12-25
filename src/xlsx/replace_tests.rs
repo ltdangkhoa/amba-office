@@ -338,3 +338,210 @@ fn only_looks_at_one_cell_of_the_shown_sheet() {
     assert_eq!(replaced(&s, 1, 0), Some("'x thu cuối"));
     assert!(run(&wb, "doanh", "x", o, Some((5, 5)), 100).hits.is_empty());
 }
+
+/// Decimal numbers in Vietnamese, where `12.345` is typed for 12345.
+#[test]
+fn a_decimal_number_stays_one_when_a_part_of_it_is_replaced() {
+    let mut wb = Writer::new();
+    let d = wb.add_worksheet().set_name("Data").unwrap();
+    let percent = Format::new().set_num_format("0.000%");
+    d.write_number(0, 0, 12.345).unwrap();
+    d.write_number(1, 0, -999.125).unwrap();
+    d.write_number_with_format(2, 0, 0.12345, &percent).unwrap();
+    d.write_number(3, 0, 12.0).unwrap();
+    let text = Format::new().set_num_format("@");
+    d.write_number_with_format(4, 0, 12.345, &text).unwrap();
+    let wb = ViewWorkbook::from_bytes(wb.save_to_buffer().unwrap()).unwrap();
+    let one = |row, find, with, o| {
+        let s = run(&wb, find, with, o, Some((row, 0)), 100);
+        replaced(&s, row, 0).map(str::to_string)
+    };
+    let part = Options::default();
+    let whole = Options {
+        entire_cell: true,
+        ..part
+    };
+    assert_eq!(one(0, "12", "13", part).as_deref(), Some("13.3450"));
+    assert_eq!(one(0, "45", "4", part).as_deref(), Some("12.34"));
+    assert_eq!(one(1, "999", "998", part).as_deref(), Some("-998.1250"));
+    assert_eq!(one(2, "12", "13", part).as_deref(), Some("13.3450%"));
+    // Found by its own digits, and replaced by a number written the same way.
+    assert_eq!(
+        one(0, "12.345", "13.345", whole).as_deref(),
+        Some("13.3450")
+    );
+    // With a comma, the decimal sign of the language.
+    assert_eq!(one(0, ".", ",", part).as_deref(), Some("12,3450"));
+    // A whole number has no decimal point: the new text is read as typed.
+    assert_eq!(one(3, "12", "1.234", whole).as_deref(), Some("1.234"));
+    // In a text cell the result is a text, without a zero more.
+    assert_eq!(one(4, "12", "13", part).as_deref(), Some("13.345"));
+    // By the text the cell shows: `12,345`.
+    let shown = Options {
+        look_in: LookIn::Values,
+        ..part
+    };
+    assert_eq!(one(0, "12", "13", shown).as_deref(), Some("13.3450"));
+    assert_eq!(one(1, "999", "998", shown).as_deref(), Some("-998.1250"));
+    assert_eq!(one(2, "12", "13", shown).as_deref(), Some("13.3450%"));
+    assert_eq!(one(3, "12", "1.234", shown).as_deref(), Some("1.234"));
+    assert_eq!(one(4, "12", "13", shown).as_deref(), Some("13,345"));
+}
+
+/// In what a cell shows, `1.200` is 1200 in vi-VN and `1,2` is 1.2, whatever stands around it.
+#[test]
+fn a_shown_number_is_replaced_by_the_signs_it_is_shown_with() {
+    let mut wb = Writer::new();
+    let d = wb.add_worksheet().set_name("Data").unwrap();
+    let cells = [
+        (1200.0, "#,##0 \"₫\""),
+        (-1234.0, "#,##0;(#,##0)"),
+        (1234.5, "#,##0.0"),
+        (1234.0, "#,##0"),
+        (1.2, "0.0"),
+        (46_027.0, "dd/mm/yyyy"),
+    ];
+    for (row, (n, code)) in cells.iter().enumerate() {
+        let f = Format::new().set_num_format(*code);
+        d.write_number_with_format(row as u32, 0, *n, &f).unwrap();
+    }
+    let wb = ViewWorkbook::from_bytes(wb.save_to_buffer().unwrap()).unwrap();
+    let shown = Options {
+        look_in: LookIn::Values,
+        ..Options::default()
+    };
+    let one = |row, find, with| {
+        let s = run(&wb, find, with, shown, Some((row, 0)), 100);
+        replaced(&s, row, 0).map(str::to_string)
+    };
+    // Typed, these are the numbers they show.
+    // The unit is the format's, not the cell's.
+    assert_eq!(one(0, " ₫", ""), None);
+    assert_eq!(one(0, "1.200 ₫", "1.500").as_deref(), Some("1.500"));
+    assert_eq!(one(0, "1.200", "1.500").as_deref(), Some("1.500 ₫"));
+    assert_eq!(one(1, "234", "500").as_deref(), Some("(1.500)"));
+    assert_eq!(one(1, "(1.234)", "1.500").as_deref(), Some("1.500"));
+    assert_eq!(one(2, "1.", "2.").as_deref(), Some("2.234,5"));
+    assert_eq!(one(2, ",5", "").as_deref(), Some("1.234"));
+    assert_eq!(one(3, "1.", "2.").as_deref(), Some("2.234"));
+    // This one is typed for 1234.
+    assert_eq!(one(4, "2", "234").as_deref(), Some("1.2340"));
+    // A date is typed as it is shown.
+    assert_eq!(one(5, "2026", "2027").as_deref(), Some("05/01/2027"));
+}
+
+/// Digits that no longer stand as a cell shows a number say nothing safe: the cell is left alone.
+#[test]
+fn a_shown_number_that_would_be_none_is_skipped() {
+    let mut wb = Writer::new();
+    let d = wb.add_worksheet().set_name("Data").unwrap();
+    let cells = [
+        (1234.0, "#,##0"),
+        (12_500.0, "#,##0 \"₫\""),
+        (1_234_567.0, "0 000\" \"000"),
+        (1200.0, "#,##0 \"kg\""),
+        (46_027.5, "dd/mm/yyyy hh:mm"),
+        (46_027.0, "mm/yyyy"),
+    ];
+    for (row, (n, code)) in cells.iter().enumerate() {
+        let f = Format::new().set_num_format(*code);
+        d.write_number_with_format(row as u32, 0, *n, &f).unwrap();
+    }
+    d.write_string(6, 0, "1.234").unwrap();
+    let wb = ViewWorkbook::from_bytes(wb.save_to_buffer().unwrap()).unwrap();
+    let shown = Options {
+        look_in: LookIn::Values,
+        ..Options::default()
+    };
+    let one = |row, find, with| {
+        let s = run(&wb, find, with, shown, Some((row, 0)), 100);
+        assert_eq!(s.hits.len(), 1, "{find} is found in row {row}");
+        replaced(&s, row, 0).map(str::to_string)
+    };
+    let skipped = [
+        (0, "34", "3x"),
+        (0, "1.234", "1.2340"),
+        (0, "1.", "1.2"),
+        (2, "567", "568"),
+        (3, "kg", "g"),
+        (3, " kg", ""),
+        (0, "1.2", "10.20"),
+        (5, "2026", "2027"),
+    ];
+    let written: Vec<_> = skipped
+        .iter()
+        .filter_map(|&(row, find, with)| Some((find, with, one(row, find, with)?)))
+        .collect();
+    assert_eq!(written, []);
+    // The number itself is changed; the signs between thousands do not count.
+    assert_eq!(one(0, "4", "40").as_deref(), Some("12340"));
+    assert_eq!(one(0, "3", "").as_deref(), Some("124"));
+    assert_eq!(one(1, "500", "50").as_deref(), Some("1250"));
+    assert_eq!(one(3, "200", "300").as_deref(), Some("1300"));
+    // Still a number: the same cell with `2` for `1`, whole groups, and dates with their time.
+    assert_eq!(one(0, "1", "2").as_deref(), Some("2.234"));
+    assert_eq!(one(0, "1.234", "12.340").as_deref(), Some("12.340"));
+    assert_eq!(one(0, "1.", "").as_deref(), Some("234"));
+    assert_eq!(one(1, "500", "600").as_deref(), Some("12.600 ₫"));
+    let later = one(4, "2026", "2027");
+    assert_eq!(later.as_deref(), Some("05/01/2027 12:00"));
+    // Without a digit it is a text or nothing, and a text stays one.
+    assert_eq!(one(0, "1.234", "abc").as_deref(), Some("'abc"));
+    assert_eq!(one(0, "1.234", "").as_deref(), Some(""));
+    assert_eq!(one(6, "4", "40").as_deref(), Some("'1.2340"));
+}
+
+/// A format can hide digits or a time: a replace changes the number and keeps them.
+#[test]
+fn a_part_of_a_shown_number_keeps_the_digits_it_hides() {
+    let mut wb = Writer::new();
+    let d = wb.add_worksheet().set_name("Data").unwrap();
+    let cells = [
+        (1234.5678, "#,##0.00"),
+        (-1234.5678, "#,##0.00"),
+        (0.123456, "0.00%"),
+        (46_027.75, "dd/mm/yyyy"),
+        (1_234_567.0, "#,##0,"),
+        (-155.0, "0;0"),
+        (0.1 + 0.2, "0.0"),
+        (1234.5678, "#,##0.00 \"kg\""),
+        (12_345.0, "0.00E+00"),
+        (1.5, "# ?/?"),
+    ];
+    for (row, (n, code)) in cells.iter().enumerate() {
+        let f = Format::new().set_num_format(*code);
+        d.write_number_with_format(row as u32, 0, *n, &f).unwrap();
+    }
+    let wb = ViewWorkbook::from_bytes(wb.save_to_buffer().unwrap()).unwrap();
+    let shown = Options {
+        look_in: LookIn::Values,
+        ..Options::default()
+    };
+    let one = |row, find, with| {
+        let s = run(&wb, find, with, shown, Some((row, 0)), 100);
+        assert_eq!(s.hits.len(), 1, "{find} is found in row {row}");
+        replaced(&s, row, 0).map(str::to_string)
+    };
+    assert_eq!(one(0, "1", "2").as_deref(), Some("2234.5678"));
+    assert_eq!(one(0, "1.", "2.").as_deref(), Some("2234.5678"));
+    assert_eq!(one(0, "23", "").as_deref(), Some("14.5678"));
+    assert_eq!(one(1, "1", "2").as_deref(), Some("-2234.5678"));
+    assert_eq!(one(1, "-", "").as_deref(), Some("1234.5678"));
+    assert_eq!(
+        one(3, "2026", "2027").as_deref(),
+        Some("05/01/2027 18:00:00")
+    );
+    assert_eq!(one(6, "3", "4").as_deref(), Some("0,4"));
+    assert_eq!(one(7, "1", "2").as_deref(), Some("2234.5678"));
+    // The last digit is a rounded one; and what is shown can be another number than the cell's.
+    assert_eq!(one(0, "57", "60"), None);
+    assert_eq!(one(0, ",57", ""), None);
+    assert_eq!(one(2, "12", "13"), None);
+    assert_eq!(one(4, "1", "2"), None);
+    assert_eq!(one(5, "1", "2"), None);
+    // Exponents and fractions are read by nobody.
+    assert_eq!(one(8, "1", "2"), None);
+    assert_eq!(one(9, "1", "2"), None);
+    // All of it, by a number as it is shown.
+    assert_eq!(one(0, "1.234,57", "1.500").as_deref(), Some("1.500"));
+}

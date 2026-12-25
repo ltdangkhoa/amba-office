@@ -54,10 +54,15 @@ impl Parser<'_> {
             };
         }
         let pick = |c: &Cell| c.as_ref().map_err(|e| *e).and_then(truth);
+        // An array has no empty places: an empty cell is 0 there, for `MIN` and `AVERAGE` too.
+        let filled = |c: &Cell| match c {
+            Ok(Val::Empty) => Ok(Val::Num(0.0)),
+            c => c.clone(),
+        };
         self.zip_cells(&[&test, &yes, &no], |_, c| {
             Some(match pick(&c[0]) {
-                Ok(true) => c[1].clone(),
-                Ok(false) => c[2].clone(),
+                Ok(true) => filled(&c[1]),
+                Ok(false) => filled(&c[2]),
                 Err(e) => Err(e),
             })
         })

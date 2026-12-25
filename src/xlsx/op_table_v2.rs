@@ -631,7 +631,7 @@ pub fn parse(ops: &Value, expand: &mut Expand<'_>) -> Parsed {
             issue("an op is an object with an 'op' field".into(), false);
             continue;
         };
-        let engine = if table().find(&name).is_some() {
+        let mut engine = if table().find(&name).is_some() {
             if let Some(e) = table().semantic_error(&n) {
                 issue(e.into(), false);
                 continue;
@@ -682,7 +682,8 @@ pub fn parse(ops: &Value, expand: &mut Expand<'_>) -> Parsed {
                     engines.insert(0, to_engine(&values));
                 }
                 let mut failed = false;
-                for e in engines {
+                for mut e in engines {
+                    super::ops::clean_names(&mut e);
                     match serde_json::from_value::<Op>(e) {
                         Ok(op) => {
                             out.push(op);
@@ -705,6 +706,7 @@ pub fn parse(ops: &Value, expand: &mut Expand<'_>) -> Parsed {
             issue(format!("unknown op '{name}'"), true);
             continue;
         };
+        super::ops::clean_names(&mut engine);
         match serde_json::from_value::<Op>(engine) {
             Ok(op) => {
                 out.push(op);

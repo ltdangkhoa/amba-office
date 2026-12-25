@@ -36,13 +36,13 @@ describe("text layout", () => {
   it("fonts carry a Vietnamese-capable fallback chain and Carlito for Calibri", () => {
     const f = fontFor({ fontName: "Calibri", fontSize: 11, bold: true, italic: false });
     // Full size: the bundled Carlito has Calibri's widths (no 10% shrink any more).
-    expect(f).toMatch(/^bold 14\.67px "Calibri", "Carlito", "Noto Sans"/);
-    expect(fontFor({ fontName: "Cambria", fontSize: 12, bold: false, italic: false })).toMatch(/^16px "Cambria", "Caladea", "Noto Sans"/);
+    expect(f).toMatch(/^bold 14\.67px "Calibri", "Carlito", "Segoe UI"/);
+    expect(fontFor({ fontName: "Cambria", fontSize: 12, bold: false, italic: false })).toMatch(/^16px "Cambria", "Caladea", "Segoe UI"/);
     expect(fontFor({ fontName: "Times New Roman", fontSize: 12, bold: false, italic: true })).toMatch(
-      /^italic 16px "Times New Roman", "Liberation Serif", "Noto Sans"/,
+      /^italic 16px "Times New Roman", "Liberation Serif", "Segoe UI"/,
     );
-    expect(fontFor({ fontName: "Arial", fontSize: 10, bold: false, italic: false })).toMatch(/^13\.33px "Arial", "Liberation Sans", "Noto Sans"/);
-    expect(fontFor({ fontName: "Verdana", fontSize: 10, bold: false, italic: false })).toMatch(/^13\.33px "Verdana", "Noto Sans"/);
+    expect(fontFor({ fontName: "Arial", fontSize: 10, bold: false, italic: false })).toMatch(/^13\.33px "Arial", "Liberation Sans", "Segoe UI"/);
+    expect(fontFor({ fontName: "Verdana", fontSize: 10, bold: false, italic: false })).toMatch(/^13\.33px "Verdana", "Segoe UI"/);
   });
 
   it("overflow: into empty right neighbours for left text, left for right text, both ways centred", () => {

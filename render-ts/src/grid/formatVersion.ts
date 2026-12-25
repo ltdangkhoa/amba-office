@@ -1,15 +1,15 @@
 /**
  * Pairing of this renderer with the crate: the tile and sheet layout wire format version.
  *
- * The crate's `xlsx::tile_codec::TILE_FORMAT_VERSION` moves with every change of what it
- * writes into AMBT tiles or the sheet layout JSON, and the layout JSON carries it as
+ * The crate's `xlsx::tile_codec::TILE_FORMAT_VERSION` moves with every change of AMBT tiles or the
+ * sheet layout JSON that an older renderer would misread, and the layout JSON carries it as
  * `formatVersion`. Hosts fetch a sheet's layout before its tiles, so `GridViewer` checks it
  * there and fails with a clear message when the crate and this package do not match, instead
  * of misreading a tile. Bump {@link TILE_FORMAT_VERSION} together with the crate's.
  */
 
 /** This package's version (`package.json`), for messages. */
-export const RENDER_VERSION = "0.3.0";
+export const RENDER_VERSION = "0.4.0";
 
 /** The tile and layout wire format this renderer reads (the crate's `TILE_FORMAT_VERSION`). */
 export const TILE_FORMAT_VERSION = 1;

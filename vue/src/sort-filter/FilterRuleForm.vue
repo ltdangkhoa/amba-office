@@ -44,6 +44,12 @@ onMounted(() => nextTick(() => first.value?.focus({ preventScroll: true })));
 
 const FIELD = "fr-field ao:min-w-0 ao:py-[3px] ao:px-[4px] ao:text-[12px] ao:text-foreground ao:bg-card ao:border ao:border-border ao:rounded-[4px] ao:disabled:opacity-50";
 const ROW = "fr-row ao:flex ao:gap-[4px]";
+/** A comparison: its value goes below the operator where the two do not fit side by side. */
+const COND = `${ROW} ao:flex-wrap`;
+/** As wide as its longest text, in any language, and never wider than the form. */
+const OP = "op ao:flex-initial ao:max-w-full";
+/** Takes the rest of the line. A date needs more room than a number. */
+const val = computed(() => `val ao:grow ao:shrink ${props.kind === "date" ? "ao:basis-[108px]" : "ao:basis-[72px]"}`);
 const JOIN = "ao:flex ao:items-center ao:gap-[4px]";
 const BTN = "fr-btn ao:py-[2px] ao:px-[12px] ao:text-[12px] ao:border ao:rounded-[4px] ao:disabled:opacity-50";
 const BTN_REST = "ao:border-border";
@@ -67,14 +73,14 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
       </select>
     </label>
     <template v-if="draft.mode === 'custom'">
-      <div :class="ROW">
-        <select v-model="draft.conds[0].op" :class="[FIELD, 'op ao:flex-[0_0_104px]']" data-testid="canvas-filter-rule-op1" :aria-label="t('filter_rule_op')">
+      <div :class="COND">
+        <select v-model="draft.conds[0].op" :class="[FIELD, OP]" data-testid="canvas-filter-rule-op1" :aria-label="t('filter_rule_op')">
           <option v-for="o in ops" :key="o.op" :value="o.op">{{ label(o) }}</option>
         </select>
         <input
           v-model="draft.conds[0].val"
           :type="inputType"
-          :class="[FIELD, 'val ao:flex-auto']"
+          :class="[FIELD, val]"
           data-testid="canvas-filter-rule-val1"
           :aria-label="t('filter_rule_value')"
           :placeholder="t('filter_rule_value')"
@@ -84,15 +90,15 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
         <label :class="JOIN"><input v-model="draft.and" type="radio" :value="true" data-testid="canvas-filter-rule-and" />{{ t("filter_rule_and") }}</label>
         <label :class="JOIN"><input v-model="draft.and" type="radio" :value="false" data-testid="canvas-filter-rule-or" />{{ t("filter_rule_or") }}</label>
       </div>
-      <div :class="ROW">
-        <select v-model="draft.conds[1].op" :class="[FIELD, 'op ao:flex-[0_0_104px]']" data-testid="canvas-filter-rule-op2" :aria-label="t('filter_rule_op')">
+      <div :class="COND">
+        <select v-model="draft.conds[1].op" :class="[FIELD, OP]" data-testid="canvas-filter-rule-op2" :aria-label="t('filter_rule_op')">
           <option value="">{{ t("filter_rule_none") }}</option>
           <option v-for="o in ops" :key="o.op" :value="o.op">{{ label(o) }}</option>
         </select>
         <input
           v-model="draft.conds[1].val"
           :type="inputType"
-          :class="[FIELD, 'val ao:flex-auto']"
+          :class="[FIELD, val]"
           data-testid="canvas-filter-rule-val2"
           :aria-label="t('filter_rule_value')"
           :disabled="!draft.conds[1].op"

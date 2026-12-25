@@ -1,6 +1,3 @@
-/*
- * A host may keep its own copy of this module; keep both in step.
- */
 /**
  * Frees a canvas's backing store at once (its viewer unmounted). WebKit keeps a removed
  * canvas's pixels (Graphics memory in the WebContent process) until the element itself is

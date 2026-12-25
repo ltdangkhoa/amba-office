@@ -75,6 +75,9 @@ pub fn layout_docx_first(
     {
         return Ok(None);
     }
+    if options.lines {
+        super::lines::map_texts(&mut model);
+    }
     let limit = LayoutOptions {
         max_pages: (pages + 1).min(options.max_pages),
         ..options.clone()
@@ -91,6 +94,7 @@ pub fn layout_docx_first(
     }
     let n = pages as u32;
     doc.pages.truncate(pages);
+    doc.lines.truncate(pages);
     doc.fragments.retain(|f| f.page < n);
     doc.story_fragments.retain(|f| f.page < n);
     doc.headings.retain(|h| h.page < n);

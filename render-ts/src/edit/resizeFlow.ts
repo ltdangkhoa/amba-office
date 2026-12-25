@@ -30,6 +30,7 @@ import type { EditTransport, ResizeTransport, SpreadsheetColSize, SpreadsheetDef
 import type { EditWriter } from "./pasteFlow.js";
 import { isWholeSheet } from "./selectionModel.js";
 import { autofitColPx, boundaryAt, colChars, dragSize, resizeTargets, rowPoints, storedColWidth, type Boundary, type ResizeAxis, type ResizeGeometry } from "./resize.js";
+import { placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 
 /** Pixels a boundary must move before a press becomes a resize. */
 export const RESIZE_DRAG_SLOP_PX = 2;
@@ -95,6 +96,10 @@ export interface ResizeFlowOptions {
   view: () => ViewState;
   /** The sheet shown. */
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
+  /** Why a resize that had waited is not made. */
+  notify?: (key: "canvas_edit_busy_notice" | "canvas_edit_conflict") => void;
   selection: () => CellRect | null;
   /** Formula view: AutoFit measures formulas. */
   showFormulas: () => boolean;
@@ -150,11 +155,14 @@ export interface ResizeFlow {
   disable(): void;
   /** Ends a drag without writing (unmount). */
   cancel(): void;
+  /** Whether a resize, a fit or a replay has not ended: it waits, reads cells or writes. */
+  pending(): boolean;
 }
 
 /** Sizes waiting for one write; later resizes of the same sheet merge into the open batch. */
 interface Batch {
   sheet: string;
+  at: WritePlace;
   record: boolean;
   cols: Map<number, number>;
   rows: Map<number, number | null>;
@@ -164,6 +172,21 @@ interface Batch {
 
 export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
   let s: ResizeFlowState = { drag: null };
+  /** What a resize is about, taken when it is chosen. */
+  interface From {
+    at: WritePlace;
+    geo: ResizeGeometry | null;
+    sel: CellRect | null;
+  }
+  const from = (): From => ({ at: writePlace(o), geo: o.geometry(), sel: o.selection() });
+  let dragFrom: From | null = null;
+  /** Whether a resize that waited may still be written; if not, the notice says why. */
+  function holds(at: WritePlace): boolean {
+    const held = placeHolds(o, at);
+    if (!held) o.notify?.("canvas_edit_conflict");
+    else if (!o.canResize()) o.notify?.("canvas_edit_busy_notice");
+    return held && o.canResize();
+  }
   const listeners = new Set<(s: ResizeFlowState) => void>();
   function set(drag: ResizeDrag | null) {
     s = { drag };
@@ -196,6 +219,7 @@ export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
     // Before the grid's own handler: a boundary press never selects.
     e.preventDefault();
     e.stopPropagation();
+    dragFrom = from();
     set({ b, size: b.size, moved: false });
     o.setCursor(cursorOf(b.axis));
     return true;
@@ -217,7 +241,7 @@ export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
   function pointerUp() {
     const d = s.drag;
     stopDrag();
-    if (d?.moved && d.size !== d.b.size) void resizeTo(d.b, d.size);
+    if (d?.moved && d.size !== d.b.size) void counted(sizeTo(d.b, d.size, dragFrom ?? from()));
   }
 
   function doubleClick(e: ResizePointer) {
@@ -228,48 +252,67 @@ export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
     void autofit(b);
   }
 
-  async function resizeTo(b: Boundary, px: number) {
-    const geo = o.geometry();
-    const sheet = o.sheetName();
-    if (!geo || !sheet) return false;
-    const sel = o.selection();
+  let open = 0;
+  function counted(work: Promise<boolean>): Promise<boolean> {
+    // It may wait for another write: an undo pressed meanwhile waits for both.
+    const end = o.writer.hold?.();
+    const ended = (done: boolean) => {
+      open--;
+      end?.(!done);
+    };
+    open++;
+    work.then(ended, () => ended(false));
+    return work;
+  }
+  const resizeTo = (b: Boundary, px: number) => counted(sizeTo(b, px, from()));
+  const autofit = (b: Boundary) => counted(fit(b));
+
+  async function sizeTo(b: Boundary, px: number, f: From) {
+    const { geo, sel, at } = f;
+    if (!geo || !at.sheet) return false;
     if (sel && isWholeSheet(sel) && o.transport.resizeDefault) {
-      return writeDefault(sheet, b.axis === "col" ? { colWidth: storedColWidth(px, geo.mdw) } : { rowHeight: rowPoints(px) });
+      return writeDefault(at, b.axis === "col" ? { colWidth: storedColWidth(px, geo.mdw) } : { rowHeight: rowPoints(px) });
     }
     const targets = resizeTargets(b.axis, b.index, sel, geo);
     if (b.axis === "col") {
       const width = storedColWidth(px, geo.mdw);
-      return apply(sheet, targets.map((col) => ({ col, width })), []);
+      return apply(at, targets.map((col) => ({ col, width })), []);
     }
     const height = rowPoints(px);
-    return apply(sheet, [], targets.map((row) => ({ row, height })));
+    return apply(at, [], targets.map((row) => ({ row, height })));
   }
 
-  async function autofit(b: Boundary) {
-    const geo = o.geometry();
-    const sheet = o.sheetName();
-    if (!geo || !sheet) return false;
-    const targets = resizeTargets(b.axis, b.index, o.selection(), geo);
-    if (b.axis === "row") return apply(sheet, [], targets.map((row) => ({ row, height: null })));
+  async function fit(b: Boundary) {
+    const { geo, sel, at } = from();
+    if (!geo || !at.sheet) return false;
+    const targets = resizeTargets(b.axis, b.index, sel, geo);
+    if (b.axis === "row") return apply(at, [], targets.map((row) => ({ row, height: null })));
     const cols: SpreadsheetColSize[] = [];
     for (const col of targets) {
       const px = await fitColumn(geo, col);
+      // Another sheet's cells were measured.
+      if (at.sheet !== o.sheetName()) {
+        o.notify?.("canvas_edit_busy_notice");
+        return false;
+      }
       // A column without text, hidden or not, goes to the sheet's default width (Excel's AutoFit
       // of an empty column); one already at that width is not written.
-      const fit = px ?? (geo.cols.size(col) === geo.cols.defaultSize ? null : geo.cols.defaultSize);
-      if (fit !== null) cols.push({ col, width: storedColWidth(fit, geo.mdw) });
+      const size = px ?? (geo.cols.size(col) === geo.cols.defaultSize ? null : geo.cols.defaultSize);
+      if (size !== null) cols.push({ col, width: storedColWidth(size, geo.mdw) });
     }
-    return cols.length ? apply(sheet, cols, []) : false;
+    return cols.length ? apply(at, cols, []) : false;
   }
 
   /** The sheet's default size (the whole sheet's border drag), one undo step: undo reverts the
    * write's revision, redo writes the size again. Waits for the resizes in flight. */
-  async function writeDefault(sheet: string, size: SpreadsheetDefaultSize): Promise<boolean> {
+  async function writeDefault(at: WritePlace, size: SpreadsheetDefaultSize): Promise<boolean> {
     const call = o.transport.resizeDefault;
-    if (!call || !o.canResize()) return false;
+    const sheet = at.sheet;
+    if (!call || !sheet || !o.canResize()) return false;
     const later = o.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
     const tick = () => new Promise<void>((r) => void later(r, IDLE_POLL_MS));
     while (running || o.saving()) await (o.saving() ? idle() : tick());
+    if (!holds(at)) return false;
     const preview = () => (sheet === o.sheetName() ? o.grid.previewDefault?.(size) : undefined);
     const send = () => o.writer.send((base) => call(sheet, size, base), preview());
     const res = await send();
@@ -312,12 +355,13 @@ export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
   let running = false;
 
   /** Writes the sizes; the new ones are painted at once. `record` adds an undo step. */
-  function apply(sheet: string, cols: SpreadsheetColSize[], rows: SpreadsheetRowSize[], record = true): Promise<boolean> {
-    return write(sheet, cols, rows, record).then((r) => !!r);
+  function apply(at: WritePlace, cols: SpreadsheetColSize[], rows: SpreadsheetRowSize[], record = true): Promise<boolean> {
+    return write(at, cols, rows, record).then((r) => !!r);
   }
 
-  function write(sheet: string, cols: SpreadsheetColSize[], rows: SpreadsheetRowSize[], record: boolean): Promise<SpreadsheetResizeResult | null> {
-    if (!o.canResize()) return Promise.resolve(null);
+  function write(at: WritePlace, cols: SpreadsheetColSize[], rows: SpreadsheetRowSize[], record: boolean): Promise<SpreadsheetResizeResult | null> {
+    const sheet = at.sheet;
+    if (!sheet || !o.canResize()) return Promise.resolve(null);
     const fixedRows = rows.filter((r): r is { row: number; height: number } => r.height !== null);
     const shown =
       sheet === o.sheetName() && (cols.length || fixedRows.length)
@@ -326,7 +370,7 @@ export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
     return new Promise((resolve) => {
       const last = queue[queue.length - 1];
       // While a write is in flight the next batch stays open: this resize joins it.
-      const batch: Batch = last && last.sheet === sheet && last.record === record ? last : { sheet, record, cols: new Map(), rows: new Map(), shown: [], done: [] };
+      const batch: Batch = last && last.sheet === sheet && last.at.mark === at.mark && last.record === record ? last : { sheet, at, record, cols: new Map(), rows: new Map(), shown: [], done: [] };
       if (batch !== last) queue.push(batch);
       for (const c of cols) batch.cols.set(c.col, c.width);
       for (const r of rows) batch.rows.set(r.row, r.height);
@@ -342,7 +386,8 @@ export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
     try {
       while (queue.length) {
         // Another write of this file (a cell edit) goes first; the batch stays open meanwhile.
-        if (o.saving()) await idle();
+        // Looked at again after the wait: a value whose check has just ended is written first.
+        while (o.saving()) await idle();
         const b = queue.shift()!;
         const res = await send(b);
         for (const d of b.done) d(res);
@@ -356,7 +401,7 @@ export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
     const cols = [...b.cols].map(([col, width]) => ({ col, width }));
     const rows = [...b.rows].map(([row, height]) => ({ row, height }));
     const shown: EditPreview = { settle: (v) => b.shown.forEach((x) => x.settle(v)), drop: () => b.shown.forEach((x) => x.drop()) };
-    if (!o.canResize()) {
+    if (!holds(b.at)) {
       shown.drop();
       return null;
     }
@@ -406,7 +451,7 @@ export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
 
   function sides(sheet: string, step: ResizeStep, side: "before" | "after") {
     return write(
-      sheet,
+      { ...writePlace(o), sheet },
       step.cols.map((c) => ({ col: c.col, width: c[side] })),
       step.rows.map((r) => ({ row: r.row, height: r[side] })),
       false,
@@ -428,11 +473,12 @@ export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
     doubleClick,
     resizeTo,
     autofit,
-    replay: (sheet, step, side) => sides(sheet, step, side).then((r) => !!r),
+    replay: (sheet, step, side) => counted(sides(sheet, step, side).then((r) => !!r)),
     disable() {
       stopDrag();
       o.setCursor("");
     },
     cancel: stopDrag,
+    pending: () => open > 0,
   };
 }

@@ -22,7 +22,7 @@ fn base() -> Vec<u8> {
     .bytes
 }
 
-fn edit(book: &[u8], pivot: Value) -> Vec<u8> {
+pub(super) fn edit(book: &[u8], pivot: Value) -> Vec<u8> {
     run(
         book,
         json!([{"op": "create_pivot", "name": "PivotTable1", "pivot": pivot}]),
@@ -31,7 +31,7 @@ fn edit(book: &[u8], pivot: Value) -> Vec<u8> {
     .bytes
 }
 
-fn refused(book: &[u8], pivot: Value) -> String {
+pub(super) fn refused(book: &[u8], pivot: Value) -> String {
     try_run(
         book,
         json!([{"op": "create_pivot", "name": "PivotTable1", "pivot": pivot}]),

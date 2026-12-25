@@ -42,10 +42,10 @@ fn numbering() -> String {
     )
 }
 
-const LIST_NUMBER: &str = r#"<w:style w:type="paragraph" w:styleId="ListNumber"><w:name w:val="List Number"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:numId w:val="6"/></w:numPr></w:pPr></w:style>"#;
+const LIST_NUMBER: &str = r#"<w:style w:type="paragraph" w:styleId="ListNumber"><w:name w:val="List Number"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:numId w:val="6"/></w:numPr></w:pPr></w:style><w:style w:type="paragraph" w:styleId="ListNumber2"><w:name w:val="List Number 2"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="6"/></w:numPr></w:pPr></w:style>"#;
 
-/// `mini(body)` with [`numbering`] and the `ListNumber` style.
-fn doc(body: &str) -> Vec<u8> {
+/// `mini(body)` with [`numbering`] and the styles `ListNumber` and `ListNumber2` (level 1 of the same list).
+pub(super) fn doc(body: &str) -> Vec<u8> {
     let src = mini(body);
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(src)).unwrap();
     let mut buf = std::io::Cursor::new(Vec::new());
@@ -68,13 +68,13 @@ fn doc(body: &str) -> Vec<u8> {
     buf.into_inner()
 }
 
-fn item(num: u32, ilvl: u32, text: &str) -> String {
+pub(super) fn item(num: u32, ilvl: u32, text: &str) -> String {
     format!(
         r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="{num}"/></w:numPr></w:pPr><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#
     )
 }
 
-fn styled(text: &str) -> String {
+pub(super) fn styled(text: &str) -> String {
     format!(
         r#"<w:p><w:pPr><w:pStyle w:val="ListNumber"/></w:pPr><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#
     )
@@ -118,7 +118,7 @@ fn fonts() -> &'static FontLibrary {
 }
 
 /// Every glyph drawn on the pages, labels included, in drawing order.
-fn shown(bytes: &[u8]) -> String {
+pub(super) fn shown(bytes: &[u8]) -> String {
     let d = layout_docx(bytes, fonts(), &LayoutOptions::default()).expect("layout");
     d.pages
         .iter()

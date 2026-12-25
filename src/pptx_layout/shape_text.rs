@@ -77,12 +77,13 @@ impl Walker<'_, '_> {
             fonts: self.fonts,
             colors,
             slide_number: self.index + 1,
+            lines: self.lines.is_some(),
         };
         let laid = ctx.paint(&mut self.b, tx, &levels, &body, rect)?;
         let at = shape_id(e)
             .filter(|_| self.slide_layer && e.local() == "sp" && !self.top_id.is_empty())
             .map(|id| (id, None));
-        self.collect(&laid, at);
+        self.collect(&laid, at, None);
         self.pop_tf();
         Ok(())
     }

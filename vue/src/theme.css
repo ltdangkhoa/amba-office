@@ -102,17 +102,20 @@
 
 /*
  * Shadows of the floating panels, read through `var()` (the `@theme` shadows are inlined into
- * their utilities, so they could not follow the theme).
+ * their utilities, so they could not follow the theme), and the shade behind a dialog that covers
+ * the editor.
  */
 :root,
 [data-theme="light"],
 .light {
   --ao-shadow-dropdown: 0 10px 30px rgba(0, 0, 0, 0.12);
   --ao-shadow-tooltip: 0 8px 24px rgba(0, 0, 0, 0.25);
+  --ao-dialog-shade: rgba(15, 23, 42, 0.25);
 }
 
 [data-theme="dark"],
 .dark {
   --ao-shadow-dropdown: 0 10px 30px rgba(0, 0, 0, 0.5);
   --ao-shadow-tooltip: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --ao-dialog-shade: rgba(0, 0, 0, 0.4);
 }

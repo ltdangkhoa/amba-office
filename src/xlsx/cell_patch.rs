@@ -8,9 +8,11 @@
 //! transitively, are evaluated on a grid holding only the cells they read. The changed `<c>`
 //! elements are then spliced into the sheet's bytes; everything else is copied.
 //!
-//! The result equals the engine's edit for a workbook whose cached values are current.
+//! The result equals the engine's edit for a workbook whose cached values are current, except that
+//! only a formula that was evaluated is marked when it keeps its value (`recalc::mark_kept`).
 //! `Ok(None)` hands the edit to the engine when:
-//! - an op is not `set_cells`, takes a format from another cell (`style_from`), the batch
+//! - an op is not `set_cells`, takes a format from another cell (`style_from`) or keeps those
+//!   inside a text (`runs`), the batch
 //!   writes more than one sheet or more than [`MAX_CELLS`] cells, or a formula it writes has
 //!   a structured reference (`[`, `@`);
 //! - the sheet is not an unprefixed worksheet with `<sheetData>`, has rows without `r` or out
@@ -43,7 +45,7 @@ use super::recalc::{self, RecalcStats, REF_ERROR};
 use super::scope::EditScope;
 use super::size_patch::{find, find_tag, sheet_head, tag_end};
 use super::{apply::apply_ops, cell_name, resolve_sheet, EResult, Workbook};
-use crate::evaluator::{evaluate_workbook, SheetGrid, Val};
+use crate::evaluator::{evaluate_workbook, is_other_as_array, SheetGrid, Val};
 use crate::verifier::refs::{self, RefEdit};
 use crate::verifier::xml::{self, El};
 
@@ -59,6 +61,7 @@ const STYLES: &str = "xl/styles.xml";
 
 /// One `<c>` element the patch wrote.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct PatchedCell {
     /// 0-based row.
     pub row: u32,
@@ -72,6 +75,7 @@ pub struct PatchedCell {
 
 /// What the cell splice changed in its worksheet.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CellPatch {
     /// Sheet name.
     pub sheet: String,
@@ -87,7 +91,7 @@ pub struct CellPatch {
     pub cells: Vec<PatchedCell>,
     /// 0-based cells the ops wrote.
     pub declared: Vec<(u32, u32)>,
-    /// Formula cells whose cached value the recalculation changed.
+    /// Formula cells whose cached value, or the mark of one that is kept, the recalculation changed.
     pub recalculated: Vec<(u32, u32)>,
     /// The rows the patch inserted (none of their cells were in the sheet): 1-based number
     /// and the `<row>` element as written, its cells included.
@@ -95,6 +99,7 @@ pub struct CellPatch {
 }
 
 /// A cell edit done by the splice, ready for the scoped gate.
+#[non_exhaustive]
 pub struct FastEdited {
     /// The saved package.
     pub bytes: Vec<u8>,
@@ -110,7 +115,7 @@ pub struct FastEdited {
     pub timings: Vec<(&'static str, f64)>,
 }
 
-fn cell_pos(r: &str) -> Option<(u32, u32)> {
+pub(super) fn cell_pos(r: &str) -> Option<(u32, u32)> {
     let c = refs::parse_cell(&r.trim().replace('$', "").to_ascii_uppercase())?;
     Some((c.row, c.col))
 }
@@ -140,7 +145,7 @@ fn plan(ops: &[Op]) -> Option<Plan<'_>> {
             _ => {}
         }
         for c in specs {
-            if c.style_from.is_some() {
+            if c.style_from.is_some() || c.runs.is_some() {
                 return None;
             }
             let p = cell_pos(&c.cell)?;
@@ -271,7 +276,7 @@ fn read_formulas(xml: &[u8], cells: &[CellLoc], own: &str) -> Option<Formulas> {
             if !info.known() || info.volatile {
                 return None;
             }
-            if raw.v.is_none() || raw.t == Some(b"e") {
+            if raw.v.is_none() || matches!(raw.t, Some(b"e" | b"d")) {
                 uncached.push(at);
             }
             recs.push(FRec { at, info });
@@ -350,18 +355,18 @@ fn others_allow(wb: &mut Workbook, own: &str, own_part: &str) -> EResult<bool> {
     Ok(true)
 }
 
-fn serialize(e: &El) -> Vec<u8> {
+pub(super) fn serialize(e: &El) -> Vec<u8> {
     let mut s = String::new();
     xml::write_el(e, &mut s);
     s.into_bytes()
 }
 
-fn row_num(e: &El) -> Option<u32> {
+pub(super) fn row_num(e: &El) -> Option<u32> {
     e.get("r")?.trim().parse().ok()
 }
 
 /// The `<c>` elements of the stand-in sheet by cell, serialised.
-fn mini_cells(root: &El) -> BTreeMap<(u32, u32), Vec<u8>> {
+pub(super) fn mini_cells(root: &El) -> BTreeMap<(u32, u32), Vec<u8>> {
     let mut out = BTreeMap::new();
     if let Some(sd) = root.child("sheetData") {
         for row in sd.els() {
@@ -521,6 +526,8 @@ pub fn edit_cells_fast(input: &[u8], ops: &[Op]) -> EResult<Option<FastEdited>> 
     let before = mini_cells(&doc.root);
     wb.put_parsed(&part, doc);
     let (scope, applied) = apply_ops(&mut wb, ops)?;
+    // The other written formulas are copies of plain ones.
+    let typed = wb.take_typed()?.remove(&part).unwrap_or_default();
     if !wb.spill_cleared.is_empty()
         || wb
             .dirty
@@ -544,7 +551,9 @@ pub fn edit_cells_fast(input: &[u8], ops: &[Op]) -> EResult<Option<FastEdited>> 
             overlay.insert(r, o);
         }
     }
-    let Some(mut grid) = build_grid(&mut wb, &name, &xml, &rows, &overlay, &evals, &formulas)?
+    let Some(mut grid) = build_grid(
+        &mut wb, &name, &xml, &rows, &overlay, &evals, &formulas, &typed,
+    )?
     else {
         return Ok(None);
     };
@@ -643,6 +652,7 @@ fn cells_of<'a>(
 /// The evaluation grid: every cell of the rows the formulas to evaluate read, as the
 /// engine's recalculation reads them, with those formulas uncached and the bounds of the
 /// whole sheet. `Ok(None)` past [`MAX_GRID_CELLS`] or on an unreadable cell.
+#[allow(clippy::too_many_arguments)]
 fn build_grid(
     wb: &mut Workbook,
     name: &str,
@@ -651,6 +661,7 @@ fn build_grid(
     overlay: &HashMap<u32, (Vec<u8>, RowLoc)>,
     evals: &BTreeMap<(u32, u32), Vec<Area>>,
     formulas: &Formulas,
+    typed: &HashSet<(u32, u32)>,
 ) -> EResult<Option<SheetGrid>> {
     let last_row = rows
         .rows
@@ -695,7 +706,14 @@ fn build_grid(
                 // An empty plain `<f/>` reads as no formula.
                 if let Some(text) = formula_text(tag, ftext, at, &formulas.masters) {
                     let f = format!("={text}");
-                    if evals.contains_key(&at) {
+                    // No sheet with an array formula comes here: all are plain but the typed ones.
+                    if evals.contains_key(&at) && !typed.contains(&at) {
+                        g.set_plain_formula(r1, c1, f);
+                    } else if evals.contains_key(&at) {
+                        // To be stored as an array: the engine's.
+                        if is_other_as_array(&f) {
+                            return Ok(None);
+                        }
                         g.set_formula(r1, c1, f, None);
                     } else if raw.t == Some(b"str") {
                         g.set_formula_text(r1, c1, f, v.unwrap_or_default());
@@ -722,7 +740,12 @@ fn build_grid(
                 }
                 Some(b"str") => g.set_text(r1, c1, v.unwrap_or_default()),
                 Some(b"inlineStr") => g.set_text(r1, c1, raw.inline.unwrap_or_default()),
-                Some(b"e") => {}
+                Some(b"e") if raw.rich => g.set_unsure_error(r1, c1, "#VALUE!"),
+                Some(b"e") => g.set_error(r1, c1, &v.unwrap_or_default()),
+                Some(b"d") => match recalc::date_value(wb, v.as_deref())? {
+                    Some(n) => g.set_number(r1, c1, n),
+                    None => g.set_unsure_error(r1, c1, "#VALUE!"),
+                },
                 Some(b"b") => {
                     if let Some(n) = number {
                         g.set_bool(r1, c1, n != 0.0);
@@ -773,8 +796,9 @@ fn collect_results(
 ) -> EResult<Option<RecalcStats>> {
     let mut stats = RecalcStats::default();
     let mut results: HashMap<(u32, u32), Val> = HashMap::new();
-    let mut errors: HashSet<(u32, u32)> = HashSet::new();
+    let mut errors: HashMap<(u32, u32), &'static str> = HashMap::new();
     let mut ref_errors: HashSet<(u32, u32)> = HashSet::new();
+    let mut kept: HashSet<(u32, u32)> = HashSet::new();
     if let Some(sd) = wb.doc(part)?.root.child("sheetData") {
         for row in sd.els() {
             for c in row.els() {
@@ -796,8 +820,13 @@ fn collect_results(
             continue;
         }
         if ref_errors.contains(&(r, c)) && grid.formula_error(r1, c1) == Some(REF_ERROR) {
-            errors.insert((r, c));
+            errors.insert((r, c), REF_ERROR);
             continue;
+        }
+        if let Some(e) = grid.sure_error(r1, c1) {
+            errors.insert((r, c), e);
+        } else {
+            kept.insert((r, c));
         }
         if written.contains(&(r, c)) {
             stats.unresolved_total += 1;
@@ -810,8 +839,11 @@ fn collect_results(
             }
         }
     }
-    stats.updated = recalc::write_results(wb, part, &results, written)?
-        + recalc::write_ref_errors(wb, part, &errors)?;
+    stats.updated =
+        recalc::write_results(wb, part, &results)? + recalc::write_errors(wb, part, &errors)?;
+    // None is volatile: such a sheet is the engine's.
+    let done = |at: &(u32, u32)| results.contains_key(at) || errors.contains_key(at);
+    recalc::mark_kept(wb, part, &kept, done)?;
     if stats.unresolved_total > 0 {
         let mut unsupported: BTreeSet<String> = grid.unsupported.iter().cloned().collect();
         for (r, c) in written {
@@ -876,8 +908,7 @@ fn splice(
     new_rows: &[(u32, Vec<u8>)],
     declared: &[(u32, u32)],
 ) -> EResult<Option<Vec<u8>>> {
-    // (offset, end of the replaced bytes, order, bytes)
-    let mut edits: Vec<(usize, usize, u32, Vec<u8>)> = Vec::new();
+    let mut edits: Vec<ByteEdit> = Vec::new();
     if let Some((range, tag)) = grown_dimension(xml, rows.sheet_data, declared)? {
         edits.push((range.start, range.end, 0, tag));
     }
@@ -916,6 +947,15 @@ fn splice(
         let at = rows.rows.get(i).map_or(rows.body.end, |l| l.start);
         edits.push((at, at, *r, bytes.clone()));
     }
+    apply_edits(xml, edits).map(Some)
+}
+
+/// One change of a text: offset, end of the replaced bytes (the offset for an insertion),
+/// order among changes at the same offset, new bytes.
+pub(super) type ByteEdit = (usize, usize, u32, Vec<u8>);
+
+/// `xml` with `edits` applied; an error when two of them overlap.
+pub(super) fn apply_edits(xml: &[u8], mut edits: Vec<ByteEdit>) -> EResult<Vec<u8>> {
     // Insertions before a replacement at the same offset, then by column or row.
     edits.sort_by_key(|e| (e.0, e.1 > e.0, e.2));
     let extra: usize = edits.iter().map(|e| e.3.len()).sum();
@@ -930,7 +970,7 @@ fn splice(
         copied = end;
     }
     out.extend_from_slice(&xml[copied..]);
-    Ok(Some(out))
+    Ok(out)
 }
 
 #[cfg(test)]

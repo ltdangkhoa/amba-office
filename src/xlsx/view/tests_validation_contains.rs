@@ -42,18 +42,18 @@ fn book(names: &[&str], bodies: &[String], defined: &str) -> ViewWorkbook {
 fn values_past_the_dropdown_cap_are_in_the_list() {
     let body = format!(
         "<sheetData>{}</sheetData>{}",
-        column(1200, |r| format!("Mã {r}")),
-        dv("", "C1:C9", "$A$1:$A$1200")
+        column(10_200, |r| format!("Mã {r}")),
+        dv("", "C1:C9", "$A$1:$A$10200")
     );
     let wb = book(&["S"], &[body], "");
     let v = wb.validation_list("S", 0, 2).unwrap().unwrap();
     assert!(v.truncated && v.items.len() == MAX_LIST_ITEMS);
-    assert!(!v.items.contains(&"Mã 1100".to_string()));
+    assert!(!v.items.contains(&"Mã 10100".to_string()));
     let has = |v: &str| wb.validation_list_contains("S", 4, 2, v).unwrap();
-    assert_eq!(has("Mã 1100"), Some(true), "past the cap");
-    assert_eq!(has("  mã 1200 "), Some(true), "trimmed, any case");
+    assert_eq!(has("Mã 10100"), Some(true), "past the cap");
+    assert_eq!(has("  mã 10200 "), Some(true), "trimmed, any case");
     assert_eq!(has("MÃ 5"), Some(true));
-    assert_eq!(has("Mã 1201"), Some(false));
+    assert_eq!(has("Mã 10201"), Some(false));
     assert_eq!(has(""), Some(false), "blank is the caller's rule");
     assert_eq!(
         wb.validation_list_contains("S", 0, 0, "Mã 1").unwrap(),

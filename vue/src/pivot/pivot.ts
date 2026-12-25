@@ -1,8 +1,8 @@
 /**
  * Types of the pivot views: the PivotTable Fields panel and the "Create pivot" dialog. They
  * mirror amba-office-render's headless pivot controllers (`createPivotFields`,
- * `pivotFieldModel`, `createPivotCreate`) structurally, so a host passes those as they are; the
- * package does not depend on amba-office-render.
+ * `pivotFieldModel`, `createPivotCreate`) structurally, so a host passes those as they are; only
+ * the `amba-office-vue/sheet` entry imports amba-office-render.
  *
  * The package owns the labels. The views' keys are the render-era `canvas_pivot_*` keys
  * without the `canvas_` prefix: `canvas_pivot_zone_rows` → `pivot_zone_rows`,

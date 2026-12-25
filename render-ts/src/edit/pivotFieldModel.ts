@@ -150,13 +150,26 @@ export function setGroup(s: PivotFieldState, at: ChipAt, group: string | null): 
   return n;
 }
 
+/** The grouping `field` has on an axis of the pivot as it was read. */
+const savedGroup = (saved: PivotPanel, field: string): string | null => [...saved.rows, ...saved.cols].find((a) => a.field === field)?.group ?? null;
+
+/**
+ * `s` with the saved grouping back on every field that groups another one (Years over Date) and has
+ * lost it, as when it was taken out and put back. Such a field has no values of its own: it cannot
+ * be ungrouped, so without a grouping the host would refuse it.
+ */
+export function keepGroupFields(s: PivotFieldState, saved: PivotPanel): PivotFieldState {
+  const groups = new Set(saved.fields.filter((f) => f.kind === "group").map((f) => f.name));
+  const axis = (list: PivotAxis[]) => list.map((a) => (a.group === null && groups.has(a.field) ? { ...a, group: savedGroup(saved, a.field) } : a));
+  return { ...s, cols: axis(s.cols), rows: axis(s.rows) };
+}
+
 /**
  * The host's input. A grouped chip is `Field:unit`; a chip whose saved grouping was cleared
  * is `{ field, group: null }` so the engine removes it; others are plain names.
  */
 export function toEditInput(s: PivotFieldState, saved: PivotPanel): PivotEditInput {
-  const savedGroup = (field: string) => [...saved.rows, ...saved.cols].find((a) => a.field === field)?.group ?? null;
-  const axis = (list: PivotAxis[]) => list.map((a) => (a.group ? `${a.field}:${a.group}` : savedGroup(a.field) ? { field: a.field, group: null } : a.field));
+  const axis = (list: PivotAxis[]) => list.map((a) => (a.group ? `${a.field}:${a.group}` : savedGroup(saved, a.field) ? { field: a.field, group: null } : a.field));
   return {
     sheet: saved.sheet,
     name: saved.name,
@@ -167,6 +180,17 @@ export function toEditInput(s: PivotFieldState, saved: PivotPanel): PivotEditInp
     layout: s.layout,
     totals: s.totals,
   };
+}
+
+/**
+ * `s`, arranged on the pivot `was`, for the pivot as it is `now`: the fields it no longer has are left
+ * out, and a grouping stays only while its field holds the same kind of values.
+ */
+export function keepFields(s: PivotFieldState, was: PivotPanel, now: PivotPanel): PivotFieldState {
+  const kind = (p: PivotPanel, field: string) => p.fields.find((f) => f.name === field)?.kind;
+  const here = (field: string) => kind(now, field) !== undefined;
+  const axis = (list: PivotAxis[]) => list.filter((a) => here(a.field)).map((a) => (kind(was, a.field) === kind(now, a.field) ? a : { ...a, group: null }));
+  return { ...s, filters: s.filters.filter(here), cols: axis(s.cols), rows: axis(s.rows), values: s.values.filter((v) => here(v.field)) };
 }
 
 /** Whether two states ask for the same pivot. */

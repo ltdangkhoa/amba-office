@@ -3,6 +3,7 @@ export { default as SheetTabPopover } from "./SheetTabPopover.vue";
 export {
   SHEET_NAME_MAX,
   SHEET_TAB_COLORS,
+  type HeldSheetName,
   type Readable,
   type SheetPanel,
   type SheetTabItem,

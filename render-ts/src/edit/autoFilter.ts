@@ -20,10 +20,12 @@
  * `onChange`; menu labels and notices are keys for the host to translate; the popover's DOM is
  * the host's.
  */
+import { busyNow } from "./busyNow.js";
 import type { Box, CellRect, ViewState } from "../grid/geometry.js";
 import type { AutoFilterState, AutoFilterTransport, FilterAction, FilterColumn, FilterRule, FilterValues, SheetFiltersState, SheetRange } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
 import { sortFilterRefusalKey, type SortFilterRefusalKey, type SortSpec } from "./sortRange.js";
+import { cellsPlace, placeHolds, placeLostKey, type PlaceLostKey, type WritePlace } from "./writePlace.js";
 
 /** One filter of the sheet: its own, or an Excel table's (`table`). */
 export interface ActiveFilter extends AutoFilterState {
@@ -181,6 +183,8 @@ export interface AutoFilterKey {
   metaKey: boolean;
   shiftKey: boolean;
   altKey: boolean;
+  /** The key is held: a refused action says so once, not at every repeat. */
+  repeat?: boolean;
 }
 
 /** Ctrl+Shift+L / ⌘⇧L (no ⌥). */
@@ -196,6 +200,7 @@ export type AutoFilterNoticeKey =
   | "canvas_filter_cleared"
   | "canvas_edit_failed"
   | "canvas_edit_busy_notice"
+  | PlaceLostKey
   | SortFilterRefusalKey;
 
 /** The menu labels' keys. */
@@ -214,9 +219,13 @@ export interface AutoFilterOptions {
   transport: AutoFilterTransport;
   writer: EditWriter;
   /** The popover's sort: a sort's `run` (`createSortRange`). */
-  sort: { run(spec: SortSpec): Promise<boolean> };
+  sort: { run(spec: SortSpec, at?: WritePlace): Promise<boolean> };
   /** The sheet shown. */
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
+  /** How often this session moved cells of a sheet (`WritePlaceOptions.cellsMoved`). */
+  cellsMoved?: (sheet: string) => number;
   /** The viewer's language: the values are read and written in it. */
   locale: () => string;
   /** The file version shown; no read without one. */
@@ -263,6 +272,8 @@ export interface AutoFilter {
   openFor(b: Pick<FilterButton, "col" | "key" | "table" | "box">): Promise<void>;
   /** Closes the popover. */
   close(): void;
+  /** Cells moved, here or outside: a popover whose column may lie elsewhere closes, with its notice. */
+  cellsChanged(): void;
   /** The popover's OK: `values` (and blanks) pass; every value ticked (`all`) clears the column. */
   apply(values: string[], blank: boolean, all: boolean): Promise<boolean>;
   /** The rule form's OK: the column passes `rule` (custom, top 10 or dynamic). */
@@ -281,6 +292,8 @@ export interface AutoFilter {
 
 export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
   let s: AutoFilterModelState = { sheetFilters: null, popover: null };
+  /** Where the open popover's writes go: a new object for every opening. */
+  let popoverAt: WritePlace | undefined;
   const listeners = new Set<(s: AutoFilterModelState) => void>();
   function set(patch: Partial<AutoFilterModelState>) {
     s = { ...s, ...patch };
@@ -324,17 +337,20 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
   }
 
   /** Writes `action` as one write and records its undo step; true when written. */
-  async function write(action: FilterAction, notice: AutoFilterNoticeKey | (() => Promise<AutoFilterNoticeKey>), table?: string): Promise<boolean> {
-    const sheet = o.sheetName();
+  async function write(action: FilterAction, notice: AutoFilterNoticeKey | (() => Promise<AutoFilterNoticeKey>), table?: string, at?: WritePlace): Promise<boolean> {
+    if (at && !placeHolds(o, at)) {
+      o.notify(placeLostKey(o, at), undefined, true);
+      return false;
+    }
+    const sheet = at ? at.sheet : o.sheetName();
     if (!sheet || !canEdit()) {
-      if (o.readOnly()) o.notify("canvas_edit_busy_notice");
+      if (at || busyNow(o)) o.notify("canvas_edit_busy_notice");
       return false;
     }
     const locale = o.locale();
     const send = () => o.writer.send((base) => o.transport.filter(sheet, action, base, locale, table), undefined, refused);
     const res = await send();
     if (!res) return false;
-    o.notify(typeof notice === "function" ? await notice() : notice);
     let revision = res.revisionId;
     if (revision) {
       o.writer.record({
@@ -351,6 +367,7 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
         },
       });
     }
+    o.notify(typeof notice === "function" ? await notice() : notice);
     return true;
   }
 
@@ -366,8 +383,8 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
     // A cell next to an Excel table toggles the table's own filter, so "on" may turn its buttons
     // off: the notice follows the filter state the file has after the write.
     const before = filters().length;
+    const sheet = o.sheetName();
     const notice = async (): Promise<AutoFilterNoticeKey> => {
-      const sheet = o.sheetName();
       if (!hasFile() || !sheet) return "canvas_filter_turned_on";
       const after = await read(sheet);
       if (!after) return "canvas_filter_turned_on";
@@ -391,6 +408,8 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
     const col = b.col;
     if (!f || !hasFile() || !sheet) return;
     const own = f.columns.find((c) => c.col === col);
+    const at = cellsPlace(o);
+    popoverAt = at;
     set({ popover: { col, key: b.key, table: b.table, range: f.range, box: b.box, values: null, checked: [], blankChecked: true, other: !!own?.other, filtered: !!own, column: own ?? null } });
     let values: FilterValues | null;
     try {
@@ -399,7 +418,7 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
       values = null;
     }
     const p = s.popover;
-    if (!p || p.key !== b.key) return;
+    if (!p || popoverAt !== at) return;
     if (!values) {
       set({ popover: null });
       o.notify("canvas_edit_failed", { error: "filter values" }, true);
@@ -408,41 +427,49 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
     set({ popover: { ...p, values, ...filterChecks(values, own) } });
   }
 
-  /** Takes the open popover (it closes) for a write on its column. */
-  function take(): FilterPopoverState | null {
+  /** The open popover names a column: it closes once the column may lie elsewhere. */
+  function cellsChanged() {
+    if (!s.popover || !popoverAt || placeHolds(o, popoverAt)) return;
+    close();
+    o.notify(placeLostKey(o, popoverAt), undefined, true);
+  }
+
+  /** Takes the open popover (it closes) for a write on its column, where it was opened. */
+  function take(): (FilterPopoverState & { at: WritePlace | undefined }) | null {
     const p = s.popover;
     close();
-    return p;
+    return p && { ...p, at: popoverAt };
   }
 
   async function apply(values: string[], blank: boolean, all: boolean): Promise<boolean> {
     const p = take();
     if (!p) return false;
-    if (all) return p.filtered ? write({ kind: "clear", col: p.col }, "canvas_filter_cleared", p.table) : true;
-    return write({ kind: "set", col: p.col, values, blank }, "canvas_filter_applied", p.table);
+    if (all) return p.filtered ? write({ kind: "clear", col: p.col }, "canvas_filter_cleared", p.table, p.at) : true;
+    return write({ kind: "set", col: p.col, values, blank }, "canvas_filter_applied", p.table, p.at);
   }
 
   async function applyRule(rule: FilterRule): Promise<boolean> {
     const p = take();
     if (!p) return false;
-    return write({ kind: "rule", col: p.col, ...rule }, "canvas_filter_applied", p.table);
+    return write({ kind: "rule", col: p.col, ...rule }, "canvas_filter_applied", p.table, p.at);
   }
 
   async function clear(): Promise<boolean> {
     const p = take();
-    return p ? write({ kind: "clear", col: p.col }, "canvas_filter_cleared", p.table) : false;
+    return p ? write({ kind: "clear", col: p.col }, "canvas_filter_cleared", p.table, p.at) : false;
   }
 
   async function sortBy(descending: boolean): Promise<boolean> {
     const p = take();
     if (!p) return false;
-    return o.sort.run({ range: p.range, keyCol: p.col, descending, header: true });
+    return o.sort.run({ range: p.range, keyCol: p.col, descending, header: true }, p.at);
   }
 
   function handleKey(e: AutoFilterKey): boolean {
     if (!isFilterToggleKey(e) || !o.editable() || o.editing()) return false;
-    if (!canEdit()) o.notify("canvas_edit_busy_notice");
-    else void toggle();
+    if (busyNow(o)) {
+      if (!e.repeat) o.notify("canvas_edit_busy_notice");
+    } else void toggle();
     return true;
   }
 
@@ -465,6 +492,7 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
     toggle,
     openFor,
     close,
+    cellsChanged,
     apply,
     applyRule,
     clear,

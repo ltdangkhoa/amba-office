@@ -10,7 +10,7 @@ use crate::numfmt::Locale;
 use crate::xlsx::view::ViewWorkbook;
 
 /// The workbook behind the golden tile (also decoded by the viewer's TypeScript test,
-/// `src/components/spreadsheet/tileCodec.spec.ts`).
+/// `render-ts/src/grid/tileCodec.spec.ts`).
 pub(crate) fn golden_book() -> Vec<u8> {
     let mut wb = Writer::new();
     let head = Format::new()
@@ -101,6 +101,17 @@ fn golden_tile_matches_the_fixture() {
         bytes,
         "tile bytes changed; see the test docs"
     );
+}
+
+#[test]
+fn a_marked_tile_differs_in_its_flag_only() {
+    let plain = decode_tile(&golden_tile()).unwrap();
+    let mut bytes = golden_tile();
+    mark_other_version(&mut bytes);
+    let mut marked = decode_tile(&bytes).unwrap();
+    assert_eq!(marked.flags, plain.flags | FLAG_OTHER_VERSION);
+    marked.flags = plain.flags;
+    assert_eq!(marked, plain);
 }
 
 #[test]
@@ -260,4 +271,29 @@ fn tile_bench() {
         "tile bench: style table {styles:.2?}; first 200x30 tile {first_t:.2?}, {} bytes, {cells} cells; later tiles {each:.2?} each, {size} bytes",
         first.len()
     );
+}
+
+/// The editor text of a decimal number, by the format of its cell.
+#[test]
+fn a_decimal_number_has_an_editor_text_that_reads_as_itself() {
+    let mut wb = Writer::new();
+    let s = wb.add_worksheet();
+    s.write_number(0, 0, 12.345).unwrap();
+    s.write_number(1, 0, 12.34).unwrap();
+    let text = Format::new().set_num_format("@");
+    s.write_number_with_format(2, 0, 12.345, &text).unwrap();
+    let wb = ViewWorkbook::from_bytes(wb.save_to_buffer().unwrap()).unwrap();
+    let edits = |locale| {
+        let table = wb.style_table(locale).unwrap();
+        let sheet = wb.sheet("Sheet1").unwrap();
+        let tile = decode_tile(&encode_tile(&sheet, &table, 0, 0..3, 0..1)).unwrap();
+        tile.cells
+            .iter()
+            .map(|c| c.edit.clone())
+            .collect::<Vec<_>>()
+    };
+    let some = |t: &str| Some(t.to_string());
+    // In a text cell the plain digits: what is typed there stays text.
+    assert_eq!(edits(Locale::ViVn), [some("12.3450"), None, some("12.345")]);
+    assert_eq!(edits(Locale::EnUs), [None, None, some("12.345")]);
 }

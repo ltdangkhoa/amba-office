@@ -66,6 +66,37 @@ fn the_splice_passes_and_reports_its_changed_cells() {
         .contains(&"xl/sharedStrings.xml".to_string()));
 }
 
+/// A recalculated formula may get the mark of a kept value or lose it, and no other attribute; a
+/// formula that was not recalculated gets none.
+#[test]
+fn only_the_mark_of_a_kept_value_may_change_on_a_formula() {
+    let formula = "<f>SUM(C5:G5)</f>";
+    let marked = r#"<f ca="1">SUM(C5:G5)</f>"#;
+    let (input, ops, fast) = setup();
+    let ok = |orig: &[u8], input: &[u8], out: &[u8], xml: &[u8]| {
+        let recalculated = &fast.patch.recalculated;
+        let g = verify_cell_patch(input, out, SHEET, orig, xml, &ops, recalculated);
+        assert!(g.ok, "{:?}", g.problems);
+    };
+    let (out, xml) = tampered(&fast.bytes, |x| {
+        assert!(x.contains(formula));
+        x.replacen(formula, marked, 1)
+    });
+    ok(&fast.patch.orig_xml, &input, &out, &xml);
+    let (before, orig) = tampered(&input, |x| x.replacen(formula, marked, 1));
+    ok(&orig, &before, &fast.bytes, &fast.patch.xml);
+
+    for other in [r#"ca="2""#, r#"bx="1""#, r#"ca="1" aca="1""#] {
+        let other = format!("<f {other}>SUM(C5:G5)</f>");
+        rejects("H5", |x| x.replacen(formula, &other, 1));
+    }
+    rejects("H9 changed", |x| {
+        let plain = "<f>SUM(C9:G9)</f>";
+        assert!(x.contains(plain));
+        x.replacen(plain, r#"<f ca="1">SUM(C9:G9)</f>"#, 1)
+    });
+}
+
 #[test]
 fn corrupt_splices_are_refused() {
     // Another cell changed.
@@ -262,4 +293,37 @@ fn a_shared_string_changed_in_place_is_refused() {
         &fast.patch.recalculated,
     );
     assert!(!g.ok, "accepted a changed shared string");
+}
+
+#[test]
+fn a_written_error_value_is_that_error_and_no_text() {
+    let input = long_book(20, &Extra::default());
+    let cells = json!([{ "ref": "J5", "value": "#N/A", "error": true },
+        { "ref": "J6", "value": "#N/A" }]);
+    let ops = json!([{ "op": "set_cells", "sheet": "Data", "cells": cells }]);
+    let ops = parse_ops(&ops).unwrap();
+    let fast = edit_cells_fast(&input, &ops).unwrap().unwrap();
+    let check = |f: &dyn Fn(String) -> String| {
+        let (out, xml) = tampered(&fast.bytes, f);
+        let (orig, edited) = (&fast.patch.orig_xml, &fast.patch.recalculated);
+        verify_cell_patch(&input, &out, SHEET, orig, &xml, &ops, edited).ok
+    };
+    assert!(check(&|x| x));
+    let error = r#"<c r="J5" t="e"><v>#N/A</v></c>"#;
+    assert!(String::from_utf8_lossy(&fast.patch.xml).contains(error));
+    // Another error, its text, no value.
+    for other in [
+        r#"<c r="J5" t="e"><v>#REF!</v></c>"#,
+        r#"<c r="J5" t="str"><v>#N/A</v></c>"#,
+        r#"<c r="J5" t="inlineStr"><is><t>#N/A</t></is></c>"#,
+        r#"<c r="J5"/>"#,
+    ] {
+        assert!(!check(&|x| x.replace(error, other)), "{other}");
+    }
+    // The text beside it is no error.
+    assert!(!check(&|x| {
+        let at = x.find(r#"<c r="J6""#).unwrap();
+        let end = at + x[at..].find("</c>").unwrap() + 4;
+        format!("{}{}{}", &x[..at], error.replace("J5", "J6"), &x[end..])
+    }));
 }

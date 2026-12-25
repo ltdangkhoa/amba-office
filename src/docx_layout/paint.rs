@@ -2,6 +2,7 @@
 //! borders, border lines.
 
 pub(crate) use super::images::Images;
+use super::lines::PieceSource;
 use super::measure::MPara;
 use super::props::{Border, BorderStyle};
 use crate::color::Rgba;
@@ -54,8 +55,63 @@ pub(crate) struct Placed {
     pub mark: Option<super::FragmentMark>,
     /// Space between the paragraph and the one an Enter splits off it (same style), points.
     pub split_gap: f32,
+    /// All lines of the paragraph stay on one page.
+    pub keep_lines: bool,
+    /// The paragraph stays on the page of the next one.
+    pub keep_next: bool,
+    /// A line of the paragraph may stand alone on a page: widow control is off.
+    pub lone_lines: bool,
     /// Inline pictures on this piece.
     pub objects: Vec<super::FragmentObject>,
+    /// What its text lines are made of, when they are recorded.
+    pub lines: Option<Box<PieceSource>>,
+}
+
+/// The pieces drawn so far.
+#[derive(Debug)]
+pub(crate) struct Pieces<T> {
+    list: Vec<T>,
+    /// Record the text lines of each piece ([`super::LayoutOptions::lines`]).
+    lines: bool,
+}
+
+impl<T> Pieces<T> {
+    pub(crate) fn new(lines: bool) -> Pieces<T> {
+        let list = Vec::new();
+        Pieces { list, lines }
+    }
+
+    /// An empty list that records lines when this one does.
+    pub(crate) fn like<U>(&self) -> Pieces<U> {
+        Pieces::new(self.lines)
+    }
+
+    /// What the text lines `k..j` of `m` are made of, drawn with the box at `x` and line `k`'s top at `top`, when
+    /// lines are recorded.
+    pub(crate) fn lines_of(
+        &self,
+        m: &MPara,
+        k: usize,
+        j: usize,
+        x: f32,
+        top: f32,
+    ) -> Option<Box<PieceSource>> {
+        self.lines
+            .then(|| Box::new(PieceSource::of(m, k, j, x, top)))
+    }
+}
+
+impl<T> std::ops::Deref for Pieces<T> {
+    type Target = Vec<T>;
+    fn deref(&self) -> &Vec<T> {
+        &self.list
+    }
+}
+
+impl<T> std::ops::DerefMut for Pieces<T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        &mut self.list
+    }
 }
 
 /// The inline pictures on `m`'s lines `k..j`, drawn with the box at `x` and line `k`'s top at
@@ -79,6 +135,7 @@ pub(crate) fn line_objects(
         for (_, ix, w, h, at) in &lb.objects {
             out.push(super::FragmentObject {
                 at: *at,
+                text_at: None,
                 x0: x + ix,
                 x1: x + ix + w,
                 top: base - h,
@@ -127,15 +184,19 @@ pub(crate) struct StoryPlaced {
     pub align: crate::text::Align,
     /// Inside a table cell: the cell's box on this page.
     pub cell: Option<Rect>,
+    /// Inside a text box: the box, which nothing is drawn outside of.
+    pub clip: Option<Rect>,
     /// Inline pictures on this piece.
     pub objects: Vec<super::FragmentObject>,
+    /// What its text lines are made of, when they are recorded.
+    pub lines: Option<Box<PieceSource>>,
 }
 
 /// Records lines `k..j` of `m`, drawn with the box at `x` from `top` to `bottom` (inside
-/// table cell `cell`, when it is in one).
+/// table cell `cell`, when it is in one) and line `k`'s top at `line_top`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn place(
-    out: &mut Vec<Placed>,
+    out: &mut Pieces<Placed>,
     page: u32,
     m: &MPara,
     k: usize,
@@ -143,6 +204,7 @@ pub(crate) fn place(
     x: f32,
     top: f32,
     bottom: f32,
+    line_top: f32,
     cell: Option<Rect>,
 ) {
     // A header or footer paragraph (no body id, a story id) is recorded as `STORY_BASE + sid`;
@@ -164,6 +226,7 @@ pub(crate) fn place(
     } else {
         None
     };
+    let lines = out.lines_of(m, k, j, x, line_top);
     out.push(Placed {
         id,
         page,
@@ -182,6 +245,10 @@ pub(crate) fn place(
         } else {
             super::measure::para_gap(m.after, m.before)
         },
+        keep_lines: m.fmt.keep_lines,
+        keep_next: m.fmt.keep_next,
+        lone_lines: !m.fmt.widow_control,
+        lines,
     });
 }
 

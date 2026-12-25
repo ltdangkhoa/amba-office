@@ -192,14 +192,14 @@ impl Parser<'_> {
         }
         let want = self.arg_value(&args[0])?;
         let Arg::Range(look) = &args[1] else {
-            return self.excel_error(&format!("{name}: lookup_array is not a range"));
+            return self.gap_error("#VALUE!", &format!("{name}: lookup_array is not a range"));
         };
         if look.rows > 1 && look.cols > 1 {
             return self.excel_error(&format!("{name}: lookup_array of several rows and columns"));
         }
         let ret = if x {
             let Arg::Range(r) = &args[2] else {
-                return self.excel_error("XLOOKUP: return_array is not a range");
+                return self.gap_error("#VALUE!", "XLOOKUP: return_array is not a range");
             };
             Some(r)
         } else {

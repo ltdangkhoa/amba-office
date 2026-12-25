@@ -3,7 +3,11 @@
 
 use std::collections::HashSet;
 
-use super::{numeric_text, parse_cell_ref, split_sheet_prefix, SheetGrid, Token, Val};
+use super::dates::iso_text;
+use super::number_text::may_be_number;
+use super::own_row::is_not_calculated;
+use super::refs::Take;
+use super::{numeric_text, parse_cell_ref, split_sheet_prefix, unread, SheetGrid, Token, Val};
 
 pub(super) struct Parser<'a> {
     pub(super) tokens: &'a [Token],
@@ -15,6 +19,14 @@ pub(super) struct Parser<'a> {
     pub(super) error_value: bool,
     /// Which error (`#DIV/0!`, `#VALUE!`, `#N/A`) while `error_value` is set.
     pub(super) error_kind: Option<&'static str>,
+    /// The error in `error_kind` is surely the one a spreadsheet shows here.
+    pub(super) sure: bool,
+    /// The error in `error_kind` stands for a value a spreadsheet may well have, by a reason that can
+    /// be named: `IFERROR` and the `IS` functions have no value over it.
+    pub(super) gap: bool,
+    /// Something in the formula leaves room for another error than the spreadsheet's, or none:
+    /// no error of it is sure.
+    pub(super) doubt: bool,
     /// The first reason the formula has no value.
     pub(super) issue: Option<String>,
     /// Scratch sheets holding array arguments (see `evaluator_nested.rs`), dropped at the end.
@@ -55,15 +67,84 @@ impl<'a> Parser<'a> {
     pub(super) fn excel_error_as<T>(&mut self, kind: &'static str, why: &str) -> Option<T> {
         self.error_value = true;
         self.error_kind = Some(kind);
+        self.sure = false;
+        self.gap = false;
         self.note(why);
         None
     }
 
+    /// [`Self::excel_error_as`] where a spreadsheet may well have a value, and this evaluator has none.
+    pub(super) fn gap_error<T>(&mut self, kind: &'static str, why: &str) -> Option<T> {
+        self.excel_error_as::<T>(kind, why);
+        self.gap = true;
+        None
+    }
+
+    /// The error of an array's element. The array does not tell why it is there: `#VALUE!` and `#NUM!` may
+    /// stand for something this crate does not read, any other is an error for a spreadsheet as well.
+    pub(super) fn element_error<T>(&mut self, kind: &'static str, why: &str) -> Option<T> {
+        self.excel_error_as::<T>(kind, why);
+        self.gap = may_be_gap(kind);
+        None
+    }
+
+    /// `#VALUE!` for a text where a number or a date is needed. A spreadsheet reads more texts as one
+    /// than [`numeric_text`] does: `€5`, `1/2/2025`, `10:30`.
+    pub(super) fn text_error<T>(&mut self, text: &str, why: &str) -> Option<T> {
+        if may_be_number(text) {
+            self.gap_error("#VALUE!", why)
+        } else {
+            self.excel_error(why)
+        }
+    }
+
+    /// [`Self::excel_error_as`] where a spreadsheet gives the same error for certain.
+    pub(super) fn sure_error<T>(&mut self, kind: &'static str, why: &str) -> Option<T> {
+        self.excel_error_as::<T>(kind, why);
+        self.sure = true;
+        None
+    }
+
+    /// `a` divided by `b`; anything over 0 is an error. A divisor that only counts as 0 here may be
+    /// another number for a spreadsheet.
+    pub(super) fn no_division<T>(&mut self, a: f64, b: f64) -> Option<T> {
+        if b == 0.0 && a.is_finite() {
+            self.sure_error("#DIV/0!", "division by zero")
+        } else {
+            self.gap_error("#DIV/0!", "division by zero")
+        }
+    }
+
+    /// `a` to the power of `b`. A spreadsheet knows roots of negative numbers that are no number here.
+    pub(super) fn power(&mut self, a: f64, b: f64) -> Option<f64> {
+        let n = a.powf(b);
+        if n.is_finite() {
+            Some(n)
+        } else if a == 0.0 {
+            self.excel_error("division by zero")
+        } else if n.is_nan() {
+            self.gap_error("#NUM!", "a root of a negative number")
+        } else {
+            self.excel_error_as("#NUM!", "a number too large")
+        }
+    }
+
+    /// The right operand of an arithmetic operator. Its error is not sure after a text on the left,
+    /// which may be an error first.
+    fn right_of(&mut self, left: &Val, right: Option<Val>) -> Option<Val> {
+        if right.is_none() && matches!(left, Val::Text(_)) {
+            self.sure = false;
+        }
+        right
+    }
+
     /// A referenced cell whose value is an Excel error: the formula gets the same error.
-    pub(super) fn takes_error(&mut self, kind: Option<&'static str>) {
+    pub(super) fn takes_error(&mut self, kind: Option<&'static str>, sure: bool) {
         if let Some(k) = kind {
             self.error_value = true;
             self.error_kind = Some(k);
+            self.sure = sure;
+            self.gap = false;
         }
     }
 
@@ -72,10 +153,11 @@ impl<'a> Parser<'a> {
             Val::Num(n) => Some(n),
             Val::Bool(b) => Some(f64::from(u8::from(b))),
             Val::Empty => Some(0.0),
-            Val::Text(t) => match numeric_text(&t) {
+            Val::Text(t) => match numeric_text(&t).or_else(|| iso_text(&t).map(|day| day as f64)) {
                 Some(n) => Some(n),
                 None => {
-                    self.excel_error(&format!("text \"{}\" where a number is needed", short(&t)))
+                    let why = format!("text \"{}\" where a number is needed", short(&t));
+                    self.text_error(&t, &why)
                 }
             },
         }
@@ -94,6 +176,15 @@ impl<'a> Parser<'a> {
             let op = t.clone();
             self.pos += 1;
             let right = self.parse_concat()?;
+            // Two numbers that only count as equal here may differ for a spreadsheet.
+            let number = |v: &Val| match v {
+                Val::Num(n) => Some(*n),
+                Val::Empty => Some(0.0),
+                _ => None,
+            };
+            if let (Some(a), Some(b)) = (number(&left), number(&right)) {
+                self.doubt |= a != b && (a - b).abs() < 1e-9;
+            }
             let ord = compare(&left, &right);
             let hit = match op {
                 Token::Eq => ord == std::cmp::Ordering::Equal,
@@ -128,7 +219,8 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
             self.pos += 1;
-            let right = self.parse_multiplicative()?;
+            let right = self.parse_multiplicative();
+            let right = self.right_of(&left, right)?;
             let (a, b) = (self.num(left)?, self.num(right)?);
             left = Val::Num(if plus { a + b } else { a - b });
         }
@@ -144,10 +236,11 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
             self.pos += 1;
-            let right = self.parse_exponent()?;
+            let right = self.parse_exponent();
+            let right = self.right_of(&left, right)?;
             let (a, b) = (self.num(left)?, self.num(right)?);
             if !times && b.abs() < 1e-12 {
-                return self.excel_error("division by zero");
+                return self.no_division(a, b);
             }
             left = Val::Num(if times { a * b } else { a / b });
         }
@@ -155,12 +248,23 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn parse_exponent(&mut self) -> Option<Val> {
-        let mut left = self.parse_unary()?;
+        let mut left = self.parse_percent()?;
         while let Some(Token::Caret) = self.peek() {
             self.pos += 1;
-            let right = self.parse_unary()?;
+            let right = self.parse_percent();
+            let right = self.right_of(&left, right)?;
             let (a, b) = (self.num(left)?, self.num(right)?);
-            left = Val::Num(a.powf(b));
+            left = Val::Num(self.power(a, b)?);
+        }
+        Some(left)
+    }
+
+    /// `%` after an operand binds tighter than `^` and looser than a sign: `-A1%`, `2^A1%`.
+    pub(super) fn parse_percent(&mut self) -> Option<Val> {
+        let mut left = self.parse_unary()?;
+        while let Some(Token::Percent) = self.peek() {
+            self.pos += 1;
+            left = Val::Num(self.num(left)? / 100.0);
         }
         Some(left)
     }
@@ -188,7 +292,7 @@ impl<'a> Parser<'a> {
             Token::Number(n) => Some(Val::Num(n)),
             Token::StringLit(s) => Some(Val::Text(s)),
             // `#REF!` (a deleted reference) and other error literals: the formula's error.
-            Token::Error(kind) => self.excel_error_as(kind, &format!("{kind} in the formula")),
+            Token::Error(kind) => self.sure_error(kind, &format!("{kind} in the formula")),
             Token::LParen => {
                 let val = self.parse_expression()?;
                 if let Some(Token::RParen) = self.next_token() {
@@ -206,22 +310,13 @@ impl<'a> Parser<'a> {
                         .trim_start_matches("_XLFN.")
                         .trim_start_matches("_XLWS.")
                         .to_string();
-                    if let Some(v) = self.special_function(&name) {
-                        return v;
+                    let v = self.call(&name);
+                    if v.is_some() || !PASSES_ERRORS.contains(&name.as_str()) {
+                        self.sure = false;
                     }
-                    if let Some(v) = self.array_call_value(&name) {
-                        return v;
-                    }
-                    let args = self.parse_function_args(&name)?;
-                    self.evaluate_function(&name, args)
+                    v
                 } else if let Some(Token::Colon) = self.peek() {
-                    // Range outside a function e.g. A1:B2 -> sum of the range
-                    self.pos += 1;
-                    if let Some(Token::Ident(end_name)) = self.next_token().cloned() {
-                        return self
-                            .range_values(&name, &end_name)
-                            .map(|v| Val::Num(v.iter().sum()));
-                    }
+                    self.note("a range where one value is needed");
                     None
                 } else if name == "TRUE" || name == "FALSE" {
                     Some(Val::Bool(name == "TRUE"))
@@ -230,6 +325,10 @@ impl<'a> Parser<'a> {
                     self.cell_value(&name)
                 }
             }
+            Token::Unread(sign) => {
+                self.note(unread(sign));
+                None
+            }
             other => {
                 self.note(format!("unexpected {other:?}"));
                 None
@@ -237,19 +336,56 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// A function after its name and `(`.
+    fn call(&mut self, name: &str) -> Option<Val> {
+        if let Some(v) = self.special_function(name) {
+            return v;
+        }
+        if let Some(v) = self.array_call_value(name) {
+            return v;
+        }
+        // The reason is the function, not the array in it.
+        if is_not_calculated(name) {
+            self.note(format!("unsupported function {name}"));
+        }
+        let args = self.parse_function_args(name)?;
+        self.evaluate_function(name, args)
+    }
+
     pub(super) fn parse_function_args(&mut self, name: &str) -> Option<Vec<FnArg>> {
-        let mut all_args = Vec::new();
+        let mut args = Vec::new();
+        if self.read_function_args(name, &mut args).is_none() {
+            // A text before the argument without a value may be an error first.
+            let text = |a: &FnArg| matches!(a, FnArg::Scalar(Val::Text(_)));
+            self.doubt |= args.iter().any(text);
+            let word = |a: &FnArg| matches!(a, FnArg::Scalar(Val::Text(t)) if numeric_text(t).is_none() && !may_be_number(t));
+            if self.error_value && ADDS_NUMBERS.contains(&name) && args.iter().any(word) {
+                // `SUM("x",A5)` over an `#N/A`.
+                return self.excel_error("a text where a number is needed");
+            }
+            return None;
+        }
+        Some(args)
+    }
+
+    /// Reads the arguments through `)` into `all_args`; `None` when one has no value.
+    fn read_function_args(&mut self, name: &str, all_args: &mut Vec<FnArg>) -> Option<()> {
         // `AND`/`OR` read the logicals of a range; the other aggregates skip them.
         let logicals = matches!(name, "AND" | "OR" | "XOR");
+        let take = Take {
+            logicals,
+            skip_errors: name == "COUNT",
+        };
 
         if let Some(Token::RParen) = self.peek() {
             self.pos += 1;
-            return Some(all_args);
+            return Some(());
         }
 
         loop {
             // An array inside the argument: SUM(SEQUENCE(3)), SUM(A1:A3*2)
             if let Some(numbers) = self.aggregate_array_arg(name) {
+                self.doubt = true;
                 all_args.push(FnArg::Range(numbers?));
                 match self.next_token() {
                     Some(Token::Comma) => continue,
@@ -278,7 +414,7 @@ impl<'a> Parser<'a> {
             ) {
                 if parse_cell_ref(split_sheet_prefix(&id).1).is_some() {
                     self.pos += 1;
-                    all_args.push(FnArg::Range(self.range_values_of(&id, &id, logicals)?));
+                    all_args.push(FnArg::Range(self.range_values_of(&id, &id, take)?));
                     match self.next_token() {
                         Some(Token::Comma) => continue,
                         Some(Token::RParen) => break,
@@ -292,7 +428,7 @@ impl<'a> Parser<'a> {
                     if let Some(Token::Ident(ref id2)) = self.tokens.get(self.pos + 2).cloned() {
                         self.pos += 3; // consume id1, :, id2
                                        // An invalid or oversized range makes the formula uncomputable.
-                        all_args.push(FnArg::Range(self.range_values_of(id1, id2, logicals)?));
+                        all_args.push(FnArg::Range(self.range_values_of(id1, id2, take)?));
 
                         match self.peek() {
                             Some(Token::Comma) => {
@@ -326,9 +462,37 @@ impl<'a> Parser<'a> {
             }
         }
 
-        Some(all_args)
+        Some(())
     }
 }
+
+/// Whether an error whose cause is not known may come from a gap of this crate.
+pub(super) fn may_be_gap(kind: &str) -> bool {
+    matches!(kind, "#VALUE!" | "#NUM!")
+}
+
+/// Functions with an error in an argument that surely have that error. An error is not sure any more
+/// behind every other function: many count it, skip it or answer for it, and one that is not known
+/// here may do so.
+const PASSES_ERRORS: &[&str] = &[
+    "SUM",
+    "AVERAGE",
+    "MIN",
+    "MAX",
+    "PRODUCT",
+    "ABS",
+    "INT",
+    "SQRT",
+    "POWER",
+    "MOD",
+    "ROUND",
+    "ROUNDUP",
+    "ROUNDDOWN",
+    "IF",
+];
+
+/// Aggregates for which a word typed as an argument is a `#VALUE!`.
+const ADDS_NUMBERS: &[&str] = &["SUM", "AVERAGE", "MIN", "MAX", "PRODUCT"];
 
 /// Aggregates whose cell-reference arguments count only numbers (and, for `AND`/`OR`,
 /// logicals), as ranges do.

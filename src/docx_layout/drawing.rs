@@ -123,6 +123,8 @@ pub(crate) struct Float {
     pub v_rel: VRel,
     pub v_pos: Pos,
     pub wrap: Wrap,
+    /// Anchored in a table cell: laid out in the cell (`layoutInCell`), not on the page.
+    pub in_cell: bool,
     /// Distance from the text: top, bottom, left, right.
     pub dist: [f32; 4],
     pub fill: Option<Rgba>,
@@ -373,6 +375,8 @@ impl Reader<'_> {
             v_rel,
             v_pos,
             wrap,
+            in_cell: self.styles.word2013
+                || !matches!(attr(a, "layoutInCell"), Some("0" | "false")),
             dist,
             fill,
             line,

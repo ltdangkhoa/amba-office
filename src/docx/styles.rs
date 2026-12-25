@@ -19,6 +19,8 @@ pub struct StyleInfo {
     /// `w:numPr` of the style: (numId, ilvl).
     pub num: Option<(String, u32)>,
     pub outline: Option<u32>,
+    /// `w:ind` of the style.
+    pub ind: Option<El>,
     pub default: bool,
 }
 
@@ -68,6 +70,7 @@ impl Styles {
                     outline: ppr
                         .and_then(|p| child_val(p, "outlineLvl"))
                         .and_then(|v| v.parse().ok()),
+                    ind: ppr.and_then(|p| p.child("ind")).cloned(),
                     default: attr(e, "default").is_some_and(|v| matches!(v, "1" | "true" | "on")),
                 });
             }
@@ -161,6 +164,27 @@ impl Styles {
     /// Numbering a paragraph style applies (own or inherited).
     pub fn style_num(&self, id: &str) -> Option<(String, u32)> {
         self.chain(id).into_iter().find_map(|s| s.num.clone())
+    }
+
+    /// The indents a list style sets itself (own or inherited down to the style with the
+    /// numbering): they win over those of the list level only while the numbering is the style's.
+    pub fn list_ind(&self, id: &str) -> Option<El> {
+        let chain = self.chain(id);
+        let with_num = chain.iter().position(|s| s.num.is_some())?;
+        let mut out: Option<El> = None;
+        for ind in chain[..=with_num].iter().filter_map(|s| s.ind.as_ref()) {
+            match &mut out {
+                None => out = Some(ind.clone()),
+                Some(o) => {
+                    for (k, v) in &ind.attrs {
+                        if o.get(k).is_none() {
+                            o.set(k, v);
+                        }
+                    }
+                }
+            }
+        }
+        out
     }
 
     pub fn outline_level(&self, id: &str) -> Option<u32> {

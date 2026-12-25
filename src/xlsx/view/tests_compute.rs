@@ -210,3 +210,39 @@ fn cached_values_are_shown_as_stored() {
     assert_eq!(num(&sh, "B1"), Some(7.0));
     assert!(sh.computed.get().is_none(), "nothing evaluated");
 }
+
+#[test]
+fn tiles_carry_the_cells_that_may_be_out_of_date() {
+    let body = r#"<sheetData><row r="1"><c r="A1"><v>2</v></c><c r="B1"><f>A1*10</f><v>7</v></c><c r="C1"><f>A1</f><v>2</v></c></row></sheetData>"#;
+    let wb = ViewWorkbook::from_bytes(raw_book(&["S"], &[body], |x| x)).unwrap();
+    let sh = wb.sheet("S").unwrap();
+    let table = wb.style_table(crate::numfmt::Locale::default()).unwrap();
+    let plain = decode_tile(&encode_tile(&sh, &table, 0, 0..4, 0..4)).unwrap();
+    assert!(plain.outdated.is_empty() && !sh.is_outdated(0, 1));
+    // A1 as a cell that a marked array formula fills: it has no formula of its own.
+    let outdated = [(0, 0), (0, 1)].into_iter().collect();
+    // As a later look would: one of an older view is refused.
+    assert!(sh.marks.set(u64::MAX, outdated, false));
+    assert!(sh.is_outdated(0, 1) && !sh.is_outdated(0, 2));
+    let mut tile = decode_tile(&encode_tile(&sh, &table, 0, 0..4, 0..4)).unwrap();
+    assert_eq!(tile.outdated, [(0, 0), (0, 1)]);
+    // The mark is the only difference: the saved value stays.
+    tile.outdated.clear();
+    assert_eq!(tile, plain);
+}
+
+/// Stored for one value, `=$A$1:$A$3*2` in row 2 is `A2*2`, and a total over such a range is not
+/// certain. The array formula beside them takes the whole range.
+#[test]
+fn a_plain_formula_without_a_value_is_computed_for_its_own_row() {
+    let body = concat!(
+        r#"<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="E1"><f t="array" ref="E1">SUM($A$1:$A$3*2)</f><v/></c></row>"#,
+        r#"<row r="2"><c r="A2"><v>2</v></c><c r="B2"><f>$A$1:$A$3*2</f><v/></c><c r="C2"><f>SUM($A$1:$A$3*2)</f><v/></c><c r="D2"><f>SUM($A$1:$A$3)</f><v/></c></row>"#,
+        r#"<row r="3"><c r="A3"><v>3</v></c><c r="B3"><f>$A$1:$A$3*2</f></c></row></sheetData>"#,
+    );
+    let wb = ViewWorkbook::from_bytes(raw_book(&["S"], &[body], |x| x)).unwrap();
+    let sh = wb.sheet("S").unwrap();
+    let got = ["E1", "B2", "B3", "D2"].map(|at| num(&sh, at));
+    assert_eq!(got, [12.0, 4.0, 6.0, 6.0].map(Some));
+    assert_eq!(sh.cell(1, 2).unwrap().value, CellValue::Error(NOT_COMPUTED));
+}

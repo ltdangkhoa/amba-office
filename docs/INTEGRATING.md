@@ -15,7 +15,7 @@ public API, the same API the AMBA desktop app uses.
 
 ```toml
 [dependencies]
-amba-office = "0.9"
+amba-office = "0.10"
 serde_json = "1" # op batches are JSON values
 ```
 
@@ -935,6 +935,9 @@ gate side saves nothing: link-time optimisation already drops what a preview doe
 | `pdf` | yes | PDF output (`display::pdf`, `PagedDocument::to_pdf`, `pptx_layout::pdf`, sheet PDFs, `preview::Document::to_pdf`) and its dependencies lopdf and allsorts. |
 | `legacy` | yes | The binary formats `.doc`, `.ppt`, `.xls` and `.xlsb`: `doc`, `ppt`, `xls`, `xlsb`, `offcrypto`, `odraw`, the binary gates and the edit entry points for them. |
 | `test-support` | no | Test helpers for the AMBA app. Do not use it. |
+
+The licences of the fonts ask that their texts come with each copy, so an app that ships the fonts
+shows them: `amba_office::fonts::LICENCES` has names and texts, for the features in the build.
 
 `default-features = false` with `bundled-fonts` off but `fallback-fonts` on behaves as
 before: those families fall back to Noto Sans, so pages and PDFs still render, with different

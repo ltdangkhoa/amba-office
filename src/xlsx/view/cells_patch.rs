@@ -137,6 +137,13 @@ impl ViewSheet {
             }
         }
 
+        let mut arrays = self.arrays.clone();
+        arrays.retain(|at, _| !cells.contains_key(at));
+        arrays.extend(&edit.arrays);
+        let mut asked = self.asked.clone();
+        asked.retain(|at| !cells.contains_key(at));
+        asked.extend(&edit.asked);
+
         let mut s = ViewSheet {
             sst,
             hyperlinks: self.hyperlinks.clone(),
@@ -144,6 +151,8 @@ impl ViewSheet {
             pool,
             formulas,
             shared: self.shared.clone(),
+            arrays,
+            asked,
             dimension: edit.dimension,
             used: self.used,
             values: self.values,
@@ -173,6 +182,7 @@ impl ViewSheet {
             print: OnceLock::new(),
             uncached: u32::try_from(uncached.max(0)).unwrap_or(0),
             computed: OnceLock::new(),
+            marks: self.marks.carried(|at| !cells.contains_key(at)),
         };
         let edited_rows: BTreeSet<u32> = cells.keys().map(|p| p.0).collect();
         s.refit_rows(table, &edited_rows);

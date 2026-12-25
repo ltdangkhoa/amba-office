@@ -11,8 +11,8 @@
 import type { CellRef } from "../grid/cellSource.js";
 import type { CellRect } from "../grid/geometry.js";
 import { inputOf } from "./cellInput.js";
-import type { PasteBlock } from "./clipboardParse.js";
-import { clipboardChanged, markGridCopy } from "./gridClipboardOwner.js";
+import type { PasteBlock, PasteBlockCell } from "./clipboardParse.js";
+import { clipboardChanged, clipboardLacksCopy, clipboardTextWanted, copyBeatsClipboard, markGridCopy } from "./gridClipboardOwner.js";
 import type { SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
 
 /** Cells one paste may write (the command's cap). */
@@ -54,6 +54,17 @@ export function recallCopy(text: string | null | undefined): GridCopy | null {
   return lastCopy && text != null && norm(text) === norm(lastCopy.text) ? lastCopy : null;
 }
 
+/**
+ * The grid's own copy when it is what a paste of `text`, the clipboard's, means: the clipboard has it,
+ * or refused it and still holds what it held then.
+ */
+export function ownCopyFor(text: string | null): GridCopy | null {
+  const own = recallCopy(text);
+  if (own || !lastCopy) return own;
+  if (text && clipboardTextWanted()) clipboardLacksCopy(text);
+  return copyBeatsClipboard(text, (a, b) => norm(a) === norm(b)) ? lastCopy : null;
+}
+
 /** Excel's `'Sheet'!A1` for a style source. */
 function sheetCell(sheet: string, row: number, col: number): string {
   let letters = "";
@@ -71,9 +82,21 @@ function resultInput(ref: CellRef): string {
       return v.value ? "TRUE" : "FALSE";
     case "empty":
       return "";
+    // An error stays one: `#N/A` typed is the value, not its text.
+    case "error":
+      return v.value;
     default:
       return `'${v.value}`;
   }
+}
+
+/** A cell of the grid's own copy as it is pasted: a number as the file has it, not as its text reads. */
+function copiedCell(ref: CellRef, values: boolean): PasteBlockCell {
+  const { formula, value: v } = ref.cell;
+  if (formula && !values) return { value: inputOf(ref) };
+  // Text stays text (`'`), whatever it reads like; a formula is pasted as its result for values.
+  const value = formula || v.kind === "text" || v.kind === "error" ? resultInput(ref) : inputOf(ref);
+  return v.kind === "number" ? { value, raw: v.value } : { value };
 }
 
 /** What a paste writes for one source cell. */
@@ -92,10 +115,7 @@ export function sourceFromCopy(copy: GridCopy, sameFile: boolean, valuesOnly: bo
   const cells = copy.refs.map((row) =>
     Array.from({ length: cols }, (_, c) => {
       const ref = row[c] ?? null;
-      if (!ref) return { value: "" };
-      // Text stays text (`'`), whatever it reads like; a formula is pasted as its result for values.
-      if (ref.cell.formula) return { value: values ? resultInput(ref) : inputOf(ref) };
-      return { value: ref.cell.value.kind === "text" || ref.cell.value.kind === "error" ? resultInput(ref) : inputOf(ref) };
+      return ref ? copiedCell(ref, values) : { value: "" };
     }),
   );
   const block: PasteBlock = { rows: copy.refs.length, cols, cells, merges: [], styled: false };
@@ -137,7 +157,7 @@ export function planPaste(src: PasteSource, sel: CellRect, valuesOnly: boolean):
         for (let c = 0; c < block.cols; c++) {
           const b = block.cells[r][c];
           if (!b) continue;
-          const cell: SpreadsheetPasteCell = { row: r0 + r, col: c0 + c, value: b.value };
+          const cell: SpreadsheetPasteCell = { row: r0 + r, col: c0 + c, value: b.value, ...(b.raw === undefined ? {} : { raw: b.raw }) };
           if (!valuesOnly) {
             if (b.style) cell.style = b.style;
             const from = src.from?.(r, c);

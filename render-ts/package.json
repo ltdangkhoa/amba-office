@@ -1,7 +1,7 @@
 {
   "name": "amba-office-render",
-  "version": "0.3.0",
-  "description": "Framework-free canvas viewers for the amba-office crate: AMBD page display lists and a read-only spreadsheet grid.",
+  "version": "0.4.0",
+  "description": "Framework-free canvas viewers for the amba-office crate: pages of documents and slides, and a spreadsheet grid with the headless parts of an editor (cells, clipboard, find, filter, charts, pivot tables, notes).",
   "keywords": [
     "xlsx",
     "docx",
@@ -38,6 +38,7 @@
     "!src/**/*.spec.ts",
     "!src/**/*.testkit.ts",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE-MIT",
     "LICENSE-APACHE"
   ],

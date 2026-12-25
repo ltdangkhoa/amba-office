@@ -4,7 +4,7 @@
 // read-only states.
 import { describe, expect, it, vi } from "vitest";
 import type { CellRef } from "../grid/cellSource.js";
-import { createCellEditor, EDIT_SESSION_ATTR, type CellEditorKey, type CellEditorOptions, type EditorTextField } from "./cellEditor.js";
+import { createCellEditor, EDIT_SESSION_ATTR, standbyIgnores, standbyKey, type CellEditorKey, type CellEditorOptions, type EditorTextField } from "./cellEditor.js";
 import { BUSY_MS, createEditHistory, type EditHistoryOptions } from "./editHistory.js";
 import { isBinarySaveRefusal, type SpreadsheetCellEditResult, type SpreadsheetCellInput } from "./editTransport.js";
 import { initialSelection, moveSelection, selectionIsRange, type SelectionAxis, type SelectionGeometry, type SelectionState } from "./selectionModel.js";
@@ -31,7 +31,7 @@ function fakeTransport() {
     reverts: [] as Array<{ id: string; base: string; via: string }>,
     refuse: null as unknown,
     /** What the next write reports for each cell (previous input, previous format). */
-    previous: new Map<string, { previous: string; previousFormat?: string }>(),
+    previous: new Map<string, { previous: string; previousFormat?: string; previousPlain?: boolean }>(),
     withRevision: true,
     async writeCells(sheet: string, cells: SpreadsheetCellInput[], base: string): Promise<SpreadsheetCellEditResult> {
       t.writes.push({ sheet, cells, base });
@@ -120,6 +120,8 @@ function setup(over: Setup = {}) {
     onEdited: (e) => edited.push(e),
     clock: () => now,
     setTimer: (fn, ms) => {
+      // The end of a write's turn comes by itself.
+      if (!ms) return setTimeout(fn, 0);
       const t = { at: now + ms, fn, live: true };
       timers.push(t);
       return t;
@@ -470,12 +472,12 @@ describe("committing", () => {
     expect(t.transport.writes).toHaveLength(1);
   });
 
-  it("a refused write closes the editor, records nothing and leaves the notice to the history", async () => {
+  it("a refused write records nothing, leaves the notice to the history and brings its text back", async () => {
     const t = setup();
     t.transport.refuse = { kind: "failed", message: "disk full" };
     t.ed.open("1");
     await t.ed.commit(null);
-    expect(t.ed.state().editing).toBeNull();
+    expect(t.ed.state()).toMatchObject({ draft: "1", editing: { row: 0, col: 0, kept: true } });
     expect(t.history.state().undoStack).toEqual([]);
     expect(t.notices).toEqual(["canvas_edit_failed"]);
     expect(t.edited).toEqual([]);
@@ -647,6 +649,20 @@ describe("the undo step of a commit", () => {
     expect(t.transport.writes.at(-1)!.cells).toEqual([{ row: 0, col: 0, value: "45000", format: "General" }]);
   });
 
+  it("a formula that was stored plain goes back as a plain one, not as a typed one; its redo is typed again", async () => {
+    const t = setup();
+    t.transport.withRevision = false;
+    t.transport.previous.set("0,0", { previous: "=$A$1:$A$9*2", previousPlain: true });
+    t.ed.open("5");
+    await t.ed.commit(null);
+    t.relayout("v2");
+    await t.history.undo();
+    expect(t.transport.writes.at(-1)!.cells).toEqual([{ row: 0, col: 0, value: "=$A$1:$A$9*2", plain: true }]);
+    t.relayout("v3");
+    await t.history.redo();
+    expect(t.transport.writes.at(-1)!.cells).toEqual([{ row: 0, col: 0, value: "5" }]);
+  });
+
   it("a date cell opens on its editor text", () => {
     const t = setup({ cells: { "0,0": dateCell(45999, "09/12/2025") } });
     t.ed.handleGridKey(key("F2"));
@@ -672,6 +688,9 @@ describe("read-only", () => {
     t.ed.open("1");
     await t.ed.commit(null);
     expect(t.notices).toEqual(["canvas_edit_busy_notice"]);
+    // The refused text is back; given up, no other one opens yet.
+    expect(t.ed.state()).toMatchObject({ draft: "1", editing: { kept: true } });
+    t.ed.cancel();
     expect(t.ed.handleGridKey(key("2"))).toBe(false);
     expect(t.ed.open()).toBe(false);
     t.advance(BUSY_MS + 10);
@@ -706,6 +725,28 @@ describe("read-only", () => {
   });
 });
 
+describe("the field that waits for text", () => {
+  const kind = (key: string, more: Partial<CellEditorKey> = {}) => standbyKey({ key, preventDefault() {}, ...more });
+
+  it("types plain characters itself; every other key is the grid's", () => {
+    for (const key of ["d", "Ư", "7", "=", " "]) expect(kind(key), key).toBe("text");
+    expect(kind("A", { shiftKey: true })).toBe("text");
+    for (const key of ["Enter", "Tab", "Escape", "F2", "Delete", "Backspace", "ArrowDown"]) expect(kind(key), key).toBe("key");
+    for (const mod of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) expect(kind("v", mod)).toBe("key");
+  });
+
+  it("knows the keys of an input method", () => {
+    expect(kind("d", { keyCode: 229 })).toBe("text");
+    for (const key of ["Process", "Dead", "Enter"]) expect(kind(key, { keyCode: 229 }), key).toBe("composing");
+    for (const key of ["d", "ArrowDown", "Escape"]) expect(kind(key, { isComposing: true }), key).toBe("composing");
+  });
+
+  it("takes text only", () => {
+    for (const t of ["insertText", "insertCompositionText", "insertFromComposition", "insertReplacementText", "deleteCompositionText", "", undefined]) expect(standbyIgnores(t), t).toBe(false);
+    for (const t of ["historyUndo", "historyRedo", "deleteContentBackward", "insertLineBreak", "insertParagraph", "insertFromPaste", "insertFromDrop", "insertFromYank", "formatBold"]) expect(standbyIgnores(t), t).toBe(true);
+  });
+});
+
 describe("binary save refusals", () => {
   it("are recognised by their code at the start of the message", () => {
     expect(isBinarySaveRefusal("xls_structure_unsupported: `Sổ` has comments whose cells cannot move in .xls yet")).toBe(true);
@@ -720,5 +761,119 @@ describe("binary save refusals", () => {
     t.ed.open("1");
     await t.ed.commit(null);
     expect(t.notices).toEqual(["canvas_xls_refused"]);
+  });
+});
+
+describe("a decimal number in Vietnamese", () => {
+  const numberCell = (value: number, edit?: string): CellRef => ({ cell: { value: { kind: "number", value }, text: "", formula: null, edit } }) as unknown as CellRef;
+  const open12 = (locale = "vi") => setup({ cells: { "0,0": numberCell(12.345, locale === "vi" ? "12.3450" : undefined), "0,1": numberCell(12.34) }, editor: { locale: () => locale } });
+  const written = (t: ReturnType<typeof open12>) => t.transport.writes.map((w) => w.cells[0].value);
+
+  it("an edit of it keeps the decimal point", async () => {
+    const t = open12();
+    t.ed.open();
+    expect(t.ed.state().draft).toBe("12.3450");
+    t.ed.setDraft("12.346");
+    await t.ed.commit();
+    expect(written(t)).toEqual(["12.3460"]);
+  });
+
+  it("only the zero taken away is no change", async () => {
+    const t = open12();
+    t.ed.open();
+    t.ed.setDraft("12.345");
+    expect(t.ed.input()).toBe("12.3450");
+    await t.ed.commit();
+    expect(written(t)).toEqual([]);
+  });
+
+  it("a time shown in whole seconds keeps its parts of a second when nothing is changed", async () => {
+    const t = setup({ cells: { "0,0": numberCell(46000.500002893519, "09/12/2025 12:00:00") }, editor: { locale: () => "vi" } });
+    t.ed.open();
+    await t.ed.commit();
+    expect(written(t)).toEqual([]);
+  });
+
+  it("a new text is read as typed: over the cell, over all of the open text, and after emptying it", async () => {
+    const t = open12();
+    t.ed.open("1");
+    t.ed.setDraft("1.234");
+    await t.ed.commit();
+    t.ed.open();
+    t.ed.typedOver();
+    t.ed.setDraft("1.235");
+    await t.ed.commit();
+    t.ed.open();
+    t.ed.setDraft("");
+    t.ed.setDraft("1.236");
+    await t.ed.commit();
+    expect(written(t)).toEqual(["1.234", "1.235", "1.236"]);
+  });
+
+  it("the field's own undo brings the number back, and it is edited again", async () => {
+    const t = open12();
+    t.ed.open();
+    t.ed.typedOver();
+    t.ed.setDraft("1.234");
+    t.ed.typedOver(true);
+    t.ed.setDraft("12.3450");
+    t.ed.setDraft("12.346");
+    expect(t.ed.input()).toBe("12.3460");
+    // And its redo the new text.
+    t.ed.typedOver(true);
+    t.ed.setDraft("1.234");
+    expect(t.ed.input()).toBe("1.234");
+  });
+
+  /** Opens B1 (12.34, or `cell`), then each step is the field's text after a key. */
+  const keys = async (cell: number, first: string | undefined, ...steps: string[]) => {
+    const t = setup({ cells: { "0,0": numberCell(cell) }, editor: { locale: () => "vi" } });
+    t.ed.open(first);
+    for (const s of steps) t.ed.setDraft(s);
+    await t.ed.commit();
+    return written(t);
+  };
+
+  it("typed key by key over the cell, it is a new number also when it passes through the old one", async () => {
+    expect(await keys(12.3, "1", "12", "12.", "12.3", "12.34", "12.345")).toEqual(["12.345"]);
+    expect(await keys(1.2, "1", "1.", "1.2", "1.23", "1.234")).toEqual(["1.234"]);
+  });
+
+  it("edited key by key, it stays decimal also when it passes through the old one", async () => {
+    expect(await keys(12.34, undefined, "12.3", "12.34", "12.345")).toEqual(["12.3450"]);
+    expect(await keys(12.34, undefined, "12.345", "12.34", "12.346")).toEqual(["12.3460"]);
+    // Emptied on the way: a new number.
+    expect(await keys(1.2, undefined, "1.", "1", "", "1", "1.", "1.2", "1.23", "1.234")).toEqual(["1.234"]);
+  });
+
+  it("in a text cell an edit keeps exactly what is typed", async () => {
+    // Text, also of a cell with another format, and a number in a cell with the format `@`.
+    for (const cell of [textCell("12.34"), numberCell(12.34, "12.34")]) {
+      const t = setup({ cells: { "0,0": cell }, editor: { locale: () => "vi" } });
+      t.ed.open();
+      t.ed.setDraft("12.345");
+      await t.ed.commit();
+      expect(written(t)).toEqual(["12.345"]);
+    }
+    for (const [was, typed] of [["1.25", "1.250"], ["12,50", "12,500"]]) {
+      const t = setup({ cells: { "0,0": textCell(was) }, editor: { locale: () => "vi" } });
+      t.ed.open();
+      t.ed.setDraft(typed);
+      await t.ed.commit();
+      expect(written(t)).toEqual([typed]);
+    }
+    const same = setup({ cells: { "0,0": textCell("12.345") }, editor: { locale: () => "vi" } });
+    same.ed.open();
+    expect(same.ed.state().draft).toBe("12.345");
+    await same.ed.commit();
+    expect(written(same)).toEqual([]);
+  });
+
+  it("in English nothing is added", async () => {
+    const t = open12("en");
+    t.ed.open();
+    t.ed.setDraft("12.346");
+    await t.ed.commit();
+    expect(written(t)).toEqual(["12.346"]);
   });
 });

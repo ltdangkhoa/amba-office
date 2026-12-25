@@ -2,7 +2,7 @@
 
 use super::fixture::{p, tc, Fx};
 use super::{layout, runs};
-use crate::docx_layout::PagedDocument;
+use crate::docx_layout::{PagedDocument, ParagraphFragment};
 
 const NORMAL: &str = r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#;
 const PAGE_W: f32 = 595.3;
@@ -139,4 +139,50 @@ fn a_positioned_table_that_runs_past_the_page_moves_with_its_paragraph() {
     assert_eq!(page_of("Line 0"), Some(0));
     assert_eq!(page_of("Row 0"), Some(1));
     assert_eq!(page_of("After"), Some(1));
+}
+
+/// Page, place on it, characters and cell of a paragraph's one fragment.
+fn only(d: &PagedDocument, paragraph: u32) -> &ParagraphFragment {
+    let all = d.fragments.iter().chain(&d.story_fragments);
+    let own: Vec<_> = all.filter(|f| f.paragraph == paragraph).collect();
+    assert_eq!(own.len(), 1, "paragraph {paragraph}: {own:?}");
+    own[0]
+}
+
+#[test]
+fn the_cells_of_a_positioned_table_are_caret_targets() {
+    let tblp = r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="text" w:tblpX="0" w:tblpY="1200"/>"#;
+    let body = format!("{}{}{}", four(), table(tblp), p(None, "", "After"));
+    let d = doc(body);
+    for (paragraph, text) in [(4, "Cell A"), (5, "Cell B")] {
+        let f = only(&d, paragraph);
+        let (x, y) = at(&d, text);
+        assert_eq!((f.page, f.start, f.end), (0, 0, 6));
+        assert!((f.rect.x - x).abs() < 0.02, "{f:?} {x}");
+        assert!(f.rect.y < y && y < f.rect.bottom(), "{f:?} {y}");
+        let cell = f.cell.expect("in a cell");
+        assert!(cell.x < x && cell.y <= f.rect.y && f.rect.bottom() <= cell.bottom() + 0.1);
+    }
+    // The paragraph the table is anchored in comes once, as before.
+    assert_eq!(only(&d, 6).cell, None);
+}
+
+#[test]
+fn a_table_in_a_positioned_one_has_caret_targets_too() {
+    let tblp = r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="text" w:tblpX="0" w:tblpY="1200"/>"#;
+    let cell = format!("<w:tc><w:tcPr/>{}{}</w:tc>", table(""), p(None, "", "End"));
+    let outer = format!(
+        r#"<w:tbl><w:tblPr>{tblp}</w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr>{cell}</w:tr></w:tbl>"#
+    );
+    let d = doc(format!("{outer}{}", p(None, "", "After")));
+    for (paragraph, text) in [(0, "Cell A"), (1, "Cell B"), (2, "End"), (3, "After")] {
+        let f = only(&d, paragraph);
+        let (x, y) = at(&d, text);
+        assert!((f.rect.x - x).abs() < 0.02 && f.rect.y < y && y < f.rect.bottom());
+    }
+    let (a, end) = (only(&d, 0).cell.unwrap(), only(&d, 2).cell.unwrap());
+    assert!(
+        a.w < end.w && a.y >= end.y,
+        "the inner cell in the outer one"
+    );
 }

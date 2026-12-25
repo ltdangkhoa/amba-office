@@ -14,6 +14,7 @@ export const en = {
   sheet_tabs_busy_tip: "Another writer is changing this file. Edit again once it is done.",
   sheet_menu_insert: "Insert sheet",
   sheet_menu_rename: "Rename",
+  sheet_rename_lost: "Not renamed: the file changed. Copy the name, or press Esc.",
   sheet_menu_duplicate: "Duplicate",
   sheet_menu_delete: "Delete…",
   sheet_menu_move_left: "Move left",
@@ -252,6 +253,18 @@ export const en = {
   history_fill: "Fill changed",
   history_undo: "Undo this change",
   history_undo_failed: "Could not undo this change.",
+
+  // The prompt for a file with a password.
+  office_password_title: "Password-protected file",
+  office_password_label: "Password",
+  office_password_help: "The password is used only in this session and is not saved.",
+  office_password_open: "Open",
+  office_password_cancel: "Cancel",
+  office_password_wrong: "Wrong password. Try again.",
+  office_password_unsupported: "This file's kind of password protection is not supported yet.",
+  office_password_failed: "This file could not be opened.",
+  office_password_locked: "Password-protected, not opened.",
+  office_password_retry: "Enter password",
 } as const;
 
 export type OfficeMessageKey = keyof typeof en;
@@ -272,6 +285,7 @@ export const vi: Record<OfficeMessageKey, string> = {
   sheet_tabs_busy_tip: "File đang được ghi. Sửa lại sau khi ghi xong.",
   sheet_menu_insert: "Chèn trang tính",
   sheet_menu_rename: "Đổi tên",
+  sheet_rename_lost: "Chưa đổi tên: file đã thay đổi. Chép tên này, hoặc nhấn Esc.",
   sheet_menu_duplicate: "Nhân bản",
   sheet_menu_delete: "Xóa…",
   sheet_menu_move_left: "Chuyển sang trái",
@@ -510,6 +524,18 @@ export const vi: Record<OfficeMessageKey, string> = {
   history_fill: "Đổi màu nền",
   history_undo: "Hoàn tác thay đổi này",
   history_undo_failed: "Không hoàn tác được thay đổi này.",
+
+  // The prompt for a file with a password.
+  office_password_title: "File có mật khẩu",
+  office_password_label: "Mật khẩu",
+  office_password_help: "Mật khẩu chỉ dùng trong phiên này, không lưu.",
+  office_password_open: "Mở",
+  office_password_cancel: "Hủy",
+  office_password_wrong: "Sai mật khẩu. Thử lại.",
+  office_password_unsupported: "Kiểu mật khẩu của file này chưa được hỗ trợ.",
+  office_password_failed: "Không mở được file này.",
+  office_password_locked: "File có mật khẩu, chưa mở.",
+  office_password_retry: "Nhập mật khẩu",
 };
 
 export const defaultMessages: Record<string, OfficeMessages> = { en, vi };

@@ -13,6 +13,8 @@ export const TILE_VERSION = 1;
 export const TILE_FLAG_DATE1904 = 1;
 export const TILE_FLAG_GRIDLINES = 2;
 export const TILE_FLAG_FROZEN = 4;
+/** The cells are of another file version than the one they were asked for. */
+export const TILE_FLAG_OTHER_VERSION = 8;
 
 export const CELL_ALIGN_MASK = 0b11;
 export const CELL_FORMULA = 1 << 2;
@@ -23,6 +25,9 @@ export const CELL_TRUE = 1 << 5;
 export const CELL_FILL = 1 << 6;
 /** The editor text of a number follows. */
 export const CELL_EDIT = 1 << 7;
+
+/** Bit of a row in section 7: the value the cell shows may be out of date. */
+export const COMPUTED_OUTDATED = 0x80000000;
 
 export const H_ALIGN = ["general", "left", "center", "right", "fill", "justify", "centerContinuous", "distributed"] as const;
 export const V_ALIGN = ["top", "center", "bottom", "justify", "distributed"] as const;
@@ -50,6 +55,20 @@ export interface TilePattern {
 export type TileGraphic =
   | { kind: "dataBar"; start: number; end: number; color: number }
   | { kind: "icon"; set: number; index: number };
+
+/** The value a formula cell shows (tile section 7); a cell that shows the file's own has none. */
+export interface TileComputed {
+  /**
+   * Why the crate could not compute a value the file does not store (`#AMBA?`). Null when it did, and
+   * when `outdated`.
+   */
+  note: string | null;
+  /**
+   * The value shown may be out of date: it is the one saved in the file, not calculated here, or was
+   * computed from such a value.
+   */
+  outdated?: true;
+}
 
 /** A blank as wide as `ch` at the placeholder space `at` (UTF-16 index) of a cell's text. */
 export interface TilePad {
@@ -116,14 +135,12 @@ export interface TileCell {
   pads?: TilePad[];
   /**
    * What the editor shows for a number instead of the raw value: a date in the locale's short
-   * date, `12.5%`. Absent or null: the raw number.
+   * date, `12.5%`; in Vietnamese `12.3450` for 12.345. The plain digits: a text cell (`@`), where what is
+   * typed stays text. Absent or null: the raw number.
    */
   edit?: string | null;
-  /**
-   * The file stored no value for this formula; the crate computed what is shown (tile
-   * section 7). `note` is null when it was computed, else why it could not be (`#AMBA?`).
-   */
-  amba?: { note: string | null };
+  /** What the crate knows about the value this formula shows (tile section 7). */
+  amba?: TileComputed;
   /** A data bar or icon of a conditional format (tile section 9). */
   graphic?: TileGraphic;
 }
@@ -160,6 +177,11 @@ export interface Tile {
 
 const ALIGN = ["left", "right", "center", "left"] as const;
 const utf8 = new TextDecoder("utf-8", { fatal: true });
+
+/** The sheet row of a section 7 entry, and what the entry says about the cell. */
+const rowOfComputed = (r: number) => (r >= COMPUTED_OUTDATED ? r - COMPUTED_OUTDATED : r);
+const computedOf = (r: number, note: string | null | undefined): TileComputed =>
+  r >= COMPUTED_OUTDATED ? { note: null, outdated: true } : { note: note || null };
 
 /** `0xRRGGBBAA` → `#RRGGBB` (or `#RRGGBBAA` when not opaque). */
 export function rgbaToCss(c: number): string {
@@ -302,7 +324,7 @@ export function decodeTile(input: ArrayBuffer | Uint8Array): Tile {
   const colWidths = new Float32Array(colCount);
   for (let i = 0; i < colCount; i++) colWidths[i] = f32();
   const hiddenCols = bits(colCount);
-  // Section 7 (optional): formula cells whose value the crate computed.
+  // Section 7 (optional): formula cells whose value the crate computed, or may be out of date.
   const byPos = new Map<number, TileCell>();
   if (at < bytes.byteLength) {
     for (const c of cells) byPos.set((c.row - row0) * colCount + (c.col - col0), c);
@@ -311,8 +333,8 @@ export function decodeTile(input: ArrayBuffer | Uint8Array): Tile {
       const r = u32();
       const c = u32();
       const note = str(u32());
-      const cell = byPos.get((r - row0) * colCount + (c - col0));
-      if (cell) cell.amba = { note: note || null };
+      const cell = byPos.get((rowOfComputed(r) - row0) * colCount + (c - col0));
+      if (cell) cell.amba = computedOf(r, note);
     }
   }
   // Sections 8 and 9 (optional; present when section 10 is): pattern fills by style, cell graphics.
@@ -367,7 +389,7 @@ export function decodeTile(input: ArrayBuffer | Uint8Array): Tile {
 
 /** What sections 7, 9 and 10 add to one cell of a {@link TileSoA} (sparse). */
 export interface TileCellExtra {
-  amba?: { note: string | null };
+  amba?: TileComputed;
   graphic?: TileGraphic;
   pads?: TilePad[];
 }
@@ -778,7 +800,7 @@ export function decodeTileSoAData(input: ArrayBuffer | Uint8Array): TileSoAData 
     if (!x) extra.set(i, (x = {}));
     return x;
   };
-  // Section 7 (optional): formula cells whose value the crate computed.
+  // Section 7 (optional): formula cells whose value the crate computed, or may be out of date.
   if (at < len) {
     for (let i = 0; i < n; i++) byPos.set((cellRow[i] - row0) * colCount + (cellCol[i] - col0), i);
     const k = u32();
@@ -786,8 +808,8 @@ export function decodeTileSoAData(input: ArrayBuffer | Uint8Array): TileSoAData 
       const r = u32();
       const c = u32();
       const note = strAt(sid(u32()));
-      const ci = cellAtPos(r, c);
-      if (ci !== undefined) extraOf(ci).amba = { note: note || null };
+      const ci = cellAtPos(rowOfComputed(r), c);
+      if (ci !== undefined) extraOf(ci).amba = computedOf(r, note);
     }
   }
   // Sections 8 and 9 (optional): pattern fills by style, cell graphics.

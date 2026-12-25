@@ -22,3 +22,8 @@ export * from "./grid-controls";
 export * from "./pivot";
 export * from "./notes";
 export * from "./history";
+export * from "./password";
+export { normalizeText, findQuote, sameText, containsText, findAllText, type FoldLevel, type NormalizedText, type QuoteMatch, type FindOptions } from "./text/quote";
+export { foldWithMap } from "./text/fold";
+export { MENU_TEXT_CHARS, QUOTE_PLACE_CHARS } from "./text/limits";
+export * from "./context-menu";

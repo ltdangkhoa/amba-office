@@ -129,6 +129,42 @@ fn cell_is_rules() {
     assert_eq!(matching_dxfs(&f, 20, 20, &l), Vec::<u32>::new());
 }
 
+/// A percentage is one, and a rule with a sign that is not read colours nothing.
+#[test]
+fn rules_with_signs() {
+    let block = |id: u32, kind: &str, formula: &str| {
+        format!(
+            r#"<conditionalFormatting sqref="A1:A9"><cfRule {kind} dxfId="{id}" priority="{}"><formula>{formula}</formula></cfRule></conditionalFormatting>"#,
+            id + 1
+        )
+    };
+    let blocks = [
+        block(0, r#"type="expression""#, "$A1&gt;$B1%"),
+        block(1, r#"type="cellIs" operator="greaterThan""#, "$B1%"),
+        block(2, r#"type="expression""#, "AND($A1&gt;0,$A1={1,5})"),
+        block(3, r#"type="expression""#, "$A1!=5"),
+        block(4, r#"type="cellIs" operator="lessThan""#, "$B1~2"),
+        block(5, r#"type="cellIs" operator="greaterThan""#, "1E-3"),
+    ];
+    let xml = format!(
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/>{}</worksheet>"#,
+        blocks.concat()
+    );
+    let f = parse_conditional_formats(xml.as_bytes());
+    let supported: Vec<bool> = f.iter().map(|b| b.rules[0].supported).collect();
+    assert_eq!(supported, [true, true, false, false, false, true]);
+    // 1 is over 50 %, 0.25 is not.
+    let m = cells(&[
+        (1, 1, Val::Num(1.0)),
+        (1, 2, Val::Num(50.0)),
+        (2, 1, Val::Num(0.25)),
+        (2, 2, Val::Num(50.0)),
+    ]);
+    let l = lookup(&m);
+    assert_eq!(matching_dxfs(&f, 1, 1, &l), vec![0, 1, 5]);
+    assert_eq!(matching_dxfs(&f, 2, 1, &l), vec![5]);
+}
+
 #[test]
 fn expression_rules() {
     let f = parse_conditional_formats(SHEET.as_bytes());

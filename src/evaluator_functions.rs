@@ -3,7 +3,8 @@
 //! A function the evaluator does not know leaves the formula without a value and is named
 //! in [`SheetGrid::unsupported`](super::SheetGrid) for the workbook warning.
 
-use super::{general, numeric_text, text_of, FnArg, Parser, Token, Val};
+use super::dates::iso_text;
+use super::{numeric_text, text_of, FnArg, Parser, Token, Val};
 use crate::numfmt::{FormatOptions, NumFormat, Value, HASHES};
 
 /// Rounds away from zero (`ROUNDUP`) or toward it (`ROUNDDOWN`) at `digits` decimals,
@@ -67,7 +68,11 @@ impl Parser<'_> {
     pub(super) fn lazy_if(&mut self) -> Option<Val> {
         let cond = self.parse_expression()?;
         let truthy = match cond {
-            Val::Num(n) => n.abs() > 1e-9,
+            Val::Num(n) => {
+                // So near to 0, a spreadsheet may take the other branch.
+                self.doubt |= n != 0.0 && n.abs() <= 1e-9;
+                n.abs() > 1e-9
+            }
             Val::Bool(b) => b,
             Val::Empty => false,
             Val::Text(t) => match t.to_ascii_uppercase().as_str() {
@@ -109,7 +114,7 @@ impl Parser<'_> {
     fn scalar_text(&mut self, a: Option<&FnArg>) -> Option<String> {
         match a {
             Some(FnArg::Scalar(v)) => Some(text_of(v)),
-            Some(FnArg::Range(_)) => self.excel_error("a range where one value is needed"),
+            Some(FnArg::Range(_)) => self.gap_error("#VALUE!", "a range where one value is needed"),
             None => Some(String::new()),
         }
     }
@@ -118,7 +123,7 @@ impl Parser<'_> {
         match a {
             Some(FnArg::Scalar(v)) => self.num(v.clone()),
             Some(FnArg::Range(v)) if v.len() == 1 => Some(v[0]),
-            Some(FnArg::Range(_)) => self.excel_error("a range where one value is needed"),
+            Some(FnArg::Range(_)) => self.gap_error("#VALUE!", "a range where one value is needed"),
             None => None,
         }
     }
@@ -146,7 +151,13 @@ impl Parser<'_> {
             "AVERAGE" | "AVG" => {
                 let v = numbers(&args);
                 if v.is_empty() {
-                    return self.excel_error_as("#DIV/0!", "AVERAGE of no numbers");
+                    let why = "AVERAGE of no numbers";
+                    // A text as an argument is an error of its own.
+                    return if args.iter().all(|a| matches!(a, FnArg::Range(_))) {
+                        self.sure_error("#DIV/0!", why)
+                    } else {
+                        self.excel_error_as("#DIV/0!", why)
+                    };
                 }
                 num(v.iter().sum::<f64>() / v.len() as f64)
             }
@@ -163,11 +174,14 @@ impl Parser<'_> {
                 }
                 num(v.sqrt())
             }
-            "POWER" => num(n(self, 0)?.powf(n(self, 1)?)),
+            "POWER" => {
+                let (a, b) = (n(self, 0)?, n(self, 1)?);
+                num(self.power(a, b)?)
+            }
             "MOD" => {
                 let (a, d) = (n(self, 0)?, n(self, 1)?);
                 if d.abs() < 1e-12 {
-                    return self.excel_error("division by zero");
+                    return self.no_division(a, d);
                 }
                 num(a - d * (a / d).floor())
             }
@@ -217,7 +231,7 @@ impl Parser<'_> {
                 Some(FnArg::Scalar(Val::Num(v))) => num(*v),
                 Some(FnArg::Scalar(Val::Bool(b))) => num(f64::from(u8::from(*b))),
                 Some(FnArg::Scalar(_)) => num(0.0),
-                _ => self.excel_error("N needs one value"),
+                _ => self.gap_error("#VALUE!", "N needs one value"),
             },
             "EXACT" => {
                 let (a, b) = (
@@ -274,21 +288,23 @@ impl Parser<'_> {
             }
             "VALUE" => match args.first() {
                 Some(FnArg::Scalar(Val::Num(v))) => num(*v),
-                Some(FnArg::Scalar(Val::Text(t))) => match numeric_text(t) {
-                    Some(v) => num(v),
-                    None => self.excel_error(&format!("VALUE of \"{t}\"")),
-                },
-                _ => self.excel_error("VALUE needs one value"),
+                Some(FnArg::Scalar(Val::Empty)) => num(0.0),
+                Some(FnArg::Scalar(Val::Text(t))) => {
+                    match numeric_text(t).or_else(|| iso_text(t).map(|day| day as f64)) {
+                        Some(v) => num(v),
+                        None => self.text_error(t, &format!("VALUE of \"{t}\"")),
+                    }
+                }
+                _ => self.gap_error("#VALUE!", "VALUE needs one value"),
             },
-            "CONCATENATE" | "CONCAT" => {
+            "CONCATENATE" => {
                 let mut out = String::new();
                 for a in &args {
                     match a {
                         FnArg::Scalar(v) => out.push_str(&text_of(v)),
-                        FnArg::Range(v) if name == "CONCAT" => {
-                            v.iter().for_each(|x| out.push_str(&general(*x)))
+                        FnArg::Range(_) => {
+                            return self.gap_error("#VALUE!", "a range in CONCATENATE")
                         }
-                        FnArg::Range(_) => return self.excel_error("a range in CONCATENATE"),
                     }
                 }
                 Some(Val::Text(out))
@@ -296,7 +312,7 @@ impl Parser<'_> {
             "TEXT" => {
                 let v = match args.first() {
                     Some(FnArg::Scalar(v)) => v.clone(),
-                    _ => return self.excel_error("TEXT needs one value"),
+                    _ => return self.gap_error("#VALUE!", "TEXT needs one value"),
                 };
                 let fmt = self.scalar_text(args.get(1))?;
                 match text_format(&v, &fmt) {

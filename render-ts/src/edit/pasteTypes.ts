@@ -28,11 +28,12 @@ export interface PasteStyle {
   border?: { left?: PasteBorderLine; right?: PasteBorderLine; top?: PasteBorderLine; bottom?: PasteBorderLine };
 }
 
-/** One pasted cell, 0-based. `value` is read as typed; `from` shifts the grid's own formulas. */
+/** One pasted cell, 0-based. `value` is read as typed, but a number the copied cell has comes as `raw` too and is written as it is; `from` shifts the grid's own formulas. */
 export interface SpreadsheetPasteCell {
   row: number;
   col: number;
   value: string;
+  raw?: number;
   style?: PasteStyle;
   /** A cell of the same file whose format this cell takes (`'Sheet'!B2`). */
   styleFrom?: string;

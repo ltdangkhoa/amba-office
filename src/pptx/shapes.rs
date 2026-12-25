@@ -259,9 +259,12 @@ pub fn at_mut<'a>(tree: &'a mut El, path: &[usize]) -> Option<&'a mut El> {
     Some(cur)
 }
 
-/// Smallest id larger than every `cNvPr/@id` on the slide (ids are unique per slide).
+/// Smallest id larger than every `cNvPr/@id` on the slide (ids are unique per slide) and than those
+/// its animations name: a new shape must not move as one that is gone did.
 pub fn next_id(root: &El) -> u32 {
-    let mut max = 1;
+    let mut max = super::timing::named_ids(root)
+        .last()
+        .map_or(1, |id| (*id).max(1));
     root.walk(&mut |e| {
         if e.local() == "cNvPr" {
             if let Some(v) = e.get("id").and_then(|v| v.parse::<u32>().ok()) {

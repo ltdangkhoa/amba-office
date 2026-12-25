@@ -71,7 +71,7 @@ The editing blocks draw nothing: you render the UI, or take ready Vue parts from
 
 ## Compatibility
 
-- Pairs with the crate by **tile format**, not by version number: render 0.3 reads crate 0.9.
+- Pairs with the crate by **tile format**, not by version number: render 0.4 reads crate 0.10.
   A mismatch throws `TileFormatError` with a clear message
   ([pairing and versions](https://github.com/ltdangkhoa/amba-office/blob/main/render-ts/docs/REFERENCE.md#pairing-and-versions)).
 - WKWebView, WebView2, WebKitGTK (Tauri 2) or any modern browser. No `eval`, `innerHTML`,

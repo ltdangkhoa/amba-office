@@ -173,6 +173,22 @@ pub fn value(m: &Model, sheet: &str, at: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The saved value (`<v>`) of a cell in the worksheet part `part`, a formula's too: [`value`] has none
+/// for a formula.
+pub fn saved_value(bytes: &[u8], part: &str, at: &str) -> String {
+    let xml = part_text(bytes, part);
+    let cell = xml
+        .split("<c ")
+        .find(|c| c.starts_with(&format!("r=\"{at}\"")))
+        .and_then(|c| c.split("</c>").next())
+        .unwrap_or_else(|| panic!("no cell {at}"));
+    let v = cell
+        .split("<v>")
+        .nth(1)
+        .and_then(|v| v.split("</v>").next());
+    v.unwrap_or_default().to_string()
+}
+
 pub fn parts(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
     read_all(bytes).unwrap()
 }

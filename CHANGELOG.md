@@ -8,6 +8,786 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
+Two crates are new beside this one: `amba-office-session` (open files, locks, safe writes, undo) and
+`amba-office-view` (the caret in a page of text), both 0.1.0. `amba-office-studio` in the repository
+is an example app over all of them.
+
+From this version on, `amba-office-render` and `amba-office-vue` have changelogs of their own.
+
+### Breaking
+
+What code written for 0.9 has to change. Most programs change nothing: files, operations, tile format and
+features are as before, and no function has another signature.
+
+- **Structs with new fields.** A literal that names every field needs the new ones. With
+  `..Default::default()` it goes on compiling, also at the next field:
+  - `pptx_layout::SlideOptions` (`lines`):
+    before `SlideOptions { max_slides, hit_regions, locale }`,
+    after `SlideOptions { max_slides, hit_regions, locale, ..Default::default() }`;
+  - `docx_layout::LayoutOptions` (`lines`):
+    before `LayoutOptions { max_pages, page_color, hit_regions, markup }`,
+    after `LayoutOptions { max_pages, page_color, hit_regions, markup, ..Default::default() }`;
+  - `evaluator::ExternalSheet` (`sure_errors`, `gap_errors`):
+    before `ExternalSheet { values, errors, /* all others */ }`,
+    after `ExternalSheet { values, errors, ..Default::default() }`. Both sets may stay empty; they say which
+    of `errors` are certain and which are only a gap of the evaluator;
+  - `docx::build::ParaSpec` (`start`):
+    before `ParaSpec { text, list, /* all others */ }`, after `ParaSpec { text, list, ..Default::default() }`;
+  - `docx::ops::DocScope` (`lists`) and `pptx::ops::DeckScope` (`motion`):
+    before `DeckScope { shapes, /* all others */ }`, after `DeckScope { shapes, ..Default::default() }`.
+    Hand the scope of an edit to the gate as it is: without these two fields it refuses new numbering and
+    changed animations;
+  - `docx::styles::StyleInfo` (`ind`), which has no default:
+    before `StyleInfo { id, name, /* all others */ }`, after the same with `ind: None`.
+- **Cells to write.** `xlsx::ops::CellSpec` has the new fields `error`, `runs` and `plain` and is
+  `#[non_exhaustive]`; reading it from JSON is as before:
+  before `CellSpec { cell, value: Some(v), /* all others */ }`,
+  after `let mut spec = CellSpec::new(cell); spec.value = Some(v);`.
+- **Error values.** `xlsx::cells::CellValue` has the new variant `Error` and is `#[non_exhaustive]`:
+  before `match value { /* all variants */ }`, after the same with `CellValue::Error(e) => …` and `_ => …`.
+  To write an error value: before `CellValue::Text("#N/A".into())`, which writes a text,
+  after `CellValue::Error("#N/A".into())`.
+- **Answers are `#[non_exhaustive]`.** Reading their fields is as before. A pattern that names all fields:
+  before `let Slide { list, /* all others */ } = slide;`, after `let Slide { list, .. } = slide;`. A test
+  takes such a value from the call that gives it, not from a literal. New fields in brackets:
+  - layouts: `docx_layout::PagedDocument` (`lines`, `text_breaks`), `ParagraphFragment` (`text_range`,
+    `keep_lines`, `keep_next`, `lone_lines`), `FragmentObject` (`text_at`), `Revision` (`text_range`) and
+    `LayoutComment` (`text_start`, `text_end`); `pptx_layout::Slide` (`lines`), `SlideText` (`runs`) and
+    `SlidePlaceholder` (`look`);
+  - edits: `docx::para_edit::ParaEdited` (`text`), `pptx::para_edit::ParaEdited`,
+    `edit::{Styled, EditedXls, EditedOds}`, `edit_docx::{DocEdited, EditedDoc}`,
+    `edit_pptx::{DeckEdited, EditedPpt}`, `gate::ChangedCell`, and in `xlsx`
+    `cell_patch::{PatchedCell, CellPatch, FastEdited}`, `filter_patch::{FilterPatch, FilterEdited}`,
+    `style_patch::FastStyled`, `cell_diff::{CellSnap, CellChange}`, `number_check::NumberDiff`, `ops::OpIssue`;
+  - reads, in `xlsx`: `tile_codec::DecodedTile` (`outdated`), `tile_codec::{DecodedStyle, DecodedCell}`,
+    `pivot::PivotInfo` and `PivotPanel` (`refusal`),
+    `pivot::{PanelField, PanelAxis, PanelValue, Refreshed}`, `threads::{ThreadEntry, CommentThread}`,
+    `notes::{CellComment, CellLink}`,
+    `view::{ComputedCell, SheetEntry, TileCell, Tile, SpillRange, ValidationList}`.
+- **New Word content by hand.** `docx::build::Ctx` begins with a constructor:
+  before `Ctx { styles, width, peers, /* all others */ }`,
+  after `let mut ctx = Ctx::new(styles, width); ctx.peers = peers;`.
+
+### Deprecated
+
+These go in 0.11.
+
+- `xlsx::pivot::Refusal`: use the enum `xlsx::pivot::PivotRefusal`, which `PivotInfo` and `PivotPanel` give.
+- `docx::build::Ctx::bullet` and `Ctx::number`: add list items with the `insert_blocks` operation, which
+  finds or adds the list itself. Until then they work as in 0.9 for content built with `Ctx::new`.
+
+### Added
+
+- render, vue: `CHANGELOG.md` in both packages.
+- vue: `SlideMark` and `BURST_PAUSE_MS` for hosts.
+- `fonts::LICENCES`: the licence texts of the bundled fonts with their names (`FontLicence`), for an app
+  that shows them. It follows the features `bundled-fonts` and `fallback-fonts`.
+- pptx: `DeckScope::motion` and `pptx::timing::MotionStep`, what the animations of a slide follow: shapes
+  that are gone and paragraphs with other numbers. An edit declares it, and `verify_pptx_edit` works the
+  animations out itself. A host that builds a `DeckScope` field by field has to give it.
+- xlsx: `CellSpec::plain` (`"plain": true` in `set_cells` and in the cells of `set_range`): the formula is
+  not typed but a copy of one stored plain, by a fill, a paste or an undo. It stays plain and takes from a
+  range the cell of its own row or column. Without it a formula that needs an array becomes one, as when it
+  is typed. A `value` beside it is the saved value the formula had: it stays, marked, where the formula has
+  no certain value here.
+- xlsx: `CellSpec::array` (`"array": true`): the formula is not typed but a copy of one stored as an array
+  formula, put back by an undo. It is stored as when it is typed, and a `value` beside it is its saved value,
+  as with `plain`. An array formula of a fixed range comes back as one that can grow.
+- session: a filled or pasted formula, and one that an undo puts back, keeps the form of its source: one that
+  was stored plain stays plain. `RawCell::plain` says it for fills and their undo, `EditedCell::previous_plain`
+  (`previousPlain` on the wire, only when true) for typed cells, whose text goes back with `CellEdit::plain`.
+  A pasted formula is taken as a copy when `PasteCell::style_from` names a cell that still has it; pasted
+  from another file it is read as typed.
+- session: `RawCell::error`: an error such as `#N/A` that stands in a cell without a formula is filled and put
+  back as an error. It became a text, which is no error for `ISNA`. A filled formula without a certain value
+  has none and shows that it could not be computed.
+- render, vue: `SpreadsheetCellInput.plain`, `RawCell.plain`, `RawCell.error`, `previousPlain` of a written cell and
+  `EditStep.cells[].beforePlain`, all optional. A host sends `plain` and `error` on to the session as they
+  came, else a formula it undoes to is read as typed and an error as a text.
+- xlsx: `view::ViewSheet::holds_array` and `array_formulas`: which formulas of a sheet are array formulas or
+  data tables, and the cells each one fills.
+- docx: `docx::para_texts::edit_texts`: new text for several paragraphs in one edit, each with the rules
+  of a single one, all of them or none. The first text that cannot be written is named
+  (`PlaceRefused`).
+- docx: numbered lists of new blocks begin at the number they are given: `start` of a paragraph in
+  `insert_blocks`, `replace_section`, `replace_body` and header or footer text
+  (`docx::build::ParaSpec::start`), with `"list": "number"`, up to 32,767. The items behind it go on
+  without one. The list keeps the look of the document's own definition. Lists behind the new blocks
+  keep their numbers, except the rest of a list that items were added to, directly behind one of its
+  items. A table cell takes `{"blocks": [...]}`, paragraphs and list items.
+- docx: `docx::ops::DocScope::lists`, a `docx::new_lists::NewLists`: the numbering a batch added
+  (`NewNum`, `NewDefinition`). `gate_docx::verify_docx_edit` accepts exactly that in the numbering part.
+- docx: `docx::styles::StyleInfo::ind`, the indents a style sets, and `Styles::list_ind`, those of a list
+  style.
+- vue: `WordPort.unsent`, optional: the host keeps the text of comments and replies that are typed and
+  not sent (`WordUnsent`, `WordCommentBox`), so that it can ask before a window closes. A new comment is
+  kept by its paragraph. `WordUnsent.sent`, `landed` and `author`, optional: a text whose write was
+  never answered goes from its box once the file has it for certain, signed by the user.
+- render, vue: `CellActions.waiting`, `onWaiting` and `restore` (`CellWaiting`), and the same in
+  `useSheetCellActions`: the text that is typed in the boxes of cells and not saved, for a host that
+  keeps it when the view closes. Each entry says what it was typed for: the cell, the file's version
+  (`fileVersion`) and what stood there. Text for which one of them is another one now goes to `onLost`,
+  to be copied, and into no box; a note that is in the sheet exactly once is followed to its new cell.
+- render, vue: a notice for notes and links that cannot be read (`canvas_notes_unread`): nothing is saved
+  over a note that the box did not show.
+- vue: a sheet name whose sheet is gone or changed says so beside its box (`sheet_rename_lost`).
+- render, vue: the box of a cell's note or link keeps what is typed for its own cell. `CellActions.typing`
+  takes the fields after every input (`typing` of `NoteDialog`), `dialog.typed` gives them back, and
+  `CellActions.forget` drops them when another file is shown.
+- `evaluator::stored_form`: how a formula has to be stored in a new file, plain, as a dynamic array
+  (`SUM(A1:A3*2)`) or in neither form because it has several results (`A1:A3*2`). It is the rule the
+  operations use for a typed formula, for a host that writes files with a library of its own. A
+  function that always has one value, such as `MEDIAN`, `STDEV.S`, `TEXTJOIN` or `LARGE` with one
+  place, is known there although it is not calculated.
+- xlsx: formulas with defined names are calculated (`xlsx::names::Names`), after an edit and for
+  display: a name that stands for cells with a fixed place in the workbook (`Inputs!$B$2`,
+  `Inputs!$B$3:$B$9`, `Inputs!$A:$C`), for a part of a table (`Sales[Qty]`) or for one number, text or
+  logical. A name of the formula's own sheet goes before one of the workbook. Setting or deleting a
+  name calculates what reads it. A formula with any other name keeps its saved value: one with a
+  relative reference, a formula, another name, several areas, whole rows, another file or `#REF!`, and
+  one beside `:`.
+- xlsx: a formula without a saved value that names a table of another sheet (`SUM(Sales[Qty])`) is
+  calculated for display.
+- xlsx, render-ts, vue: a formula cell can say that the value it shows may be out of date
+  (`ViewSheet::is_outdated`, `DecodedTile::outdated`, `TileCell.amba.outdated`). The value stays; the
+  grid marks it with the amber triangle of `computedMarks`, and `useSheetComputedNote` explains it. New texts for a host: `canvas_amba_outdated`,
+  `canvas_amba_outdated_tip`. The tile format keeps its number: an older renderer shows the value
+  without a mark. In a workbook that asks to be calculated when it is opened (`fullCalcOnLoad`, set
+  by every edit), marked are the formulas the evaluator cannot calculate, the array formulas and data
+  tables it leaves as saved, with all cells they fill, the formulas stored for one value where it is not
+  certain what they take from a range, and those that read one of them, also through
+  other sheets and when their own value was computed because the file has none. A formula that reads a
+  sheet that cannot be read is marked too. Beyond 8 MB of other sheets cells stay without a mark.
+- xlsx, vue: opening a sheet and scrolling do not wait for the marks that need other sheets.
+  After `ViewWorkbook::marks_later` a sheet is given out without them; `marks_open` says that some may be
+  missing, and `finish_marks` makes them, on a thread of the host. A session does this by itself: it
+  sends `SessionEvent::SheetReady` once more, for a sheet that was whole already, when cells have other
+  marks than before. `useSheetGrid` then loads the cells again and keeps the selection, the place and the
+  text that is being typed. The crate and `amba-office-vue` belong together here: an older page ignores
+  the second event and shows these marks only when it reads the sheet the next time.
+- xlsx: an edit writes `ca="1"` ("to be calculated the next time") on each formula whose saved value it
+  kept because the evaluator had no certain one, also where its text does not show it: a search that
+  finds nothing, a calculation that ended before the formula. It is on the `<f>` of the cell itself, also in
+  a shared formula, and goes with the first sure value. The view marks these cells as out of date in a
+  workbook with `fullCalcOnLoad`. On volatile functions (`NOW`, `OFFSET`) it is neither written, removed
+  nor read. The check of an edit's difference allows this attribute, and no other, on a formula that
+  was calculated again.
+- vue: the active cell's name for screen readers says when its value was computed, could not be, or
+  may be out of date.
+- evaluator: `format_formula_result` keeps 15 significant digits instead of 6 decimals, with an
+  exponent below 0.0001 and from 1E+21 on.
+- render: `PasteCell.raw` and `PasteBlockCell.raw`, the number a copied cell has. A host writes it as it
+  is; `value` is what the cell shows. HTML gives it where it names the number (`x:num`,
+  `data-sheets-value`).
+- render: `editedInput`, and the `locale` option of `createCellEditor` and `useSheetEditor`: the decimal
+  point of a number that is edited stays one in Vietnamese. `CellEditor.typedOver` says that the next
+  input takes the place of the whole draft, `CellEditor.input` what a commit writes.
+- render-ts: `wholeCalls`, the calls of a host with half emoji left out of every text in their
+  arguments, for a host that builds its own editor or tools; `wholeText` and `wholeValue` do it for a
+  text and for data, and `cutText` shortens a text without making a half.
+- docx: `para_edit::ParaEdited::text`, the text of the paragraph as it was written; code that builds
+  a `ParaEdited` itself has to give it. The caret of `edit_paragraph_text_at` and the place of
+  `para_split::split_paragraph_typed` count in the text given, before anything is left out of it.
+- `xlsx::sheets::clean_sheet_name`: a sheet name as the operations write it.
+- `core_props::set_new_file_properties`: the title, author and program of a new file, in place of
+  those of the template it is made from.
+- `pptx::para_edit::ParaRefusal::from_code`: the refusal with a code, for a caller that only has the
+  code.
+- `xlsx::pivot`: refusals with a code of `schema/pivot-refusals.v1.json` and the values their
+  sentence names, `PivotRefusal`. `PivotRefusal::read` gets it back from an error string, whose text
+  stays as it was; `PivotInfo` and `PivotPanel` carry it and serialize it as `code` and `params`.
+- docx: `docx_layout::LayoutOptions::lines` records the text lines of each page for an editor: where
+  every drawn line stands, which characters are on it, its list label and looks, and every caret
+  place. `PagedDocument::lines` has a `RecordedLines` for each page. Its `encoded` builds the lines as
+  bytes (`LineBytes`) when they are asked for, `same_source` tells an unchanged page without
+  building them, and `join_page` puts the bytes in front of a page's display list. Off by default;
+  a layout without it is unchanged. Code that writes out all fields of `LayoutOptions` has to name
+  the new one.
+  A look says whether its letters are drawn as capitals (`caps`, `small_caps`): the lines count those
+  of the file.
+  Offsets count the composed text as an edit names it; a text box's lines say where the box cuts
+  them, and `TextLine::gaps` marks a line with right-to-left text, which has places only at both
+  ends of such text. The number of a footnote or an endnote has places before and after it only.
+- docx: with `LayoutOptions::lines`, the offsets of fragments, pictures, breaks, tracked changes and
+  comments have a second number beside them that counts like the lines: `text_range`, `text_at`,
+  `text_breaks`, `text_start` and `text_end`. The first ones are unchanged; they count what the page
+  shows.
+- docx: `docx_layout::RecordedLines::turned` has the letters of text drawn from right to left, which
+  the lines leave out: in the order they are drawn in, with their widths and offsets. A caret place
+  between them has an exact offset; its x is an estimate.
+- docx: `docx_layout::TypedBase` lays out the paragraph somebody types in, alone and before the
+  file has the text: in the body, a table cell, a frame, a header, a footer, a text box or a note.
+  `type_lines` answers new texts (Enter, joins and removed breaks too) with the text lines, the
+  glyph runs, the caret, the box of composed characters and how far the text below moves.
+  `TypedLines::exact` says that the pages of the written file have these lines; beside an object
+  or with a page number they are laid out as the pages are now. `TypedLines::turned` has the letters
+  drawn from right to left. What the edit refuses is refused with its reason, `TypedRefusal`. With
+  `TypedAsk::expecting` a session answers only when the paragraphs read as the page has them.
+- docx: `ParagraphFragment::keep_lines` and `keep_next`, whether the paragraph is kept on one page and on
+  that of the next one, and `lone_lines`, whether it is without widow control; code that builds a `ParagraphFragment` itself has to give them.
+- render: `decodeTextLines` and `splitPageWithLines` read these lines.
+- `edit::edit_styles_bytes`: cell formats, copied formats and merges of up to 20,000 cells spliced
+  into the text of an `.xlsx` sheet, without parsing or calculating the workbook. Bold on a few
+  cells of a large file no longer takes as long as an edit of the whole file. The result is the one
+  of `edit_xlsx_bytes`, checked by `gate_styles::verify_style_patch`; `Err` says why a batch is left
+  to the engine. A session's `apply_ops` and `plan_and_apply` try it first.
+- vue: list validation, spills and computed values for the sheet editor, in `amba-office-vue/sheet`:
+  `useSheetValidation` with `SheetValidationList`, `useSheetSpill` with `SheetSpillOutline`,
+  `useSheetComputedNote` with `ComputedValueChip`. A host answers `readValidationList`,
+  `listAccepts` and `readSpills` of `SheetEditTransport`, all optional.
+- vue: the format bar, freeze panes, column and row sizes, and the stats of a selection for the sheet
+  editor, in `amba-office-vue/sheet`: `useSheetFormat` (with `sheetFormatControls`),
+  `useSheetFreeze` (with `useSheetFrozenView`), `useSheetResize` and `useSheetStats`. A host answers
+  `readCellFormat`, `previewNumberFormat`, `format`, `freeze`, `resize`, `resizeDefault` and
+  `readSelectionStats` of `SheetEditTransport`, all optional: a tool without its calls is not shown.
+  `SheetTextKey` and `sheetMessages` have their texts, so a full translation needs the new keys.
+- pptx: `pptx_layout::SlideOptions::lines` records the text lines of each slide for an editor, in the bytes a
+  page of a document has: `Slide::lines`, a `SlideLines`. Text that is turned or mirrored has none; its lines
+  stay in `Slide::texts` as boxes. Off by default.
+- pptx: a line of a drawn slide says how its characters look, `pptx_layout::SlideText::runs`: font,
+  size, colour, shift, underline and strike-through. An empty placeholder has the look of text
+  typed there, `SlidePlaceholder::look`. The display lists are unchanged.
+- vue: sort, filter, replace, table design and the number check for the sheet editor, in
+  `amba-office-vue/sheet`: `useSheetSort`, `useSheetFilter` (with `sheetFilterRules`),
+  `useSheetSortFilter`, `useSheetReplace`, `useSheetTableDesign` (with `sheetTableItems`) and
+  `useSheetNumberCheck` with `SheetNumberCheckBar`. A host answers `planSort`, `sort`,
+  `readFilters`, `readFilterValues`, `filter`, `replaceFind`, `replace`, `numberCheck` and
+  `acceptRecalculated` of `SheetEditTransport`, all optional: a tool without its calls is not
+  shown. `SheetQuestions` lets a host ask with its own dialogs. `SheetTextKey` and `sheetMessages`
+  have the texts, so a full translation needs the new keys.
+- vue: drawings, charts, links, notes and pivot tables for the sheet editor, in
+  `amba-office-vue/sheet`: `useSheetDrawings` (with `useSheetChartTools`, `useSheetDrawingLinkEdit`
+  and `SheetDrawingLinkDialog`), `useSheetLinks`, `useSheetCellActions`, `useSheetPivot`,
+  `useSheetPivotCreate` and `useSheetPivotFields`. A host answers `moveDrawing`, `deleteDrawing`,
+  `setDrawingLink`, `editChart`, `readNotes`, `editNote`, `clearContents`, `listPivots`,
+  `refreshPivot`, `createPivot`, `pivotPanel` and `editPivot` of `SheetEditTransport`, all optional: a
+  tool without its calls is not shown. Web addresses are handed to the host, never opened.
+  `SheetTextKey` and `sheetMessages` have the texts, so a full translation needs the new keys.
+- vue: cleaning the file and the PDF dialog for the sheet editor, in `amba-office-vue/sheet`:
+  `useSheetTidy` with `SheetTidyDialog` and `SheetTidyProgress`, `useSheetPdfExport` with
+  `SheetPdfDialog`. A host answers `tidyInfo`, `tidy`, `printLayout`, `printPage`, `exportPdf` and
+  `savePageSetup` of `SheetEditTransport`, all optional: a tool without its calls is not shown.
+  `SheetTextKey` and `sheetMessages` have the texts, so a full translation needs the new keys.
+  `installDocumentFonts` is in this entry too, for the preview's fonts.
+- vue: `PasswordPrompt`, which asks for the password of a protected file and hands it to the host alone.
+  Its texts are the `office_password_*` messages. New theme variable `--ao-dialog-shade`.
+- vue: the loading icon of `PasswordPrompt` turns while the file is being opened; it stood still.
+- render-ts: pivot refusals in the user's language. A refusal, a listed pivot and a panel may carry a
+  `code` and `params` beside the host's text; `pivotRefusalText` words them, and the pivot tools do
+  with their new option `refusalText`. `PIVOT_REFUSALS` has the codes, the same as the crate's
+  `schema/pivot-refusals.v1.json`. Without a code, or with an unknown one, the host's text is shown.
+- render-ts, vue: `createPivotFields` takes `fileMark`, and `useSheetPivotFields` gives it: a change
+  of the field panel that waited (its pause, or held changes) while someone else changed the file is
+  refused with `canvas_edit_conflict` and the panel is read again. Changes that were held stay in the
+  panel, as far as their fields still exist, for the next update (`keepFields`).
+- render-ts, vue: a change of the pivot field panel made while another tool's write was being saved
+  was refused as a conflict, which also ended the undo steps. It waits for that write now (option
+  `saving` of `createPivotFields`), and an undo pressed meanwhile waits for the change. A change
+  refused because the file is read-only for now says so.
+- vue: ⌘-click (Ctrl-click) where a linked picture or shape lies over a cell with a link opens the
+  object's link, not the cell's under it. Over a cell without a link it selects the object, as before.
+- render-ts, vue: a sort that changes nothing in the file says so (`canvas_sort_in_order`) and adds no
+  undo step. A host answers such a sort with the file version it was sent. `SortNoticeKey`,
+  `SheetTextKey` and `sheetMessages` have the new key, so a full translation needs it.
+- vue: `PromptQuestion.placeholder`, a hint in the empty text box of `askPrompt`.
+- vue: `ConfirmDialog` and `askConfirm`, a question with one, two or three answers.
+- vue: `PromptDialog` and `askPrompt`, a question answered with a text and, if wanted, a check box.
+  `ConfirmQuestion.destructive` starts the dialog of `askConfirm` on Cancel.
+  `ConfirmQuestion.start` names the answer it starts on: the question of a warning rule starts on No,
+  so Enter pressed twice after a value the rule warns about does not write it. Enter held down
+  answers no `ConfirmDialog`.
+- render-ts: optional fields of `paintFrame`'s `FrameInput`, each off when not set.
+  `showFormulas`: formula view, cells with a formula show it left-aligned in place of their
+  value. `computedMarks`: a corner triangle on the cells whose value the crate computed because
+  the file stored none (`TileCell.amba`), blue when computed, amber when it could not be; the
+  painter draws no text for it, a host that explains it brings its own. `drawing`: the selected
+  picture, shape or chart, outlined with eight handles under the frozen-pane lines and the
+  headers (also `paintSelectedDrawing`).
+- render-ts: `autofitTextWidth(measure, font, text)` and `autofitRef(ref)`, the text width and
+  the text for a column AutoFit that the painter never answers with `####`: the wider of
+  Excel's layout and the screen's, with `_x` and `?` blanks at their characters' widths.
+- render-ts: exports for hosts that drive the canvas themselves: `gridCellText`,
+  `DEFAULT_TILE_STYLE`, the tile format's names and flags (`BORDER_STYLES`, `H_ALIGN`,
+  `V_ALIGN`, `UNDERLINES`, `PATTERNS`, `CELL_*`, `TILE_FLAG_*`) and the types `TileGraphic`,
+  `TileMerge`, `TilePattern`, `GridBox`, `GridRegion`, `GridContext`.
+- vue: the canvas grid's controller, in an entry of its own, `amba-office-vue/sheet`:
+  `useSheetGrid` (layout, tiles, scroll, zoom, paint loop), `useSheetZoom`, `useSheetWheel` and
+  `delayedFlag`, behind the host ports `SheetGridPort` and `SheetZoomStore`. It needs
+  `amba-office-render`, now a peer dependency; the main entry does not import it. The parts it is
+  built on are new render-ts exports: `createTileClient`, `BudgetLru`, `estimateTileBytes`,
+  `prefetchPlan`, `TileMotion`, `warmOrder`, `ScrollAccumulator`, `normalizeWheel`,
+  `innerScrollTakes`, the zoom maths (`anchoredScroll`, `clientToView`, `viewToClient`,
+  `wheelZoom`, `stepPct`, `clampPct`, `ZOOM_PRESETS`) and the `GridPerfSink` types.
+- vue: the parts of a spreadsheet editor in `amba-office-vue/sheet`: `useSheetSelection`,
+  `useSheetPointer`, `useSheetKeys`, `useSheetEditor`, `useSheetEditorView`,
+  `useSheetFormulaPoint`, `useSheetFormulaHints`, `useSheetFormulaState`, `useSheetPaste`,
+  `useSheetFillHandle`, `useSheetFind` (with `hostFindPages`), `useSheetTabs` (with
+  `sheetTabsPort`), `useSheetHostPorts`, `useSheetOverlayBoxes`, `useSheetNotice` and
+  `useSheetEditGuard`. The host supplies the writes (`SheetEditTransport`), the file's facts
+  (`SheetFileInfo`), the search (`SheetSearchPort`), the grid's own copy (`SheetOwnCopyPort`) and
+  the texts (`SheetTextKey`).
+- vue: the assembled spreadsheet editor in `amba-office-vue/sheet`: `SheetEditor`, drawn from
+  `useSheetShell` over one host port, `SheetShellPort`. A host plugs its own tools in with
+  `attach(tools)` (`SheetTools`) and draws them in slots; without any, the grid opens, selects,
+  edits, undoes, finds and changes sheets.
+- vue: English texts for every `SheetTextKey` in `amba-office-vue/sheet`: `sheetMessages`, and
+  `sheetText(key, params, messages)`, which fills the placeholders and falls back to them.
+- vue: context menus. `ContextMenuList` draws one level with its flyout submenus, `ContextMenu` a
+  whole menu at a point of the window, and `groupCellMenu` sorts a sheet's cell entries into
+  submenus (`cellMenuLabels` in `amba-office-vue/sheet` names them).
+- vue: `useSheetStructure` in `amba-office-vue/sheet`: insert and delete rows, columns and cells,
+  with the menu entries, the keys, the notices and the port of `StructureDialog`.
+- vue: texts for clearing cells, and `clearContents` in `SheetEditTransport`, for a host that adds
+  `createCellActions` to its editor.
+- render-ts, vue: for a host whose grid goes away with texts typed in it (`createCellEditor`,
+  `useSheetEditor`): `leave(on)` keeps every text that is not written out of its cell and writes
+  nothing over a change another writer made since the cell was opened, `owed()` lists the texts the
+  file does not have, `forget()` gives them up. `createEditHistory` has `outsideChanges()` and the
+  option `closed`.
+- vue: `Icon` knows the icons that the menus of the sheet and of its tabs name.
+- vue, render-ts: a write that lands on another sheet than the one shown, and its undo and redo, say
+  so at the end of their notice ("Undone · on sheet Jan"), or alone when there is none. The view
+  stays where it is. New: `canvas_on_sheet` in `SheetTextKey`, `noteSheet` and `noticeSheet` of
+  `useSheetNotice`, `onWritten` of `createEditHistory`, and `EditStep.wide` for a step that is about
+  the whole workbook.
+
+### Changed
+
+- **Breaking: render-ts: some calls of `notify` have new keys.** A host with a full table of texts, or a
+  `notify` typed with the old keys, adds them:
+  - `canvas_edit_conflict`: `AutoFilterNoticeKey`, `CellActionNoticeKey`, `CellFormatNoticeKey`,
+    `DrawingNoticeKey`, `PasteNoticeKey`, `PivotCreateNoticeKey`, `PivotFieldsNoticeKey`, `ReplaceStatusKey`,
+    `SortNoticeKey`, `StructureNoticeKey`, `TableEditNoticeKey`, `TidyNoticeKey`;
+  - `canvas_edit_busy_notice`: `DrawingNoticeKey`, `FreezeNoticeKey`, `PivotCreateNoticeKey`,
+    `PivotFieldsNoticeKey`, `PivotRefreshNoticeKey`;
+  - `canvas_cells_moved`: `AutoFilterNoticeKey`, `CellActionNoticeKey`, `CellFormatNoticeKey`,
+    `PivotCreateNoticeKey`, `SortNoticeKey`;
+  - `canvas_notes_unread`: `CellActionNoticeKey`; `canvas_cut_dropped`: `PasteNoticeKey`;
+    `canvas_sort_in_order`: `SortNoticeKey`.
+
+  Before `const texts: Record<TidyNoticeKey, string> = { canvas_tidy_done: "…" }`, after the same with
+  `canvas_edit_conflict: "…"`. Objects the package returns (`CellEditor`, `CellActions`, `EditHistory`,
+  `PasteFlow`, `TableEdit`, `StructureEdit` and others) have new members: a test that builds one by hand
+  adds them. New options are all optional.
+- **Breaking: vue: `amba-office-render` is a peer dependency.** A host that has only the small controls
+  installs it too: before `npm install amba-office-vue`, after `npm install amba-office-vue amba-office-render`.
+- The session's `CellEdit`, `PasteCell` and `RawCell` are `#[non_exhaustive]` and begin with a constructor:
+  `CellEdit::new(row, col, value)`, `PasteCell::new(row, col, value)`, `RawCell::new(row, col, value)`.
+  Other fields are set afterwards.
+- The session's `EditedCell` has a new field `previous_plain`. A host that undoes a write by
+  typing `previous` back adds one line, `edit.plain = cell.previous_plain;`. Without it such a formula can
+  become an array formula, as before. A test that builds an `EditedCell` adds `previous_plain: false`.
+- docx: a list item in a document without a fitting list definition gets one with nine levels, in a new
+  numbering part if there is none. Before, the edit was refused.
+- docx: edits of a paragraph's text compose the characters of the file by the rule the text lines
+  count with. It differs from the one before for a Hangul syllable written in three letters, for a
+  letter with more marks than one character holds, and for characters that stand for two (some
+  letters and vowel signs of Indic and Tibetan script). Their characters in the file now stay
+  together: text typed beside them leaves them as they are, and they are deleted as a whole.
+- A list rule offers up to 10,000 values (`MAX_LIST_ITEMS`), before 1,000, and `ValidationDropdown`
+  draws only the rows in view.
+- render-ts: a number that fits its cell by Excel's whole-pixel widths but not by the screen's
+  (a high-density screen or a zoom) is drawn glyph by glyph on Excel's positions, inside the
+  cell's padding, and its `*x` fill is left out. Before, it was drawn at the screen's widths and
+  its start could be cut off. `GridViewer` draws such numbers a little differently; at one
+  device pixel per CSS pixel nothing changes.
+- render-ts: looking up the merges of a whole-column range stops at the last merge instead of
+  walking to the last row; the answer is the same.
+- render-ts: `beginCut` of the paste flow ends the cut before it when a cut is pressed and marks the
+  cells once their copy is made; `markCut` marks nothing when the grid's own copy is not one of
+  exactly these cells. The option `copying` lets a paste wait for a copy that is still being made.
+  `clipboardGeneration` tells whether something else may have changed the clipboard.
+- render-ts: `clipboardLacksCopy`, `clipboardTookCopy`, `clipboardTextWanted` and `ownCopyFor` keep a
+  copy that the clipboard did not take usable for a paste in the grid. `gridWrite` leaves out only the
+  write it starts; another write of the page while that one is not answered counts as a change.
+
+### Fixed
+
+- xlsx: a workbook in which a defined name was set or deleted always asks to be calculated on opening. It
+  did only when a formula held the name itself, not when one reached it through another name, `LET` or
+  `INDIRECT`.
+- xlsx: after an edit of one cell a formula with a name of another sheet (`Inputs!Rate`) is calculated. It
+  kept its old value when the name stood for the cell that was edited.
+- xlsx: an empty cell that `IF` picks out of a range for an array is 0, as users report it of
+  spreadsheets: `MIN(IF(A1:A9="x",B1:B9))` and `AVERAGE`, `COUNT` over it left such cells out.
+  `IF(A1="x",B1:B9)`, with one test, still gives the range.
+- xlsx: a typed formula that needs an array is stored as one also when it is not calculated here
+  (`MEDIAN(IF(A1:A9>2,B1:B9))`), without a value. It was stored plain, and a spreadsheet took one row.
+- evaluator: `stored_form` knows more formulas with one value: `AGGREGATE(14,6,B2:B9/(A2:A9="x"),1)` stays
+  plain, `INDEX(B:B,SMALL(IF(A2:A9="x",ROW(A2:A9)),ROWS(A$1:A1)))` and `NPV(E1,B2:B9*C2:C9)` are arrays.
+  They counted as formulas with several values.
+- xlsx: a typed array formula in merged cells (`SUM(B2:B9*C2:C9)`, `FILTER`) is refused, with all such
+  cells named, in place of a file a spreadsheet would not have made. One a file has already stays.
+- xlsx: an array formula with one result keeps its saved value after an edit when the evaluator comes to
+  an error that is not sure, such as the `#N/A` of `INDEX(D1:D9,MATCH(1,(A1:A9=2)*1,0))`. The error
+  took the place of the value.
+- xlsx: a number is saved in a cell that had a logical before (`=IF(A1=5,TRUE,A1)`).
+- xlsx: a formula stored for one value takes from a range the cell of its own row or column, as a
+  spreadsheet does: `=$A$2:$A$10*2` in row 5 calculates with A5. Formulas over it got the value of A2.
+  Where it is not certain what a spreadsheet takes, the saved value stays, and so do those of the formulas
+  that read it. `=SUM($A$2:$A$10*2)` counts as such a formula: files hold it with the total of the whole
+  range. `=SUM(IF($E$1="plan",C2:C10,D2:D10))`, with a test of one cell, is calculated.
+  The reason of such a cell in `RecalcStats::unresolved_cells` is `evaluator::UNSURE_RANGE`, which says what
+  to write instead: `SUMPRODUCT` or an array formula.
+- xlsx: only a formula that an operation gives becomes an array. One of the file that has no saved value is
+  as plain as one with it, for display too, and sorted formulas and those filled into a new row of a list or a table keep
+  the form of their source. They got `#SPILL!`.
+- xlsx: `fill_table_column` marks the column as one of array formulas (`array="1"`) when its cells are.
+- xlsx: a typed formula with such a range inside a function (`=SUM(A1:A9*2)`) is stored as an array of one
+  cell, as `=A1:A9*2` is, and has the same value in a spreadsheet as here.
+- xlsx: formulas over a table are calculated after `resize_table`. With the rows only the table part
+  changed, so `=SUM(Sales[Qty])` kept its old total and the workbook was not marked for calculation.
+- A name of a sheet in a formula (`Inputs!VAT_RATE`, `Inputs!VAT`) stays when columns or rows are inserted
+  or deleted. A column inserted on `Inputs` made `Inputs!VAU_RATE` of it, which is no name.
+- A bracket that belongs to the name of a table column (`Sales[Low '[]`) does not end or open a group when
+  references move: the rest of the formula was left as it was, or a part of the name was moved like a cell.
+- xlsx: a formula of an older file that has a range where one value is needed (`LEN(A1:A3)`) keeps its saved
+  value on an edit elsewhere. It got `#SPILL!`, or filled the cells beside it.
+- xlsx: a date text such as `2025-01-31` is a date in arithmetic and in `VALUE`, and `VALUE` of an empty
+  cell is 0. Both had no value.
+- pptx: the animations of a slide follow an edit. A deleted shape takes its own along, with what a click
+  on it started; the answer names the other shapes that lose an effect so. Before, they stayed and named
+  a shape that was not there, or the next new shape, which got the same id. A paragraph that is added, joined
+  or removed no longer moves the animation to another one, and `set_text` keeps it at the paragraph with the
+  same text. Animations with something the library does not know stay as they are, and the answer of the
+  operation names it. `step_undo` brings back the animations of a shape with the shape, or says in
+  `Undone::applied` that they did not come back.
+- pptx: a slide with a film, or with a button to the next slide, can be edited. Such a link has an
+  action and an empty `r:id`, which the check of an edit took for a missing relationship and refused;
+  an agent's change of such a shape can be undone, too.
+- markdown: a line that begins with a date (`15. 3. 2026`, `1. 10. 2026`) is text; it became lists inside
+  each other, with other numbers or letters. The items of a list keep the numbers they have in the source
+  (3, 5, 6) in place of counting on from the first; `1.` before every item still counts.
+- markdown: stars that are no emphasis stay in the text: `10*20*30` was written as `102030`, `x**2 + y**2`
+  lost its signs. Four or more `_` alone on a line are a line to fill in, not a rule; `___` still is one.
+- markdown: cells of a table row beyond the header's columns are in the document and the PDF, below an
+  empty heading; they were left out without a word. What a row has beyond 63 columns stands
+  together in the last one.
+- render, vue: the box of a cell's note showed the text typed for one cell on the cell it was opened on
+  next, and Save wrote it there; opened after the link box it was empty, and Save deleted the note.
+  Save, Reply and Resolve dropped what was typed in the box's other field.
+- xlsx: a formula is calculated as a whole or not at all. Signs the evaluator did not know were left
+  out, so after an edit `=A1%` was saved as 5 where A1 is 5, and `=OR(A1={1,2,3})` as TRUE. `%` after any
+  operand and exponents (`1E-3`) are calculated now, in `SUMPRODUCT` `^` comes before `*`, and a
+  formula with a sign that is not read (a list in braces except in `SUM({1,2,3})` and its like, `[`,
+  `!=`), a text without its end, or a range where one value is needed has no value: the saved one stays.
+  A conditional format with such a formula colours nothing.
+- xlsx: `IFERROR`, `IFNA` and the `IS` functions have no value over an error that stands for something the
+  evaluator does not read, such as `"1/2/2025"+1`: the fallback was saved over the value of the file.
+- xlsx: a formula that reads cells filled by an array formula the evaluator does not know keeps its
+  saved value. With `=TAKE(A1:A9,4)` in D1, `=SUM(D2:D4)` was saved as 0.
+- xlsx: `CONCAT` over a range joins all its cells, row by row. It took only the numbers: after an edit
+  `=CONCAT(A1:A3)` over texts was saved as an empty text.
+- xlsx: `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `PRODUCT`, `AND` and `OR` skip a number stored as text in a range
+  or a referenced cell, as a spreadsheet does: an edit saved another total than it shows. `A1+A2`, `A1*1`
+  and a text typed as an argument, `SUM("5",A1)`, take the number out of it as before.
+  `ExternalSheet::values` has no entry for a text any more.
+- xlsx: formats inside a text (a red word) stay when the cell is copied or cut, and those of the
+  characters that are not changed when it is edited or a part of it is replaced. `set_cells` takes the
+  shared string to keep as `runs`; a text that is copied unchanged adds no string. Phonetic marks go
+  with a copy; a changed text loses them, since they say how the old characters are read.
+- render: in Vietnamese, `12345` is not accepted for a list item with the digits `12.345` in a text cell,
+  and `1,5` typed over a write that is still under way is a number. `CellRef.was` is the cell of the file
+  under such a write.
+- xlsx: `validation_list_contains_in` accepts a text of a list also where a number of it shows the same.
+- xlsx: `COUNTIF(S)`, `SUMIF(S)`, `AVERAGEIF(S)`, `MAXIFS` and `MINIFS` read a percentage (`">=50%"`) and a
+  date with its year first (`">=2025-01-01"`) in a criterion. No number met one before, so an edit saved
+  0. A criterion that is another number from region to region (`">=1/2/2025"`, `">$5"`, and `">1,5"`, which
+  was read as 15) leaves the formula without a value over cells with numbers: the saved one stays.
+- xlsx: in Vietnamese the editor text of a stored 12.345 was `12.345`, which typing reads as 12345: a
+  copy, an edit and a replace wrote another number. `numfmt::edit_text`, and with it the editor text
+  of a tile, now is `12.3450`, and `12.3450%` for a percentage. A find still sees `12.345`, and a
+  replace in a decimal number keeps its point.
+- xlsx: a replace in shown values reads the new text of a number by the signs of the display: `1.500`
+  is 1500 in Vietnamese, `13,345` is 13.345. A part of it is replaced in the number of the cell: `40`
+  for `4` in `1.234` is 12340, `2.` for `1.` in `1.234,57` keeps the digits not shown (2234.5678), and a
+  date keeps its time. Where the result is not certain (the last digit of a rounded number, a unit of
+  the format, a rounded percentage, an exponent, a fraction) the cell is `Outcome::Skipped`; it was
+  stored as another number, or as text.
+- xlsx: `ValidationList::values` has numbers as such an editor text, so that picking 12.345 writes it,
+  and `validation_list_contains_in` compares numbers by their value: `12.3450` is in a list with
+  12.345, `12.345` typed in Vietnamese is not. For a text cell the values are the plain digits.
+- xlsx: a recalculation after an edit reads an error value in a cell (`#N/A` without a formula) as that
+  error. It was read as an empty cell, so `ISNA` was saved as FALSE and a sum over it as a number.
+  `COUNT`, `COUNTA`, `COUNTBLANK`, `COUNTIF(S)` and `SUMIF(S)` pass by an error value as they do in a
+  spreadsheet; `COUNTIF(A:A,"#N/A")` counts it.
+- xlsx: a formula whose value becomes an error is saved with it: `SUM(A1:A3)` stayed 6 when A1 became
+  `=1/0`. Only an error a spreadsheet surely shows too is written, `SheetGrid::sure_error`: one that a
+  cell has, a division by zero, and those taken over from them. For any other the saved value stays.
+- numfmt: a time without a day in a date format has the time as editor text (`12:00:00`), not
+  `00/01/1900 12:00:00`, which typed is no date.
+- xlsx: `set_cells` writes an error value (`#N/A`) with `"error": true`.
+- xlsx: a recalculation reads a date stored in ISO form (`t="d"`) as its number; it was read as an empty
+  cell. A picture or a record in a cell, which is stored as an error with `vm`, leaves the formulas over
+  it without a value, and a formula that gets a value of its own loses the `vm`.
+- xlsx: the tile of a number in a text cell has its plain digits as editor text, by which an editor knows
+  that what is typed there stays text.
+- render: `listVerdict`, `listIndexOf` and `settleTruncated` take the locale and compare numbers by
+  value too.
+- numfmt: a typed percentage is the nearest number to what was typed; it was divided, and could be off
+  in the last bit.
+- pptx: text drawn in capitals (`cap="all"`) lost the letters of the file when it was edited with the
+  text of `pptx_layout::SlideText`, which had the capitals. `text` has the letters of the file now,
+  its offsets count them, and `SlideTextLook::capitals` tells what is drawn in capitals. The display
+  lists are unchanged.
+- pptx: text typed into speaker notes made all of them plain text: bold, links and fields were lost,
+  and a line break became a paragraph. The op `set_notes` with one string, and so a session's
+  `SlideObjectEdit::Notes`, writes only what the text changes now; paragraphs that are not changed
+  stay as they are, and so do blank ones around the notes until blank lines are typed or removed
+  there. `Deck::type_notes` does it for a caller of the engine. `set_notes` with a list of
+  paragraphs replaces all notes as before.
+- pptx: an edit of a paragraph's text that changes two places, such as a letter at its start and one
+  at its end, wrote all text between them again in one format: bold was lost and a date or slide
+  number became typed text. Only the changed places are written now.
+- vue: half an emoji (a lone surrogate, as a paste of cut-off text may bring it) in a typed or pasted
+  cell, a sheet name or the find box of `useSheetShell` was sent to the host as it was. A host that
+  parses its calls as strict JSON refuses the whole call for it, so nothing of the write was saved. The
+  half is left out now, in the check of a cell with a list too; whole emoji and all other characters
+  are sent as they are.
+- render-ts: a font name cut to 31 characters could end in half an emoji. It is cut before it.
+- vue: a new sheet name was gone when the file did not take it, as after a change by someone else. The
+  rename box closes only after a yes now: refused, the name stays and Enter sends it again, Esc gives
+  it up, and nothing is sent by itself. When someone else changed the file, or the sheet is gone, the
+  name belongs to no tab any more: the tab of that name may be another sheet. It can be copied, and a
+  double-click on a tab gives it to that sheet. `SheetTabsPort.rename` answers `false` for a refusal;
+  `holdName`, `fileKey` and `sheetsMark` (another value after someone else's change) are new and optional,
+  and `heldName` of `useSheetTabs` has the name for a host that closes the file.
+- A control character in text (U+0001, U+FFFE and the others XML 1.0 has no place for), as a paste
+  may bring it, was written into notes, comments, tables, headers, links, charts, properties and
+  cells, and other programs refused to open the file. No text is refused for one: it is left out
+  wherever text is written into XML, in typed and replaced text, link addresses and sheet names
+  too. U+000B and U+000C, the line and page break of other programs, become a line break where the
+  text can have one, else a space. A cell of a sheet keeps such characters in the way of its format
+  (`_x0001_`), and so does its copy; in an `.ods` they are left out. A file that already has one
+  opens and can be edited; the parts an edit does not write keep their bytes.
+- xlsx: a carriage return in a cell is written as `_x000D_`, so a cell copied with a Windows line
+  end keeps it.
+- The gates refuse a written part that holds such a character, as it is or by its number (`&#1;`),
+  unless the part had one before. `verifier::wellformed::check` refuses it always.
+- text: the time to shape a run of text grew with the square of its length. Its letters are looked
+  up once now.
+- docx: pictures, text boxes, frames and positioned tables anchored in a table cell were not drawn,
+  so their text was missing from the page. They are drawn now, in the cell: its text keeps clear of
+  them as in the body, the row grows to hold them, and their paragraphs have fragments and text
+  lines. Documents without such an object are laid out as before.
+- docx: a cell merged over several rows lost the end of its text when a page ended between those
+  rows. Each of its lines is drawn once now; what does not fit reaches below the cell.
+- text: a paragraph in Hebrew or another right-to-left script did not wrap, and ran off the page.
+  Letters after such text in the same run were drawn in reverse order in a PDF or picture, and had no
+  caret place of their own. Each letter has its own room now, and a page drawn by the crate shows
+  right-to-left text from the right end of its part of the run, by the Unicode rules for text that
+  reads left to right as a whole. Numbers keep their order (`2026-12-23`); after an Arabic letter
+  the parts of a number written with `-` or `+` stand from right to left, as those rules say. A mark
+  that opens or closes an embedded text ends what is turned, and turns no other letters. The runs of
+  a line still follow each other from left to right. Text without such letters is unchanged.
+- render-ts: a click, a selection and the text of a page follow right-to-left text whose glyphs stand
+  where they are drawn: its places grow from left to right with the text, as those of its line do.
+  `graphemePlaces` gives them, a room for every letter also where the canvas font is narrower than the
+  engine's or has other glyphs.
+- docx: the paragraphs in a positioned table of the body had no fragments and no text lines, so an
+  editor could not find them. They have them now, also in a table inside such a table. So headings in
+  such a table are in the outline of the document and of its PDF, and with the changes shown its
+  changed lines have their bars. Nothing else in the display lists changes.
+- vue: a copy or cut of cells that the clipboard refused, or never answered, said nothing, and a paste
+  then wrote what the clipboard held before. The sheet pastes its own copy now, and a cut moves its
+  cells, until something newer is on the clipboard; that other programs did not get the copy is said.
+  When the window was left while the cells were still being read, a cut is a copy only, and a paste
+  pressed before they are read writes nothing; both are said.
+  More than 100,000 cells are not copied, and that is said with the limit.
+- vue: a second copy or cut, or a change of sheet, while the cells of the first one were still being
+  read could mark the wrong cells or copy those of the other sheet. The last one pressed counts, and
+  a paste waits for it.
+- vue: `useSheetHostPorts` takes `cut: { can, begin, end }` in place of `{ can, mark }`: the cells are
+  marked as cut once the sheet has its own copy of them, before the clipboard answers. A host's texts
+  need five more keys, `canvas_copy_too_big`, `canvas_copy_here_only`, `canvas_cut_copied_only`,
+  `canvas_paste_copy_unfinished` and `office_kept_copy_failed`.
+- docx: merging table cells kept only paragraphs with text of the cells that are taken in. A cell
+  that held a picture, a note or comment reference, a formula, an empty content control or a
+  tracked deletion lost it.
+- render-ts, vue: a typed cell whose write is refused (another writer changed the file, it is busy, the
+  write failed, the kind of file cannot hold it) was dropped with a notice, or opened again under the
+  next keys. Its text waits in a bar under the grid, which leads back, copies or discards; no cell
+  opens by itself, and selection and focus stay. It goes back into its cell unasked only when it was
+  entered without a key that moves on, and the cell is still selected. Only Enter writes it, and not before a value another writer put into that cell was
+  shown. A text that an input rule sent back goes into its cell, and is still written on leaving it.
+  `SheetEditor` draws the bar by itself. A translation of `sheetMessages` needs ten new texts:
+  `canvas_kept_open`, `canvas_kept_changed`, `canvas_kept_emptied`, `canvas_kept_waiting`,
+  `canvas_kept_back`, `canvas_kept_copy`, `canvas_kept_discard`, `canvas_kept_moved`,
+  `canvas_kept_lost` and `canvas_kept_place`. A host with its own view reads `kept` of the cell
+  editor (`KeptText` has `id`, `original`, `waits` and `lost` now) and calls `bringBack`, `discard`
+  and `setAside`; its `mayReplace` holds Enter back.
+- render-ts, vue: Enter replaced another writer's value without a word when that had been read while
+  the cell was typed. The bar shows it first now. Compared is what is written in the cell, not its
+  result or format, and the session's own writes do not count. A typed or waiting text goes with its
+  cell when rows or columns are moved, as long as the rows (or the columns) directly beside it read as
+  before and are neither empty nor repeated. A line that ends before the cell does not count. Where
+  those say nothing, the cell is known to have stayed when its own row reads as before and like no
+  other, no row that can be told apart is elsewhere, and one such row stands above it and one below.
+  What the other writer put into the cell's own column of such a row does not count, unless cells of
+  that column may have moved.
+  When only one row stands above the cell, as a header does, or only one below, that row may have been
+  edited beside the column as long as it is still seen to be the same row.
+  A row that changed places with another one is no longer taken for the same one when both hold the
+  same in the typed column.
+  The same with one more than 40 rows away: a row that reads otherwise beside the cell has to have kept
+  something no other row holds, else the text asks.
+  Otherwise, when something near the cell changed, the text is offered and not written. A host with its own grid calls `sheetRead` of the cell editor with
+  the cells before and after each new version, and may answer `spillAnchor`; without them nothing
+  changes for it. New: `EditHistory.versionSure`, `onRead` of `useSheetGrid`, `sameInput`.
+- render-ts, vue: a text typed while another cell was being written was in the formula bar but not in
+  its cell until its turn came. It is shown at once, through the `preview` of `createCellEditor`, and
+  goes when it is refused. A formula shows its old value until it is written, as before. The text
+  being written stays with its cell when another program moves the rows, or goes while its cell is not
+  known; it stood in the old place until the answer. `EditHistory.write` takes the caller's preview.
+- vue: the grid could show the cells of a newer file in the rows of an older layout, when the file
+  changed between the two reads. `SheetSource.tile` gets the layout's `fileVersion` as a fourth, optional
+  argument. When the file is another version by then, the host answers its cells marked
+  (`xlsx::tile_codec::mark_other_version`, `FLAG_OTHER_VERSION`; `TILE_FLAG_OTHER_VERSION` in the
+  renderer): the grid shows them, reads the layout again without a notice, and places no typed text
+  by them (`grounded`). A host that ignores the argument works as before.
+- vue: a grid that closed while its sheet was read went on asking the host for the cells.
+- `xlsx::pivot`: a pivot with a field that groups another one, such as the years of a date, can be
+  changed while that field keeps its grouping. Another grouping of it is refused with the code
+  `group_field`. Before, both panicked.
+- docx: the text of a paragraph in a frame (`PagedDocument::texts`) has the numbers of its footnote
+  and endnote references, as the page and the texts of the other paragraphs do. It lacked them, so
+  offsets after such a number did not fit that text.
+- render-ts: an undo pressed while a write ran that turned out to change nothing (rows already in
+  order, for example) took the step before it. It takes none now, as after a refused write.
+- render-ts, vue: while a committed value was still being checked, the undo button took the step before
+  that value, arrows and commands (⌘B, ⌘C, Alt+↓) were dropped, and in the formula bar every other
+  key went into the value or was lost. They all belong to the next cell now, and undo is about the
+  value being checked. Other edits are refused with the busy notice until the check has answered:
+  `EditHistoryState.waiting` is true then. A second Enter or Tab counts as the next cell's key too,
+  as after a pause; one held down waits for the check. `goesOn` is false for Esc, a modifier alone
+  and a repeated Enter or Tab, and true for every other key. New: `EditHistory.asking`, the prop `checking` of `FormulaBar` (every key goes to
+  the host) and `onBarKey` of `useSheetShell`.
+- render-ts, vue: Alt+↓ pressed while the cell's list rule was still being read, right after the cell
+  was selected, moved the selection instead of opening the list. It waits for the rule now. An
+  open list stays open when a write of this session gives the file a new version. It closes when
+  another writer changed the file, when cells were moved, or when the marked item is gone. New
+  options of `createListValidation`: `fileMark` and `cellsMoved`, and `noList` (what Alt+↓ does when
+  the cell turns out to have no rule).
+- render-ts: a column width or row height that waited for the check of a typed value was sent
+  together with that value, and one of the two was refused as a conflict. It goes after it now.
+- render-ts: an undo pressed while a paste, a sort, a format, a size or a row insert was being saved
+  took the step before it, and a redo put back an older one. Undo and redo now choose their step
+  once no write is running or waiting and the last one has recorded its own. A writer records its
+  step as soon as `EditHistory.send` answers, before it waits for anything else. An undo still
+  waiting when the grid closes, or when the host calls `clearHistory` for another file, does nothing.
+- render-ts, vue: an undo pressed while a paste was reading the clipboard, or while a new column width
+  waited for another write, took the step before them. It waits for them now, and does nothing when
+  the paste wrote nothing. New: `EditHistory.hold`, and the optional `hold` of `EditWriter`.
+- render-ts: a clipboard that never answered would have stopped undo and every further paste. A hold
+  ends by itself after `IDLE_WAIT_MS`. A paste gives up shortly before, says that the clipboard could
+  not be read, and does not write an answer that comes later.
+- render-ts, vue: a cut stayed when its own cells got other content: a value typed into them, a clear,
+  a fill, a replace, a merge, or the undo of one. The next paste then moved the old content and
+  emptied what was typed. The cut ends now, with its notice (`canvas_cut_dropped`); an edit elsewhere
+  or a format alone does not end it. New: `EditStep.changes`, which a host that records steps of its
+  own sets too, and the second argument of `cellsMoved`, the cells asked about. A replace of all
+  counts as a change of every cell it searched.
+- render-ts, vue: a table's header or total row turned on or off moves cells, and did not say so: a
+  cut, an open dialog or the format painter kept the old place. Tables that are created, resized,
+  filled, grown or turned into a range say which cells they changed (option `tables` of
+  `createTableEdit`).
+- render-ts: an open comment or link box wrote on the old place after rows, columns or cells were
+  inserted, deleted or sorted, or such a step was undone. It now stays open with its text, says
+  that the cells have moved, and writes nothing. `EditHistory.sheetNow` counts from `cellsMoved()`
+  and answers null for a sheet whose cells moved; `names` of `createCellActions` takes the two.
+- render-ts: after another writer changed the file, the second Save of an open comment or link box
+  wrote on the old place. Every Save of that box is refused now, and its text stays to be copied.
+- render-ts: the dialog for a new pivot table kept its range after its cells had moved. Its OK now
+  makes no pivot table then, and says so (option `cellsMoved` of `createPivotCreate`).
+- render-ts: an undo pressed while the table row that Tab asked for was refused took an earlier step.
+- render-ts: Delete on a drawing within half a second after the arrow keys moved it, or moved another
+  one, wrote that move afterwards, on whichever drawing then had its index. A move of the deleted
+  drawing is dropped, one of another drawing is written first. Arrow keys on a second drawing no
+  longer drop the first one's move.
+- render-ts: an undo pressed within half a second after the arrow keys moved a drawing took the step
+  before that move. It waits for the move and undoes it, when the `writer` given to
+  `createDrawingEdit` has `hold`.
+- vue: a refusal because a write is under way was silent while a warning showed. It takes the place of
+  a warning now, not of an error (`showNotice` has a fourth argument for it). The format painter's
+  and the drawings' refusals are shown as warnings: their `notify` has the argument `warn`.
+- render-ts: an undo pressed while typed cells waited to be written took an earlier, good step when
+  the last of them was refused. It now takes only a step written after the refused one, else
+  nothing. A commit given to `queueCommit` may answer `"refused"` (new type `CommitResult`).
+- render-ts, vue: an edit chosen while a write was being saved was dropped without a word: a second
+  paste, a fill, the format painter, a sort, a row inserted, a sheet added and others. Each now says
+  so once (`canvas_edit_busy_notice`); a held key does not repeat it (optional `repeat` on the
+  keys). Typed cells and column widths still wait for their turn and are written.
+- render-ts, vue: a cut, an open sort dialog, a filter's popover and the armed format painter kept
+  pointing at the same place after rows, columns or cells were inserted, deleted, sorted or moved in
+  the same session, or such a step was undone: a paste could then empty the wrong cells. They let go
+  at that step, with a notice (`canvas_cut_dropped`, `canvas_cells_moved`). New: `EditStep.moves`,
+  `EditHistory.cellsMoved`, the option `cellsMoved`, and `cellsChanged` on `createPasteFlow`,
+  `createSortRange`, `createAutoFilter` and `createCellFormat`, which a host calls when cells moved
+  (the Vue parts do). A full translation needs the two new texts.
+- vue: the notice that a write is under way (`canvas_edit_busy_notice`) is shown once while actions are
+  refused one after the other, and does not cover a warning or an error that is being read.
+  `useSheetNotice` takes that text as `busy`.
+- vue: the format painter let go of the mouse outside the grid wrote formats on the cells still
+  selected, and stayed armed on another sheet with the first sheet's range. Only a press on the grid
+  paints, and another sheet or file lets it go.
+- render-ts, vue: comments, links, paste, fill, sizes, moved drawings, tables that grow with what is
+  typed, table menus, new pivot tables and the tidy go to the sheet they were chosen on too. The
+  boxes for insert and delete cells and for a custom number format act on what is selected at their
+  OK, and close when another sheet is shown. An open comment or link box follows its sheet when that
+  is renamed (option `names`). A host that passes the file's state (`fileMark`, in the package's Vue
+  parts the editor's `outsideChanges`) also has these writes refused, with a notice, after someone
+  else changed the file; without it only the sheet is kept. `notify` of fill, sizes and charts and
+  `pinned` of `createChartEdit` are new. A table range typed with the name of another sheet is
+  refused.
+- vue, render-ts: a sort, a filter, a replace and the table commands that ask first write to the
+  sheet they were chosen on, also when another sheet is shown before the question or dialog is
+  answered. When another file is shown by then, or someone else changed the file, nothing is written
+  and the notice `canvas_edit_conflict` says so. `createSortRange`, `createAutoFilter`,
+  `createCellReplace` and `createTableEdit` take an optional `fileMark` for it.
+- render-ts, vue: Delete with several ranges selected emptied one cell when the last range was a
+  single cell. It now empties every range as one undo step, and is refused when any of them is part
+  of a spill (`createSpillGuard`'s `clear.selections`).
+- vue: a text committed just before the sheet editor closes still grows the Excel table beside it,
+  and texts behind a conflict no longer wait for a reload that never comes.
+- xlsx: a cut and paste that holds a whole spilled range moves the spill. Its results were written
+  as constants at the new place and blocked their own formula (`#SPILL!`).
+- render-ts, vue: an input method did not get the first letter typed on a selected cell, so a word
+  whose first letter it changes came out wrong ("dd" stayed "dd"). The focused grid was no text
+  field, and input methods work only in one. The cell editor's field now stays mounted, holds the
+  grid's focus and becomes the editor when text arrives. For hosts: `document.activeElement` is
+  that field, inside the scroller, instead of the scroller. New: `standbyKey`, `standbyIgnores`,
+  `editorStandbyStyle`.
+- render-ts, vue: text typed while the value before it was still being checked (`validate`) was
+  lost. The next key, composition or press on another cell now leaves that check: the editor goes
+  to the next cell, and the checked text is written, in turn, once it is allowed. Refused, failed
+  or not answered within 30 seconds, it goes back into its cell. New on the cell editor:
+  `leaveCheck`, `checkOf`; `goesOn` tells which keys leave a check. New on the list validation:
+  `follow`; its alert is not shown over the next cell, and a rule that cannot be read in time
+  keeps the text in its cell with a notice instead of waiting for ever.
+- vue: a value committed just before the grid closes, and still being checked or waiting for the
+  write before it, was dropped. It is now written, and a value the rule refuses still shows its
+  alert.
+- render-ts, vue: keys pressed while a cell was being saved were dropped. The next cell now opens
+  at once and is written after the one before it, with its own undo step (Delete too). During a
+  write that can move cells the editor stays closed and says so (`canvas_edit_busy_notice`). A
+  text that waited and could not be written goes back into its cell. After a conflict no waiting
+  text is written: another program may have moved its cell, so all of them come back one by one.
+  New: `queueCommit`, `stopped`, `conflicts`, `layoutBehind`, `replaying`, `EditHistoryState.commits` and
+  `EditHistoryState.waiting` (typed cells wait: refuse other edits) in `createEditHistory`; `file`,
+  `select` and `notify` in `CellEditorOptions`; `reopenKept`, `dropKept` and
+  `CellEditorState.kept` in `createCellEditor`.
+- render-ts: an undo or redo pressed while another one was being written repeated that step and
+  skipped the one before it. Each press now takes the next step.
+- render-ts: quick writes no longer conflict with each other, or clear the undo steps, when the
+  reload of an earlier one lands after a later one.
+- render-ts: a field of the pivot field panel that groups another one (Years over Date), taken out and
+  put back before the change was written, was sent without its grouping and refused with
+  `group_field`. It keeps its saved grouping now.
+- render-ts: in Chromium browsers a text run's letter spacing stayed on for the runs painted
+  after it when the canvas state had just been saved, so their text drew too wide.
+
 ## [0.9.0] - 2026-12-21
 
 Large sheets (styled blanks out to column XFD, a fast one-cell edit, find and filter on
@@ -1931,7 +2711,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/ltdangkhoa/amba-office/compare/v0.7.1...v0.7.2

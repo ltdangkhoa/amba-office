@@ -45,12 +45,14 @@ pub mod format;
 pub mod freeze;
 pub mod future_fns;
 pub mod inspect;
+pub mod kept_runs;
 #[cfg(feature = "legacy")]
 mod legacy_pivots;
 #[cfg(not(feature = "legacy"))]
 mod legacy_pivots_off;
 mod move_objects;
 pub mod move_refs;
+pub mod names;
 pub mod notes;
 pub mod number_check;
 pub mod objects;
@@ -84,6 +86,7 @@ pub mod structure;
 mod structured;
 mod structured_eval;
 mod structured_text;
+pub mod style_patch;
 pub mod style_table;
 pub mod styles;
 mod table_band;
@@ -146,9 +149,14 @@ pub struct Workbook {
     pub(crate) formulas_changed: bool,
     /// Cells written by operations: (sheet part, row, col), for cached-value recalculation.
     pub(crate) written: BTreeSet<(String, u32, u32)>,
+    /// The sheet parts a formula was written into as a new one: see [`Workbook::take_typed`].
+    typed: BTreeSet<String>,
     /// Spilled cells emptied because their dynamic-array anchor was rewritten: (sheet part,
     /// row, col). The edit's scope declares them (F-spill).
     pub(crate) spill_cleared: BTreeSet<(String, u32, u32)>,
+    /// Defined names that got another text or are gone ([`names::name_key`]): what reads them is
+    /// calculated again.
+    pub(crate) names_changed: BTreeSet<String>,
     /// What column edits through Excel tables changed, for the edit's scope.
     pub(crate) table_effects: table_cols::TableEffects,
 }
@@ -171,6 +179,7 @@ pub fn sheet_key(name: &str) -> String {
 
 /// See [`Workbook::sheet`].
 pub fn resolve_sheet<'a>(sheets: &'a [SheetInfo], name: &str) -> EResult<&'a SheetInfo> {
+    let name = &*crate::xml_chars::clean(name);
     if let Some(s) = sheets.iter().find(|s| s.name == name) {
         return Ok(s);
     }
@@ -254,7 +263,9 @@ impl Workbook {
             sst_index: None,
             formulas_changed: false,
             written: BTreeSet::new(),
+            typed: BTreeSet::new(),
             spill_cleared: BTreeSet::new(),
+            names_changed: BTreeSet::new(),
             table_effects: Default::default(),
         })
     }
@@ -335,6 +346,7 @@ impl Workbook {
     /// (the engine's own recalculation covers what the evaluator supports, see
     /// `recalc`); calcChain.xml is dropped when formulas moved (Excel rebuilds it).
     pub fn save(mut self) -> EResult<Vec<u8>> {
+        self.take_typed()?;
         let dirty_sheets: Vec<String> = self
             .dirty
             .iter()

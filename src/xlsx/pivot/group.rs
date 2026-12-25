@@ -9,7 +9,7 @@ use chrono::{Datelike, Timelike};
 use super::super::cells::iso_date_serial;
 use super::super::fmt_num;
 use super::data::{iso, serial_datetime, Val};
-use super::def::Refusal;
+use super::refusal::PivotRefusal;
 
 /// The unit of a range group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +22,18 @@ pub enum By {
     Hours,
     Minutes,
     Seconds,
+}
+
+impl By {
+    /// The unit a grouping is asked for by: `years`, `quarters` or `months`.
+    pub fn of_word(word: &str) -> Option<Self> {
+        match word.to_lowercase().as_str() {
+            "years" | "year" => Some(By::Years),
+            "quarters" | "quarter" => Some(By::Quarters),
+            "months" | "month" => Some(By::Months),
+            _ => None,
+        }
+    }
 }
 
 /// A `rangePr`: bounds are numbers or date serials.
@@ -79,7 +91,7 @@ fn flag(e: &El, k: &str) -> bool {
 impl Group {
     /// The group of cache field `cf` (index `own`): `Ok(None)` when the field is not grouped
     /// or only links to its parent group (`par`); `Err` for a group refresh cannot place.
-    pub fn parse(cf: &El, own: usize) -> Result<Option<Self>, Refusal> {
+    pub fn parse(cf: &El, own: usize) -> Result<Option<Self>, PivotRefusal> {
         let Some(fg) = cf.child("fieldGroup") else {
             return Ok(None);
         };
@@ -98,13 +110,13 @@ impl Group {
                 "hours" => By::Hours,
                 "minutes" => By::Minutes,
                 "seconds" => By::Seconds,
-                _ => return Err(Refusal::new("date_grouping", "nhóm ngày")),
+                _ => return Err(PivotRefusal::DateGrouping),
             };
             let date = by != By::Numbers;
             let refusal = if date {
-                Refusal::new("date_grouping", "nhóm ngày")
+                PivotRefusal::DateGrouping
             } else {
-                Refusal::new("number_grouping", "nhóm số")
+                PivotRefusal::NumberGrouping
             };
             let (ks, ke) = if date {
                 ("startDate", "endDate")
@@ -127,7 +139,7 @@ impl Group {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(1.0);
             if date && interval != 1.0 {
-                return Err(Refusal::new("date_grouping", "nhóm ngày theo nhiều ngày"));
+                return Err(PivotRefusal::DateGroupingDays);
             }
             if interval <= 0.0 || end < start {
                 return Err(refusal);
@@ -149,7 +161,7 @@ impl Group {
                 items,
             }));
         }
-        let refusal = Refusal::new("item_grouping", "nhóm mục");
+        let refusal = PivotRefusal::ItemGrouping;
         if let Some(d) = fg.child("discretePr") {
             let map: Vec<usize> = d
                 .els()

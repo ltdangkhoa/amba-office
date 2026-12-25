@@ -1,0 +1,202 @@
+//! The open files. The page knows a file by an id; a path never goes to it or comes from it.
+
+use std::collections::HashMap;
+use std::fs::OpenOptions;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use amba_office::edit_pptx::check_ext;
+use amba_office_session::{Hash, Target, DOCUMENT_EXTENSIONS};
+use serde::Serialize;
+
+use crate::error::StudioError;
+
+/// The spreadsheets a person can open.
+pub const TYPES: [&str; 7] = ["xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv"];
+
+/// The text documents a person can open.
+pub const DOCUMENTS: [&str; 1] = ["docx"];
+
+/// The slide decks a person can open.
+pub const DECKS: [&str; 1] = ["pptx"];
+
+/// Why a file opens read-only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReadOnly {
+    /// Delimited files and `.ods` are shown, not written.
+    Format,
+    /// The disk does not let this person write the file.
+    Disk,
+}
+
+/// An open file as the page sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileInfo {
+    pub id: String,
+    pub name: String,
+    /// The name of its folder, not the path.
+    pub folder: String,
+    /// The extension in lower case, without the dot.
+    pub format: String,
+    pub read_only: Option<ReadOnly>,
+}
+
+struct Entry {
+    info: FileInfo,
+    target: Target,
+}
+
+/// The open files by id.
+#[derive(Default)]
+pub struct Files {
+    open: Mutex<HashMap<String, Entry>>,
+}
+
+/// The extension of `path` in lower case.
+pub fn format_of(path: &Path) -> String {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    ext.to_ascii_lowercase()
+}
+
+/// The last part of `path`; empty for none.
+pub fn name_of(path: Option<&Path>) -> String {
+    let name = path.and_then(Path::file_name).unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+/// The file at `path` for the session. `path` is absolute; its old versions are kept under the
+/// hash of it. The only place that makes a target.
+pub fn target_of(path: PathBuf) -> Target {
+    let key = Hash::of(path.as_os_str().as_encoded_bytes()).to_string();
+    Target::new(path, key)
+}
+
+/// Asked of the disk each time: a file is replaced through its folder, which would also replace
+/// one that is itself protected.
+fn read_only(path: &Path, format: &str) -> Option<ReadOnly> {
+    if matches!(format, "csv" | "tsv" | "ods") {
+        return Some(ReadOnly::Format);
+    }
+    let refused = |e: std::io::Error| {
+        use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+        matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem)
+    };
+    // Opened for writing and closed again. This changes neither the content nor the time.
+    let open = OpenOptions::new().write(true).open(path);
+    open.is_err_and(refused).then_some(ReadOnly::Disk)
+}
+
+impl Files {
+    fn open(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
+        self.open.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Adds the file at `path`, which the person chose: a spreadsheet, a `.docx` or a `.pptx`. A
+    /// file that is open already keeps its id.
+    pub fn add(&self, path: &Path) -> Result<FileInfo, StudioError> {
+        let shown = |p: &Path| {
+            let format = format_of(p);
+            let format = format.as_str();
+            TYPES.contains(&format) || DOCUMENTS.contains(&format) || DECKS.contains(&format)
+        };
+        self.add_of(
+            path,
+            shown,
+            "a spreadsheet, a document or a deck this app opens",
+        )
+    }
+
+    /// [`add`](Files::add) of any type this side can edit. The page has no view of the other decks
+    /// and text documents yet, so a person does not get to one.
+    pub fn add_any(&self, path: &Path) -> Result<FileInfo, StudioError> {
+        let known = |p: &Path| {
+            let format = format_of(p);
+            let format = format.as_str();
+            TYPES.contains(&format) || DOCUMENT_EXTENSIONS.contains(&format) || check_ext(p).is_ok()
+        };
+        self.add_of(path, known, "a file this app edits")
+    }
+
+    fn add_of(
+        &self,
+        path: &Path,
+        known: impl FnOnce(&Path) -> bool,
+        what: &str,
+    ) -> Result<FileInfo, StudioError> {
+        let gone = |e: std::io::Error| StudioError::failed("not_found", e.to_string());
+        let path = path.canonicalize().map_err(gone)?;
+        let format = format_of(&path);
+        if !path.is_file() || !known(&path) {
+            return Err(StudioError::invalid(
+                "unsupported_format",
+                format!("{} is not {what}", name_of(Some(&path))),
+            ));
+        }
+        let read_only = read_only(&path, &format);
+        let mut open = self.open();
+        if let Some(e) = open.values_mut().find(|e| e.target.path == path) {
+            e.info.read_only = read_only;
+            return Ok(e.info.clone());
+        }
+        let info = FileInfo {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            name: name_of(Some(&path)),
+            folder: name_of(path.parent()),
+            format,
+            read_only,
+        };
+        let entry = Entry {
+            info: info.clone(),
+            target: target_of(path),
+        };
+        open.insert(info.id.clone(), entry);
+        Ok(info)
+    }
+
+    /// The file `id` for reading.
+    pub fn target(&self, id: &str) -> Result<Target, StudioError> {
+        let open = self.open();
+        let entry = open.get(id);
+        entry
+            .map(|e| e.target.clone())
+            .ok_or_else(|| StudioError::invalid("closed", "the file is not open"))
+    }
+
+    /// The file `id` for writing, unless it is read-only now.
+    pub fn writable(&self, id: &str) -> Result<Target, StudioError> {
+        let target = self.target(id)?;
+        match read_only(&target.path, &format_of(&target.path)) {
+            None => Ok(target),
+            Some(ReadOnly::Format) => Err(StudioError::invalid(
+                "read_only_format",
+                "files of this type are read-only",
+            )),
+            Some(ReadOnly::Disk) => Err(StudioError::invalid("read_only", "the file is read-only")),
+        }
+    }
+
+    pub fn id_of(&self, path: &Path) -> Option<String> {
+        let open = self.open();
+        let entry = open.values().find(|e| e.target.path == path);
+        entry.map(|e| e.info.id.clone())
+    }
+
+    /// Whether the file with this store key is open.
+    pub fn has_key(&self, key: &str) -> bool {
+        let open = self.open();
+        let mut keys = open.values().filter_map(|e| e.target.store_key.as_deref());
+        keys.any(|k| k == key)
+    }
+
+    /// Where the open files are.
+    pub fn paths(&self) -> Vec<PathBuf> {
+        let open = self.open();
+        open.values().map(|e| e.target.path.clone()).collect()
+    }
+
+    pub fn remove(&self, id: &str) -> Option<Target> {
+        self.open().remove(id).map(|e| e.target)
+    }
+}

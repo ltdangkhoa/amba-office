@@ -347,7 +347,7 @@ describe("createCellFormat", () => {
     expect(t.notes).toEqual([["fmt_merged_cleared", { n: 3 }]]);
   });
 
-  it("refuses while read-only (with a notice), editing or saving (silently)", async () => {
+  it("refuses while read-only or saving (with a notice) and while editing (silently)", async () => {
     const t = setup();
     t.f.readOnly = true;
     expect(t.c.disabled()).toBe(true);
@@ -362,6 +362,7 @@ describe("createCellFormat", () => {
     expect(t.c.disabled()).toBe(false);
     expect(t.c.canEdit()).toBe(false);
     expect(await t.c.run("bold")).toBe(false);
+    expect(t.notes.splice(1)).toEqual([["canvas_edit_busy_notice", undefined]]);
     t.f.saving = false;
     t.f.sheet = undefined;
     expect(await t.c.run("bold")).toBe(false);

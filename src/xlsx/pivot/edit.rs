@@ -14,12 +14,13 @@ use super::super::scope::{EditScope, Obj};
 use super::super::{cell_name, EResult, Workbook};
 use super::create::{
     group_el, new_group, resolve_axis, used_once, value_fields, AxisSpec, CellShape, Form,
-    ValueSpec,
+    GroupSpec, ValueSpec,
 };
 use super::data::{shared_items, Val};
 use super::def::{Agg, PivotDef};
-use super::group::{Group, Rule};
+use super::group::{By, Group, Rule};
 use super::layout::{cmp_labels, compute, Captions};
+use super::refusal::{PivotRefusal, PivotWrite};
 use super::write::{items_of, remove_cells, write_cache, write_records, write_table};
 use super::PivotParts;
 
@@ -69,9 +70,9 @@ pub struct Edited {
     pub records: usize,
 }
 
-/// The error of a refused edit: `pivot_edit_refused[code]: notice`.
-fn refuse_edit(code: &str, notice: impl AsRef<str>) -> String {
-    format!("pivot_edit_refused[{code}]: {}", notice.as_ref())
+/// The error of a refused edit.
+fn refuse_edit(r: PivotRefusal) -> String {
+    r.message(PivotWrite::Edit)
 }
 
 /// A create refusal from the shared field checks, as an edit refusal.
@@ -116,6 +117,27 @@ fn same_rule(old: &Option<Group>, new: &Option<Group>) -> bool {
             _ => false,
         },
         _ => false,
+    }
+}
+
+/// Whether `asked` is the grouping `saved` has: its unit, or its step and every bound that
+/// `asked` names.
+pub(super) fn is_saved(asked: &GroupSpec, saved: &Group) -> bool {
+    let Rule::Range(r) = &saved.rule else {
+        return false;
+    };
+    match asked {
+        GroupSpec::Unit(u) => By::of_word(u) == Some(r.by),
+        GroupSpec::Range {
+            start,
+            end,
+            interval,
+        } => {
+            r.by == By::Numbers
+                && r.interval == *interval
+                && start.is_none_or(|x| x == r.start)
+                && end.is_none_or(|x| x == r.end)
+        }
     }
 }
 
@@ -187,15 +209,13 @@ impl Workbook {
         let p = self.find_pivot(e.sheet.as_deref(), e.name.as_deref())?;
         let def = self.pivot_def(&p)?;
         if let Some(r) = &def.refusal {
-            let notice = r.notice.replace("chưa làm mới được", "chưa sửa được");
-            return Err(refuse_edit(r.code, notice));
+            return Err(refuse_edit(r.clone()));
         }
-        let source = def.source.clone().ok_or_else(|| {
-            refuse_edit(
-                "external_source",
-                "Pivot dùng dữ liệu từ nguồn ngoài — chưa sửa được",
-            )
-        })?;
+        let source = def
+            .source
+            .clone()
+            // Refused above already; a text of its own, so not from the table.
+            .ok_or("pivot_edit_refused[external_source]: Pivot dùng dữ liệu từ nguồn ngoài — chưa sửa được")?;
         let old_pt = self.doc(&p.table)?.root.clone();
         let mut cache = self.doc(&p.cache)?.root.clone();
         let shared = shared_items(&cache);
@@ -207,10 +227,7 @@ impl Workbook {
                 .zip(&def.cache_names)
                 .all(|(a, b)| a.eq_ignore_ascii_case(b));
         if !same_cols {
-            return Err(refuse_edit(
-                "source_changed",
-                "Nguồn dữ liệu của pivot đã đổi cột — chưa sửa được",
-            ));
+            return Err(refuse_edit(PivotRefusal::SourceChanged));
         }
         let names = def.cache_names.clone();
         let n = names.len();
@@ -219,10 +236,9 @@ impl Workbook {
                 .iter()
                 .position(|h| h.eq_ignore_ascii_case(s.trim()))
                 .ok_or_else(|| {
-                    refuse_edit(
-                        "unknown_field",
-                        format!("Không có cột \"{s}\" trong vùng nguồn"),
-                    )
+                    refuse_edit(PivotRefusal::UnknownField {
+                        name: s.to_string(),
+                    })
                 })
         };
 
@@ -243,7 +259,7 @@ impl Workbook {
         };
         let used = used_once(&rows, &cols, &pages, &names).map_err(as_edit)?;
         if rows.is_empty() {
-            return Err(refuse_edit("no_rows", "Chọn ít nhất một cột cho Hàng"));
+            return Err(refuse_edit(PivotRefusal::NoRows));
         }
         let values_spec = e.values.clone().unwrap_or_else(|| {
             def.data
@@ -257,16 +273,12 @@ impl Workbook {
         });
         let mut values = value_fields(&values_spec, &names, &field).map_err(as_edit)?;
         if values.is_empty() {
-            return Err(refuse_edit("no_values", "Chọn ít nhất một cột cho Giá trị"));
+            return Err(refuse_edit(PivotRefusal::NoValues));
         }
         if let Some(v) = values.iter().find(|v| v.fld >= def.db_fields) {
-            return Err(refuse_edit(
-                "value_field",
-                format!(
-                    "\"{}\" là trường nhóm — không đặt vào Giá trị được",
-                    names[v.fld]
-                ),
-            ));
+            return Err(refuse_edit(PivotRefusal::ValueField {
+                field: names[v.fld].clone(),
+            }));
         }
         let form = match &e.layout {
             Some(l) => Form::parse(l)?,
@@ -336,6 +348,16 @@ impl Workbook {
             .chain(&cols)
             .zip(rows_spec.iter().chain(&cols_spec))
         {
+            // A field that groups another has no column in the source, so no values to group:
+            // it keeps the grouping it has and gets no other.
+            if let Some(g) = g.as_ref().filter(|_| *f >= def.db_fields) {
+                if groups[*f].as_ref().is_some_and(|saved| is_saved(g, saved)) {
+                    continue;
+                }
+                return Err(refuse_edit(PivotRefusal::GroupField {
+                    field: names[*f].clone(),
+                }));
+            }
             let want = match (g, spec) {
                 (Some(g), _) => Some(Some(
                     new_group(*f, g, &table, dates[*f], &names[*f]).map_err(as_edit)?,
@@ -348,10 +370,9 @@ impl Workbook {
                 continue;
             }
             if *f >= def.db_fields || groups[*f].as_ref().is_some_and(|g| g.base != *f) {
-                return Err(refuse_edit(
-                    "group_field",
-                    format!("Nhóm của \"{}\" chưa đổi được", names[*f]),
-                ));
+                return Err(refuse_edit(PivotRefusal::GroupField {
+                    field: names[*f].clone(),
+                }));
             }
             groups[*f] = want;
             changed[*f] = true;
@@ -363,10 +384,7 @@ impl Workbook {
                 .filter(|q| q.cache == p.cache)
                 .count();
             if sharing > 1 {
-                return Err(refuse_edit(
-                    "cache_shared",
-                    "Pivot dùng chung bộ nhớ đệm với pivot khác — chưa đổi nhóm được",
-                ));
+                return Err(refuse_edit(PivotRefusal::CacheShared));
             }
         }
 
@@ -607,12 +625,9 @@ impl Workbook {
         // Lay it out through the refresh reader.
         let def2 = PivotDef::parse(&pt, &cache)?;
         if let Some(r) = &def2.refusal {
-            return Err(refuse_edit(
-                r.code,
-                r.notice.replace("chưa làm mới được", "chưa sửa được"),
-            ));
+            return Err(refuse_edit(r.clone()));
         }
-        let layout_refused = || refuse_edit("layout", "Bố cục pivot này chưa sửa được");
+        let layout_refused = || refuse_edit(PivotRefusal::LayoutEdit);
         let items = items_of(&def2, &new_shared, &groups).ok_or_else(layout_refused)?;
         let mut caps = Captions::default();
         if let Some(g) = pt.get("grandTotalCaption") {
@@ -641,10 +656,7 @@ impl Workbook {
             let r0 = top + page_rows;
             let end = (r0 + lay.size.0 - 1, lc + width - 1);
             if end.0 >= MAX_ROWS || end.1 >= MAX_COLS {
-                return Err(refuse_edit(
-                    "too_big",
-                    "Pivot vượt quá giới hạn của sheet (1.048.576 dòng × 16.384 cột)",
-                ));
+                return Err(refuse_edit(PivotRefusal::TooBig));
             }
             wb.check_target_free(&p.sheet, (top, lc, end.0, end.1), skip)
                 .map_err(|e| {
@@ -778,10 +790,10 @@ impl Workbook {
                     field: names[f as usize].clone(),
                     group: def.groups[f as usize].as_ref().and_then(|g| match &g.rule {
                         Rule::Range(r) => match r.by {
-                            super::group::By::Years => Some("years".to_string()),
-                            super::group::By::Quarters => Some("quarters".into()),
-                            super::group::By::Months => Some("months".into()),
-                            super::group::By::Numbers => {
+                            By::Years => Some("years".to_string()),
+                            By::Quarters => Some("quarters".into()),
+                            By::Months => Some("months".into()),
+                            By::Numbers => {
                                 Some(format!("range:{}", super::super::fmt_num(r.interval)))
                             }
                             _ => None,
@@ -829,10 +841,8 @@ impl Workbook {
             }
             .to_string(),
             totals: def.row_grand && def.col_grand,
-            notice: def
-                .refusal
-                .as_ref()
-                .map(|r| r.notice.replace("chưa làm mới được", "chưa sửa được")),
+            notice: def.refusal.as_ref().map(|r| r.notice(PivotWrite::Edit)),
+            refusal: def.refusal,
         })
     }
 }
@@ -840,6 +850,7 @@ impl Workbook {
 /// The field panel's view of one pivot ([`Workbook::pivot_panel`]).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PivotPanel {
     /// Sheet that holds the pivot.
     pub sheet: String,
@@ -863,10 +874,14 @@ pub struct PivotPanel {
     pub totals: bool,
     /// Why this pivot cannot be changed, for the owner.
     pub notice: Option<String>,
+    /// The same as `code` and `params`, for a viewer with its own sentences.
+    #[serde(flatten)]
+    pub refusal: Option<PivotRefusal>,
 }
 
 /// A source field of the panel.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct PanelField {
     /// Field name.
     pub name: String,
@@ -876,6 +891,7 @@ pub struct PanelField {
 
 /// A row or column field with its grouping (`years`, `quarters`, `months`, `range:10`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct PanelAxis {
     /// Field name.
     pub field: String,
@@ -885,6 +901,7 @@ pub struct PanelAxis {
 
 /// A value field: its column, aggregate, caption and number format.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct PanelValue {
     /// Source field name.
     pub field: String,

@@ -18,7 +18,7 @@ viewing, rendering to canvas tiles, PNG and PDF.
 
 ```toml
 [dependencies]
-amba-office = "0.9"   # features: bundled-fonts, fallback-fonts, pdf, legacy (all default)
+amba-office = "0.10"   # features: bundled-fonts, fallback-fonts, pdf, legacy (all default)
 serde_json = "1"      # op batches are JSON values
 ```
 
@@ -58,6 +58,7 @@ fn main() -> Result<(), String> {
 | 🖼️ | Preview | Thumbnail, page count, PDF with real text; bytes in, pixels out | [preview](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#preview-in-a-file-browser) |
 | 🕰️ | Legacy binaries | xls, doc, ppt edited through an OOXML twin, saved in their own format | [the model](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#the-model-edit-gate-save) |
 | 🧯 | Limits | Hostile files are errors, not crashes: size limits on every package | [limits](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#limits) |
+| 🗂️ | Crates beside it | [amba-office-session](https://crates.io/crates/amba-office-session) (open files, locks, safe writes, undo), [amba-office-view](https://crates.io/crates/amba-office-view) (the caret in a page of text) | [session](https://github.com/ltdangkhoa/amba-office/blob/main/crates/amba-office-session/README.md) · [view](https://github.com/ltdangkhoa/amba-office/blob/main/crates/amba-office-view/README.md) |
 | 🧩 | UI packages | [amba-office-render](https://www.npmjs.com/package/amba-office-render) (canvas, headless editing), [amba-office-vue](https://www.npmjs.com/package/amba-office-vue) (Vue parts) | [render](https://github.com/ltdangkhoa/amba-office/blob/main/render-ts/README.md) · [vue](https://github.com/ltdangkhoa/amba-office/blob/main/vue/README.md) |
 
 ## More
@@ -73,7 +74,7 @@ fn main() -> Result<(), String> {
 - **0.x, API not yet stable:** a minor release may break the API before 1.0
   ([policy](https://github.com/ltdangkhoa/amba-office/blob/main/docs/POLICY.md)).
 - **MSRV:** Rust 1.89. Pure Rust in every feature combination, no C library.
-- **Pairs with** amba-office-render 0.3 and amba-office-vue 0.2 (same tile format).
+- **Pairs with** amba-office-render 0.4 and amba-office-vue 0.3 (same tile format).
 
 ## Contributing
 

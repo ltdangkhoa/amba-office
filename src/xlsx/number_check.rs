@@ -61,6 +61,7 @@ impl Cached {
 /// A formula cell whose cached value differs from the recalculated one.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct NumberDiff {
     /// Sheet name.
     pub sheet: String,

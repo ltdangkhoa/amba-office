@@ -45,6 +45,8 @@ pub(super) struct Plan {
     pub blocked: bool,
     /// The range the file had for this anchor (spilled before).
     pub old: Option<Span>,
+    /// The formula is not calculated here: it is marked and gets no value, and no error either.
+    pub open: bool,
 }
 
 /// The `cm` index that marks a cell as a dynamic array, creating `xl/metadata.xml` (or its
@@ -232,6 +234,7 @@ fn set_value(root: &mut El, r: u32, c: u32, grid: &SheetGrid) -> EResult<bool> {
         None => cell.remove("t"),
     }
     cell.remove("cm");
+    cell.remove("vm");
     cell.children.push(Node::El(El::new("v").with_text(&text)));
     sort_cell_attrs(cell);
     Ok(true)
@@ -317,6 +320,8 @@ pub(super) fn apply(
         // A blocked spill shows #SPILL!; an anchor whose own element is an error shows it.
         let error = if p.blocked {
             Some("#SPILL!")
+        } else if p.open {
+            None
         } else {
             grid.formula_error(ar as usize + 1, ac as usize + 1)
         };

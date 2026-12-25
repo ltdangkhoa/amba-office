@@ -18,7 +18,7 @@ function used(dir: string): Set<string> {
 }
 
 describe("component classes", () => {
-  for (const [dir, min] of [["format-bar", 50], ["sheet-tabs", 60], ["find", 40], ["sort-filter", 60], ["formula-bar", 40], ["grid-controls", 60], ["pivot", 60], ["notes", 50], ["history", 40]] as const) {
+  for (const [dir, min] of [["format-bar", 50], ["sheet-tabs", 60], ["find", 40], ["sort-filter", 60], ["formula-bar", 40], ["grid-controls", 60], ["pivot", 60], ["notes", 50], ["history", 40], ["context-menu", 30], ["sheet", 25]] as const) {
     it(`${dir}: all compiled into dist/amba-office-vue.css`, () => {
       const classes = used(dir);
       expect(classes.size).toBeGreaterThan(min);

@@ -179,7 +179,7 @@ describe("createNumberCheck", () => {
     expect(transport.acceptRecalculated).toHaveBeenLastCalledWith([], "base");
     expect(steps).toHaveLength(2);
     expect(steps[1].cells).toEqual([]);
-    expect(steps[1].sheet).toBe("Sổ");
+    expect(steps[1]).toMatchObject({ sheet: "Sổ", wide: true });
     expect(await steps[1].replay!("before")).toBe(true);
     expect(transport.revertOwnerEdit).toHaveBeenCalledWith("rev-1", "base");
     transport.acceptRecalculated.mockResolvedValue({ fileVersion: "v4", revisionId: "rev-2", recalculated: 3 });

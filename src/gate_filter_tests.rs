@@ -141,6 +141,34 @@ fn the_gate_passes_the_splice_and_catches_tampering() {
         "the filter value",
         replace(&same, SHEET, r#"<filter val="a"/>"#, r#"<filter val="b"/>"#),
     );
+    // The parser reads over these: only the check of characters sees them.
+    caught(
+        "a character XML cannot hold in the filter",
+        replace(
+            &same,
+            SHEET,
+            r#"<filter val="a"/>"#,
+            "<filter val=\"a\u{1}\"/>",
+        ),
+    );
+    caught(
+        "its number",
+        replace(
+            &same,
+            SHEET,
+            r#"<filter val="a"/>"#,
+            r#"<filter val="a&#1;"/>"#,
+        ),
+    );
+    caught(
+        "one in the workbook part",
+        replace(
+            &same,
+            "xl/workbook.xml",
+            r#" hidden="1""#,
+            " hidden=\"1\u{1}\"",
+        ),
+    );
     caught(
         "the filter range",
         replace(&same, SHEET, r#"ref="A1:A6""#, r#"ref="A1:A5""#),
@@ -166,6 +194,11 @@ fn the_gate_passes_the_splice_and_catches_tampering() {
             r#"<row r="9" hidden="1"/></sheetData>"#,
         ),
     );
+    // One the sheet had already, in a cell, may stay there.
+    let had = |zip: &[u8]| replace(zip, SHEET, "<t>b</t>", "<t>b\u{1}</t>");
+    let r = verify_filter_patch(&had(&orig_same), &had(&same), &ops, &done.patch);
+    assert!(r.ok, "{:?}", r.problems);
+    caught("one in a cell that had none", had(&same));
     // A wrong descriptor.
     let mut wrong = done.patch.clone();
     wrong.hidden = vec![2];

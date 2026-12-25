@@ -28,6 +28,7 @@ fn same(a: &str, b: &str) -> bool {
 
 impl Run {
     fn name(&mut self, s: &str) -> String {
+        let s = &*crate::xml_chars::clean(s);
         if let Some(n) = self.names.iter().find(|n| same(n, s)) {
             return n.clone();
         }
@@ -388,6 +389,7 @@ fn intent_one(run: &mut Run, op: &Op) {
         }
         Op::RenameSheet { from, to } => {
             let from = run.name(from);
+            let to = &crate::xlsx::sheets::clean_sheet_name(to);
             run.rename(&from, to);
             run.push(
                 t(K::RenameSheet)

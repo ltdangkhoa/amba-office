@@ -1,0 +1,118 @@
+//! "Save a copy as .xlsx" of an `.xls`, `.xlsb` or `.ods` file, and what a save repaired.
+
+use std::path::Path;
+
+use amba_office_session::{
+    repaired, unlock, Actor, CopyOptions, SessionError, Target, Version, WriteMeta,
+};
+use serde::Serialize;
+use tauri::WebviewWindow;
+
+use crate::edits::TOOL;
+use crate::error::StudioError;
+use crate::files::{format_of, name_of, target_of, FileInfo};
+use crate::{blocking, dialogs, App, Result, Studio};
+
+/// A copy that is on the disk and open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxCopied {
+    pub file: FileInfo,
+    /// The original has macros. The copy has none.
+    pub macros_dropped: bool,
+}
+
+/// Refuses the copy of a file with a password until the person agreed that the copy has none.
+pub(crate) fn agreed(path: &Path, unprotected: bool) -> Result<()> {
+    if unprotected {
+        return Ok(());
+    }
+    let bytes = std::fs::read(path).map_err(|e| StudioError::failed("read", e.to_string()))?;
+    if unlock::is_protected(&bytes) {
+        return Err(StudioError::invalid(
+            "crypto_copy_unprotected",
+            "the copy will have no password",
+        ));
+    }
+    Ok(())
+}
+
+/// The file `to` that the person chose for a copy. Its name gets the ending `format` when it was
+/// typed without it.
+pub(crate) fn place(to: &Path, format: &str) -> Result<Target> {
+    let folder = to.parent().and_then(|p| p.canonicalize().ok());
+    let (Some(folder), Some(_)) = (folder, to.file_name()) else {
+        return Err(StudioError::failed("write", "the folder does not exist"));
+    };
+    let mut name = name_of(Some(to));
+    if format_of(to) != format {
+        name = format!("{name}.{format}");
+    }
+    Ok(target_of(folder.join(name)))
+}
+
+/// The error for `e`, which came from writing a new file.
+pub(crate) fn not_made(e: SessionError) -> StudioError {
+    match e {
+        SessionError::Conflict { .. } => StudioError::invalid(
+            "exists",
+            "a file with this name exists, nothing was overwritten",
+        ),
+        e => e.into(),
+    }
+}
+
+/// Refuses a copy of the file at `path`, read since it had the version `before`, when it changed
+/// meanwhile. Another program that writes it in place could have been read half way.
+pub(crate) fn unchanged_since(path: &Path, before: Option<Version>) -> Result<()> {
+    if before.is_none() || Version::of_file(path).ok() != before {
+        return Err(StudioError::failed(
+            "copy_changed",
+            "the file changed while it was copied",
+        ));
+    }
+    Ok(())
+}
+
+/// Saves the file `id` as the `.xlsx` file `to` and opens it. A file that exists is never
+/// written over, whatever the person answered in the system's dialog.
+pub fn copy_as_xlsx(s: &Studio, id: &str, to: &Path, unprotected: bool) -> Result<XlsxCopied> {
+    let from = s.files.target(id)?;
+    let to = place(to, "xlsx")?;
+    let _running = s.writes.begin();
+    let before = Version::of_file(&from.path).ok();
+    let meta = WriteMeta::new(&Actor::Owner, TOOL);
+    let options = CopyOptions::default().with_unprotected(unprotected);
+    let done = s.session.copy_as_xlsx(&from, &to, options, &meta);
+    let done = done.map_err(not_made)?;
+    unchanged_since(&from.path, before)?;
+    Ok(XlsxCopied {
+        file: s.files.add(&to.path)?,
+        macros_dropped: done.macros_dropped,
+    })
+}
+
+/// `None` when the person cancelled. `unprotected`: they agreed to a copy without the password.
+#[tauri::command(async)]
+pub async fn studio_copy_as_xlsx(
+    app: App<'_>,
+    window: WebviewWindow,
+    id: String,
+    unprotected: bool,
+) -> Result<Option<XlsxCopied>> {
+    blocking(app, move |s| {
+        let source = s.files.target(&id)?;
+        // Before the dialog: the person decides about the password first.
+        agreed(&source.path, unprotected)?;
+        let to = dialogs::save_as(&window, &source.path, "xlsx")?;
+        to.map(|to| copy_as_xlsx(s, &id, &to, unprotected))
+            .transpose()
+    })
+    .await
+}
+
+/// True once after a save of the file made a damaged one whole.
+#[tauri::command(async)]
+pub async fn studio_repaired(app: App<'_>, id: String) -> Result<bool> {
+    blocking(app, move |s| Ok(repaired::take(&s.files.target(&id)?.path))).await
+}

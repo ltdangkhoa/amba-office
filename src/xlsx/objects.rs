@@ -471,6 +471,7 @@ impl Workbook {
             dn.children.push(Node::El(e));
         }
         self.touch(WORKBOOK);
+        self.name_changed(name);
         Ok(())
     }
 
@@ -502,7 +503,16 @@ impl Workbook {
         }
         d.root.children.retain(|n| !matches!(n, Node::El(e) if e.local() == "definedNames" && e.els().next().is_none()));
         self.touch(WORKBOOK);
+        self.name_changed(name);
         Ok(())
+    }
+
+    /// For the recalculation. The names of the format itself (`_xlnm.Print_Area`, the range of a
+    /// filter) are in no formula.
+    pub(super) fn name_changed(&mut self, name: &str) {
+        if !name.to_ascii_lowercase().starts_with("_xlnm.") {
+            self.names_changed.insert(super::names::name_key(name));
+        }
     }
 
     /// Table part of `name` on any sheet: (sheet part, table part).
@@ -563,6 +573,12 @@ impl Workbook {
             );
         }
         self.touch(&tpart);
+        // The formulas over the table read other cells now: its sheet counts as changed.
+        if self.over_part_cap(&sheet_part) {
+            self.set_full_calc_on_load()?;
+        } else {
+            self.touch(&sheet_part);
+        }
         let sheet_name = self
             .sheets()?
             .into_iter()

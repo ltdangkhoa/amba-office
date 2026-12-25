@@ -11,6 +11,8 @@ import { isTileSoA, type Tile, type TileCell, type TileSoA, type TileStyle } fro
 export interface CellRef {
   cell: TileCell;
   style: TileStyle;
+  /** Of a cell shown from a write that is still under way: the cell as the file had it (null: none). */
+  was?: CellRef | null;
 }
 
 export interface CellSource {

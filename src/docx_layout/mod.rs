@@ -31,6 +31,8 @@
 //!   [`LayoutOptions::hit_regions`] is off.
 //! * [`PagedDocument::headings`]: the document map (paragraphs with an outline level or a
 //!   "heading N" style), with the page and y of each heading.
+//! * [`PagedDocument::lines`]: with [`LayoutOptions::lines`], every drawn line of those
+//!   paragraphs with its caret places, for an editor.
 //! * [`PagedDocument::texts`]: the text of every body paragraph, for search.
 //!
 //! # What is laid out
@@ -89,6 +91,15 @@
 //!   page with the row after them (and with a keep-with-next paragraph before the table).
 //!   Nested tables are laid out at the width of their cell; the outer row can
 //!   break between the rows of a nested table.
+//! * **Objects in table cells:** floating objects anchored in a cell are placed in it: page and
+//!   margins are then the cell and its content area, the cell's text keeps clear of them, and the
+//!   row grows to hold those that text keeps clear of. They are drawn over the whole table, or
+//!   behind it with its shading, and are not cut in a row of exact height. In documents of
+//!   `compatibilityMode` 14 and lower, `layoutInCell="0"` places one on the page, and text ignores
+//!   it; from 15 on the attribute has no effect. These rules are not checked against Word. Limits:
+//!   an object that text keeps clear of starts at the top when it is aligned to the middle or the
+//!   bottom of the cell, nested tables do not keep clear of objects beside them, and a positioned
+//!   table in a cell is not split across pages.
 //! * **Pictures:** inline pictures sit on the baseline inside the line of text (the line
 //!   grows to hold them). Floating pictures and text boxes (`wp:anchor`, also inside
 //!   `mc:AlternateContent`) are placed relative to the page, the margins, the column or the
@@ -102,7 +113,7 @@
 //! # Not yet (planned)
 //!
 //! Text on both sides of a floating object (lines use the wider side), objects that wrap
-//! text above their anchor paragraph, wrapping inside table cells, group shapes and VML
+//! text above their anchor paragraph, nested tables beside a floating object, group shapes and VML
 //! pictures, footnotes laid out per column (they span the page width), tables inside notes,
 //! restarting note numbers on each page (they restart per section), tracked-change marks
 //! (insertions are shown, deletions are hidden), right-to-left text, hyphenation, East Asian
@@ -126,7 +137,9 @@
 
 #![warn(missing_docs)]
 
+mod assemble;
 mod cache;
+mod cell_floats;
 mod comments;
 mod cut;
 mod doc_fonts;
@@ -137,11 +150,12 @@ mod flow;
 mod footnotes;
 mod frames;
 mod images;
+mod lines;
 mod links;
 mod measure;
 mod notes;
 mod number_formats;
-mod numbering;
+pub(crate) mod numbering;
 mod pages;
 mod paint;
 mod place;
@@ -154,10 +168,13 @@ mod section;
 mod stack;
 pub(crate) mod styles;
 mod table;
+mod text_places;
+mod typed;
+mod typed_bytes;
 mod vml;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use serde::{Deserialize, Serialize};
 
@@ -167,14 +184,23 @@ use crate::display::pdf::{render_pdf, PdfOptions};
 #[cfg(feature = "pdf")]
 use crate::display::DisplayError;
 use crate::display::{DisplayList, Rect};
-use crate::location::Location;
 use crate::opc::Parts;
 use crate::text::{Align, FontLibrary, TextError};
+use assemble::layout_model;
 pub use cache::{CacheStats, LayoutCache};
 pub use comments::LayoutComment;
 pub use first::{layout_docx_first, FirstPages};
+pub use lines::{
+    join_page, CaretPlace, LineBytes, LineEnding, LineError, LineLabel, LineStyle, PageLines,
+    RecordedLines, StyleRun, TextLine, TextPiece, TurnedLetter, TurnedText,
+};
+pub(crate) use lines::{PieceLines, TextOffsets};
 pub(crate) use numbering::bullet_char;
 pub use revisions::{Revision, RevisionKind, AUTHOR_COLORS};
+pub use typed::{
+    TypedAsk, TypedBase, TypedBreak, TypedCaret, TypedError, TypedLines, TypedPart, TypedPicture,
+    TypedPlace, TypedRange, TypedRefusal, MAX_TYPED_CHARS, MAX_TYPED_PARAGRAPHS, MAX_TYPED_TEXTS,
+};
 
 /// Options of [`layout_docx`].
 #[derive(Clone, Debug, PartialEq)]
@@ -190,16 +216,20 @@ pub struct LayoutOptions {
     /// inserted text underlined, both in the author's colour, and change bars. Off ("Final"):
     /// insertions read as normal text and deletions are not laid out (see `revisions`).
     pub markup: bool,
+    /// Record the text lines of each page with their caret places ([`PagedDocument::lines`]),
+    /// for an editor. Off by default: the pages are the same either way.
+    pub lines: bool,
 }
 
 impl Default for LayoutOptions {
-    /// 5 000 pages at most, white pages, hit regions on, the final view (no markup).
+    /// 5 000 pages at most, white pages, hit regions on, the final view (no markup), no lines.
     fn default() -> LayoutOptions {
         LayoutOptions {
             max_pages: 5000,
             page_color: Some(Rgba::WHITE),
             hit_regions: true,
             markup: false,
+            lines: false,
         }
     }
 }
@@ -257,6 +287,7 @@ pub struct Page {
 
 /// Where a piece of a body paragraph is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ParagraphFragment {
     /// Paragraph index in document order (see the [module docs](self)).
     pub paragraph: u32,
@@ -269,6 +300,11 @@ pub struct ParagraphFragment {
     pub start: u32,
     /// One past the last character on this fragment.
     pub end: u32,
+    /// The same as the text lines count: characters of the composed text of the file, as an edit
+    /// names them ([`LayoutOptions::lines`] only). `start` and `end` count what the page shows,
+    /// which differs in capitals, fields and decomposed text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_range: Option<(u32, u32)>,
     /// The paragraph's alignment.
     #[serde(default)]
     pub align: Align,
@@ -292,6 +328,19 @@ pub struct ParagraphFragment {
     /// editor draws the new paragraph there before the file has it. 0 for story paragraphs.
     #[serde(default)]
     pub split_gap: f32,
+    /// All lines of the paragraph stay on one page where they fit on one ("keep lines together").
+    /// False for story paragraphs, as `keep_next`: an editor needs both to tell which typed lines
+    /// may go to the next page.
+    #[serde(default)]
+    pub keep_lines: bool,
+    /// The paragraph stays on the page of the first lines of the next one ("keep with next").
+    #[serde(default)]
+    pub keep_next: bool,
+    /// The paragraph's first line may stand alone at the end of a page and its last one at the start
+    /// of the next: widow control, which is on unless a document says otherwise, is off for it.
+    /// False for story paragraphs.
+    #[serde(default)]
+    pub lone_lines: bool,
     /// Inline pictures on this fragment: each is one character of the paragraph text, which
     /// an editor's caret steps over (the page draws it as a picture, not a glyph).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -301,9 +350,13 @@ pub struct ParagraphFragment {
 /// An inline picture on a fragment: its character in the paragraph text and its box on the
 /// page (points).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FragmentObject {
     /// Character index in the paragraph text ([`read::OBJECT_CH`]).
     pub at: u32,
+    /// The same as the text lines count ([`LayoutOptions::lines`] only).
+    #[serde(rename = "textAt", default, skip_serializing_if = "Option::is_none")]
+    pub text_at: Option<u32>,
     /// Left edge.
     pub x0: f32,
     /// Right edge.
@@ -452,6 +505,7 @@ pub struct Heading {
 
 /// A laid-out document. See the [module docs](self).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PagedDocument {
     /// The pages, in order.
     pub pages: Vec<Page>,
@@ -464,6 +518,9 @@ pub struct PagedDocument {
     pub texts: Vec<String>,
     /// Page and column breaks: (paragraph index, characters of its text before the break).
     pub breaks: Vec<(u32, u32)>,
+    /// The same as the text lines count ([`LayoutOptions::lines`] only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_breaks: Vec<(u32, u32)>,
     /// Body paragraphs that end a section (a join across one is refused).
     pub section_ends: Vec<u32>,
     /// The body's tables with their cells' paragraphs (nested tables are not counted).
@@ -488,6 +545,10 @@ pub struct PagedDocument {
     /// Comments with their ranges in this layout's text (WCM1).
     #[serde(default)]
     pub comments: Vec<LayoutComment>,
+    /// The text lines of each page by page index, built when they are asked for
+    /// ([`RecordedLines::encoded`]); empty unless [`LayoutOptions::lines`] is on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<RecordedLines>,
 }
 
 impl PagedDocument {
@@ -618,197 +679,8 @@ fn layout_parts(
     }
     let mut model = read::read(parts, main, options.markup, fonts).map_err(LayoutError::Package)?;
     images::play_metafiles(&mut model.images, fonts);
+    if options.lines {
+        lines::map_texts(&mut model);
+    }
     layout_model(&model, fonts, options)
-}
-
-/// Lays out a document read into the layout model.
-fn layout_model(
-    model: &read::DocModel,
-    fonts: &FontLibrary,
-    options: &LayoutOptions,
-) -> Result<PagedDocument, LayoutError> {
-    let mut flow = flow::Flow::new(fonts, model, options, None).run()?;
-    if model.total_fields {
-        // `NUMPAGES` / `SECTIONPAGES` in the body: lay out again with the page counts known.
-        let totals = flow.totals();
-        flow = flow::Flow::new(fonts, model, options, Some(totals)).run()?;
-    }
-    let mut pages = Vec::with_capacity(flow.pages.len());
-    let mut slots = Vec::with_capacity(flow.pages.len());
-    let mut builders = Vec::with_capacity(flow.pages.len());
-    for (i, p) in flow.pages.into_iter().enumerate() {
-        let sec = &model.sections[p.section.min(model.sections.len() - 1)];
-        let number = numbering::format_number(p.number, &sec.page_fmt);
-        slots.push((p.slot, sec.title_page, p.body_bottom));
-        builders.push((p.b, p.behind));
-        pages.push((i as u32, number, p.section as u32));
-    }
-    let mut fragments = Vec::with_capacity(flow.placed.len());
-    let mut headings = Vec::new();
-    let mut seen_heading = std::collections::BTreeSet::new();
-    for pl in &flow.placed {
-        fragments.push(ParagraphFragment {
-            paragraph: pl.id,
-            page: pl.page,
-            rect: pl.rect,
-            start: pl.chars.0,
-            end: pl.chars.1,
-            align: pl.align,
-            cell: pl.cell,
-            text_x: pl.text_x,
-            tabs: pl.tabs.clone(),
-            mark: pl.mark.clone(),
-            split_gap: pl.split_gap,
-            objects: pl.objects.clone(),
-        });
-        if let Some((level, label)) = &pl.heading {
-            if seen_heading.insert(pl.id) {
-                headings.push(Heading {
-                    paragraph: pl.id,
-                    level: *level,
-                    label: label.clone().filter(|l| !l.trim().is_empty()),
-                    text: model
-                        .texts
-                        .get(pl.id as usize)
-                        .map(|t| t.trim().to_string())
-                        .unwrap_or_default(),
-                    page: pl.page,
-                    y: pl.rect.y,
-                });
-            }
-        }
-        if !pl.bars.is_empty() {
-            let sec = flow_section(&pages, pl.page, model);
-            if let Some((b, _)) = builders.get_mut(pl.page as usize) {
-                let x = (sec.left - revisions::BAR_GAP).max(revisions::BAR_W);
-                for &(t, bt) in &pl.bars {
-                    b.fill_rect(
-                        Rect::new(x, t, revisions::BAR_W, (bt - t).max(0.5)),
-                        revisions::BAR_COLOR,
-                    );
-                }
-            }
-        }
-        if options.hit_regions {
-            if let Some((b, _)) = builders.get_mut(pl.page as usize) {
-                b.region(
-                    pl.rect,
-                    Location::TextSpan {
-                        paragraph: pl.id,
-                        start: pl.chars.0,
-                        end: pl.chars.1,
-                    },
-                );
-            }
-        }
-    }
-    let mut story_fragments = Vec::new();
-    // Grouped by page (headers are drawn after the flow): a layout update can then send the
-    // fragments of the changed pages only.
-    flow.story_placed.borrow_mut().sort_by_key(|sp| sp.page);
-    for sp in flow.story_placed.borrow().iter() {
-        let paragraph = STORY_BASE + sp.sid;
-        story_fragments.push(ParagraphFragment {
-            paragraph,
-            page: sp.page,
-            rect: sp.rect,
-            start: sp.chars.0,
-            end: sp.chars.1,
-            align: sp.align,
-            cell: sp.cell,
-            text_x: None,
-            tabs: None,
-            mark: None,
-            split_gap: 0.0,
-            objects: sp.objects.clone(),
-        });
-        if options.hit_regions {
-            if let Some((b, _)) = builders.get_mut(sp.page as usize) {
-                b.region(
-                    sp.rect,
-                    Location::TextSpan {
-                        paragraph,
-                        start: sp.chars.0,
-                        end: sp.chars.1,
-                    },
-                );
-            }
-        }
-    }
-    headings.sort_by_key(|h| h.paragraph);
-    // The PDF outline (one entry per heading) and the bookmarks internal links jump to.
-    for h in headings.iter().filter(|h| !h.text.trim().is_empty()) {
-        if let Some((b, _)) = builders.get_mut(h.page as usize) {
-            let title = match &h.label {
-                Some(l) => format!("{} {}", l.trim(), h.text),
-                None => h.text.clone(),
-            };
-            b.outline(h.level, title, h.y);
-        }
-    }
-    for (name, id) in &model.bookmarks {
-        if let Some(f) = fragments.iter().find(|f| f.paragraph == *id) {
-            if let Some((b, _)) = builders.get_mut(f.page as usize) {
-                b.anchor(name.clone(), f.rect.y);
-            }
-        }
-    }
-    let pages = pages
-        .into_iter()
-        .zip(builders)
-        .zip(slots)
-        .map(
-            |(((index, number, section), (b, behind)), (hf_slot, title_page, body_bottom))| {
-                let mut list = b.finish();
-                // Objects behind the text go right above the page fill.
-                let at = usize::from(options.page_color.is_some());
-                floats::send_back(&mut list.items, &behind, at);
-                Page {
-                    index,
-                    number,
-                    section,
-                    hf_slot,
-                    title_page,
-                    body_bottom,
-                    list,
-                }
-            },
-        )
-        .collect();
-    Ok(PagedDocument {
-        pages,
-        fragments,
-        headings,
-        texts: model.texts.clone(),
-        breaks: model.breaks.clone(),
-        section_ends: model.section_ends.clone(),
-        tables: model.tables.clone(),
-        stories: model.story_paras.clone(),
-        story_tables: model
-            .story_tables
-            .iter()
-            .cloned()
-            .map(|mut t| {
-                for c in &mut t.cells {
-                    c.first += STORY_BASE;
-                    c.last += STORY_BASE;
-                }
-                t
-            })
-            .collect(),
-        story_fragments,
-        truncated: flow.truncated,
-        revisions: model.revisions.clone(),
-        comments: model.comments.clone(),
-    })
-}
-
-/// Section properties of page `page` (its index, number and section as collected).
-fn flow_section<'m>(
-    pages: &[(u32, String, u32)],
-    page: u32,
-    model: &'m read::DocModel,
-) -> &'m read::Section {
-    let s = pages.get(page as usize).map(|p| p.2 as usize).unwrap_or(0);
-    &model.sections[s.min(model.sections.len() - 1)]
 }

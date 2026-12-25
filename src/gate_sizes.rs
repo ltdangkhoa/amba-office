@@ -21,6 +21,7 @@ use std::io::{Cursor, Read};
 use zip::ZipArchive;
 
 use crate::gate::GateReport;
+use crate::verifier::wellformed;
 use crate::xlsx::size_patch::{find_tag, sheet_head, tag_attrs, tag_end};
 
 type Attrs = BTreeMap<Vec<u8>, Vec<u8>>;
@@ -42,7 +43,9 @@ pub fn verify_size_patch(
         r.problems.push(format!("package: {e}"));
     }
     if r.problems.is_empty() {
-        if let Err(e) = check_sheet(orig_xml, out_xml, cols, rows) {
+        let sheet = wellformed::no_new_characters(out_xml, Some(orig_xml))
+            .and_then(|()| check_sheet(orig_xml, out_xml, cols, rows));
+        if let Err(e) = sheet {
             r.problems
                 .push(format!("outside the requested change: {e}"));
         }

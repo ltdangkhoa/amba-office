@@ -4,7 +4,8 @@
 //! parts the batch declared (body, the header/footer parts it edited or created, settings
 //! for a field refresh), keep every undeclared body block canonical-equal and in order, keep
 //! section properties except declared header/footer references and declared page setup
-//! (`w:pgSz` / `w:pgMar` of the sections `set_page` changed), and — for tracked changes —
+//! (`w:pgSz` / `w:pgMar` of the sections `set_page` changed), add to the numbering part exactly
+//! the lists the batch declared, and — for tracked changes —
 //! carry only new revisions by the scope's author ([`DocScope::revision_author`]) whose
 //! "accept all" equals the untracked result.
 
@@ -17,6 +18,9 @@ use crate::verifier::{checks, integrity, revisions};
 
 use super::docx::ops::DocScope;
 use super::gate::GateReport;
+
+#[path = "gate_docx_lists.rs"]
+mod lists;
 
 type Parts = BTreeMap<String, Vec<u8>>;
 
@@ -333,7 +337,7 @@ pub fn verify_docx_edit(
 
     for name in r.parts_changed.iter().chain(&r.parts_added) {
         if crate::verifier::wellformed::is_xml_part(name) {
-            if let Err(e) = crate::verifier::wellformed::check(&out[name]) {
+            if let Err(e) = crate::verifier::wellformed::check_written(name, &out[name], &orig) {
                 p.push(format!("package: ill-formed XML in {name}: {e}"));
             }
         }
@@ -394,6 +398,10 @@ pub fn verify_docx_edit(
     }
     if scope.converted_template {
         allowed.insert("[Content_Types].xml".into());
+    }
+    if !scope.lists.nums.is_empty() {
+        lists::check(&orig, &out, &main, scope, p);
+        allowed.insert(scope.lists.part.clone());
     }
     for k in &r.parts_changed {
         if Some(k) == settings.as_ref() && scope.update_fields {

@@ -1,6 +1,3 @@
-/*
- * A host may keep its own copy of this module; keep both in step.
- */
 /**
  * Canvas painter of `AMBD` display lists, for Word pages and slides. Replays the
  * items decoded by `ambd.ts` with the 2D canvas API, following the reference semantics of the
@@ -24,8 +21,8 @@
  *   `lineWidth = 0`). Rectangle fills and images with a negative size draw nothing, like
  *   tiny-skia (canvas would flip them).
  */
-import { cssFont, type Affine, type DisplayList, type FontRecord, type Item, type PathCmd, type Rect, type Stroke } from "./ambd.js";
-import { drawRunText } from "./glyphRun.js";
+import { cssFont, type Affine, type DisplayList, type FontRecord, type GlyphRunItem, type Item, type PathCmd, type Rect, type Stroke } from "./ambd.js";
+import { drawRunText, kernedFont } from "./glyphRun.js";
 
 /**
  * `0xRRGGBBAA` as CSS: `#RRGGBB` when opaque, else `#RRGGBBAA` (the same as
@@ -52,6 +49,12 @@ export interface PaintOptions {
   resolveFont?: (font: FontRecord, size: number) => string;
   /** An offscreen 2D context of the given pixel size for opacity groups. */
   createLayer?: (width: number, height: number) => CanvasRenderingContext2D | null;
+  /**
+   * Whether a run is drawn with pair kerning. A canvas kerns on its own, the layout only text whose file asks for
+   * it. Takes a canvas with `fontKerning`, or one in the document (WebKit goes by the style of the element); on
+   * any other text is drawn as without this option.
+   */
+  kerned?: (run: GlyphRunItem) => boolean;
 }
 
 export interface PaintStats {
@@ -230,14 +233,43 @@ function tracePath(ctx: CanvasRenderingContext2D, path: PathCmd[]): void {
   }
 }
 
-function defaultLayer(width: number, height: number): CanvasRenderingContext2D | null {
+/** Whether canvases have pair kerning to set. Asked of the prototype: WebKit reads back what is set and ignores it. */
+const canKern = () => typeof CanvasRenderingContext2D !== "undefined" && "fontKerning" in CanvasRenderingContext2D.prototype;
+const inDocument = (ctx: CanvasRenderingContext2D) => (ctx.canvas as Partial<HTMLCanvasElement>).isConnected === true;
+
+/** Sets the font of a run and whether its pairs are kerned. */
+function kernedFonts() {
+  const own = canKern();
+  const now = new WeakMap<CanvasRenderingContext2D, boolean>();
+  return {
+    can: (ctx: CanvasRenderingContext2D) => own || inDocument(ctx),
+    set(ctx: CanvasRenderingContext2D, font: string, kerned: boolean) {
+      if (own) ctx.fontKerning = kerned ? "normal" : "none";
+      else if (now.get(ctx) !== kerned) {
+        (ctx.canvas as HTMLCanvasElement).style.fontKerning = kerned ? "normal" : "none";
+        // The style is read when the font changes.
+        ctx.font = "1px serif";
+      }
+      now.set(ctx, kerned);
+      ctx.font = own ? font : kernedFont(font, kerned);
+    },
+    /** `ctx` went back to an earlier state, and to its font. */
+    forget: (ctx: CanvasRenderingContext2D) => void now.delete(ctx),
+  };
+}
+
+function defaultLayer(width: number, height: number, attached: boolean): CanvasRenderingContext2D | null {
   try {
-    if (typeof OffscreenCanvas !== "undefined") {
+    if (!attached && typeof OffscreenCanvas !== "undefined") {
       return new OffscreenCanvas(width, height).getContext("2d") as unknown as CanvasRenderingContext2D | null;
     }
     const c = document.createElement("canvas");
     c.width = width;
     c.height = height;
+    if (attached) {
+      c.style.display = "none";
+      document.body.append(c);
+    }
     return c.getContext("2d");
   } catch {
     return null;
@@ -254,7 +286,9 @@ export function paintDisplayList(target: CanvasRenderingContext2D, list: Display
   const dpr = opts.dpr ?? 1;
   const base: M = [k, 0, 0, k, (opts.origin?.x ?? 0) * dpr, (opts.origin?.y ?? 0) * dpr];
   const resolveFont = opts.resolveFont ?? cssFont;
-  const createLayer = opts.createLayer ?? defaultLayer;
+  const kerned = opts.kerned ? kernedFonts() : null;
+  const attached = !!kerned && !canKern() && inDocument(target);
+  const createLayer = opts.createLayer ?? ((w: number, h: number) => defaultLayer(w, h, attached));
   const view = opts.viewport ?? null;
   const images = decoded.get(list);
   const stats: PaintStats = { drawn: 0, culled: 0, imagesSkipped: 0, layers: 0, alphaGroups: 0 };
@@ -281,6 +315,11 @@ export function paintDisplayList(target: CanvasRenderingContext2D, list: Display
     ctx.setLineDash(s.dash);
     ctx.lineDashOffset = s.dashOffset;
   };
+  const setFont = (item: Extract<Item, { kind: "glyphs" }>) => {
+    const font = resolveFont(list.fonts[item.font], item.size);
+    if (kerned?.can(ctx)) kerned.set(ctx, font, opts.kerned!(item));
+    else ctx.font = font;
+  };
   const pop = () => {
     const f = stack.pop();
     if (!f) return;
@@ -293,9 +332,11 @@ export function paintDisplayList(target: CanvasRenderingContext2D, list: Display
       ctx.globalAlpha *= f.opacity;
       ctx.drawImage(layer.canvas, 0, 0);
       ctx.restore();
+      if (attached) (layer.canvas as Partial<HTMLCanvasElement>).remove?.();
     } else {
       ctx.restore();
     }
+    kerned?.forget(ctx);
     page = f.page;
   };
 
@@ -395,7 +436,7 @@ export function paintDisplayList(target: CanvasRenderingContext2D, list: Display
       }
       case "glyphs":
         if (item.text === "") continue;
-        ctx.font = resolveFont(list.fonts[item.font], item.size);
+        setFont(item);
         ctx.fillStyle = rgbaToCss(item.color);
         drawRunText(ctx, item);
         break;

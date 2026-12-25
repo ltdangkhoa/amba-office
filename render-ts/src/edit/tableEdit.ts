@@ -36,6 +36,8 @@
 import type { CellRect } from "../grid/geometry.js";
 import type { EditTransport, TableStyleOptions } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
+import { ALL_CELLS } from "./structureEdit.js";
+import { placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 
 /** A table as the table edits read it (a `SheetTable` of the layout fits). */
 export interface EditTable {
@@ -138,7 +140,7 @@ export function tableMenuAt(tables: readonly EditTable[] | null | undefined, sel
 }
 
 /** The notices the table edits report (a refused write is the writer's). */
-export type TableEditNoticeKey = "canvas_edit_busy_notice";
+export type TableEditNoticeKey = "canvas_edit_busy_notice" | "canvas_edit_conflict";
 
 export interface TableEditOptions {
   transport: Pick<EditTransport, "addTableRow" | "expandTable" | "revertOwnerEdit"> &
@@ -146,61 +148,82 @@ export interface TableEditOptions {
   writer: EditWriter;
   /** The sheet shown. */
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
   /** Whether a write may run now (editable, not read-only, no write saving). */
   canEdit: () => boolean;
+  /** The tables of the sheet shown: which cells a table write changes. Without it any cell of the sheet counts as changed. */
+  tables?: () => readonly EditTable[] | null | undefined;
   /** Selects a cell (and reveals it). */
   select: (row: number, col: number) => void;
   notify?: (key: TableEditNoticeKey) => void;
 }
 
+/** The table writes. `at` (`here`): where the command was chosen, for one that asked a question since. */
 export interface TableEdit {
+  /** The place of a command chosen now. */
+  here(): WritePlace;
   /** Whether the transport can add table rows. */
   canAddRow(): boolean;
   /** Adds a row to `table` and selects (row, col), the new row's first cell; true when written. */
-  addRow(table: string, row: number, col: number): Promise<boolean>;
+  addRow(table: string, row: number, col: number, at?: WritePlace): Promise<boolean>;
   /** Whether the transport can grow tables by a typed value. */
   canExpand(): boolean;
   /** Grows `table` by the value typed at (row, col) (`tableExpandAt`); the selection stays. */
-  expand(table: string, row: number, col: number): Promise<boolean>;
+  expand(table: string, row: number, col: number, at?: WritePlace): Promise<boolean>;
   /** Grows `table` by the block pasted at `rect` (`tableExpandForBlock`): its own undo step, no
    * notice when refused (a paste that does not grow the table stays a plain paste). */
-  expandBlock(table: string, rect: CellRect): Promise<boolean>;
+  expandBlock(table: string, rect: CellRect, at?: WritePlace): Promise<boolean>;
   /** Whether the transport can fill calculated columns. */
   canFillColumn(): boolean;
   /** Fills the column of `table` with the formula typed at (row, col) (`tableColumnFillAt`);
    * false, with no notice, when the column holds values. */
-  fillColumn(table: string, row: number, col: number): Promise<boolean>;
+  fillColumn(table: string, row: number, col: number, at?: WritePlace): Promise<boolean>;
   /** Whether the transport has the table menu's edits. */
   canEditTableMenu(): boolean;
   /** Inserts `count` table rows above (or `below`) the row of (row, col). */
-  insertRows(table: string, row: number, col: number, count: number, below: boolean): Promise<boolean>;
+  insertRows(table: string, row: number, col: number, count: number, below: boolean, at?: WritePlace): Promise<boolean>;
   /** Deletes the table's data rows that `range` covers. */
-  deleteRows(table: string, range: CellRect): Promise<boolean>;
+  deleteRows(table: string, range: CellRect, at?: WritePlace): Promise<boolean>;
   /** Inserts `count` table columns left (or `right`) of the column of (row, col). */
-  insertColumns(table: string, row: number, col: number, count: number, right: boolean): Promise<boolean>;
+  insertColumns(table: string, row: number, col: number, count: number, right: boolean, at?: WritePlace): Promise<boolean>;
   /** Deletes the table columns `range` covers; formulas naming them become `#REF!` only with `allowRefErrors`. */
-  deleteColumns(table: string, range: CellRect, allowRefErrors?: boolean): Promise<boolean>;
+  deleteColumns(table: string, range: CellRect, allowRefErrors?: boolean, at?: WritePlace): Promise<boolean>;
   /** Whether the transport can change Table Style Options. */
   canSetOptions(): boolean;
   /** Changes the Table Style Options of `table` (one undo step; busy shows the notice). */
-  setOptions(table: string, options: TableStyleOptions): Promise<boolean>;
+  setOptions(table: string, options: TableStyleOptions, at?: WritePlace): Promise<boolean>;
   /** Whether the transport can create tables (Ctrl+T). */
   canCreate(): boolean;
   /** Makes `range` a table (Ctrl+T; "My table has headers" is `hasHeaders`, default on): one undo step. */
-  create(range: CellRect, hasHeaders?: boolean): Promise<boolean>;
+  create(range: CellRect, hasHeaders?: boolean, at?: WritePlace): Promise<boolean>;
   /** Whether the transport can convert tables to ranges. */
   canConvertToRange(): boolean;
   /** Excel's Convert to Range on `table`: one undo step. */
-  convertToRange(table: string): Promise<boolean>;
+  convertToRange(table: string, at?: WritePlace): Promise<boolean>;
   /** Whether the transport can resize tables. */
   canResize(): boolean;
   /** Excel's Resize Table: `table` becomes `range` (same header row): one undo step. */
-  resize(table: string, range: CellRect): Promise<boolean>;
+  resize(table: string, range: CellRect, at?: WritePlace): Promise<boolean>;
 }
 
+/** What a table write did to cells: moved those of the sheet, changed what some hold, or neither. */
+type Did = "moves" | readonly CellRect[] | null;
+
 export function createTableEdit(o: TableEditOptions): TableEdit {
-  /** One write and its undo step (undo reverts the revision, redo sends again). */
-  async function write(sheet: string, send: () => Promise<{ fileVersion: string; revisionId: string | null } | null>): Promise<boolean> {
+  /** The cells of `table`; every cell when the table is not known. */
+  function tableCells(sheet: string, table: string): CellRect {
+    return (sheet === o.sheetName() && o.tables?.()?.find((t) => t.name === table)?.range) || ALL_CELLS;
+  }
+  /** The cells a table grown to `rect`, below or right of it, writes: its new rows or its new columns. */
+  function grownCells(sheet: string, table: string, rect: CellRect): CellRect {
+    const t = tableCells(sheet, table);
+    if (t === ALL_CELLS) return t;
+    return rect.lastCol > t.lastCol ? { ...t, firstCol: t.lastCol + 1, lastCol: rect.lastCol } : { ...t, firstRow: t.lastRow + 1, lastRow: rect.lastRow };
+  }
+
+  /** One write and its undo step (undo reverts the revision, redo sends again); `did`: the cells it moved or changed. */
+  async function write(sheet: string, send: () => Promise<{ fileVersion: string; revisionId: string | null } | null>, did: Did): Promise<boolean> {
     const res = await send();
     if (!res) return false;
     let revision = res.revisionId;
@@ -208,6 +231,7 @@ export function createTableEdit(o: TableEditOptions): TableEdit {
       o.writer.record({
         sheet,
         cells: [],
+        ...(did === "moves" ? { moves: [sheet] } : did ? { changes: did } : {}),
         replay: async (side) => {
           if (side === "before") {
             const id = revision;
@@ -222,89 +246,103 @@ export function createTableEdit(o: TableEditOptions): TableEdit {
     return true;
   }
 
+  /** The sheet a write goes to; undefined, with its notice, when the file changed since `at`. */
+  function sheetOf(at?: WritePlace): string | undefined {
+    if (!at) return o.sheetName();
+    if (placeHolds(o, at)) return at.sheet;
+    o.notify?.("canvas_edit_conflict");
+    return undefined;
+  }
+
   return {
+    here: () => writePlace(o),
     canAddRow: () => !!o.transport.addTableRow,
-    async addRow(table, row, col) {
-      const sheet = o.sheetName();
+    async addRow(table, row, col, at) {
+      const sheet = sheetOf(at);
       const call = o.transport.addTableRow;
       if (!sheet || !call) return false;
       if (!o.canEdit()) {
         o.notify?.("canvas_edit_busy_notice");
         return false;
       }
-      const ok = await write(sheet, () => o.writer.send((base) => call(sheet, table, base)));
-      if (ok) o.select(row, col);
+      const ok = await write(sheet, () => o.writer.send((base) => call(sheet, table, base)), "moves");
+      if (ok && sheet === o.sheetName()) o.select(row, col);
       return ok;
     },
     canExpand: () => !!o.transport.expandTable,
-    async expand(table, row, col) {
-      const sheet = o.sheetName();
+    async expand(table, row, col, at) {
+      const sheet = sheetOf(at);
       const call = o.transport.expandTable;
       if (!sheet || !call || !o.canEdit()) return false;
-      return write(sheet, () => o.writer.send((base) => call(sheet, table, row, col, base)));
+      const cells = grownCells(sheet, table, { firstRow: row, lastRow: row, firstCol: col, lastCol: col });
+      return write(sheet, () => o.writer.send((base) => call(sheet, table, row, col, base)), [cells]);
     },
-    async expandBlock(table, rect) {
-      const sheet = o.sheetName();
+    async expandBlock(table, rect, at) {
+      const sheet = sheetOf(at);
       const call = o.transport.expandTableRange;
       if (!sheet || !call || !o.canEdit()) return false;
       const range = { firstRow: rect.firstRow, lastRow: rect.lastRow, firstCol: rect.firstCol, lastCol: rect.lastCol };
-      return write(sheet, () => o.writer.send((base) => call(sheet, table, range, base), undefined, () => true));
+      return write(sheet, () => o.writer.send((base) => call(sheet, table, range, base), undefined, () => true), [grownCells(sheet, table, range)]);
     },
     canFillColumn: () => !!o.transport.fillTableColumn,
-    async fillColumn(table, row, col) {
-      const sheet = o.sheetName();
+    async fillColumn(table, row, col, at) {
+      const sheet = sheetOf(at);
       const call = o.transport.fillTableColumn;
       if (!sheet || !call || !o.canEdit()) return false;
       // A column holding values is not filled (Excel only offers to overwrite it): no notice.
-      return write(sheet, () => o.writer.send((base) => call(sheet, table, row, col, false, base), undefined, () => true));
+      const t = tableCells(sheet, table);
+      return write(sheet, () => o.writer.send((base) => call(sheet, table, row, col, false, base), undefined, () => true), [{ ...t, firstCol: col, lastCol: col }]);
     },
     canEditTableMenu: () => !!(o.transport.insertTableRows && o.transport.deleteTableRows && o.transport.insertTableColumns && o.transport.deleteTableColumns),
-    insertRows: (table, row, col, count, below) => {
+    insertRows: (table, row, col, count, below, at) => {
       const call = o.transport.insertTableRows;
-      return menu(!!call, (sheet, base) => call!(sheet, table, row, col, count, below, base));
+      return menu(!!call, (sheet, base) => call!(sheet, table, row, col, count, below, base), at, () => "moves");
     },
-    deleteRows: (table, range) => {
+    deleteRows: (table, range, at) => {
       const call = o.transport.deleteTableRows;
-      return menu(!!call, (sheet, base) => call!(sheet, table, range, base));
+      return menu(!!call, (sheet, base) => call!(sheet, table, range, base), at, () => "moves");
     },
-    insertColumns: (table, row, col, count, right) => {
+    insertColumns: (table, row, col, count, right, at) => {
       const call = o.transport.insertTableColumns;
-      return menu(!!call, (sheet, base) => call!(sheet, table, row, col, count, right, base));
+      return menu(!!call, (sheet, base) => call!(sheet, table, row, col, count, right, base), at, () => "moves");
     },
-    deleteColumns: (table, range, allowRefErrors = false) => {
+    deleteColumns: (table, range, allowRefErrors = false, at) => {
       const call = o.transport.deleteTableColumns;
-      return menu(!!call, (sheet, base) => call!(sheet, table, range, allowRefErrors, base));
+      return menu(!!call, (sheet, base) => call!(sheet, table, range, allowRefErrors, base), at, () => "moves");
     },
     canSetOptions: () => !!o.transport.setTableOptions,
-    setOptions: (table, options) => {
+    setOptions: (table, options, at) => {
       const call = o.transport.setTableOptions;
-      return menu(!!call, (sheet, base) => call!(sheet, table, { ...options }, base));
+      return menu(!!call, (sheet, base) => call!(sheet, table, { ...options }, base), at, () =>
+        // A header or total row that comes or goes moves the cells below, or empties its own; banding only formats.
+        options.headerRow !== undefined || options.totalsRow !== undefined ? "moves" : null,
+      );
     },
     canCreate: () => !!o.transport.createTable,
-    create: (range, hasHeaders = true) => {
+    create: (range, hasHeaders = true, at) => {
       const call = o.transport.createTable;
-      return menu(!!call, (sheet, base) => call!(sheet, range, hasHeaders, base));
+      return menu(!!call, (sheet, base) => call!(sheet, range, hasHeaders, base), at, () => (hasHeaders ? [{ ...range, lastRow: range.firstRow }] : "moves"));
     },
     canConvertToRange: () => !!o.transport.convertTableToRange,
-    convertToRange: (table) => {
+    convertToRange: (table, at) => {
       const call = o.transport.convertTableToRange;
-      return menu(!!call, (sheet, base) => call!(sheet, table, base));
+      return menu(!!call, (sheet, base) => call!(sheet, table, base), at, (sheet) => [tableCells(sheet, table)]);
     },
     canResize: () => !!o.transport.resizeTable,
-    resize: (table, range) => {
+    resize: (table, range, at) => {
       const call = o.transport.resizeTable;
-      return menu(!!call, (sheet, base) => call!(sheet, table, range, base));
+      return menu(!!call, (sheet, base) => call!(sheet, table, range, base), at, (sheet) => [tableCells(sheet, table), { ...range }]);
     },
   };
 
   /** A table menu edit: one write and its undo step; busy shows the notice. */
-  async function menu(has: boolean, call: (sheet: string, base: string) => Promise<{ fileVersion: string; revisionId: string | null }>): Promise<boolean> {
-    const sheet = o.sheetName();
+  async function menu(has: boolean, call: (sheet: string, base: string) => Promise<{ fileVersion: string; revisionId: string | null }>, at: WritePlace | undefined, did: (sheet: string) => Did): Promise<boolean> {
+    const sheet = sheetOf(at);
     if (!sheet || !has) return false;
     if (!o.canEdit()) {
       o.notify?.("canvas_edit_busy_notice");
       return false;
     }
-    return write(sheet, () => o.writer.send((base) => call(sheet, base)));
+    return write(sheet, () => o.writer.send((base) => call(sheet, base)), did(sheet));
   }
 }

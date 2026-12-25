@@ -8,6 +8,7 @@
  *   `paint.ts`). A run whose graphemes do not map one to one onto its glyphs (ligatures,
  *   complex scripts) spreads its graphemes evenly over its glyphs' extent. The last
  *   grapheme's advance is estimated (the run's mean advance; the format has no advances).
+ *   Right-to-left text has its places in the order of the text, from left to right.
  * - Clips do not move text; a grapheme whose box centre lies outside the bounding box of the
  *   clips in force is left out (cell overflow in sheets, cropped text boxes).
  * - A run starting on a new baseline (it differs by more than half the larger font size)
@@ -22,7 +23,7 @@
  * Pure functions; no DOM.
  */
 import type { DisplayList, GlyphRunItem, PathCmd } from "./ambd.js";
-import { graphemes } from "./glyphRun.js";
+import { graphemePlaces, graphemes } from "./glyphRun.js";
 
 /** Page points, y down; `x0 <= x1`, `y0 <= y1`. */
 export interface Box {
@@ -118,24 +119,6 @@ function intersect(a: Box | null, b: Box): Box {
   return { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) };
 }
 
-/** Pen offsets of a run's `n` graphemes from its origin, plus the end of the last (n + 1 values). */
-export function graphemePens(run: Pick<GlyphRunItem, "glyphs" | "size" | "letterSpacing">, n: number): number[] {
-  const g = run.glyphs;
-  const minAdv = 0.2 * run.size;
-  const out = new Array<number>(n + 1);
-  if (g.length === n && n > 0) {
-    for (let i = 0; i < n; i++) out[i] = g[i].x;
-    const mean = n > 1 ? (g[n - 1].x - g[0].x) / (n - 1) : 0.5 * run.size + run.letterSpacing;
-    out[n] = g[n - 1].x + Math.max(minAdv, mean);
-    return out;
-  }
-  const mean = g.length > 1 ? (g[g.length - 1].x - g[0].x) / (g.length - 1) : 0.5 * run.size + run.letterSpacing;
-  const start = g.length > 0 ? g[0].x : 0;
-  const end = g.length > 0 ? g[g.length - 1].x + Math.max(minAdv, mean) : n * Math.max(minAdv, mean);
-  for (let i = 0; i <= n; i++) out[i] = start + ((end - start) * i) / n;
-  return out;
-}
-
 /** Builds the text model of a page. */
 export function buildPageText(list: DisplayList): PageText {
   const cells: TextCell[] = [];
@@ -154,7 +137,7 @@ export function buildPageText(list: DisplayList): PageText {
   const addRun = (run: GlyphRunItem) => {
     const gs = graphemes(run.text);
     if (gs.length === 0) return;
-    const pens = graphemePens(run, gs.length);
+    const pens = graphemePlaces(run, gs);
     const s = run.size;
     const kept: { g: string; box: Box }[] = [];
     gs.forEach((g, i) => {

@@ -1,8 +1,7 @@
 //! The owner's text edit inside one slide paragraph: the slide view sends the
-//! whole new text of one paragraph; only the part that differs from the paragraph's current
-//! text (common prefix and suffix removed, snapped to grapheme boundaries, as in
-//! [`crate::docx::para_edit`]) is replaced in the runs, so untouched text keeps its runs and
-//! their formatting exactly.
+//! whole new text of one paragraph; only the parts that differ from the paragraph's current
+//! text (on grapheme boundaries, see `text_changes`) are replaced in the runs, so untouched
+//! text keeps its runs and their formatting exactly, also between two changes.
 //!
 //! # Addressing
 //! A paragraph is `(slide, shape_id, para)`: `slide` is the 1-based slide number, `shape_id`
@@ -22,7 +21,7 @@
 //!   tells how many paragraphs the edit produced, so later paragraph indexes can be shifted,
 //! * tabs and any other text; other control characters are refused.
 //!
-//! Inserted text takes the run properties of the character before the caret (the first
+//! Each change takes its own format: inserted text takes the run properties of the character before the caret (the first
 //! character's run at the paragraph start); replaced text takes those of the first replaced
 //! character's run; into an empty paragraph it takes `a:endParaRPr`. A deletion across runs
 //! trims the runs it touches and drops those it empties.
@@ -42,8 +41,8 @@ use crate::verifier::xml::{El, Node};
 
 use super::ops::DeckScope;
 use super::shapes::{at, at_mut, find, sp_tree, sp_tree_mut, ShapeSel};
+use super::timing::record_split;
 use super::Deck;
-use crate::docx::para_edit::text_diff;
 
 /// Longest paragraph text an edit may write (characters).
 pub const MAX_PARA_CHARS: usize = 50_000;
@@ -75,6 +74,23 @@ pub enum ParaRefusal {
 }
 
 impl ParaRefusal {
+    const ALL: [Self; 9] = [
+        Self::NotFound,
+        Self::Frame,
+        Self::NoText,
+        Self::Field,
+        Self::Math,
+        Self::Unsupported,
+        Self::BadText,
+        Self::NoChange,
+        Self::BadFormat,
+    ];
+
+    /// The refusal with this [`code`](Self::code); `None` for any other text.
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.code() == code)
+    }
+
     /// Stable code for the client.
     pub fn code(self) -> &'static str {
         match self {
@@ -128,6 +144,7 @@ impl From<String> for ParaError {
 }
 
 /// A done edit: the package ready for the gate and what the viewer needs to follow it.
+#[non_exhaustive]
 pub struct ParaEdited {
     /// The edited package.
     pub bytes: Vec<u8>,
@@ -371,19 +388,28 @@ pub fn paragraph_text_at(input: &[u8], t: &Target) -> Result<String, ParaError> 
     }
 }
 
-pub(super) fn check_text(new: &str) -> Result<String, ParaRefusal> {
+/// `new` with `\n` for every end of a paragraph, [`LINE_BREAK`] for a page break too, and without
+/// the characters a file cannot hold.
+pub(super) fn typed_text(new: &str) -> String {
+    let held = |c| match c {
+        LINE_BREAK | '\u{c}' => Some(LINE_BREAK),
+        c => crate::xml_chars::held(c),
+    };
     let t = new.replace("\r\n", "\n").replace('\r', "\n");
-    if t.chars().count() > MAX_PARA_CHARS
-        || t.chars()
-            .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | LINE_BREAK))
-    {
+    t.chars().filter_map(held).collect()
+}
+
+/// The text to write ([`typed_text`]). Refused when it is too long.
+pub(crate) fn check_text(new: &str) -> Result<String, ParaRefusal> {
+    let t = typed_text(new);
+    if t.chars().count() > MAX_PARA_CHARS {
         return Err(ParaRefusal::BadText);
     }
     Ok(t)
 }
 
 /// A piece of the new paragraph content before it is cut at paragraph breaks.
-enum Piece {
+pub(super) enum Piece {
     Text {
         src: Option<usize>,
         rpr: Option<El>,
@@ -424,48 +450,104 @@ fn push_text(out: &mut Vec<Piece>, src: Option<usize>, rpr: &Option<El>, s: &str
     });
 }
 
-/// The kept characters `[from, to)` of `its` (character offsets) as pieces. A field is kept
-/// whole (the edit never cuts one, see [`super::para_atoms::fit_fields`]); an empty field at
-/// `to` is kept only by the last range (`last`), so it is neither lost nor doubled.
-fn push_kept(out: &mut Vec<Piece>, its: &[Item], from: usize, to: usize, last: bool) {
-    let mut start = 0usize;
-    for (k, it) in its.iter().enumerate() {
-        let n = it.chars();
-        let (lo, hi) = (from.max(start), to.min(start + n));
-        if let Some(f) = &it.field {
-            let keep = if n == 0 {
-                from <= start && (start < to || (last && start == to))
-            } else {
-                lo < hi
-            };
-            if keep {
-                out.push(Piece::Field(f.clone()));
-            }
-        } else if lo < hi {
-            match &it.text {
-                Some(t) => {
-                    let s: String = t.chars().skip(lo - start).take(hi - lo).collect();
-                    push_text(out, Some(k), &it.rpr, &s);
+/// Items that stand together: all of a paragraph, or those of one paragraph among many.
+#[derive(Clone, Copy)]
+pub(super) struct Part<'a> {
+    pub(super) its: &'a [Item],
+    /// The index of the first one and the offset of its first character, among all.
+    pub(super) first: usize,
+    pub(super) start: usize,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many items were looked at: a test counts the work with it.
+    pub(super) static VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl<'a> Part<'a> {
+    pub(super) fn whole(its: &'a [Item]) -> Self {
+        Self {
+            its,
+            first: 0,
+            start: 0,
+        }
+    }
+
+    /// Each item with its index and the characters `[start, end)` it holds.
+    fn items(self) -> impl Iterator<Item = (usize, usize, usize, &'a Item)> {
+        let mut end = self.start;
+        self.its.iter().enumerate().map(move |(k, it)| {
+            #[cfg(test)]
+            VISITS.with(|v| v.set(v.get() + 1));
+            let start = end;
+            end += it.chars();
+            (self.first + k, start, end, it)
+        })
+    }
+
+    /// The kept characters `[from, to)` as pieces. A field is kept whole (the edit never cuts
+    /// one, see [`super::para_atoms::fit_fields`]); an empty field at `to` is kept only by the
+    /// last range (`last`), so it is neither lost nor doubled.
+    pub(super) fn push_kept(self, out: &mut Vec<Piece>, from: usize, to: usize, last: bool) {
+        for (k, start, end, it) in self.items() {
+            let (lo, hi) = (from.max(start), to.min(end));
+            if let Some(f) = &it.field {
+                let keep = if start == end {
+                    from <= start && (start < to || (last && start == to))
+                } else {
+                    lo < hi
+                };
+                if keep {
+                    out.push(Piece::Field(f.clone()));
                 }
-                None => out.push(Piece::Br {
-                    rpr: it.rpr.clone(),
-                }),
+            } else if lo < hi {
+                match &it.text {
+                    Some(t) => {
+                        let s: String = t.chars().skip(lo - start).take(hi - lo).collect();
+                        push_text(out, Some(k), &it.rpr, &s);
+                    }
+                    None => out.push(Piece::Br {
+                        rpr: it.rpr.clone(),
+                    }),
+                }
             }
         }
-        start += n;
+    }
+
+    /// Index of the item holding character `i`.
+    pub(super) fn owner(self, i: usize) -> Option<usize> {
+        self.items().find(|x| i < x.2).map(|x| x.0)
     }
 }
 
-/// Index of the item holding character `i`.
-fn owner(its: &[Item], i: usize) -> Option<usize> {
-    let mut end = 0usize;
-    its.iter().position(|it| {
-        end += it.chars();
-        i < end
-    })
+/// The item typed text joins, if any, and the run properties it takes.
+pub(super) type Look = (Option<usize>, Option<El>);
+
+/// The look of item `k`. Typed text never joins a field's own run.
+pub(super) fn look_of(its: &[Item], k: usize) -> Look {
+    let src = Some(k).filter(|k| its[*k].field.is_none());
+    (src, its[k].rpr.clone().map(clean))
 }
 
-fn build_para(template: &El, pieces: &[Piece]) -> El {
+/// The run properties an `a:endParaRPr` gives the text typed there.
+pub(super) fn run_look(end: &El) -> El {
+    let mut r = clean(end.clone());
+    r.name = "a:rPr".into();
+    r
+}
+
+/// Appends typed text without paragraph breaks.
+pub(super) fn push_typed(out: &mut Vec<Piece>, (src, rpr): &Look, line: &str) {
+    for (i, part) in line.split(LINE_BREAK).enumerate() {
+        if i > 0 {
+            out.push(Piece::Br { rpr: rpr.clone() });
+        }
+        push_text(out, *src, rpr, part);
+    }
+}
+
+pub(super) fn build_para(template: &El, pieces: &[Piece]) -> El {
     let mut p = El::new(&template.name);
     p.attrs = template.attrs.clone();
     if let Some(ppr) = template.child("pPr") {
@@ -525,46 +607,34 @@ pub fn edit_text_at(input: &[u8], t: &Target, text: &str) -> Result<ParaEdited, 
     if old == new {
         return Err(ParaRefusal::NoChange.into());
     }
-    let (a, b, ins) = text_diff(&old, &new);
-    let (a, b, ins) = super::para_atoms::fit_fields(&its, &old, a, b, ins)?;
+    let changes = super::para_atoms::changes_of(&its, &old, &new)?;
     let total: usize = its.iter().map(Item::chars).sum();
 
+    let all = Part::whole(&its);
     let mut pieces = vec![];
-    push_kept(&mut pieces, &its, 0, a, false);
-    // The properties the typed text takes.
-    let source = owner(&its, a)
-        .filter(|_| b > a)
-        .or_else(|| a.checked_sub(1).and_then(|i| owner(&its, i)))
-        .or_else(|| owner(&its, 0));
-    let (src, rpr) = match source {
-        Some(k) => (Some(k), its[k].rpr.clone().map(clean)),
-        None => (
-            None,
-            template.child("endParaRPr").map(|e| {
-                let mut r = clean(e.clone());
-                r.name = "a:rPr".into();
-                r
-            }),
-        ),
-    };
-    // Typed text never joins a field's own run.
-    let src = src.filter(|k| its[*k].field.is_none());
-    let mut buf = String::new();
-    for c in ins.chars() {
-        match c {
-            '\n' | LINE_BREAK => {
-                push_text(&mut pieces, src, &rpr, &std::mem::take(&mut buf));
-                pieces.push(if c == '\n' {
-                    Piece::Split
-                } else {
-                    Piece::Br { rpr: rpr.clone() }
-                });
+    let mut at = 0;
+    for (a, b, ins) in &changes {
+        // An empty field at the start of a replaced range stays.
+        all.push_kept(&mut pieces, at, *a, b > a);
+        at = *b;
+        // The properties the typed text takes.
+        let source = all
+            .owner(*a)
+            .filter(|_| b > a)
+            .or_else(|| a.checked_sub(1).and_then(|i| all.owner(i)))
+            .or_else(|| all.owner(0));
+        let look = match source {
+            Some(k) => look_of(&its, k),
+            None => (None, template.child("endParaRPr").map(run_look)),
+        };
+        for (i, line) in ins.split('\n').enumerate() {
+            if i > 0 {
+                pieces.push(Piece::Split);
             }
-            c => buf.push(c),
+            push_typed(&mut pieces, &look, line);
         }
     }
-    push_text(&mut pieces, src, &rpr, &buf);
-    push_kept(&mut pieces, &its, b.min(total), total, true);
+    all.push_kept(&mut pieces, at.min(total), total, true);
 
     let mut groups: Vec<Vec<Piece>> = vec![vec![]];
     for piece in pieces {
@@ -588,11 +658,13 @@ pub fn edit_text_at(input: &[u8], t: &Target, text: &str) -> Result<ParaEdited, 
     {
         tx.children.push(Node::El(El::new("a:p")));
     }
+    let is_para = |(_, c): &(usize, &Node)| matches!(c, Node::El(e) if e.local() == "p");
+    let count = tx.children.iter().enumerate().filter(is_para).count();
     let idx = tx
         .children
         .iter()
         .enumerate()
-        .filter(|(_, c)| matches!(c, Node::El(e) if e.local() == "p"))
+        .filter(is_para)
         .map(|(i, _)| i)
         .nth(t.para)
         .ok_or(ParaRefusal::NotFound)?;
@@ -601,6 +673,10 @@ pub fn edit_text_at(input: &[u8], t: &Target, text: &str) -> Result<ParaEdited, 
     deck.touch(&loc.part);
     let mut scope = DeckScope::default();
     scope.shape(loc.slide_id, loc.top_id);
+    if n != 1 && t.cell.is_none() {
+        let at = (loc.slide_id, loc.part.as_str());
+        record_split(&mut deck, &mut scope, at, t.shape_id, (count, t.para, n, 0))?;
+    }
     Ok(ParaEdited {
         bytes: deck.save()?,
         scope,

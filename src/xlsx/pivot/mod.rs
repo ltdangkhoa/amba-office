@@ -8,6 +8,7 @@ mod def;
 mod edit;
 mod group;
 mod layout;
+mod refusal;
 mod write;
 
 #[doc(hidden)]
@@ -20,6 +21,8 @@ mod tests_create;
 #[cfg(test)]
 mod tests_edit;
 #[cfg(test)]
+mod tests_edit_groups;
+#[cfg(test)]
 mod tests_group;
 
 use serde::Serialize;
@@ -29,8 +32,10 @@ use super::scope::EditScope;
 use super::{EResult, Workbook};
 pub use create::{AxisSpec, Created, GroupSpec, PivotOp, PivotSpec, ValueSpec};
 use def::PivotDef;
-pub use def::Refusal;
 pub use edit::{Edited, PanelAxis, PanelField, PanelValue, PivotEdit, PivotPanel};
+#[allow(deprecated)]
+pub use refusal::Refusal;
+pub use refusal::{PivotRefusal, PivotWrite};
 pub use write::Refreshed;
 
 /// The parts of one pivot table.
@@ -51,6 +56,7 @@ pub struct PivotParts {
 /// One pivot as the grid lists it: where it is and whether "Làm mới pivot" can run.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PivotInfo {
     /// Sheet holding the pivot.
     pub sheet: String,
@@ -62,6 +68,9 @@ pub struct PivotInfo {
     pub refreshable: bool,
     /// The owner-facing Vietnamese reason when it cannot be refreshed.
     pub notice: Option<String>,
+    /// The same as `code` and `params`, for a viewer with its own sentences.
+    #[serde(flatten)]
+    pub refusal: Option<PivotRefusal>,
 }
 
 impl Workbook {
@@ -120,11 +129,13 @@ impl Workbook {
                 .and_then(|l| l.get("ref"))
                 .unwrap_or("")
                 .to_string();
-            let notice = match self.pivot_def(&p) {
-                Ok(d) => d.refusal.map(|r| r.notice),
-                Err(e) => Some(format!(
-                    "Pivot này không đọc được — chưa làm mới được ({e})"
-                )),
+            let said = |r: &PivotRefusal| r.notice(PivotWrite::Refresh);
+            let (notice, refusal) = match self.pivot_def(&p) {
+                Ok(d) => (d.refusal.as_ref().map(said), d.refusal),
+                Err(e) => {
+                    let r = PivotRefusal::Unreadable;
+                    (Some(format!("{} ({e})", said(&r))), Some(r))
+                }
             };
             out.push(PivotInfo {
                 sheet: p.sheet,
@@ -132,6 +143,7 @@ impl Workbook {
                 location,
                 refreshable: notice.is_none(),
                 notice,
+                refusal,
             });
         }
         Ok(out)
@@ -160,7 +172,7 @@ impl Workbook {
 
     /// Refreshes pivot tables from their source data: every pivot of the workbook, of
     /// `sheet`, or the one named `name`. A pivot outside the refreshable shapes refuses the
-    /// whole call with its coded notice ([`Refusal::message`]); nothing is half-refreshed.
+    /// whole call with its coded notice ([`PivotRefusal::message`]); nothing is half-refreshed.
     pub fn refresh_pivots(
         &mut self,
         sheet: Option<&str>,

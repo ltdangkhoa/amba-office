@@ -3,6 +3,7 @@
 //! (`%1.%2.` level text, legal style, decimal, letters, roman numerals, bullets).
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use crate::verifier::xml::El;
 
@@ -31,6 +32,8 @@ pub(crate) struct Level {
     /// `None` restarts after any higher level.
     pub restart: Option<u32>,
     pub legal: bool,
+    /// The sign is a picture (`w:lvlPicBulletId`); the text may be empty then.
+    pub picture: bool,
 }
 
 impl Level {
@@ -52,6 +55,7 @@ impl Level {
             rpr: e.child("rPr").cloned(),
             restart: child_val(e, "lvlRestart").and_then(|v| v.parse().ok()),
             legal: e.child("isLgl").is_some_and(on_off),
+            picture: e.child("lvlPicBulletId").is_some(),
         }
     }
 }
@@ -77,8 +81,8 @@ pub(crate) struct Label {
 /// Numbering definitions plus the counters of one story (body, or a header/footer).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Numbering {
-    abstracts: HashMap<String, [Option<Level>; 9]>,
-    instances: HashMap<String, Instance>,
+    abstracts: Arc<HashMap<String, [Option<Level>; 9]>>,
+    instances: Arc<HashMap<String, Instance>>,
     /// Counters per abstract definition: instances of one definition continue each other
     /// unless an instance overrides a start value.
     counters: HashMap<String, [Option<i64>; 9]>,
@@ -103,7 +107,7 @@ impl Numbering {
                     levels[i] = Some(Level::of(l));
                 }
             }
-            n.abstracts.insert(id.to_string(), levels);
+            Arc::make_mut(&mut n.abstracts).insert(id.to_string(), levels);
         }
         for e in root.els().filter(|e| e.local() == "num") {
             let (Some(id), Some(abs)) = (attr(e, "numId"), child_val(e, "abstractNumId")) else {
@@ -131,7 +135,7 @@ impl Numbering {
                     inst.levels.insert(i, Level::of(l));
                 }
             }
-            n.instances.insert(id.to_string(), inst);
+            Arc::make_mut(&mut n.instances).insert(id.to_string(), inst);
         }
         n
     }
@@ -163,6 +167,43 @@ impl Numbering {
         over.copied()
             .or_else(|| self.level(num_id, ilvl).map(|l| l.start))
             .unwrap_or(1)
+    }
+
+    /// Takes new list definitions from `w:numbering`; the counters stay.
+    pub(crate) fn define(&mut self, root: &El) {
+        let new = Numbering::new(Some(root));
+        self.abstracts = new.abstracts;
+        self.instances = new.instances;
+    }
+
+    /// The abstract definition list `num_id` counts with.
+    pub(crate) fn definition(&self, num_id: &str) -> Option<&str> {
+        self.instances.get(num_id).map(|i| i.abstract_id.as_str())
+    }
+
+    /// Whether list `num_id` has not begun yet and has a number of its own to begin a level with.
+    pub(crate) fn waits(&self, num_id: &str) -> bool {
+        let own = self.instances.get(num_id);
+        !self.started.contains(num_id) && own.is_some_and(|i| !i.starts.is_empty())
+    }
+
+    /// Whether list `num_id` has not begun yet and will begin at its own number.
+    pub(crate) fn begins_anew(&self, num_id: &str) -> bool {
+        let own = self.instances.get(num_id);
+        !self.started.contains(num_id) && own.is_some_and(|i| i.starts.contains_key(&0))
+    }
+
+    /// The number the next paragraph of list `num_id` at level `ilvl` gets; nothing is counted.
+    pub(crate) fn peek(&self, num_id: &str, ilvl: u32) -> Option<i64> {
+        self.level(num_id, ilvl)?;
+        let inst = self.instances.get(num_id)?;
+        let count = self.counters.get(&inst.abstract_id);
+        let count = count.and_then(|c| c.get(ilvl as usize).copied().flatten());
+        let begins = !self.started.contains(num_id) && inst.starts.keys().any(|l| *l <= ilvl);
+        Some(match count {
+            Some(v) if !begins => v.saturating_add(1),
+            _ => self.start_of(num_id, ilvl),
+        })
     }
 
     /// Advances the counters for a paragraph of list `num_id` at level `ilvl` and returns its

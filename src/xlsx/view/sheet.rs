@@ -1,7 +1,7 @@
 //! One worksheet of the view reader: a streaming parse into a sparse, row-major cell store.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
@@ -13,6 +13,7 @@ use quick_xml::Reader;
 use super::super::EResult;
 use super::auto_filter::parse_auto_filter;
 use super::compute::{Computed, ComputedCell};
+use super::outdated::Marks;
 pub use super::range::CellRange;
 use super::xml::{
     attr, attr_local, attr_raw, bool_attr, decode_escapes, num_attr, parse_cell_ref,
@@ -154,6 +155,7 @@ impl Pool {
 
 /// One cell of a [`Tile`].
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TileCell<'a> {
     /// Row, 0-based.
     pub row: u32,
@@ -169,6 +171,7 @@ pub struct TileCell<'a> {
 
 /// The cells and layout of a window of a sheet.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Tile<'a> {
     /// The window's rows, 0-based, half-open.
     pub rows: Range<u32>,
@@ -213,6 +216,10 @@ pub struct ViewSheet {
     formulas: Vec<u32>,
     /// Shared formula masters by `si`: (row, col, pool index of the text).
     shared: HashMap<u32, (u32, u32, u32)>,
+    /// The array formulas and data tables, by the cell that has them.
+    arrays: HashMap<(u32, u32), Filled>,
+    /// The formulas with `ca="1"`: to be calculated the next time.
+    asked: HashSet<(u32, u32)>,
     dimension: Option<CellRange>,
     used: Option<CellRange>,
     values: Option<CellRange>,
@@ -260,6 +267,8 @@ pub struct ViewSheet {
     pub(super) uncached: u32,
     /// Their display values, computed by the workbook when the sheet is first read.
     pub(super) computed: OnceLock<Arc<Computed>>,
+    /// The cells of [`Self::is_outdated`], for the view that read the sheet last.
+    pub(super) marks: Marks,
 }
 
 impl ViewSheet {
@@ -271,6 +280,8 @@ impl ViewSheet {
             pool: Pool::default(),
             formulas: Vec::new(),
             shared: HashMap::new(),
+            arrays: HashMap::new(),
+            asked: HashSet::new(),
             dimension: None,
             used: None,
             values: None,
@@ -299,6 +310,7 @@ impl ViewSheet {
             print: OnceLock::new(),
             uncached: 0,
             computed: OnceLock::new(),
+            marks: Marks::default(),
         }
     }
 
@@ -511,6 +523,8 @@ impl ViewSheet {
             pool: self.pool.clone(),
             formulas: self.formulas.clone(),
             shared: self.shared.clone(),
+            arrays: self.arrays.clone(),
+            asked: self.asked.clone(),
             dimension: self.dimension,
             used: self.used,
             values: self.values,
@@ -539,6 +553,7 @@ impl ViewSheet {
             print: OnceLock::new(),
             uncached: self.uncached,
             computed: self.computed.clone(),
+            marks: self.marks.carried(|_| true),
         };
         if let Some(xml) = cols_xml {
             s.cols.clear();
@@ -798,6 +813,16 @@ impl ViewSheet {
         self.computed.get()?.cells.get(&(row, col))
     }
 
+    /// Whether the value of the cell at (row, col) may be out of date: it is the one saved in the
+    /// file and its formula, or the array formula that fills it, cannot be calculated here, or it
+    /// rests on such a value. The
+    /// latter also when the value itself was computed ([`Self::computed_cell`]). The value may well
+    /// be right. False for a cell that could not be computed: it shows no value.
+    pub fn is_outdated(&self, row: u32, col: u32) -> bool {
+        let shows_a_value = |c: &ComputedCell| c.note.is_none();
+        self.marks.contains(row, col) && self.computed_cell(row, col).is_none_or(shows_a_value)
+    }
+
     /// Number of formula cells the file left without a cached value.
     pub fn uncached_formula_count(&self) -> usize {
         self.uncached as usize
@@ -920,11 +945,23 @@ enum CellType {
     Date,
 }
 
+/// What an array formula or a data table fills.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Filled {
+    /// All its cells, the one that has it included.
+    pub range: CellRange,
+    /// The engine never calculates it: an array formula entered as one, or a data table. False for
+    /// one that spills.
+    pub kept: bool,
+}
+
 /// The attributes of a `<c>` the store keeps.
 struct CellHead {
     pos: Option<(u32, u32)>,
     style: u32,
     ty: CellType,
+    /// It has a `cm`: the formula spills.
+    dynamic: bool,
 }
 
 impl CellHead {
@@ -933,10 +970,12 @@ impl CellHead {
             pos: None,
             style: 0,
             ty: CellType::Number,
+            dynamic: false,
         };
         for a in e.attributes().with_checks(false).flatten() {
             match a.key.as_ref().as_bytes() {
                 b"r" => head.pos = parse_cell_ref(a.value.as_bytes()),
+                b"cm" => head.dynamic = true,
                 b"s" => head.style = Some(&*a.value).and_then(|s| s.parse().ok()).unwrap_or(0),
                 b"t" => {
                     head.ty = match a.value.as_bytes() {
@@ -997,10 +1036,61 @@ fn shared_si(f: &BytesStart<'_>) -> Option<u32> {
     num_attr::<u32>(f, b"si").filter(|si| si & SHARED_BIT == 0)
 }
 
+/// What an `<f>` says beside its text.
+#[derive(Clone, Copy, Default)]
+struct FormulaHead {
+    /// The shared group.
+    si: Option<u32>,
+    /// `t="array"`, `t="dataTable"`.
+    array: bool,
+    data_table: bool,
+    /// The `ref` of one of these.
+    range: Option<CellRange>,
+    /// `ca="1"`.
+    asked: bool,
+}
+
+impl FormulaHead {
+    fn of(f: &BytesStart<'_>) -> Self {
+        let t = attr_raw(f, b"t");
+        let (array, data_table) = match t.as_deref() {
+            Some(b"array") => (true, false),
+            Some(b"dataTable") => (false, true),
+            _ => (false, false),
+        };
+        let range = attr_raw(f, b"ref").filter(|_| array || data_table);
+        Self {
+            si: shared_si(f),
+            array,
+            data_table,
+            range: range.and_then(|r| CellRange::parse(std::str::from_utf8(&r).ok()?)),
+            asked: matches!(attr_raw(f, b"ca").as_deref(), Some(b"1" | b"true")),
+        }
+    }
+
+    /// `None` for a formula of one cell. `dynamic`: its cell has a `cm`. The engine's own rule is
+    /// `is_array` in `recalc.rs`.
+    fn filled(&self, dynamic: bool, row: u32, col: u32) -> Option<Filled> {
+        if !self.array && !self.data_table && !dynamic {
+            return None;
+        }
+        let own = CellRange {
+            first_row: row,
+            first_col: col,
+            last_row: row,
+            last_col: col,
+        };
+        Some(Filled {
+            range: self.range.filter(|r| r.contains(row, col)).unwrap_or(own),
+            kept: !(self.array && dynamic && self.range.is_some()),
+        })
+    }
+}
+
 enum Child {
     V,
-    F(Option<u32>),
-    EmptyF(Option<u32>),
+    F(FormulaHead),
+    EmptyF(FormulaHead),
     Is,
     Other(Vec<u8>),
     End,
@@ -1350,6 +1440,8 @@ impl<R: BufRead> Parser<R> {
     fn cell(&mut self, head: CellHead, row: u32, col: u32, empty: bool) -> EResult<()> {
         let mut value = Raw::Empty;
         let mut formula = NO_FORMULA;
+        let mut filled = None;
+        let mut asked = false;
         let mut v_text: Option<String> = None;
         if !empty {
             loop {
@@ -1361,12 +1453,12 @@ impl<R: BufRead> Parser<R> {
                 {
                     Event::Start(ch) => match ch.local_name().as_ref().as_bytes() {
                         b"v" => Child::V,
-                        b"f" => Child::F(shared_si(&ch)),
+                        b"f" => Child::F(FormulaHead::of(&ch)),
                         b"is" => Child::Is,
                         _ => Child::Other(ch.name().as_ref().as_bytes().to_vec()),
                     },
                     Event::Empty(ch) if ch.local_name().as_ref().as_bytes() == b"f" => {
-                        Child::EmptyF(shared_si(&ch))
+                        Child::EmptyF(FormulaHead::of(&ch))
                     }
                     Event::End(ch) if ch.local_name().as_ref().as_bytes() == b"c" => Child::End,
                     Event::Eof => return Err("unexpected end inside <c>".into()),
@@ -1377,12 +1469,18 @@ impl<R: BufRead> Parser<R> {
                         self.read_text(b"v")?;
                         v_text = Some(std::mem::take(&mut self.text));
                     }
-                    Child::F(si) => {
+                    Child::F(f) => {
                         self.read_text(b"f")?;
                         let text = std::mem::take(&mut self.text);
-                        formula = self.formula(si, row, col, &text);
+                        formula = self.formula(f.si, row, col, &text);
+                        filled = f.filled(head.dynamic, row, col);
+                        asked = f.asked;
                     }
-                    Child::EmptyF(si) => formula = self.formula(si, row, col, ""),
+                    Child::EmptyF(f) => {
+                        formula = self.formula(f.si, row, col, "");
+                        filled = f.filled(head.dynamic, row, col);
+                        asked = f.asked;
+                    }
                     Child::Is => {
                         let mut s = String::new();
                         read_string_item(&mut self.reader, &mut self.buf, b"is", &mut s)?;
@@ -1403,6 +1501,12 @@ impl<R: BufRead> Parser<R> {
         }
         if let Some(v) = v_text {
             value = self.value(head.ty, &v);
+        }
+        if let Some(filled) = filled {
+            self.sheet.arrays.insert((row, col), filled);
+        }
+        if asked {
+            self.sheet.asked.insert((row, col));
         }
         CellRange::grow(&mut self.sheet.used, row, col);
         // A formula shows a value even when the file did not store one.

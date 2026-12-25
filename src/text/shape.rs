@@ -13,7 +13,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::fonts::{FaceId, FontLibrary, Metrics, ResolvedFont};
 use super::model::{Paragraph, RunStyle};
 use super::script::{paragraph_hint, scripts_for};
-use super::TextError;
+use super::{turn, TextError};
 
 /// A font used by a paragraph, with its parsed face (variations applied).
 pub(crate) struct FontEntry<'a> {
@@ -233,18 +233,22 @@ pub(crate) fn prepare<'a>(
         }
         for (font, kind, r) in segs {
             match kind {
-                AtomKind::Text => shape_item(
-                    &text,
-                    r,
-                    &fonts[font],
-                    font,
-                    ri,
-                    style,
-                    size,
-                    rise,
-                    &breaks,
-                    &mut atoms,
-                ),
+                AtomKind::Text => {
+                    for part in turn::parts(&text[r.clone()]) {
+                        shape_item(
+                            &text,
+                            r.start + part.start..r.start + part.end,
+                            &fonts[font],
+                            font,
+                            ri,
+                            style,
+                            size,
+                            rise,
+                            &breaks,
+                            &mut atoms,
+                        );
+                    }
+                }
                 _ => atoms.push(Atom {
                     range: r.clone(),
                     run: ri,
@@ -294,8 +298,8 @@ fn brk_at(breaks: &HashMap<usize, BreakOpportunity>, at: usize) -> Brk {
     }
 }
 
-/// Shapes `text` with `entry` at `size`: glyphs with pen positions from 0 and clusters
-/// relative to `text`.
+/// Shapes `text` with `entry` at `size`: glyphs from left to right with pen positions from 0, and
+/// clusters relative to `text`. The clusters of right-to-left text go down.
 pub(crate) fn shape_glyphs(
     entry: &FontEntry<'_>,
     text: &str,
@@ -304,7 +308,11 @@ pub(crate) fn shape_glyphs(
 ) -> Vec<AGlyph> {
     let mut buf = rustybuzz::UnicodeBuffer::new();
     buf.push_str(text);
-    buf.set_direction(rustybuzz::Direction::LeftToRight);
+    // Text of a right-to-left script gets the direction of its script. Shaped left to right, its
+    // glyphs would come in an order that follows neither direction.
+    if !turn::has_letters(text) {
+        buf.set_direction(rustybuzz::Direction::LeftToRight);
+    }
     if let Some(lang) = style
         .lang
         .as_deref()
@@ -344,6 +352,12 @@ pub(crate) fn shape_glyphs(
         .collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often [`shape_item`] looked at a letter to find those of an atom.
+    pub(super) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[allow(clippy::too_many_arguments)]
 fn shape_item(
     text: &str,
@@ -373,28 +387,49 @@ fn shape_item(
     if starts.first() != Some(&0) {
         starts.insert(0, 0);
     }
-    let mut gi = 0;
-    let mut pen = 0.0f32; // advances of the glyphs consumed so far
+    let turned = matches!(glyphs.as_slice(), [a, .., b] if a.cluster > b.cluster);
+    let mut gi = if turned { glyphs.len() } else { 0 };
+    let mut pen = 0.0f32; // advances of the glyphs before the atom's
+    let mut pens = Vec::new();
+    if turned {
+        pens.extend(glyphs.iter().scan(0.0f32, |x, g| {
+            *x += g.advance;
+            Some(*x - g.advance)
+        }));
+    }
+    let mut next = 0; // graphemes given to an atom so far
     for (k, &s) in starts.iter().enumerate() {
         let e = starts.get(k + 1).copied().unwrap_or(item.len());
+        let from = gi;
+        let own = if turned {
+            while gi > 0 && glyphs[gi - 1].cluster < e {
+                gi -= 1;
+            }
+            pen = pens.get(gi).copied().unwrap_or(0.0);
+            gi..from
+        } else {
+            while gi < glyphs.len() && glyphs[gi].cluster < e {
+                gi += 1;
+            }
+            from..gi
+        };
         let base = pen;
         let mut ag = Vec::new();
-        while gi < glyphs.len() && glyphs[gi].cluster < e {
-            let g = glyphs[gi];
+        for g in &glyphs[own] {
             ag.push(AGlyph {
                 dx: g.dx - base,
                 cluster: g.cluster + range.start,
-                ..g
+                ..*g
             });
             pen += g.advance;
-            gi += 1;
         }
-        let gr: Vec<usize> = graphemes
-            .iter()
-            .copied()
-            .filter(|g| *g >= s && *g < e)
-            .map(|g| g + range.start)
-            .collect();
+        let own = graphemes[next..].iter().take_while(|g| {
+            #[cfg(test)]
+            LOOKED_AT.set(LOOKED_AT.get() + 1);
+            **g < e
+        });
+        let gr: Vec<usize> = own.map(|g| g + range.start).collect();
+        next += gr.len();
         let mut width: f32 = ag.iter().map(|g| g.advance).sum();
         if style.letter_spacing != 0.0 {
             let extra = style.letter_spacing * gr.len() as f32;

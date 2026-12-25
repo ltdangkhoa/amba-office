@@ -13,7 +13,10 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "amba-office-render": ["../render-ts/src/index.ts"]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.vue", "vitest.config.ts"]
 }

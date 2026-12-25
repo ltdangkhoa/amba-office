@@ -13,7 +13,7 @@ import type { Region, SheetGeometry } from "./geometry.js";
 import { paintText } from "./paintText.js";
 import { OVERFLOW_LIMIT, type MeasureCache } from "./textLayout.js";
 
-export { cellText, hAlignOf } from "./paintText.js";
+export { autofitRef, autofitTextWidth, cellText, hAlignOf } from "./paintText.js";
 export { edgeWidth } from "./borders.js";
 
 /** The part of `CanvasRenderingContext2D` the grid uses (tests record it). */
@@ -81,6 +81,10 @@ export interface PaintOptions {
   source: CellSource;
   measure: MeasureCache;
   palette: Palette;
+  /** Formula view: cells with a formula show it instead of their value. */
+  showFormulas?: boolean;
+  /** Mark the cells whose value the crate computed. */
+  computedMarks?: boolean;
   /** The context's current font (set only when it changes; reset by `save`/`restore`). */
   state: { font: string };
 }

@@ -110,9 +110,9 @@
 //!
 //! # Not yet
 //!
-//! Right-to-left and bidirectional text ([`ParagraphProps::rtl`] is only recorded),
-//! hyphenation, vertical text, and OpenType feature control beyond disabling ligatures for
-//! letter-spaced runs.
+//! Right-to-left paragraphs ([`ParagraphProps::rtl`] is only recorded): a line starts at the left,
+//! and right-to-left text is turned within its own run only. Hyphenation, vertical text, and OpenType
+//! feature control beyond disabling ligatures for letter-spaced runs.
 
 #![warn(missing_docs)]
 
@@ -123,8 +123,10 @@ mod layout;
 mod model;
 mod output;
 mod render;
+pub(crate) mod rtl;
 mod script;
 mod shape;
+pub(crate) mod turn;
 
 #[cfg(test)]
 pub(crate) mod tests;

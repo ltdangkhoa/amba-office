@@ -62,7 +62,27 @@ impl NumFormat {
 
     /// The editor text of the number `n` in a cell with this format, or `None` when the raw
     /// number is what the editor shows (plain number formats, values no date can show).
+    ///
+    /// Typed back, it is the same number: in vi-VN `12.345` is typed for 12345, so the editor
+    /// shows 12.345 as `12.3450`.
     pub fn edit_text(&self, n: f64, opts: &FormatOptions) -> Option<String> {
+        let own = self.own_text(n, opts);
+        if !n.is_finite() || self.input_class() == InputClass::Text {
+            return own;
+        }
+        match own {
+            Some(t) => Some(decimal_point_kept(&t, opts).unwrap_or(t)),
+            None => decimal_point_kept(&format!("{n}"), opts),
+        }
+    }
+
+    /// The text a search finds the number `n` by: that of the editor without the zero that
+    /// [`edit_text`](NumFormat::edit_text) can add.
+    pub fn find_text(&self, n: f64, opts: &FormatOptions) -> String {
+        self.own_text(n, opts).unwrap_or_else(|| format!("{n}"))
+    }
+
+    fn own_text(&self, n: f64, opts: &FormatOptions) -> Option<String> {
         if !n.is_finite() {
             return None;
         }
@@ -95,8 +115,10 @@ impl NumFormat {
             secs = 0.0;
         }
         let loc = opts.locale.data();
-        let code = match (day == 0.0 && !has_date, secs == 0.0) {
-            // A time of day in a time format.
+        // The 1900 system has no day 0, which no date typed is read as: its time stands alone.
+        let time_only = day == 0.0 && (!has_date || (!opts.date1904 && secs > 0.0));
+        let code = match (time_only, secs == 0.0) {
+            // A time of day.
             (true, _) => loc.long_time.to_string(),
             // Serial 0 in a date format is "January 0, 1900": show the number.
             (false, true) if day == 0.0 => return None,
@@ -106,6 +128,38 @@ impl NumFormat {
         let text = format(Value::Number(day + secs / 86_400.0), &code, opts).text;
         (text != HASHES).then_some(text)
     }
+}
+
+/// `text`, a number with a decimal point (`12.345`, `-1.234%`), with a zero more where typing it
+/// would read the point as one between thousands. `None` where it is read as it stands. In vi-VN
+/// the decimal sign can be a comma too (`12,345` is typed for 12345 as well).
+pub(crate) fn decimal_point_kept(text: &str, opts: &FormatOptions) -> Option<String> {
+    let (n, percent) = match text.strip_suffix('%') {
+        Some(n) => (n, "%"),
+        None => (text, ""),
+    };
+    let comma = opts.locale == Locale::ViVn && !n.contains('.');
+    let (int, decimals) = n.split_once(if comma { ',' } else { '.' })?;
+    let plain = digits(int.strip_prefix('-').unwrap_or(int)) && digits(decimals);
+    (plain && parse_grouped_number(text, opts).is_some()).then(|| format!("{n}0{percent}"))
+}
+
+/// The number a cell gets when `text` is typed into it; `None` when it gets a text. A code with a
+/// leading zero (`0123`) is none here.
+pub(crate) fn typed_number(text: &str, opts: &FormatOptions) -> Option<f64> {
+    let t = text.trim();
+    if t.len() > 1 && t.starts_with('0') && digits(t) {
+        return None;
+    }
+    let numeric = t
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E'));
+    if parse_grouped_number(t, opts).is_none() && numeric {
+        if let Some(n) = t.parse().ok().filter(|n: &f64| n.is_finite()) {
+            return Some(n);
+        }
+    }
+    parse_input(t, opts).map(|n| n.value)
 }
 
 /// `x` with at most 15 significant digits (Excel's precision), shortest form.
@@ -133,10 +187,12 @@ pub fn parse_input(input: &str, opts: &FormatOptions) -> Option<TypedNumber> {
         let numeric = !p.is_empty()
             && p.chars()
                 .all(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'));
-        let n: f64 = p.parse().ok().filter(|n: &f64| numeric && n.is_finite())?;
+        // Not `/ 100.0`, which can miss the nearest number by one bit.
+        let n = format!("{p}e-2").parse().ok();
+        let n: f64 = n.filter(|n: &f64| numeric && n.is_finite())?;
         let format = if p.contains('.') { "0.00%" } else { "0%" };
         return Some(TypedNumber {
-            value: n / 100.0,
+            value: n,
             format: format.into(),
         });
     }
@@ -272,7 +328,8 @@ pub fn parse_grouped_number(input: &str, opts: &FormatOptions) -> Option<TypedNu
     if !digits(&int) || frac.is_some_and(|f| !digits(f)) {
         return None;
     }
-    let mut value: f64 = format!("{int}.{}", frac.unwrap_or("0"))
+    let hundredths = if percent { "e-2" } else { "" };
+    let mut value: f64 = format!("{int}.{}{hundredths}", frac.unwrap_or("0"))
         .parse()
         .ok()
         .filter(|n: &f64| n.is_finite())?;
@@ -281,7 +338,6 @@ pub fn parse_grouped_number(input: &str, opts: &FormatOptions) -> Option<TypedNu
     }
     let decimals = frac.map_or(0, str::len).min(15);
     let format = if percent {
-        value /= 100.0;
         if decimals > 0 { "0.00%" } else { "0%" }.to_string()
     } else if let Some(c) = currency {
         c.format().to_string()
@@ -437,6 +493,30 @@ mod tests {
         NumFormat::parse(code).edit_text(n, opts)
     }
 
+    /// Half a day in a date format is day 0 of January 1900, which no typed date is.
+    #[test]
+    fn a_time_without_a_day_is_edited_as_a_time() {
+        let code = "dd/mm/yyyy hh:mm";
+        assert_eq!(edit(code, 0.5, &VI).as_deref(), Some("12:00:00"));
+        assert_eq!(edit(code, 0.5, &EN).as_deref(), Some("12:00:00 PM"));
+        for opts in [&VI, &EN] {
+            for n in [0.5, 1.0 / 86_400.0, 86_399.0 / 86_400.0] {
+                let text = edit(code, n, opts).unwrap();
+                assert_eq!(parse_input(&text, opts).map(|t| t.value), Some(n), "{text}");
+            }
+            // Nothing at all is the number.
+            assert_eq!(edit(code, 0.0, opts), None);
+            assert_eq!(edit("hh:mm", 0.0, opts).map(|t| t.is_empty()), Some(false));
+        }
+        // The first day of the 1904 system is a date.
+        let mac = FormatOptions {
+            date1904: true,
+            ..VI
+        };
+        let first = edit(code, 0.5, &mac);
+        assert_eq!(first.as_deref(), Some("01/01/1904 12:00:00"));
+    }
+
     #[test]
     fn the_editor_shows_dates_times_and_percentages_like_excel() {
         let at = 46000.0 + 52_200.0 / 86_400.0; // 9 December 2025 14:30
@@ -544,6 +624,48 @@ mod tests {
             assert_eq!(day(s, &VI), None, "{s}");
         }
         assert_eq!(day("13/31/2025", &EN), None);
+    }
+
+    /// Typing the editor's text gives the number again, in every language of the grid: each number of
+    /// one to three digits with three decimals, and percentages of them.
+    #[test]
+    fn a_decimal_point_is_never_read_as_one_between_thousands() {
+        let general = NumFormat::parse("General");
+        let percent = NumFormat::parse("0.000%");
+        let read = |t: &str, o: &FormatOptions| {
+            parse_input(t, o).map_or_else(|| t.parse::<f64>().unwrap(), |n| n.value)
+        };
+        let all = (1..=999_999i32).chain((-999_999..=0).step_by(7));
+        for (opts, step) in [(VI, 1), (EN, 97)] {
+            for thousandths in all.clone().step_by(step) {
+                let n: f64 = format!("{thousandths}e-3").parse().unwrap();
+                let text = general.edit_text(n, &opts).unwrap_or(format!("{n}"));
+                assert_eq!(read(&text, &opts), n, "{thousandths} is edited as {text}");
+                let part: f64 = format!("{thousandths}e-5").parse().unwrap();
+                let text = percent.edit_text(part, &opts).unwrap();
+                assert_eq!(
+                    read(&text, &opts),
+                    part,
+                    "{thousandths} is edited as {text}"
+                );
+            }
+        }
+        assert_eq!(edit("General", 12.345, &VI).as_deref(), Some("12.3450"));
+        assert_eq!(edit("0.00", -999.125, &VI).as_deref(), Some("-999.1250"));
+        assert_eq!(edit("0.0%", 0.12345, &VI).as_deref(), Some("12.3450%"));
+        assert_eq!(edit("dd/mm/yyyy", -1.234, &VI).as_deref(), Some("-1.2340"));
+        // Read as they stand: nothing is added. Text stays what it is.
+        for (code, n) in [
+            ("General", 0.125),
+            ("General", 1234.567),
+            ("General", 12.34),
+            ("@", 12.345),
+        ] {
+            assert_eq!(edit(code, n, &VI), None, "{code} {n}");
+        }
+        assert_eq!(edit("General", 12.345, &EN), None);
+        assert_eq!(general.find_text(12.345, &VI), "12.345");
+        assert_eq!(percent.find_text(0.12345, &VI), "12.345%");
     }
 
     fn grouped_num(s: &str, o: &FormatOptions) -> Option<(f64, String)> {

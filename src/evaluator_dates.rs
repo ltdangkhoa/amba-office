@@ -184,7 +184,7 @@ fn networkdays(a: i64, b: i64, holidays: &[i64]) -> i64 {
 }
 
 /// An ISO date text (`2026-09-07`, `2026/09/07`) as a serial.
-fn iso_text(t: &str) -> Option<i64> {
+pub(super) fn iso_text(t: &str) -> Option<i64> {
     let mut parts = t.trim().split(['-', '/']);
     let y: i64 = parts.next()?.parse().ok()?;
     let m: i64 = parts.next()?.parse().ok()?;
@@ -207,17 +207,18 @@ impl Parser<'_> {
                 match iso_text(t).map(|s| s as f64).or_else(|| numeric_text(t)) {
                     Some(n) => n,
                     None => {
-                        return self.excel_error(&format!(
-                            "text \"{}\" where a date is needed",
-                            t.chars().take(24).collect::<String>()
-                        ))
+                        let start: String = t.chars().take(24).collect();
+                        let why = format!("text \"{start}\" where a date is needed");
+                        return self.text_error(t, &why);
                     }
                 }
             }
             Some(FnArg::Scalar(v)) => self.num(v.clone())?,
             Some(FnArg::Range(v)) if v.len() == 1 => v[0],
             Some(FnArg::Range(v)) if v.is_empty() => 0.0,
-            Some(FnArg::Range(_)) => return self.excel_error("a range where one date is needed"),
+            Some(FnArg::Range(_)) => {
+                return self.gap_error("#VALUE!", "a range where one date is needed")
+            }
             None => return self.excel_error("a date argument is missing"),
         };
         let s = n.floor() as i64;
@@ -231,7 +232,7 @@ impl Parser<'_> {
         match a {
             Some(FnArg::Scalar(v)) => self.num(v.clone()),
             Some(FnArg::Range(v)) if v.len() == 1 => Some(v[0]),
-            Some(FnArg::Range(_)) => self.excel_error("a range where one value is needed"),
+            Some(FnArg::Range(_)) => self.gap_error("#VALUE!", "a range where one value is needed"),
             None => match default {
                 Some(d) => Some(d),
                 None => self.excel_error("an argument is missing"),

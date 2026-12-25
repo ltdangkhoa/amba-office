@@ -15,7 +15,7 @@ use super::notes::{
 };
 use super::numbering::{bullet_char, Numbering, Suffix};
 use super::props::{attr, child_val, num, CellFmt, ParaFmt, RowFmt, RunFmt, TblFmt};
-use super::revisions::{self, text_len, Authors, Open, Revision, RevisionKind};
+use super::revisions::{self, Authors, Open, Revision, RevisionKind, Spot};
 use super::section::{EndnotePos, NotePatch, NotePr};
 pub(crate) use super::section::{Section, SectionStart, HF_DEFAULT, HF_EVEN, HF_FIRST};
 use super::styles::{flag, StyleSheet};
@@ -90,6 +90,8 @@ pub(crate) struct Para {
     pub bars: Vec<(u32, u32)>,
     /// Markup view: every line gets a change bar (changed paragraph or row formatting).
     pub bar_all: bool,
+    /// For the text lines, when they are asked for ([`super::lines::map_texts`]).
+    pub text_map: super::lines::TextMap,
 }
 
 impl Para {
@@ -181,6 +183,9 @@ pub(crate) struct DocModel {
     pub bookmarks: Vec<(String, u32)>,
     /// Comments with their ranges in the body (WCM1).
     pub comments: Vec<super::comments::LayoutComment>,
+    /// Where the revisions and comments start and end, for [`super::text_places`].
+    pub revision_spots: Vec<(Spot, Spot)>,
+    pub comment_spots: Vec<(Spot, Spot)>,
     /// Header, footer and text-box paragraphs the editor can address, by story id.
     pub story_paras: Vec<StoryPara>,
     /// Tables of headers and footers.
@@ -200,7 +205,7 @@ fn compat_mode(settings: &El) -> Option<u32> {
 }
 
 /// Open field (`w:fldChar` begin ... end).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct FieldState {
     instr: String,
     in_result: bool,
@@ -254,6 +259,8 @@ pub(crate) struct Reader<'a> {
     pub(super) authors: Authors,
     /// Body revisions met so far.
     pub(super) revisions: Vec<Revision>,
+    /// Where each of them starts and ends.
+    pub(super) revision_spots: Vec<(Spot, Spot)>,
     /// Changed character ranges of the paragraph being read.
     pub(super) bars: Vec<(u32, u32)>,
     /// Body bookmarks: (name, paragraph id).
@@ -273,6 +280,68 @@ pub(crate) struct Reader<'a> {
     /// Addresses of the text boxes' `w:txbxContent` of the body paragraph being read, in the
     /// order `docx::target::textbox_routes` counts them.
     pub(super) boxes: Vec<usize>,
+    /// The paragraph [`read_at`] asks about, until it is met.
+    watch: Option<u32>,
+    /// What was known in front of it.
+    met: Option<Before>,
+}
+
+/// What the text in front of a paragraph says about it: with this the paragraph is read
+/// alone as in its document.
+#[derive(Clone, Debug)]
+pub(crate) struct Before {
+    /// The lists as they are counted so far.
+    numbering: Numbering,
+    /// The table style and its conditional parts for the cell the paragraph is in.
+    table: Option<(Option<String>, Vec<El>)>,
+    /// The authors of tracked changes met so far: their order gives the colours.
+    authors: Authors,
+    /// The note the paragraph is in.
+    pub note: Option<usize>,
+    /// The fields that are open: what follows may be their instruction or their result.
+    fields: Vec<FieldState>,
+    /// The relationships of its part.
+    rels: Vec<Rel>,
+}
+
+/// What [`read_at`] finds for a paragraph, beside the document.
+#[derive(Debug)]
+pub(crate) struct Place {
+    pub before: Before,
+    pub styles: StyleSheet,
+}
+
+impl Before {
+    /// Reads `body`, which holds paragraphs and nothing else: those of the body from number `first`
+    /// on, or with `None` some of a header, a footer, a text box or a note. `labels` are the numbers
+    /// of the notes referenced there, in order, or the one of the note they are in. `None` when it
+    /// does not read as paragraphs alone.
+    pub(crate) fn read(
+        &self,
+        body: &El,
+        first: Option<u32>,
+        styles: &mut StyleSheet,
+        labels: &[String],
+        markup: bool,
+    ) -> Option<Vec<Para>> {
+        let numbering = self.numbering.clone();
+        let mut r = Reader::new(styles, numbering, self.rels.clone(), first, markup);
+        r.table_ctx.extend(self.table.clone());
+        r.authors = self.authors.clone();
+        r.fields.clone_from(&self.fields);
+        r.cur_note = self.note.map(|_| 0);
+        let mut blocks = Vec::new();
+        r.blocks(body, &mut blocks, 0);
+        if r.notes.len() > labels.len() {
+            return None;
+        }
+        fill_labels(&mut blocks, labels, 0);
+        let paras = blocks.into_iter().map(|b| match b {
+            Block::Para(p) => Some(*p),
+            Block::Table(_) => None,
+        });
+        paras.collect()
+    }
 }
 
 /// A header, footer or text box being read: what its paragraphs are addressed by.
@@ -319,6 +388,7 @@ impl<'a> Reader<'a> {
             open: Vec::new(),
             authors: Authors::default(),
             revisions: Vec::new(),
+            revision_spots: Vec::new(),
             bars: Vec::new(),
             bookmarks: Vec::new(),
             comment_marks: Default::default(),
@@ -328,6 +398,8 @@ impl<'a> Reader<'a> {
             story: None,
             pending_box: None,
             boxes: Vec::new(),
+            watch: None,
+            met: None,
         }
     }
 }
@@ -351,7 +423,25 @@ pub(crate) fn read(
     // The main part's tree is lent to the reader and put back, not copied (a long document's
     // tree is several times its XML).
     let root = std::mem::take(&mut parts.doc(main)?.root);
-    let out = read_main(parts, main, &root, markup, fonts);
+    let out = read_main(parts, main, &root, markup, fonts, None);
+    if let Ok(doc) = parts.doc(main) {
+        doc.root = root;
+    }
+    Ok(out?.0)
+}
+
+/// Reads the package without its pictures, and what stands in front of paragraph `paragraph`, a
+/// number as in [`ParagraphFragment`](super::ParagraphFragment); `None` when there is no such
+/// paragraph.
+pub(crate) fn read_at(
+    parts: &mut Parts,
+    main: &str,
+    markup: bool,
+    fonts: &crate::text::FontLibrary,
+    paragraph: u32,
+) -> EResult<(DocModel, Option<Place>)> {
+    let root = std::mem::take(&mut parts.doc(main)?.root);
+    let out = read_main(parts, main, &root, markup, fonts, Some(paragraph));
     if let Ok(doc) = parts.doc(main) {
         doc.root = root;
     }
@@ -364,7 +454,8 @@ fn read_main(
     doc: &El,
     markup: bool,
     fonts: &crate::text::FontLibrary,
-) -> EResult<DocModel> {
+    watch: Option<u32>,
+) -> EResult<(DocModel, Option<Place>)> {
     let rels = parts.rels_of(main)?;
     let target = |kind: &str| {
         rels.iter()
@@ -426,6 +517,7 @@ fn read_main(
             section_end: None,
             bars: Vec::new(),
             bar_all: false,
+            text_map: Default::default(),
         }
     };
     let mut foot_pr = NotePr::new(false);
@@ -449,8 +541,10 @@ fn read_main(
         Some(0),
         markup,
     );
+    r.watch = watch;
     let mut body = Vec::new();
     r.blocks(body_el, &mut body, 0);
+    let mut met = r.met.take();
     trim_auto_spacing(&mut body, false);
     let final_sect = body_el.els().filter(|e| e.local() == "sectPr").last();
     let last = final_sect
@@ -467,6 +561,7 @@ fn read_main(
     let total_fields = r.total_fields;
     let mut images = std::mem::take(&mut r.images);
     let revisions = std::mem::take(&mut r.revisions);
+    let revision_spots = std::mem::take(&mut r.revision_spots);
     let bookmarks = std::mem::take(&mut r.bookmarks);
     let comment_marks = std::mem::take(&mut r.comment_marks);
     let mut authors = std::mem::take(&mut r.authors);
@@ -486,6 +581,7 @@ fn read_main(
         let mut nr = Reader::new(&mut styles, numbering.fresh(), note_rels, None, markup);
         nr.authors = std::mem::take(&mut authors);
         nr.story_base = story_paras.len() as u32;
+        nr.watch = watch;
         for (i, n) in notes.iter_mut().enumerate().filter(|(_, n)| n.kind == kind) {
             if let Some(e) = els.get(&n.xml_id) {
                 nr.cur_note = Some(i);
@@ -494,6 +590,7 @@ fn read_main(
             }
         }
         story_paras.append(&mut nr.story_paras);
+        met = met.or(nr.met.take());
         for (p, (w, h)) in std::mem::take(&mut nr.images) {
             let e = images.entry(p).or_insert((0.0, 0.0));
             *e = (e.0.max(w), e.1.max(h));
@@ -526,6 +623,7 @@ fn read_main(
         let mut sr = Reader::new(&mut styles, numbering.fresh(), story_rels, None, markup);
         sr.authors = std::mem::take(&mut authors);
         sr.story_base = story_paras.len() as u32;
+        sr.watch = watch;
         sr.story = Some(StoryCtx {
             kind: if root.local() == "ftr" {
                 StoryKind::Footer
@@ -543,6 +641,7 @@ fn read_main(
         sr.blocks(&root, &mut blocks, 0);
         super::frames::anchor_trailing(&mut blocks);
         story_paras.append(&mut sr.story_paras);
+        met = met.or(sr.met.take());
         story_tables.append(&mut sr.story_tables);
         authors = std::mem::take(&mut sr.authors);
         for (p, (w, h)) in std::mem::take(&mut sr.images) {
@@ -551,8 +650,13 @@ fn read_main(
         }
         stories.insert(part, blocks);
     }
+    let infos = crate::docx::comments::read_comments(parts, main).unwrap_or_default();
+    let (comments, comment_spots) = super::comments::place(infos, &comment_marks);
 
-    Ok(DocModel {
+    if watch.is_some() {
+        images.clear();
+    }
+    let model = DocModel {
         body,
         sections,
         stories,
@@ -570,13 +674,14 @@ fn read_main(
         note_sep,
         revisions,
         bookmarks,
-        comments: super::comments::place(
-            crate::docx::comments::read_comments(parts, main).unwrap_or_default(),
-            &comment_marks,
-        ),
+        comments,
+        revision_spots,
+        comment_spots,
         story_paras,
         story_tables,
-    })
+    };
+    let place = met.map(|before| Place { before, styles });
+    Ok((model, place))
 }
 
 impl Reader<'_> {
@@ -651,6 +756,22 @@ impl Reader<'_> {
     }
 
     fn para(&mut self, p: &El) -> Para {
+        let in_story = self.story.is_some().then(|| {
+            // As `story_paras` will count it.
+            super::STORY_BASE + self.story_base + self.story_paras.len() as u32
+        });
+        let number = self.next_id.or(in_story);
+        if number.is_some() && number == self.watch {
+            self.watch = None;
+            self.met = Some(Before {
+                numbering: self.numbering.clone(),
+                table: self.table_ctx.last().cloned(),
+                authors: self.authors.clone(),
+                note: self.cur_note,
+                fields: self.fields.clone(),
+                rels: self.rels.clone(),
+            });
+        }
         // A text box inside this paragraph reads paragraphs of its own.
         let outer_bars = std::mem::take(&mut self.bars);
         let boxes = if self.next_id.is_some() {
@@ -799,6 +920,7 @@ impl Reader<'_> {
             section_end,
             bars: std::mem::replace(&mut self.bars, outer_bars),
             bar_all,
+            text_map: Default::default(),
         }
     }
 
@@ -835,8 +957,7 @@ impl Reader<'_> {
                     }
                 }
                 "commentRangeStart" | "commentRangeEnd" => {
-                    let at = super::revisions::text_len(out);
-                    self.comment_mark(e, at);
+                    self.comment_mark(e, Spot::after(out));
                 }
                 "smartTag" | "customXml" | "bdo" | "dir" => self.inlines(e, base, out, depth + 1),
                 "ins" | "moveTo" | "del" | "moveFrom" => self.revision_inline(e, base, out, depth),
@@ -938,11 +1059,11 @@ impl Reader<'_> {
         if !marked && change.is_none() {
             return self.run_content(r, &fmt, out, depth);
         }
-        let start = text_len(out);
+        let start = Spot::after(out);
         self.run_content(r, &fmt, out, depth);
-        let end = text_len(out);
-        if marked && end > start {
-            self.bars.push((start, end));
+        let end = Spot::after(out);
+        if marked && end.chars > start.chars {
+            self.bars.push((start.chars, end.chars));
         }
         if let Some(e) = change {
             self.record(e, RevisionKind::Format, (start, end), revisions::text_of(r));

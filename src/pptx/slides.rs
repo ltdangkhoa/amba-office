@@ -379,6 +379,20 @@ impl Deck {
     /// Speaker notes of a slide (body placeholder of its notes slide), created from the
     /// notes master when the slide has none.
     pub fn set_notes(&mut self, s: &SlideInfo, paras: &[ParaSpec]) -> EResult<String> {
+        self.with_notes_body(s, |tx| set_paragraphs(tx, paras))
+    }
+
+    /// [`Self::set_notes`] with the whole text as a notes pane shows it: paragraphs and line
+    /// breaks are lines. Only what `text` changes is written; the rest keeps its formats, links
+    /// and fields.
+    pub fn type_notes(&mut self, s: &SlideInfo, text: &str) -> EResult<String> {
+        // Before the text is compared: a character that is left out changes nothing around it.
+        let text = super::para_edit::typed_text(text);
+        self.with_notes_body(s, |tx| super::notes_edit::write_text(tx, &text))
+    }
+
+    /// `write` on the text body of the slide's notes, made when there is none.
+    fn with_notes_body(&mut self, s: &SlideInfo, write: impl FnOnce(&mut El)) -> EResult<String> {
         let notes = match self.rel_target(&s.part, "notesSlide")? {
             Some(n) => n,
             None => self.new_notes(&s.part)?,
@@ -407,7 +421,7 @@ impl Deck {
                     .with_child(El::new("a:p")),
             ));
         }
-        set_paragraphs(body.child_mut("txBody").expect("txBody"), paras);
+        write(body.child_mut("txBody").expect("txBody"));
         self.touch(&notes);
         Ok(notes)
     }

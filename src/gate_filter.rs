@@ -15,6 +15,8 @@
 //!   same but for the `<autoFilter>` element and the `hidden` attribute of `<row>` start
 //!   tags; a row the op hides is hidden (an empty `<row r hidden="1"/>` may be added for a
 //!   row the sheet did not have), a row it shows is not, every other row keeps its tag;
+//! - **characters**: what was written (the row tags, the part after the rows, the workbook part)
+//!   has no character XML cannot hold that was not there;
 //! - **filter**: the written `<autoFilter>` reads back as asked: the op's range, its columns
 //!   as given, the old filter's other columns inside the range kept, the cleared ones gone;
 //!   none when the op removes the filter;
@@ -28,6 +30,7 @@ use std::sync::mpsc::{sync_channel, Receiver};
 use zip::ZipArchive;
 
 use crate::gate::GateReport;
+use crate::verifier::wellformed::no_new_characters;
 use crate::verifier::xml::{self, El, Node};
 use crate::xlsx::auto_filter::{filter_of, AutoFilter, FilterColumn, FILTER_DATABASE};
 use crate::xlsx::filter_patch::{
@@ -272,8 +275,10 @@ fn check_workbook(
     range: Option<Rect>,
     problems: &mut Vec<String>,
 ) -> Result<(), String> {
-    let a = xml::parse(&read_part(orig, WORKBOOK)?).map_err(|e| format!("{WORKBOOK}: {e}"))?;
-    let b = xml::parse(&read_part(out, WORKBOOK)?).map_err(|e| format!("{WORKBOOK}: {e}"))?;
+    let (a, b) = (read_part(orig, WORKBOOK)?, read_part(out, WORKBOOK)?);
+    no_new_characters(&b, Some(&a)).map_err(|e| format!("{WORKBOOK}: {e}"))?;
+    let a = xml::parse(&a).map_err(|e| format!("{WORKBOOK}: {e}"))?;
+    let b = xml::parse(&b).map_err(|e| format!("{WORKBOOK}: {e}"))?;
     if b.root.child("calcPr").and_then(|c| c.get("fullCalcOnLoad")) != Some("1") {
         problems.push("workbook: calcPr fullCalcOnLoad is not set".into());
     }
@@ -443,6 +448,8 @@ fn check_sheet(
     })
 }
 
+/// Everything between the row tags and the tail is compared byte for byte, so a character XML
+/// cannot hold can be new only in those, and only they are looked at for one.
 fn compare(
     o: &mut Side,
     n: &mut Side,
@@ -481,6 +488,7 @@ fn compare(
                 } =>
             {
                 // A row the output adds: only an empty hidden row the op hides.
+                no_new_characters(&tn, None).map_err(|e| format!("sheet: row {rn}: {e}"))?;
                 let r0 = rn - 1;
                 let attrs = tag_attrs(&tn).unwrap_or_default();
                 let only = attrs.len() == 2
@@ -501,6 +509,7 @@ fn compare(
                     return Err(format!("sheet: row {ro} became row {rn}"));
                 }
                 at_row = ro;
+                no_new_characters(&tn, Some(&to)).map_err(|e| format!("sheet: row {ro}: {e}"))?;
                 let r0 = ro - 1;
                 let (was, is) = (row_hidden(&to), row_hidden(&tn));
                 if w.hide.contains(&r0) {
@@ -525,6 +534,8 @@ fn compare(
                 }
             }
             (Some(Msg::Tail(ta)), Some(Msg::Tail(tb))) => {
+                no_new_characters(&tb, Some(&ta))
+                    .map_err(|e| format!("sheet: after the rows: {e}"))?;
                 let (Some((old, rest_a)), Some((new, rest_b))) = (split_tail(&ta), split_tail(&tb))
                 else {
                     return Err("sheet: the part after the rows does not read".into());

@@ -2,9 +2,9 @@
 //! owner's edits ([`super::para_edit`]) compare the viewer's text with and place their
 //! changes by.
 
-use crate::verifier::xml::El;
-
 use super::text::segments;
+use crate::compose::Composed;
+use crate::verifier::xml::El;
 
 /// `w:br w:type="page"` or `"column"`: no text for the layout (a line break is `\n`).
 fn is_page_or_column_break(br: &El) -> bool {
@@ -151,39 +151,12 @@ impl LayoutText {
 }
 
 /// The shown characters of the runs' text (`shown`: their run-text indexes) as NFC, with each
-/// resulting character's run-text start and end. A letter with its combining marks is one
-/// chunk; a chunk that recomposes to one character maps to the whole run range, any other
-/// keeps its characters one to one.
+/// resulting character's run-text start and end ([`Composed`], the layout's rule too).
 fn compose(chars: &[char], shown: &[usize]) -> (String, Vec<usize>, Vec<usize>) {
-    use unicode_normalization::{
-        char::canonical_combining_class, char::compose, UnicodeNormalization,
-    };
-    let mut chunks: Vec<&[usize]> = Vec::new();
-    let mut from = 0;
-    for k in 1..=shown.len() {
-        let starts = k < shown.len() && {
-            let (prev, c) = (chars[shown[k - 1]], chars[shown[k]]);
-            canonical_combining_class(c) == 0 && compose(prev, c).is_none()
-        };
-        if k == shown.len() || starts {
-            chunks.push(&shown[from..k]);
-            from = k;
-        }
-    }
-    let (mut text, mut pos, mut end) = (String::new(), Vec::new(), Vec::new());
-    for chunk in chunks {
-        let out: Vec<char> = chunk.iter().map(|&i| chars[i]).nfc().collect();
-        for (j, c) in out.iter().enumerate() {
-            let (first, last) = if out.len() == 1 {
-                (chunk[0], chunk[chunk.len() - 1])
-            } else {
-                let i = chunk[j.min(chunk.len() - 1)];
-                (i, i)
-            };
-            text.push(*c);
-            pos.push(first);
-            end.push(last + 1);
-        }
-    }
-    (text, pos, end)
+    let of_shown: Vec<char> = shown.iter().map(|&i| chars[i]).collect();
+    let composed = Composed::of(&of_shown);
+    let sources = composed.sources();
+    let pos = sources.iter().map(|s| shown[s.start]).collect();
+    let end = sources.iter().map(|s| shown[s.end - 1] + 1).collect();
+    (composed.text.into_iter().collect(), pos, end)
 }

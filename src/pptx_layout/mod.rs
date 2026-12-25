@@ -97,6 +97,7 @@ mod effects;
 mod empty_ph;
 mod fill;
 mod geom;
+mod lines;
 mod package;
 #[cfg(feature = "pdf")]
 pub mod pdf;
@@ -130,6 +131,8 @@ use crate::pptx::shapes::placeholder;
 use crate::text::{FontLibrary, TextError};
 use crate::verifier::xml::El;
 use fill::{fill_el, paint_fill, read_fill, style_fill, Fill};
+use lines::LineCollector;
+pub use lines::SlideLines;
 use package::Package;
 use style::Levels;
 use table::TableStyles;
@@ -146,15 +149,18 @@ pub struct SlideOptions {
     pub hit_regions: bool,
     /// UI language of the stand-in labels (`en`, `vi`, `ja`, `ko`; others read English).
     pub locale: String,
+    /// Record the text lines for an editor ([`Slide::lines`]).
+    pub lines: bool,
 }
 
 impl Default for SlideOptions {
-    /// 2 000 slides at most, hit regions on, English labels.
+    /// 2 000 slides at most, hit regions on, English labels, no text lines.
     fn default() -> SlideOptions {
         SlideOptions {
             max_slides: 2000,
             hit_regions: true,
             locale: "en".to_string(),
+            lines: false,
         }
     }
 }
@@ -185,8 +191,42 @@ impl From<TextError> for SlideError {
     }
 }
 
-/// One line of text on a slide, for find, copy and highlights.
+/// How text on a slide looks: what an editor draws typed text with.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct SlideTextLook {
+    /// The CSS font, as the display list names it.
+    pub font: String,
+    /// The font size as drawn, points (after autofit; smaller for raised and lowered text).
+    pub size: f32,
+    /// How far the text stands below the line's baseline (negative: raised), points.
+    pub shift: f32,
+    /// The colour.
+    pub color: Rgba,
+    /// Underlined.
+    pub underline: bool,
+    /// Struck through.
+    pub strike: bool,
+    /// Drawn in capitals, whatever letters the text has.
+    #[serde(default)]
+    pub capitals: bool,
+}
+
+/// Characters of a [`SlideText`] line that look alike.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct SlideTextRun {
+    /// The offset of the first one, as [`SlideText::start`] counts.
+    pub start: u32,
+    /// The offset after the last one.
+    pub end: u32,
+    /// Their look.
+    pub look: SlideTextLook,
+}
+
+/// One line of text on a slide, for find, copy, highlights and typing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SlideText {
     /// Id (`p:cNvPr/@id`) of the top-level shape that holds the text (a group's id for text
     /// inside a group).
@@ -209,13 +249,17 @@ pub struct SlideText {
     /// First character of the line in its paragraph (Unicode scalar values, bullet label
     /// excluded).
     pub start: u32,
-    /// The line's text (without the line break).
+    /// The line's text (without the line break), in the letters of the file: those of a run with
+    /// [`SlideTextLook::capitals`] are drawn in capitals.
     pub text: String,
     /// The line's box on the slide, points (for rotated text, the box around it).
     pub rect: Rect,
     /// Character offsets in the paragraph with the caret's x on the slide, for highlighting
     /// part of a line; empty for rotated text.
     pub carets: Vec<(u32, f32)>,
+    /// The looks of the line's characters, in order.
+    #[serde(default)]
+    pub runs: Vec<SlideTextRun>,
 }
 
 /// A top-level shape of a slide that draws something (the slide's own shapes, not the master's
@@ -248,6 +292,7 @@ pub struct SlideShape {
 /// text, or a layout placeholder the slide has no shape for. The view draws a prompt in it and
 /// the owner types into it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SlidePlaceholder {
     /// `p:cNvPr/@id` of the slide's shape; `None` when the slide has no shape for the layout
     /// placeholder yet (the first keystroke creates it).
@@ -267,10 +312,14 @@ pub struct SlidePlaceholder {
     /// Font size of the first level, points, when the styles give one.
     #[serde(default)]
     pub size: Option<f32>,
+    /// The look of text typed on the first level, as the layout and the master give it.
+    #[serde(default)]
+    pub look: Option<SlideTextLook>,
 }
 
 /// One drawn slide.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Slide {
     /// Slide index in presentation order, 0-based.
     pub index: u32,
@@ -284,6 +333,9 @@ pub struct Slide {
     pub list: DisplayList,
     /// Every line of text on the slide, in drawing order.
     pub texts: Vec<SlideText>,
+    /// The same lines for an editor, when [`SlideOptions::lines`] asks for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<SlideLines>,
     /// The slide's top-level shapes, in drawing order.
     pub shapes: Vec<SlideShape>,
     /// The slide's empty text placeholders (see [`SlidePlaceholder`]).
@@ -483,6 +535,7 @@ fn layout_pptx_parts(
         );
         w.regions = options.hit_regions;
         w.locale = options.locale.clone();
+        w.lines = options.lines.then(LineCollector::default);
         if show(&slide) {
             if layout.as_deref().is_none_or(show) {
                 w.tree(&master, &master_part, Layer::Master)?;
@@ -493,6 +546,7 @@ fn layout_pptx_parts(
         }
         w.tree(&slide, part, Layer::Slide)?;
         let texts = std::mem::take(&mut w.texts);
+        let lines = w.lines.take().map(LineCollector::finish);
         let shapes = std::mem::take(&mut w.shapes);
         let placeholders = w.empty_placeholders(&slide);
         let list = w.b.finish();
@@ -519,6 +573,7 @@ fn layout_pptx_parts(
             notes,
             list,
             texts,
+            lines,
             shapes,
             placeholders,
         });

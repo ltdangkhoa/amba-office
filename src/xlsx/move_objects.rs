@@ -444,3 +444,7 @@ mod tests;
 #[cfg(test)]
 #[path = "move_split_tests.rs"]
 mod split_tests;
+
+#[cfg(test)]
+#[path = "move_spill_tests.rs"]
+mod spill_tests;

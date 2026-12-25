@@ -16,11 +16,13 @@
  * Framework-free: the dialog is plain state announced through `onChange`; labels and notices are
  * keys for the host to translate.
  */
+import { busyNow } from "./busyNow.js";
 import { colLetters } from "../grid/sheetLayout.js";
 import type { PivotAggName, PivotCreateInput, PivotCreateTransport, SheetRect } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
 import { pivotFormat } from "./pivotRefresh.js";
-import { pivotCreateRefusal, type PivotRefusedKey } from "./pivotRefusal.js";
+import { pivotCreateRefusal, pivotRefusalText, type PivotRefusalInfo, type PivotRefusalKey, type PivotRefusedKey } from "./pivotRefusal.js";
+import { cellsPlace, placeHolds, placeLostKey, type PlaceLostKey, type WritePlace } from "./writePlace.js";
 
 /** The aggregate of the dialog's values. */
 export type PivotAgg = PivotAggName;
@@ -67,7 +69,7 @@ export function pivotInput(d: PivotCreateDialog, c: PivotChoice): PivotCreateInp
 /** The create entry's label key. */
 export type PivotCreateMenuKey = "canvas_pivot_create";
 /** The notices a create reports: nothing to pivot (a warning), created (`{ sheet }`), a refusal (`{ reason }`, a warning). */
-export type PivotCreateNoticeKey = "canvas_pivot_create_nothing" | "canvas_pivot_created" | PivotRefusedKey;
+export type PivotCreateNoticeKey = "canvas_pivot_create_nothing" | "canvas_pivot_created" | "canvas_edit_busy_notice" | PlaceLostKey | PivotRefusedKey;
 
 /** The right-click entry; the host translates `labelKey`. */
 export interface PivotCreateEntry {
@@ -90,6 +92,10 @@ export interface PivotCreateOptions {
   /** The file's name or path: its extension says whether it can hold pivots. */
   fileName: () => string;
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
+  /** How often this session moved cells of a sheet (`WritePlaceOptions.cellsMoved`): no pivot is made from a range that moved. */
+  cellsMoved?: (sheet: string) => number;
   /** The selection the plan starts from. */
   selection: () => SheetRect;
   active: () => { row: number; col: number };
@@ -106,6 +112,8 @@ export interface PivotCreateOptions {
   showSheet: (name: string) => Promise<void>;
   /** Opens the field panel on the new pivot. */
   openFields?: (sheet: string, name: string) => void;
+  /** Words a refusal that has a code (`pivotRefusalText`), instead of the host's own text. */
+  refusalText?: (key: PivotRefusalKey, params?: Record<string, string>) => string;
   /** `warn`: the notice is a warning. */
   notify: (key: PivotCreateNoticeKey, params?: Record<string, string | number>, warn?: boolean) => void;
 }
@@ -128,6 +136,7 @@ export interface PivotCreate {
 
 export function createPivotCreate(o: PivotCreateOptions): PivotCreate {
   let s: PivotCreateState = { dialog: null };
+  let dialogAt: WritePlace | null = null;
   const listeners = new Set<(s: PivotCreateState) => void>();
   function setDialog(dialog: PivotCreateDialog | null) {
     s = { dialog };
@@ -139,35 +148,45 @@ export function createPivotCreate(o: PivotCreateOptions): PivotCreate {
 
   async function open() {
     const sheet = o.sheetName();
+    if (busyNow(o)) o.notify("canvas_edit_busy_notice", undefined, true);
     if (!o.hasFile() || !sheet || !canEdit()) return;
     const a = o.active();
+    const at = cellsPlace(o);
     const p = await o.transport.planSort(sheet, { ...o.selection() }, a.row, a.col, o.locale()).catch(() => null);
     if (!p || p.range.lastRow <= p.range.firstRow) return o.notify("canvas_pivot_create_nothing", undefined, true);
+    if (!placeHolds(o, at)) return o.notify(placeLostKey(o, at), undefined, true);
+    dialogAt = at;
     setDialog({ sheet, range: p.range, headers: p.headers.map((h) => h.trim()) });
   }
 
   async function confirm(choice: PivotChoice): Promise<boolean> {
     const d = s.dialog;
     setDialog(null);
-    if (!d || !canEdit()) return false;
+    if (!d) return false;
+    const lost = dialogAt && !placeHolds(o, dialogAt) ? placeLostKey(o, dialogAt) : null;
+    if (lost || !canEdit()) {
+      o.notify(lost ?? "canvas_edit_busy_notice", undefined, true);
+      return false;
+    }
     const input = pivotInput(d, choice);
-    const refused = (message: string) => {
+    const refused = (message: string, info?: PivotRefusalInfo) => {
       const notice = pivotCreateRefusal(message);
-      if (notice) o.notify("canvas_pivot_refused", { reason: notice }, true);
+      if (notice) o.notify("canvas_pivot_refused", { reason: o.refusalText ? pivotRefusalText("create", notice, info, o.refusalText) : notice }, true);
       return !!notice;
     };
     const send = () => o.writer.send((base) => o.transport.createPivot(input, base), undefined, refused);
     const res = await send();
     if (!res) return false;
     o.notify("canvas_pivot_created", { sheet: res.sheet });
-    if (res.sheet && res.sheet !== d.sheet) await o.showSheet(res.sheet);
-    if (res.sheet && res.name) o.openFields?.(res.sheet, res.name);
     let revision = res.revisionId;
+    let undone = false;
     if (revision) {
       o.writer.record({
         sheet: d.sheet,
         cells: [],
+        wide: true,
         replay: async (side) => {
+          undone = side === "before";
           if (side === "before") {
             const id = revision;
             const back = !!(id && (await o.writer.send((base) => o.transport.revertOwnerEdit(id, base))));
@@ -180,6 +199,8 @@ export function createPivotCreate(o: PivotCreateOptions): PivotCreate {
         },
       });
     }
+    if (res.sheet && res.sheet !== d.sheet) await o.showSheet(res.sheet);
+    if (!undone && res.sheet && res.name) o.openFields?.(res.sheet, res.name);
     return true;
   }
 

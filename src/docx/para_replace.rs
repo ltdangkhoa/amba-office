@@ -37,17 +37,16 @@ pub struct ReplaceCounts {
     pub skipped_other: usize,
 }
 
-/// The package with every match replaced by `with`, ready for the gate, and the counts.
+/// The package with every match replaced by `with` (without the characters a file cannot hold),
+/// ready for the gate, and the counts.
 /// `Ok((None, counts))` when nothing could be replaced (nothing to write).
 pub fn replace_matches(
     input: &[u8],
     paras: &[ParaMatches],
     with: &str,
 ) -> Result<(Option<DocEdited>, ReplaceCounts), ParaError> {
-    if with
-        .chars()
-        .any(|c| c.is_control() || c == NOTE_CH || c == PIC_CH)
-    {
+    let with = &*crate::xml_chars::clean(with);
+    if with.contains(['\n', '\r', NOTE_CH, PIC_CH]) {
         return Err(ParaRefusal::BadText.into());
     }
     if paras.iter().map(|p| p.ranges.len()).sum::<usize>() > MAX_MATCHES {

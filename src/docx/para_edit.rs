@@ -26,6 +26,7 @@
 //! the viewer can tell the owner which text is linked.
 
 use crate::verifier::xml::El;
+use crate::xml_chars::{lines, lines_at};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::para_content::Mode;
@@ -173,10 +174,13 @@ pub struct ParaInfo {
     pub fields: Vec<(usize, usize)>,
 }
 
-/// A done paragraph edit: the package ready for the gate, and the text before it.
+/// A done paragraph edit: the package ready for the gate, the text before it, and the text the
+/// paragraph has now (the one asked for, without the characters a file cannot hold).
+#[non_exhaustive]
 pub struct ParaEdited {
     pub edited: DocEdited,
     pub previous: String,
+    pub text: String,
 }
 
 /// Element-index path from `w:body` to body paragraph `target` in the layout's order, and
@@ -426,13 +430,14 @@ fn span_change(old: &str, new: &str, (s, e): (usize, usize)) -> Option<(usize, u
     Some((s, e, n[s..n.len() - tail].iter().collect()))
 }
 
-/// Too long, or a control character other than a tab or a line break (the layout reads a
-/// paragraph's line breaks as `\n`; the edit never adds one, see [`edit_text_in`]).
+/// Too long, or a character a paragraph cannot hold. A tab is fine, and a line break too: the
+/// layout reads a paragraph's line breaks as `\n` (the edit never adds one, see
+/// [`edit_text_in`]). What XML cannot hold is gone before ([`lines`]).
 fn check_text(new: &str) -> Result<(), ParaRefusal> {
     if new.chars().count() > MAX_PARA_CHARS
         || new
             .chars()
-            .any(|c| (c != '\t' && c != '\n' && c.is_control()) || c == super::para_notes::NOTE_CH)
+            .any(|c| c == '\r' || c == super::para_notes::NOTE_CH || !crate::xml_chars::allowed(c))
     {
         return Err(ParaRefusal::BadText);
     }
@@ -560,8 +565,16 @@ pub fn touches_link(links: &[(usize, usize)], a: usize, b: usize) -> bool {
 /// [`edit_paragraph_text`] (every rule but where the edit lands next to a hyperlink). Nothing
 /// is written.
 pub fn check_paragraph(input: &[u8], index: u32, expected: &str) -> Result<ParaInfo, ParaError> {
-    let mut doc = Document::open(input.to_vec())?;
-    let (path, _) = paragraph_path_tracked(&mut doc, index)?;
+    check_in(&mut Document::open(input.to_vec())?, index, expected)
+}
+
+/// [`check_paragraph`] on an open document.
+pub(super) fn check_in(
+    doc: &mut Document,
+    index: u32,
+    expected: &str,
+) -> Result<ParaInfo, ParaError> {
+    let (path, _) = paragraph_path_tracked(doc, index)?;
     let p = doc.block(path[0])?;
     let p = path[1..]
         .iter()
@@ -587,6 +600,9 @@ pub fn edit_paragraph_text(
 /// [`edit_paragraph_text`] with the owner's caret in `new` (characters) once typed: text whose
 /// place the diff cannot tell (a space typed after a word that a space follows) goes where the
 /// caret typed it, so it takes the formatting of the character before the caret, as in Word.
+///
+/// Characters a file cannot hold are left out of `new`, and the caret counts without them;
+/// U+000B and U+000C become a line break. [`ParaEdited::text`] is the text written.
 pub fn edit_paragraph_text_at(
     input: &[u8],
     index: u32,
@@ -594,6 +610,9 @@ pub fn edit_paragraph_text_at(
     new: &str,
     caret: Option<usize>,
 ) -> Result<ParaEdited, ParaError> {
+    let caret = caret.map(|c| lines_at(new, c));
+    // `expected` may be what the caller typed before, as it typed it.
+    let (expected, new) = (&*lines(expected), &*lines(new));
     check_text(new)?;
     let mut doc = Document::open(input.to_vec())?;
     let blocks_before = doc.report_blocks()?;
@@ -610,6 +629,7 @@ pub fn edit_paragraph_text_at(
             blocks_after,
         },
         previous,
+        text: new.to_string(),
     })
 }
 
@@ -836,6 +856,9 @@ impl From<&str> for ParaError {
     }
 }
 
+#[cfg(test)]
+#[path = "para_lines_tests.rs"]
+mod lines_tests;
 #[cfg(test)]
 #[path = "para_edit_tests.rs"]
 mod tests;

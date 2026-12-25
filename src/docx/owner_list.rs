@@ -23,7 +23,7 @@ use super::para_split::{at_mut, done};
 use super::revise::ensure_ppr;
 use super::{Document, NS_W};
 use crate::docx_layout::props::ParaFmt;
-use crate::opc::{insert_ordered, relative_target};
+use crate::opc::{insert_ordered, relative_target, EResult};
 
 /// The deepest list level (Word's nine levels, 0–8).
 pub const MAX_LEVEL: u32 = 8;
@@ -71,7 +71,17 @@ fn bullet_level(i: u32) -> El {
         )
 }
 
-fn max_id(root: &El, child: &str, attr_name: &str) -> u32 {
+/// AMBA's own nine bullet levels as the `w:abstractNum` `id`.
+pub(crate) fn bullet_abstract(id: u32) -> El {
+    (0..=MAX_LEVEL).fold(
+        El::new("w:abstractNum")
+            .with_attr("w:abstractNumId", &id.to_string())
+            .with_child(El::new("w:multiLevelType").with_attr("w:val", "hybridMultilevel")),
+        |a, i| a.with_child(bullet_level(i)),
+    )
+}
+
+pub(super) fn max_id(root: &El, child: &str, attr_name: &str) -> u32 {
     root.els()
         .filter(|e| e.local() == child)
         .filter_map(|e| super::attr(e, attr_name).and_then(|v| v.parse::<u32>().ok()))
@@ -117,36 +127,34 @@ enum Def {
     Kind(NumberKind),
 }
 
+/// Creates an empty numbering part with its relationship and content type.
+pub(super) fn create_part(doc: &mut Document) -> EResult<String> {
+    let main = doc.main.clone();
+    let name = if doc.has_part("word/numbering.xml") {
+        doc.next_part("word/numbering", ".xml").1
+    } else {
+        "word/numbering.xml".to_string()
+    };
+    doc.put_new(&name, El::new("w:numbering").with_attr("xmlns:w", NS_W));
+    doc.add_rel(&main, "numbering", &relative_target(&main, &name))?;
+    doc.add_content_type(&name, CT_NUMBERING)?;
+    Ok(name)
+}
+
 /// Adds a nine-level `w:abstractNum` and its `w:num` (creating `numbering.xml` when missing).
 fn add_list(doc: &mut Document, def: Def) -> Result<(String, Option<NumPart>), ParaError> {
-    let main = doc.main.clone();
     let existing = numbering_part(doc);
     let created = existing.is_none();
     let part = match existing {
         Some(p) => p,
-        None => {
-            let name = if doc.has_part("word/numbering.xml") {
-                doc.next_part("word/numbering", ".xml").1
-            } else {
-                "word/numbering.xml".to_string()
-            };
-            doc.put_new(&name, El::new("w:numbering").with_attr("xmlns:w", NS_W));
-            doc.add_rel(&main, "numbering", &relative_target(&main, &name))?;
-            doc.add_content_type(&name, CT_NUMBERING)?;
-            name
-        }
+        None => create_part(doc)?,
     };
     let root = &mut doc.doc(&part)?.root;
     let abs_id = max_id(root, "abstractNum", "abstractNumId") + 1;
     let num_id = max_id(root, "num", "numId") + 1;
     let abs = match def {
         Def::Kind(k) => k.abstract_num(abs_id),
-        Def::Bullet => (0..=MAX_LEVEL).fold(
-            El::new("w:abstractNum")
-                .with_attr("w:abstractNumId", &abs_id.to_string())
-                .with_child(El::new("w:multiLevelType").with_attr("w:val", "hybridMultilevel")),
-            |a, i| a.with_child(bullet_level(i)),
-        ),
+        Def::Bullet => bullet_abstract(abs_id),
     };
     insert_ordered(root, abs, &["num", "numIdMacAtCleanup"]);
     let num = El::new("w:num")

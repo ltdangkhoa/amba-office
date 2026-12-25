@@ -5,6 +5,7 @@
 use crate::verifier::xml::El;
 
 use super::super::build::{set_ppr, BlockSpec};
+use super::super::new_lists::Lists;
 use super::super::revise::Rev;
 use super::super::select::{self, ParaSel};
 use super::super::text::{at_path_mut, para_text};
@@ -30,13 +31,21 @@ fn has_section_break(e: &El) -> bool {
 }
 
 impl Run<'_> {
-    /// Builds blocks with peers; returns them (marked inserted when tracking).
-    fn build(&mut self, specs: &[BlockSpec], peers: Vec<El>) -> EResult<Vec<El>> {
+    /// Builds blocks with peers for body block `at`, where they replace the blocks up to `end`;
+    /// returns them (marked inserted when tracking).
+    fn build(
+        &mut self,
+        specs: &[BlockSpec],
+        peers: Vec<El>,
+        at: usize,
+        end: usize,
+    ) -> EResult<Vec<El>> {
         if specs.is_empty() {
             return Err("'blocks' is empty".into());
         }
         let mut needs = false;
-        let mut out = with_ctx(self.doc, peers, None, |ctx| {
+        let lists = Lists::at_blocks(self.doc, specs, at, end, &self.scope.lists)?;
+        let mut out = with_ctx(self.doc, peers, None, lists, &mut self.scope, |ctx| {
             specs
                 .iter()
                 .map(|s| {
@@ -111,7 +120,7 @@ impl Run<'_> {
             }
         };
         let peers = peers_near(self.doc, center)?;
-        let blocks = self.build(specs, peers)?;
+        let blocks = self.build(specs, peers, at, at)?;
         let n = self.insert_at(at, blocks)?;
         Ok(format!("inserted {n} block(s) at block {}", at + 1))
     }
@@ -174,7 +183,7 @@ impl Run<'_> {
             .cloned()
             .collect();
         peers.extend(peers_near(self.doc, loc.block)?);
-        let blocks = self.build(specs, peers)?;
+        let blocks = self.build(specs, peers, loc.block + 1, end)?;
         let tracked = self.doc.rev.is_some();
         for i in (loc.block + 1..end).rev() {
             self.drop_block(i)?;
@@ -199,7 +208,7 @@ impl Run<'_> {
             .filter(|e| e.local() == "p")
             .cloned()
             .collect();
-        let new = self.build(specs, peers)?;
+        let new = self.build(specs, peers, 0, content)?;
         let tracked = self.doc.rev.is_some();
         for i in (0..content).rev() {
             self.drop_block(i)?;

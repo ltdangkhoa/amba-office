@@ -8,6 +8,9 @@
 //! * a shape the agent added is removed;
 //! * a shape the agent removed is inserted again, from `pre`, at its old place in the tree.
 //!
+//! Its animations come back, too, when the slide's are still the ones the write left; otherwise a
+//! line of [`Undone::applied`] says that they did not.
+//!
 //! A place is *pending* while the current deck still holds what the agent wrote there (the
 //! shape text, or the shape still absent) and *superseded* otherwise. A removed or added slide
 //! is not undoable here (`undoable` is false on its places, see [`ShapeChange::undoable`]), and
@@ -15,11 +18,15 @@
 //! host writes the result through the owner write path (verification gate, revision, atomic
 //! write).
 
+use std::collections::btree_map::{BTreeMap, Entry};
+
 use crate::verifier::xml::{El, Node};
 
 use super::ops::DeckScope;
 use super::shapes::{at, at_mut, find, sp_tree, sp_tree_mut, ShapeSel};
 use super::step_diff::{pptx_step_diff, shape_text, DeckTexts, ShapeChange, ShapeOp};
+use super::text::paragraphs;
+use super::timing::{bring_back, record_gone, record_text, shape_ids};
 use super::{Deck, EResult};
 
 /// The key the review marks and the pane use for a place: slide id and shape id.
@@ -62,7 +69,7 @@ pub struct Undone {
     pub bytes: Vec<u8>,
     /// What the undo declares it changes.
     pub scope: DeckScope,
-    /// One line per step done.
+    /// One line per step done, and one for each shape whose animations did not come back.
     pub applied: Vec<String>,
     /// `(job index, place key)` of the places put back.
     pub undone: Vec<(usize, String)>,
@@ -123,6 +130,11 @@ fn put_text(el: &mut El, old: &El) {
     }
 }
 
+/// The paragraphs of a shape's own text; none for a frame, whose cells have texts of their own.
+fn own_paragraphs(e: &El) -> Vec<String> {
+    e.child("txBody").map(paragraphs).unwrap_or_default()
+}
+
 /// Undoes one place; `false` when the deck no longer holds what the agent wrote there.
 fn apply(deck: &mut Deck, pre: &mut Deck, c: &ShapeChange, scope: &mut DeckScope) -> EResult<bool> {
     let id = c.shape_id.ok_or("a removed slide cannot be put back")?;
@@ -133,15 +145,22 @@ fn apply(deck: &mut Deck, pre: &mut Deck, c: &ShapeChange, scope: &mut DeckScope
             let el = at_mut(sp_tree_mut(&mut deck.doc(&part)?.root)?, &found.path)
                 .ok_or("shape path")?;
             put_text(el, &old);
+            let texts = (own_paragraphs(&cur), own_paragraphs(el));
             scope.shape(c.slide_id, found.top_id);
+            if !texts.0.is_empty() && !texts.1.is_empty() {
+                let at = (c.slide_id, part.as_str());
+                record_text(deck, scope, at, id, (&texts.0, &texts.1))?;
+            }
             part
         }
         (ShapeOp::Added, Some((cur, found, part))) if shape_text(&cur) == c.new => {
             let (last, parent_path) = found.path.split_last().ok_or("shape path")?;
+            let before = shape_ids(&deck.doc(&part)?.root);
             let parent = at_mut(sp_tree_mut(&mut deck.doc(&part)?.root)?, parent_path)
                 .ok_or("shape path")?;
             parent.children.remove(*last);
             scope.shape(c.slide_id, found.top_id);
+            record_gone(deck, scope, (c.slide_id, &part), &before)?;
             part
         }
         (ShapeOp::Removed, None) => {
@@ -174,12 +193,43 @@ fn apply(deck: &mut Deck, pre: &mut Deck, c: &ShapeChange, scope: &mut DeckScope
     Ok(true)
 }
 
+fn slide_root(deck: &mut Deck, slide_id: u32) -> EResult<Option<El>> {
+    let Ok(slide) = deck.slide_by_id(slide_id) else {
+        return Ok(None);
+    };
+    Ok(Some(deck.doc(&slide.part)?.root.clone()))
+}
+
+/// Brings the animations of a place back that [`apply`] undid; `was`: its slide before the undo.
+/// The shape whose animations did not come back.
+fn left_still(
+    (deck, pre, post): (&mut Deck, &mut Deck, &mut Deck),
+    c: &ShapeChange,
+    was: &El,
+    scope: &mut DeckScope,
+) -> EResult<Option<u32>> {
+    let Some(id) = c.shape_id else {
+        return Ok(None);
+    };
+    if c.op == ShapeOp::Added {
+        return Ok(None);
+    }
+    let (Some(after), Ok(old)) = (slide_root(post, c.slide_id)?, pre.slide_by_id(c.slide_id))
+    else {
+        return Ok(None);
+    };
+    let part = deck.slide_by_id(c.slide_id)?.part;
+    let at = (c.slide_id, part.as_str());
+    let back = bring_back(deck, scope, at, id, (pre, &old.part), (was, &after))?;
+    Ok((!back).then_some(id))
+}
+
 /// Undoes the wanted places of `jobs` (newest write first) in `current`, in one deck session
 /// so the verification gate sees one change set against `current`.
 pub fn undo(current: &[u8], jobs: &[Job]) -> EResult<Undone> {
     let mut deck = Deck::open(current.to_vec())?;
     let mut scope = DeckScope::default();
-    let (mut undone, mut superseded) = (vec![], vec![]);
+    let (mut undone, mut superseded, mut still) = (vec![], vec![], vec![]);
     for (ji, job) in jobs.iter().enumerate() {
         let wanted =
             |c: &ShapeChange| c.undoable && job.keys.is_none_or(|k| k.contains(&key_of(c)));
@@ -191,16 +241,34 @@ pub fn undo(current: &[u8], jobs: &[Job]) -> EResult<Undone> {
             continue;
         }
         let mut pre = Deck::open(job.pre.to_vec())?;
+        let mut post = Deck::open(job.post.to_vec())?;
+        let mut was: BTreeMap<u32, Option<El>> = BTreeMap::new();
+        let mut done = vec![];
         for c in changes {
             let key = key_of(&c);
+            if let Entry::Vacant(slot) = was.entry(c.slide_id) {
+                slot.insert(slide_root(&mut deck, c.slide_id)?);
+            }
             if apply(&mut deck, &mut pre, &c, &mut scope)? {
                 undone.push((ji, key));
+                done.push(c);
             } else {
                 superseded.push((ji, key));
             }
         }
+        // After all places: an animation needs the old text of every shape it names.
+        for c in &done {
+            let Some(Some(was)) = was.get(&c.slide_id) else {
+                continue;
+            };
+            let decks = (&mut deck, &mut pre, &mut post);
+            if let Some(id) = left_still(decks, c, was, &mut scope)? {
+                still.push(format!("the animation of shape {id} did not come back"));
+            }
+        }
     }
-    let applied = vec![format!("undid {} agent change(s)", undone.len())];
+    let mut applied = vec![format!("undid {} agent change(s)", undone.len())];
+    applied.extend(still);
     Ok(Undone {
         bytes: deck.save()?,
         scope,

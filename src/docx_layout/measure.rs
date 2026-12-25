@@ -12,6 +12,8 @@
 use std::sync::Arc;
 
 use super::drawing::Float;
+use super::floats::Beside;
+use super::lines::{Capitals, LineStyle, TextOffsets};
 use super::numbering::Suffix;
 use super::props::{LineRule, ParaFmt, RunFmt, VertAlign};
 use super::read::{FieldKind, Inline, Para};
@@ -97,6 +99,20 @@ pub(crate) struct MPara {
     /// A segment without text: the paragraph mark's CSS font and size, points (text typed
     /// into it is drawn so before the next layout).
     pub mark: Option<(String, f32)>,
+    /// Offsets in the paragraph's text of the characters shown ([`LineBox::chars`]), when text
+    /// lines are asked for.
+    pub offsets: TextOffsets,
+    /// No other segment follows in the paragraph.
+    pub last: bool,
+    /// A segment without text (line breaks, a list label or pictures at most): the look of text
+    /// typed into it, when text lines are asked for.
+    pub typed: Option<LineStyle>,
+    /// Which of the runs are drawn in capitals, when text lines are asked for; empty when none is.
+    pub capitals: Arc<[Capitals]>,
+    /// Which segment of the paragraph it is.
+    pub segment: u32,
+    /// The objects its lines were laid out beside.
+    pub beside: Option<Arc<Beside>>,
 }
 
 /// The space between two paragraphs: the larger of the first one's space after and the
@@ -158,7 +174,7 @@ pub(crate) fn run_style(f: &RunFmt) -> RunStyle {
     }
 }
 
-fn shown(text: &str, f: &RunFmt) -> String {
+pub(super) fn shown(text: &str, f: &RunFmt) -> String {
     if f.caps || f.small_caps {
         text.to_uppercase()
     } else {
@@ -221,6 +237,8 @@ enum RunKind {
 struct Prep {
     runs: Vec<Run>,
     kinds: Vec<RunKind>,
+    /// Those that [`shown`] changes.
+    capitals: Vec<Capitals>,
     props: ParagraphProps,
     exact: bool,
 }
@@ -253,9 +271,16 @@ fn segments(p: &Para) -> Vec<(Vec<&Inline>, Brk)> {
     segments
 }
 
+/// How many segments `p` has: one, and one more for each page or column break in it.
+pub(crate) fn segment_count(p: &Para) -> usize {
+    let breaks = |i: &&Inline| matches!(i, Inline::PageBreak | Inline::ColumnBreak);
+    1 + p.inlines.iter().filter(breaks).count()
+}
+
 fn prepare(p: &Para, seg: &[&Inline], first: bool, default_tab: f32, field: FieldText<'_>) -> Prep {
     let mut runs: Vec<Run> = Vec::new();
     let mut kinds = Vec::new();
+    let mut capitals = Vec::new();
     let mut lang = p.mark.lang.clone();
     if first {
         if let Some((text, f, suffix)) = &p.label {
@@ -275,10 +300,14 @@ fn prepare(p: &Para, seg: &[&Inline], first: bool, default_tab: f32, field: Fiel
                 if lang.is_none() {
                     lang = f.lang.clone();
                 }
+                capitals.resize(runs.len(), Capitals::default());
+                capitals.push((f.caps, f.small_caps));
                 runs.push(Run::new(shown(t, f), run_style(f)));
                 kinds.push(text_kind(f));
             }
             Inline::Field(k, f, cached) => {
+                capitals.resize(runs.len(), Capitals::default());
+                capitals.push((f.caps, f.small_caps));
                 runs.push(Run::new(shown(&field(*k, cached), f), run_style(f)));
                 kinds.push(text_kind(f));
             }
@@ -304,9 +333,11 @@ fn prepare(p: &Para, seg: &[&Inline], first: bool, default_tab: f32, field: Fiel
         runs.push(Run::new("", run_style(&p.mark)));
         kinds.push(RunKind::Text);
     }
+    capitals.resize(runs.len(), Capitals::default());
     Prep {
         runs,
         kinds,
+        capitals,
         props: para_props(&p.fmt, default_tab, lang.as_deref()),
         exact: matches!(p.fmt.line, LineRule::Exact(_)),
     }
@@ -502,6 +533,7 @@ pub(crate) fn measure_wrapped(
             }
         }
     }
+    let offsets = TextOffsets::of(&p.text_map, &segs, seg, char_base, field);
     let prep = prepare(p, inlines, first, default_tab, field);
     let base = layout(fonts, prep.runs.clone(), prep.props.clone(), width)?;
     let mut index = char_index(&base, &prep.kinds);
@@ -567,6 +599,21 @@ pub(crate) fn measure_wrapped(
                 });
         }
     }
+    let blank = |(r, k): (&Run, &RunKind)| {
+        r.text.chars().all(|c| c == '\n') || matches!(k, RunKind::Label | RunKind::Object(..))
+    };
+    let typed = p.text_map.asked() && prep.runs.iter().zip(&prep.kinds).all(blank);
+    let typed = typed.then(|| {
+        let style = run_style(&p.mark);
+        let font = fonts.resolve(&style.family, style.bold, style.italic)?;
+        let capitals = (p.mark.caps, p.mark.small_caps);
+        Some(LineStyle::of_run(&style, &font, capitals))
+    });
+    let in_capitals = p.text_map.asked() && prep.capitals.iter().any(|c| *c != Capitals::default());
+    let capitals = match in_capitals {
+        true => prep.capitals.into(),
+        false => Arc::default(),
+    };
     let mark = laid.iter().all(|l| l.text.is_empty()).then(|| {
         let style = run_style(&p.mark);
         fonts
@@ -597,6 +644,12 @@ pub(crate) fn measure_wrapped(
         default_tab,
         floats,
         mark: mark.flatten(),
+        offsets,
+        last: seg + 1 == n,
+        typed: typed.flatten(),
+        capitals,
+        segment: seg as u32,
+        beside: None,
     })
 }
 

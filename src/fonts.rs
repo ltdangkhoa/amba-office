@@ -126,3 +126,69 @@ pub const METRIC_COMPATIBLE_TTFS: &[&[u8]] = &[
 /// Empty: the crate was built without the `bundled-fonts` feature.
 #[cfg(not(feature = "bundled-fonts"))]
 pub const METRIC_COMPATIBLE_TTFS: &[&[u8]] = &[];
+
+/// The licence text of some of the bundled fonts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FontLicence {
+    /// The families and the licence, to show above the text: "Carlito (SIL OFL 1.1)".
+    pub name: &'static str,
+    /// The whole text, with the notices of the owners.
+    pub text: &'static str,
+}
+
+/// The licence texts of every font in this build, for an app that shows them. The licences ask
+/// that they come with each copy of the fonts. Without `bundled-fonts` and `fallback-fonts` the
+/// crate has no font, and the list is empty. Caladea has two entries: see `fonts/README.md`.
+pub const LICENCES: &[FontLicence] = &[
+    #[cfg(feature = "bundled-fonts")]
+    FontLicence {
+        name: "Carlito (SIL OFL 1.1)",
+        text: include_str!("../fonts/Carlito-OFL.txt"),
+    },
+    #[cfg(feature = "bundled-fonts")]
+    FontLicence {
+        name: "Caladea (SIL OFL 1.1)",
+        text: include_str!("../fonts/Caladea-OFL.txt"),
+    },
+    #[cfg(feature = "bundled-fonts")]
+    FontLicence {
+        name: "Caladea (Apache 2.0)",
+        text: include_str!("../fonts/Caladea-Apache-2.0.txt"),
+    },
+    #[cfg(feature = "bundled-fonts")]
+    FontLicence {
+        name: "Liberation Sans, Serif, Mono (SIL OFL 1.1)",
+        text: include_str!("../fonts/Liberation-OFL.txt"),
+    },
+    #[cfg(feature = "fallback-fonts")]
+    FontLicence {
+        name: "Noto Sans (SIL OFL 1.1)",
+        text: include_str!("../fonts/NotoSans-OFL.txt"),
+    },
+    #[cfg(feature = "fallback-fonts")]
+    FontLicence {
+        name: "Fira Mono (SIL OFL 1.1)",
+        text: include_str!("../fonts/FiraMono-OFL.txt"),
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    /// A licence text that is added to `fonts/` and not to the list would not reach the users.
+    #[test]
+    #[cfg(all(feature = "bundled-fonts", feature = "fallback-fonts"))]
+    fn every_licence_text_is_listed() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fonts");
+        let mut on_disk: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|f| f.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "txt"))
+            .map(|p| std::fs::read_to_string(p).unwrap())
+            .collect();
+        let mut listed: Vec<&str> = super::LICENCES.iter().map(|l| l.text).collect();
+        on_disk.sort();
+        listed.sort();
+        assert_eq!(on_disk, listed);
+    }
+}

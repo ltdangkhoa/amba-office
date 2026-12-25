@@ -22,6 +22,7 @@ import type { FillTransport, RawCell, SheetRange } from "./editTransport.js";
 import type { CellRef } from "../grid/cellSource.js";
 import type { EditWriter } from "./pasteFlow.js";
 import { tableAt, tableLastDataRow, type EditTable } from "./tableEdit.js";
+import { placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 
 /** Size of the handle square in pixels. */
 export const FILL_HANDLE_PX = 7;
@@ -151,6 +152,10 @@ export interface FillHandleOptions {
   selection: () => CellRect;
   /** The sheet shown. */
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
+  /** Why a fill that had begun is not made. */
+  notify?: (key: "canvas_edit_busy_notice" | "canvas_edit_conflict") => void;
   /** Whether the owner may fill now (editable, not read-only, no edit open or saving). */
   canFill: () => boolean;
   /** Whether the host has a file to preview at all (default: true). */
@@ -207,6 +212,8 @@ export function createFillHandle(o: FillHandleOptions): FillHandle {
   const listeners = new Set<(s: FillHandleState) => void>();
   let tipKey = "";
   let source: CellRect | null = null;
+  /** Where the drag began. */
+  let dragAt: WritePlace | undefined;
 
   function set(patch: Partial<FillHandleState>) {
     s = { ...s, ...patch };
@@ -233,6 +240,7 @@ export function createFillHandle(o: FillHandleOptions): FillHandle {
     e.preventDefault();
     e.stopPropagation();
     source = geo.expand(o.selection());
+    dragAt = writePlace(o);
     set({ drag: { target: null, toggle: false }, tip: null });
     tipKey = "";
     return true;
@@ -252,7 +260,8 @@ export function createFillHandle(o: FillHandleOptions): FillHandle {
 
   function pointerMove(e: { clientX: number; clientY: number; ctrlKey: boolean; altKey: boolean }) {
     const geo = o.geometry();
-    if (!s.drag || !geo || !source) return;
+    // The cells of another sheet say nothing about the fill.
+    if (!s.drag || !geo || !source || dragAt?.sheet !== o.sheetName()) return;
     const { x, y } = o.pointAt(e);
     const v = o.view();
     const hit = geo.hit(Math.max(geo.headerW, Math.min(x, v.width - 1)), Math.max(geo.headerH, Math.min(y, v.height - 1)), v);
@@ -274,15 +283,23 @@ export function createFillHandle(o: FillHandleOptions): FillHandle {
     const src = source;
     cancel();
     // The modifiers held at the release decide, as in Excel (a toggle let go before it is off).
-    if (d?.target && src) void fill(src, d.target, e.ctrlKey || e.altKey);
+    if (d?.target && src) void fill(src, d.target, e.ctrlKey || e.altKey, dragAt);
   }
 
-  async function fill(src: CellRect, target: CellRect, toggle: boolean): Promise<boolean> {
-    const sheet = o.sheetName();
-    if (!sheet || !o.canFill()) return false;
+  async function fill(src: CellRect, target: CellRect, toggle: boolean, at?: WritePlace): Promise<boolean> {
+    if (at && !placeHolds(o, at)) {
+      o.notify?.("canvas_edit_conflict");
+      return false;
+    }
+    const sheet = at ? at.sheet : o.sheetName();
+    if (!sheet) return false;
+    if (!o.canFill()) {
+      o.notify?.("canvas_edit_busy_notice");
+      return false;
+    }
     const res = await o.writer.send((base) => o.transport.fill(sheet, range(src), range(target), toggle, base));
     if (!res) return false;
-    o.selectRect(target);
+    if (sheet === o.sheetName()) o.selectRect(target);
     if (!res.after.length) return true;
     // Undo goes back to the revision snapshot taken before the fill: writing the old cells
     // back cannot restore a dynamic array the fill blocked (its spilled values, written as
@@ -303,7 +320,7 @@ export function createFillHandle(o: FillHandleOptions): FillHandle {
       { row: target.firstRow, col: target.firstCol, before: "", after: "" },
       { row: target.lastRow, col: target.lastCol, before: "", after: "" },
     ];
-    o.writer.record({ sheet, cells: corners, replay: (side) => (side === "before" ? revert() : redo()) });
+    o.writer.record({ sheet, cells: corners, changes: [target], replay: (side) => (side === "before" ? revert() : redo()) });
     return true;
   }
 
@@ -313,14 +330,20 @@ export function createFillHandle(o: FillHandleOptions): FillHandle {
     const geo = o.geometry();
     if (!geo || !o.canFill()) return false;
     const src = geo.expand(o.selection());
+    const at = writePlace(o);
     const has = async (row: number, col: number) => {
       const c = await o.cellLoaded(row, col);
       return !!c && c.cell.value.kind !== "empty";
     };
     const bound = fillTableBound(o.tables?.(), src, Math.min(geo.rows.count - 1, o.lastUsedRow?.() ?? geo.rows.count - 1));
     const last = await fillDownEnd(src, geo.cols.count, bound, has);
+    // Cells of another sheet were read: how far to fill is not known.
+    if (at.sheet !== o.sheetName()) {
+      o.notify?.("canvas_edit_busy_notice");
+      return false;
+    }
     if (last <= src.lastRow) return false;
-    return fill(src, { ...src, lastRow: last }, e.ctrlKey || e.altKey);
+    return fill(src, { ...src, lastRow: last }, e.ctrlKey || e.altKey, at);
   }
 
   return {
@@ -337,6 +360,6 @@ export function createFillHandle(o: FillHandleOptions): FillHandle {
     cancel,
     dragging: () => !!s.drag,
     doubleClick,
-    fill,
+    fill: (src, target, toggle) => fill(src, target, toggle),
   };
 }

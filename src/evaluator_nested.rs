@@ -40,7 +40,7 @@ impl Parser<'_> {
         }
         Some(self.a_call(name).and_then(|a| match a.cell(0, 0) {
             Ok(v) => Some(v),
-            Err(e) => self.excel_error_as(e, "the first element is an error"),
+            Err(e) => self.element_error(e, "the first element is an error"),
         }))
     }
 

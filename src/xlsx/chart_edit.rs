@@ -82,7 +82,8 @@ fn legend_pos(p: &str) -> Option<&'static str> {
 }
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
+    crate::xml_chars::clean(s)
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")

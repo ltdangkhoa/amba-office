@@ -111,6 +111,20 @@ describe("FilterRuleForm", () => {
     w.unmount();
   });
 
+  // No layout here: these classes are what keeps a long operator whole and the value inside the form.
+  it.each(["number", "date"] as const)("%s: an operator is as wide as its texts, and the value goes below it when there is no room", (kind) => {
+    const w = mount(FilterRuleForm, { props: { kind, model: ruleModel } });
+    for (const n of [1, 2]) {
+      const op = w.get(`[data-testid="canvas-filter-rule-op${n}"]`);
+      const val = w.get(`[data-testid="canvas-filter-rule-val${n}"]`);
+      expect(op.classes()).toEqual(expect.arrayContaining(["ao:flex-initial", "ao:min-w-0", "ao:max-w-full"]));
+      expect(op.classes().join(" ")).not.toMatch(/\d+px\]?$|flex-\[/);
+      expect(val.classes()).toEqual(expect.arrayContaining(["ao:grow", "ao:shrink", "ao:min-w-0", kind === "date" ? "ao:basis-[108px]" : "ao:basis-[72px]"]));
+      expect(op.element.parentElement).toBe(val.element.parentElement);
+      expect(op.element.parentElement!.className).toContain("ao:flex-wrap");
+    }
+  });
+
   it("vi labels", () => {
     const Host = defineComponent({
       setup() {

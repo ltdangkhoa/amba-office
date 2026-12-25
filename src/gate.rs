@@ -10,6 +10,7 @@ use crate::gate_held;
 use crate::verifier::checks;
 use crate::verifier::model_xlsx::{self, Cell, Workbook as Model};
 use crate::verifier::refs;
+use crate::verifier::wellformed;
 use crate::zip_limits::{read_all_limited, LimitError, Limits};
 use calamine::{open_workbook_from_rs, Reader, Xlsx};
 use serde::Serialize;
@@ -18,6 +19,7 @@ use super::xlsx::scope::{EditScope, Obj, Step};
 
 /// A cell the batch changed, for the Doc-Ops revision diff.
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct ChangedCell {
     /// Sheet name.
     pub sheet: String,
@@ -363,13 +365,14 @@ fn verify_inner(
     // Well-formedness of every part the edit wrote (unchanged parts are the original bytes);
     // content types and relationships of the whole package.
     for name in r.parts_changed.iter().chain(&r.parts_added) {
-        if !crate::verifier::wellformed::is_xml_part(name) {
+        if !wellformed::is_xml_part(name) {
             continue;
         }
-        if let Err(e) = crate::verifier::wellformed::check(&out[name]) {
-            let pre_existing = orig
-                .get(name)
-                .is_some_and(|b| crate::verifier::wellformed::check(b).is_err());
+        if let Err(e) = wellformed::check_written(name, &out[name], &orig) {
+            let pre_existing = orig.get(name).is_some_and(|b| {
+                wellformed::structure(b).is_err()
+                    && wellformed::no_new_characters(&out[name], Some(b)).is_ok()
+            });
             if !pre_existing {
                 r.problems
                     .push(format!("package: ill-formed XML in {name}: {e}"));

@@ -18,6 +18,7 @@
  */
 import type { SpreadsheetTidyInfo, TidyTransport } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
+import { placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 
 /** The host's tidy phases, in order. */
 export const TIDY_PHASES = ["scanning", "removing", "verifying", "writing"] as const;
@@ -43,7 +44,7 @@ export function tidyFormat(fileName: string): boolean {
 }
 
 /** The done notice's key; it takes `{ cells, styles, before, after }`. */
-export type TidyNoticeKey = "canvas_tidy_done";
+export type TidyNoticeKey = "canvas_tidy_done" | "canvas_edit_conflict";
 
 /** The counts the dialog and the menu tip show, as locale strings (a type literal, so it is a translation's params record). */
 export type TidyCounts = {
@@ -89,6 +90,8 @@ export interface WorkbookTidyOptions {
   /** The file's name or path: its extension says whether it can be tidied. */
   fileName: () => string;
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
   editable: () => boolean;
   readOnly: () => boolean;
   notify: (key: TidyNoticeKey, params?: Record<string, string | number>, warn?: boolean) => void;
@@ -126,6 +129,8 @@ export function createWorkbookTidy(o: WorkbookTidyOptions): WorkbookTidy {
   }
   let stop: (() => void) | null = null;
   let asked = 0;
+  /** When the open dialog was asked for. */
+  let askedAt: WritePlace | undefined;
 
   async function refresh() {
     const mine = ++asked;
@@ -169,7 +174,8 @@ export function createWorkbookTidy(o: WorkbookTidyOptions): WorkbookTidy {
 
   async function confirm() {
     set({ confirming: false });
-    const sheet = o.sheetName() ?? "";
+    if (askedAt && !placeHolds(o, askedAt)) return o.notify("canvas_edit_conflict", undefined, true);
+    const sheet = askedAt?.sheet ?? o.sheetName() ?? "";
     const own = s.includeOwn;
     const res = await clean(own);
     if (!res) return;
@@ -177,6 +183,7 @@ export function createWorkbookTidy(o: WorkbookTidyOptions): WorkbookTidy {
     o.writer.record({
       sheet,
       cells: [],
+      wide: true,
       replay: async (side) => {
         if (side === "before") {
           const id = revision;
@@ -205,6 +212,7 @@ export function createWorkbookTidy(o: WorkbookTidyOptions): WorkbookTidy {
     counts: () => ({ cells: n(s.info?.removableCells), same: n(s.info?.sameFormatCells), own: n(s.info?.ownFormatCells), styles: n(s.info?.unusedNamedStyles) }),
     ask() {
       if (!offered() || o.readOnly() || s.running) return;
+      askedAt = writePlace(o);
       set({ includeOwn: (s.info?.ownFormatCells ?? 0) > OWN_FORMAT_DEFAULT_ON, confirming: true });
     },
     setIncludeOwn: (on) => set({ includeOwn: on }),

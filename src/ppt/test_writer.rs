@@ -6,7 +6,8 @@
 //! with notes), a filled rectangle, a PNG picture and a text box with a hyperlink (slide 2,
 //! with notes), and a 2×2 table plus an ellipse that links (slide 3). With `incremental`, a
 //! second user edit replaces slide 2, as PowerPoint's fast save does. `sample_without_notes`
-//! is the same deck with no notes pages and no notes list, as some writers save it.
+//! is the same deck with no notes pages and no notes list, as some writers save it;
+//! `sample_with_title_master` has a title master, which the reader makes a second layout.
 
 use crate::odraw::records::types as od;
 
@@ -344,7 +345,7 @@ pub fn sample(incremental: bool) -> Vec<u8> {
         0xF01E,
         &[vec![0x11; 16], vec![0xFF], png()].concat(),
     );
-    sample_deck(incremental, true, 6, blip)
+    sample_deck(incremental, true, None, 6, blip)
 }
 
 /// The sample deck with one damaged record (BIN35): the last record of slide 1 states 64 bytes
@@ -375,17 +376,68 @@ pub fn sample_without_notes() -> Vec<u8> {
         0xF01E,
         &[vec![0x11; 16], vec![0xFF], png()].concat(),
     );
-    sample_deck(false, false, 6, blip)
+    sample_deck(false, false, None, 6, blip)
 }
 
 /// The sample deck with a metafile (an EMF or WMF file) as its picture instead of the PNG.
 pub fn sample_with_metafile(emf: bool, bytes: &[u8]) -> Vec<u8> {
     use crate::doc::test_draw::Img;
     let img = if emf { Img::Emf } else { Img::Wmf };
-    sample_deck(false, true, img.ids().0, img.blip(bytes))
+    sample_deck(false, true, None, img.ids().0, img.blip(bytes))
 }
 
-fn sample_deck(incremental: bool, with_notes: bool, blip_type: u8, blip: Vec<u8>) -> Vec<u8> {
+/// The sample deck with a title master, which no slide uses: a coloured band, and with
+/// `placeholders` a title and a subtitle.
+pub fn sample_with_title_master(placeholders: bool) -> Vec<u8> {
+    let blip = rec(
+        0,
+        0x6E0,
+        0xF01E,
+        &[vec![0x11; 16], vec![0xFF], png()].concat(),
+    );
+    let mut shapes = vec![Sp {
+        props: &[(0x0181, 0x00CC_6633), (0x01BF, 0x0010_0010)],
+        ..Sp::new(1, 7169, [0, 0, 5760, 240])
+    }
+    .bytes()];
+    if placeholders {
+        shapes.push(
+            Sp {
+                placeholder: Some((0, 3)),
+                text: plain(6, "Tiêu đề trang bìa"),
+                ..Sp::new(1, 7170, [480, 1200, 5280, 2160])
+            }
+            .bytes(),
+        );
+        shapes.push(
+            Sp {
+                placeholder: Some((1, 4)),
+                text: plain(5, "Phụ đề"),
+                ..Sp::new(1, 7171, [960, 2400, 4800, 3360])
+            }
+            .bytes(),
+        );
+    }
+    let master = cont(
+        0x03EE,
+        0,
+        &[slide_atom(MASTER_ID, 0, 0x7), drawing(7, &shapes, None)],
+    );
+    sample_deck(false, true, Some(master), 6, blip)
+}
+
+/// `title_master` needs the notes: it comes after them in the persist directory.
+fn sample_deck(
+    incremental: bool,
+    with_notes: bool,
+    title_master: Option<Vec<u8>>,
+    blip_type: u8,
+    blip: Vec<u8>,
+) -> Vec<u8> {
+    let mut masters = vec![slide_persist(2, MASTER_ID)];
+    if title_master.is_some() {
+        masters.push(slide_persist(8, MASTER_ID + 1));
+    }
     let note_id = |id: u32| if with_notes { id } else { 0 };
     let master_body = [
         (
@@ -599,7 +651,7 @@ fn sample_deck(incremental: bool, with_notes: bool, blip_type: u8, blip: Vec<u8>
                     ],
                 )],
             ),
-            cont(0x0FF0, 1, &[slide_persist(2, MASTER_ID)]),
+            cont(0x0FF0, 1, &masters),
             cont(
                 0x0FF0,
                 0,
@@ -629,7 +681,7 @@ fn sample_deck(incremental: bool, with_notes: bool, blip_type: u8, blip: Vec<u8>
     ];
     let objects = &objects[..if with_notes { 7 } else { 5 }];
     let mut offsets = Vec::new();
-    for o in objects {
+    for o in objects.iter().chain(&title_master) {
         offsets.push(stream.len() as u32);
         stream.extend(o);
     }
@@ -669,7 +721,8 @@ fn append_edit(stream: &mut Vec<u8>, first: u32, offsets: &[u32], last: u32) -> 
     d.extend(offsets);
     stream.extend(rec(0, 0, 0x1772, &u32s(&d)));
     let edit_at = stream.len() as u32;
-    let mut e = u32s(&[258, 0x0300_0000, last, dir_at, 1, 8]);
+    let seed = (first + offsets.len() as u32).max(8);
+    let mut e = u32s(&[258, 0x0300_0000, last, dir_at, 1, seed]);
     e.extend([1, 0, 0, 0]);
     stream.extend(rec(0, 0, 0x0FF5, &e));
     edit_at

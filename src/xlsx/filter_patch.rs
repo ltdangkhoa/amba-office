@@ -61,6 +61,7 @@ const MAX_SHEET: u64 = u32::MAX as u64 - 1;
 
 /// What the filter splice changed in its worksheet.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct FilterPatch {
     /// Sheet name.
     pub sheet: String,
@@ -83,6 +84,7 @@ pub struct FilterPatch {
 }
 
 /// A filter change done by the splice, ready for the scoped gate.
+#[non_exhaustive]
 pub struct FilterEdited {
     /// The saved package.
     pub bytes: Vec<u8>,
@@ -483,14 +485,14 @@ fn set_hidden(tag: &[u8], hide: bool) -> Option<Vec<u8>> {
 // The tail: the autoFilter element
 
 /// A child of the worksheet after `sheetData`: its local name and byte span in the tail.
-struct Child {
-    name: String,
-    span: (usize, usize),
+pub(super) struct Child {
+    pub(super) name: String,
+    pub(super) span: (usize, usize),
 }
 
 /// The children of the worksheet in `tail` (which starts with `</sheetData>`) and where its
 /// end tag starts; `None` for a prefixed child or a tail that does not read.
-fn tail_children(tail: &[u8]) -> Option<(Vec<Child>, usize)> {
+pub(super) fn tail_children(tail: &[u8]) -> Option<(Vec<Child>, usize)> {
     let close = b"</sheetData>";
     let from = if tail.starts_with(close) {
         close.len()

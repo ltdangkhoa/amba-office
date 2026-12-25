@@ -7,10 +7,11 @@ use crate::verifier::xml::{El, Node};
 use super::chart::SeriesIn;
 use super::dup_shape::{copy_shape, duplicate, DEFAULT_OFFSET};
 use super::media::{self, fit, pixel_size};
-use super::ops::{DeckScope, Geom, Limit, Op, SlideStep};
-use super::shapes::{self, at_mut, find, next_id, placeholder, sp_tree, sp_tree_mut, ShapeSel};
+use super::ops::{DeckScope, Geom, Limit, Op, SlideStep, TextIn};
+use super::shapes::{self, at_mut, find, placeholder, sp_tree, sp_tree_mut, ShapeSel};
 use super::table::{self, cell_str};
-use super::text::{bodies_mut, replace_in_body, set_paragraphs, ParaSpec};
+use super::text::{bodies_mut, paragraphs as texts, replace_in_body, set_paragraphs, ParaSpec};
+use super::timing::{note, record_gone, record_text, shape_ids};
 use super::xfrm;
 use super::{Deck, EResult, SlideInfo};
 
@@ -198,10 +199,12 @@ impl Run<'_, '_> {
             };
             let empty = el.find_all("t").iter().all(|t| t.text().is_empty()) && el.local() == "sp";
             if empty {
+                let before = shape_ids(&root);
                 let d = self.deck.doc(&s.part)?;
                 sp_tree_mut(&mut d.root)?.children.remove(path[0]);
                 self.deck.touch(&s.part);
                 self.scope.shape(s.id, id);
+                record_gone(self.deck, &mut self.scope, (s.id, &s.part), &before)?;
             }
         }
         if g.is_none() && !geom.centered {
@@ -223,8 +226,7 @@ impl Run<'_, '_> {
     }
 
     fn add_shape(&mut self, s: &SlideInfo, el: impl FnOnce(u32) -> EResult<El>) -> EResult<u32> {
-        let d = self.deck.doc(&s.part)?;
-        let id = next_id(&d.root);
+        let id = self.deck.next_shape_id(&s.part)?;
         let e = el(id)?;
         let d = self.deck.doc(&s.part)?;
         sp_tree_mut(&mut d.root)?.children.push(Node::El(e));
@@ -288,14 +290,19 @@ impl Run<'_, '_> {
                 };
                 let root = self.deck.doc(&s.part)?.root.clone();
                 let found = find(&root, shape)?;
-                self.on_shape(&s, &found, |e| {
-                    set_paragraphs(ensure_body(e)?, &paras);
-                    Ok(())
+                let (old, new) = self.on_shape(&s, &found, |e| {
+                    let tx = ensure_body(e)?;
+                    let old = texts(tx);
+                    set_paragraphs(tx, &paras);
+                    Ok((old, texts(tx)))
                 })?;
+                let at = (s.id, s.part.as_str());
+                let left = record_text(self.deck, &mut self.scope, at, found.id, (&old, &new))?;
                 Ok(format!(
-                    "slide {slide}: text of {} set ({} paragraph(s))",
+                    "slide {slide}: text of {} set ({} paragraph(s)){}",
                     shape.describe(),
-                    paras.len()
+                    paras.len(),
+                    note(left)
                 ))
             }
             Op::ReplaceText {
@@ -394,7 +401,10 @@ impl Run<'_, '_> {
             }
             Op::SetNotes { slide, text } => {
                 let s = self.slide(*slide)?;
-                self.deck.set_notes(&s, &text.paras())?;
+                match text {
+                    TextIn::One(t) => self.deck.type_notes(&s, t)?,
+                    TextIn::Paras(p) => self.deck.set_notes(&s, p)?,
+                };
                 self.scope.notes.insert(s.id);
                 Ok(format!("slide {slide}: notes set"))
             }
@@ -474,8 +484,11 @@ impl Run<'_, '_> {
                     .remove(*last);
                 self.deck.touch(&s.part);
                 self.scope.shape(s.id, found.top_id);
+                let at = (s.id, s.part.as_str());
+                let left = record_gone(self.deck, &mut self.scope, at, &shape_ids(&root))?;
                 self.prune(&s.part, &before)?;
-                Ok(format!("slide {slide}: deleted {}", shape.describe()))
+                let what = shape.describe();
+                Ok(format!("slide {slide}: deleted {what}{}", note(left)))
             }
             Op::DuplicateShape {
                 slide,
@@ -586,12 +599,16 @@ impl Run<'_, '_> {
             } => {
                 let s = self.slide(*slide)?;
                 let l = self.deck.layout(layout, *master)?;
+                let before = shape_ids(&self.deck.doc(&s.part)?.root);
                 let touched = self.deck.change_layout(&s, &l)?;
+                let at = (s.id, s.part.as_str());
+                let left = record_gone(self.deck, &mut self.scope, at, &before)?;
                 for id in touched {
                     self.scope.shape(s.id, id);
                 }
                 self.scope.layouts.insert(s.id);
-                Ok(format!("slide {slide}: layout changed to '{}'", l.name))
+                let (name, left) = (&l.name, note(left));
+                Ok(format!("slide {slide}: layout changed to '{name}'{left}"))
             }
             Op::SetTable { .. }
             | Op::AddTableRows { .. }

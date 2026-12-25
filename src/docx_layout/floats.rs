@@ -26,7 +26,20 @@ pub(crate) struct Excl {
     pub wrap: Wrap,
 }
 
-fn place(pos: Pos, start: f32, len: f32, size: f32) -> f32 {
+/// What the text of a paragraph keeps clear of, for laying it out again where it stands.
+#[derive(Clone, Debug)]
+pub(crate) struct Beside {
+    /// The areas in its column. On a page the objects its own text holds are left out: they go
+    /// where the paragraph goes. In a table cell they are here too.
+    pub around: Vec<Excl>,
+    /// The column: its left edge and width.
+    pub col: (f32, f32),
+    /// The paragraph's top.
+    pub y: f32,
+}
+
+/// Where something `size` long starts in the `len` points from `start`.
+pub(crate) fn position(pos: Pos, start: f32, len: f32, size: f32) -> f32 {
     match pos {
         Pos::Offset(o) => start + o,
         Pos::Start => start,
@@ -52,17 +65,22 @@ pub(crate) fn float_rect(f: &Float, sec: &Section, col: (f32, f32), para_y: f32)
         VRel::TopMargin => (0.0, sec.top),
         VRel::BottomMargin => (sec.page_h - sec.bottom, sec.bottom),
     };
-    let mut x = place(f.h_pos, x0, w0, f.w);
-    let mut y = place(f.v_pos, y0, h0, f.h);
+    let x = position(f.h_pos, x0, w0, f.w);
+    let y = position(f.v_pos, y0, h0, f.h);
+    on_page(Rect::new(x, y, f.w, f.h), sec)
+}
+
+/// `r` moved so that it is on the page.
+pub(crate) fn on_page(mut r: Rect, sec: &Section) -> Rect {
     // Keep the object on the page, as Word does, when it fits; one larger than the page
     // (a WordArt watermark box) stays where its position puts it, centred if centred.
-    if f.w <= sec.page_w {
-        x = x.min(sec.page_w - f.w).max(0.0);
+    if r.w <= sec.page_w {
+        r.x = r.x.min(sec.page_w - r.w).max(0.0);
     }
-    if f.h <= sec.page_h {
-        y = y.min(sec.page_h - f.h).max(0.0);
+    if r.h <= sec.page_h {
+        r.y = r.y.min(sec.page_h - r.h).max(0.0);
     }
-    Rect::new(x, y, f.w, f.h)
+    r
 }
 
 /// The area text keeps clear of, or `None` when text ignores the object.
@@ -181,7 +199,12 @@ fn draw_text_box(
             ..*ctx
         };
         let mut nested = Behind::new();
+        let before = ctx.sink.borrow().len();
         draw_stack(b, &inner, &items, rect.x + l, rect.y + t, &mut nested);
+        for p in ctx.sink.borrow_mut().iter_mut().skip(before) {
+            // A box in this one has no lines: no edit names its text.
+            p.clip = Some(rect);
+        }
         b.pop();
         behind.extend(nested);
     }

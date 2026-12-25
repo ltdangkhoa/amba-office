@@ -371,15 +371,7 @@ impl ViewSheet {
         table: &StyleTable,
         rows: &std::collections::BTreeSet<u32>,
     ) {
-        for &r in rows {
-            if let Ok(i) = self.rows.binary_search_by_key(&r, |m| m.0) {
-                self.rows.remove(i);
-            }
-            if let Ok(i) = self.rows_file.binary_search_by_key(&r, |m| m.0) {
-                let at = self.rows.partition_point(|m| m.0 < r);
-                self.rows.insert(at, self.rows_file[i].clone());
-            }
-        }
+        restore_rows(&mut self.rows, &self.rows_file, rows);
         let needs = self.row_needs(
             table,
             rows.iter()
@@ -522,6 +514,34 @@ impl ViewSheet {
     }
 }
 
+/// Puts the rows of `edited` in `rows` back to what `file` says of them (a row the file does
+/// not list is taken out); both lists are sorted by row. One pass over the rows from the first
+/// edited one to the last: taking the rows out and in one by one would move the rest of the
+/// list each time, which takes seconds when every row of a large sheet has a stored height.
+fn restore_rows(
+    rows: &mut Vec<(u32, RowMeta)>,
+    file: &[(u32, RowMeta)],
+    edited: &std::collections::BTreeSet<u32>,
+) {
+    let (Some(&first), Some(&last)) = (edited.first(), edited.last()) else {
+        return;
+    };
+    let from = rows.partition_point(|m| m.0 < first);
+    let to = rows.partition_point(|m| m.0 <= last);
+    let mut between: Vec<(u32, RowMeta)> = rows[from..to]
+        .iter()
+        .filter(|m| !edited.contains(&m.0))
+        .cloned()
+        .collect();
+    between.extend(edited.iter().filter_map(|r| {
+        let i = file.binary_search_by_key(r, |m| m.0).ok()?;
+        Some(file[i].clone())
+    }));
+    // Two sorted runs without a row in common.
+    between.sort_by_key(|m| m.0);
+    rows.splice(from..to, between);
+}
+
 /// The merges over the rows `fit_rows` visits, ascending: a sweep keeps the merges that
 /// span the current row, so finding the merge of a cell costs the merges on its row, not
 /// all of them. [`MergeIndex::at`] answers as `merges.iter().find(contains)` did: the first
@@ -617,6 +637,106 @@ mod tests {
         // Rows going back sweep again.
         assert_eq!(idx.at(1, 1), Some(&merges[1]));
         assert_eq!(MergeIndex::new(&[]).at(0, 0), None);
+    }
+
+    /// [`restore_rows`] one row at a time, as it was first written: the reference.
+    fn restore_one_by_one(
+        rows: &mut Vec<(u32, RowMeta)>,
+        file: &[(u32, RowMeta)],
+        edited: &std::collections::BTreeSet<u32>,
+    ) {
+        for &r in edited {
+            if let Ok(i) = rows.binary_search_by_key(&r, |m| m.0) {
+                rows.remove(i);
+            }
+            if let Ok(i) = file.binary_search_by_key(&r, |m| m.0) {
+                let at = rows.partition_point(|m| m.0 < r);
+                rows.insert(at, file[i].clone());
+            }
+        }
+    }
+
+    /// `n` rows the file lists (those `listed` keeps), and the same after automatic heights:
+    /// some grown, and some rows the file does not list added.
+    #[allow(clippy::type_complexity)]
+    fn row_lists(
+        n: u32,
+        listed: impl Fn(u32) -> bool,
+    ) -> (Vec<(u32, RowMeta)>, Vec<(u32, RowMeta)>) {
+        let (mut file, mut rows) = (Vec::new(), Vec::new());
+        for r in 0..n {
+            let fitted = RowMeta {
+                height: Some(40.0),
+                fitted: true,
+                ..RowMeta::default()
+            };
+            if listed(r) {
+                let meta = RowMeta {
+                    height: (r % 4 != 3).then_some(15.0 + f64::from(r % 3)),
+                    custom_height: r % 6 == 0,
+                    hidden: r % 5 == 0,
+                    style: (r % 9 == 0).then_some(3),
+                    fitted: false,
+                };
+                file.push((r, meta.clone()));
+                rows.push((r, if r % 7 == 0 { fitted } else { meta }));
+            } else if r % 11 == 0 {
+                rows.push((r, fitted));
+            }
+        }
+        (file, rows)
+    }
+
+    #[test]
+    fn restored_rows_equal_one_by_one() {
+        let n = 600u32;
+        let lists = [
+            ("every row", row_lists(n, |_| true)),
+            ("some rows", row_lists(n, |r| r % 3 != 0)),
+            ("a gap", row_lists(n, |r| !(100..500).contains(&r))),
+            ("no row", row_lists(n, |_| false)),
+        ];
+        let edits: [(&str, Vec<u32>); 9] = [
+            ("none", vec![]),
+            ("first", vec![0]),
+            ("last", vec![n - 1]),
+            ("top", (0..50).collect()),
+            ("middle", (270..340).collect()),
+            ("end", (n - 50..n).collect()),
+            ("past the end", (n - 5..n + 40).collect()),
+            ("scattered", (0..n + 20).step_by(13).collect()),
+            ("every row", (0..n).collect()),
+        ];
+        for (list, (file, rows)) in &lists {
+            for (edit, edited) in &edits {
+                let edited = edited.iter().copied().collect();
+                let (mut got, mut want) = (rows.clone(), rows.clone());
+                restore_rows(&mut got, file, &edited);
+                restore_one_by_one(&mut want, file, &edited);
+                assert_eq!(got, want, "{list}, edited: {edit}");
+            }
+        }
+    }
+
+    /// Prints the time of [`restore_rows`] and of the reference on 200,000 listed rows.
+    #[test]
+    #[ignore = "timing, run by hand"]
+    fn restored_rows_timing() {
+        let (file, rows) = row_lists(200_000, |_| true);
+        for (name, edited) in [
+            ("1,000 at the top", (0..1_000).collect()),
+            ("20,000 at the top", (0..20_000).collect()),
+            ("20,000 scattered", (0..200_000).step_by(10).collect()),
+        ] {
+            let (mut got, mut want) = (rows.clone(), rows.clone());
+            let t = std::time::Instant::now();
+            restore_rows(&mut got, &file, &edited);
+            let new = t.elapsed();
+            let t = std::time::Instant::now();
+            restore_one_by_one(&mut want, &file, &edited);
+            println!("{name}: new {new:?}, one by one {:?}", t.elapsed());
+            assert_eq!(got, want);
+        }
     }
 
     #[test]

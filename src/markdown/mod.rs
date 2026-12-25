@@ -14,12 +14,13 @@
 //! * headings `#`…`######` → the styles Heading 1–6 (with outline levels, so they show in a
 //!   document map);
 //! * paragraphs, *emphasis*, **strong**, ~~strikethrough~~, `inline code`, hard line breaks;
+//!   stars that are no emphasis stay in the text (`10*20*30`, `x**2 + y**2`);
 //! * fenced and indented code blocks → one shaded, boxed monospace paragraph; leading spaces
 //!   are kept, tabs become four spaces, long lines wrap (a word longer than the line breaks
 //!   between characters), no text is dropped;
 //! * block quotes (nested ones indent further), ordered and unordered lists (nested, each
-//!   ordered list keeping its start number), task list items with a box (□ open, ■ done);
-//! * horizontal rules → a thin line;
+//!   item keeping its number, and `15. 3. 2026` staying a date), task list items with a box (□ open, ■ done);
+//! * horizontal rules → a thin line; four or more `_` are a line to fill in and stay text;
 //! * links → their text in link colour, underlined; in the `.docx` they are real hyperlinks
 //!   (external targets only). The PDF does not carry link annotations yet;
 //! * images → the picture when [`MarkdownOptions::images`] returns PNG or JPEG bytes for its
@@ -27,6 +28,7 @@
 //!   (remote addresses are never fetched here: the loader decides);
 //! * tables → a bordered table at the full text width with a shaded header row that repeats
 //!   on each page, column widths by content, and the column alignment of the delimiter row;
+//!   cells of a row beyond the header's columns are kept, below an empty heading;
 //! * raw HTML → its text without tags (`<br>` is a line break, comments are dropped);
 //!   YAML front matter is skipped.
 //!
@@ -53,7 +55,13 @@
 //! # Ok::<(), amba_office::markdown::MarkdownError>(())
 //! ```
 
+mod emphasis;
+mod numbers;
 mod package;
+mod rows;
+// Shared with the AMBA app's own writers; not part of the API.
+#[doc(hidden)]
+pub mod signs;
 mod slug;
 mod writer;
 

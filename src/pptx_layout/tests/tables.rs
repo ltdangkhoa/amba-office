@@ -4,13 +4,13 @@ use super::fixture::{runs, DeckSpec, SlideSpec};
 use crate::color::Rgba;
 use crate::display::Item;
 
-fn cell(text: &str, extra_attrs: &str, tc_pr: &str) -> String {
+pub(super) fn cell(text: &str, extra_attrs: &str, tc_pr: &str) -> String {
     format!(
         r#"<a:tc {extra_attrs}><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr sz="1400"/><a:t>{text}</a:t></a:r></a:p></a:txBody><a:tcPr {tc_pr}</a:tc>"#
     )
 }
 
-fn table(style: &str, rows: &[String]) -> String {
+pub(super) fn table(style: &str, rows: &[String]) -> String {
     let trs: String = rows
         .iter()
         .map(|r| format!(r#"<a:tr h="254000">{r}</a:tr>"#))

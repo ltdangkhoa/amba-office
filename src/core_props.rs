@@ -1,15 +1,18 @@
 //! The author core properties of an OPC package (`docProps/core.xml`): who last saved the file
-//! (`cp:lastModifiedBy`) and, when the file names none, who made it (`dc:creator`). The name is
-//! the caller's; the crate never reads it from the system.
+//! (`cp:lastModifiedBy`) and, when the file names none, who made it (`dc:creator`); and the title,
+//! author and program (`docProps/app.xml`) a new file starts with. The names are the caller's; the
+//! crate never reads one from the system.
 
 use crate::verifier::xml::{El, Node};
 
 use crate::opc::{EResult, Parts};
 use crate::zip_limits::Limits;
 
-const CORE_REL: &str = "core-properties";
+const CORE: (&str, &str) = ("core-properties", "docProps/core.xml");
+const APP: (&str, &str) = ("extended-properties", "docProps/app.xml");
 const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
 const NS_CP: &str = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties";
+const NS_APP: &str = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
 
 /// `package` saved by `name`: `cp:lastModifiedBy` set to it, and `dc:creator` when missing or
 /// empty. `None` when nothing changes: an empty name, bytes that are not a zip package, a
@@ -33,7 +36,7 @@ pub(crate) fn stamp_author_with(
         return Ok(None);
     }
     let mut parts = Parts::open_with_limits(package.to_vec(), limits)?;
-    let Some(part) = core_part(&mut parts)? else {
+    let Some(part) = props_part(&mut parts, CORE)? else {
         return Ok(None);
     };
     let doc = parts.doc(&part)?;
@@ -47,14 +50,47 @@ pub(crate) fn stamp_author_with(
     parts.finish().map(Some)
 }
 
-/// The core properties part the package relationships name, else `docProps/core.xml`.
-fn core_part(parts: &mut Parts) -> EResult<Option<String>> {
+/// `package` with this title (`dc:title`), author (`dc:creator`) and program (`Application` of
+/// `docProps/app.xml`) in place of its own; an empty one leaves the property empty. For a new file
+/// made from a template, which has the template's. A part the package does not have is not added.
+pub fn set_new_file_properties(
+    package: &[u8],
+    title: &str,
+    author: &str,
+    program: &str,
+) -> EResult<Vec<u8>> {
+    let mut parts = Parts::open_with_limits(package.to_vec(), &Limits::default())?;
+    let mut changed = false;
+    if let Some(part) = props_part(&mut parts, CORE)? {
+        let root = &mut parts.doc(&part)?.root;
+        let mut core = set_text(root, "title", NS_DC, "dc", title.trim(), true);
+        core |= set_text(root, "creator", NS_DC, "dc", author.trim(), true);
+        if core {
+            parts.touch(&part);
+            changed = true;
+        }
+    }
+    if let Some(part) = props_part(&mut parts, APP)? {
+        let root = &mut parts.doc(&part)?.root;
+        if set_text(root, "Application", NS_APP, "ep", program.trim(), true) {
+            parts.touch(&part);
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(package.to_vec());
+    }
+    parts.finish()
+}
+
+/// The part the package relationships name for this kind, else the usual one.
+fn props_part(parts: &mut Parts, (kind, usual): (&str, &str)) -> EResult<Option<String>> {
     let named = parts
         .rels_of("")?
         .into_iter()
-        .find(|r| r.kind == CORE_REL)
+        .find(|r| r.kind == kind)
         .map(|r| r.target);
-    let part = named.unwrap_or_else(|| "docProps/core.xml".into());
+    let part = named.unwrap_or_else(|| usual.into());
     Ok(parts.has_part(&part).then_some(part))
 }
 
@@ -75,6 +111,9 @@ fn set_text(
         }
         e.set_text(name);
         return true;
+    }
+    if name.is_empty() {
+        return false;
     }
     let prefix = prefix_of(root, ns).unwrap_or_else(|| {
         root.set(&format!("xmlns:{fallback}"), ns);

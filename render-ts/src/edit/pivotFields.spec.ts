@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditStep } from "./editHistory.js";
 import type { PivotEditInput, PivotFieldsTransport, PivotInfo, PivotPanel } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
-import { addTo, setAgg } from "./pivotFieldModel.js";
+import { addTo, setAgg, setGroup, toggleField } from "./pivotFieldModel.js";
 import { createPivotFields, PIVOT_FIELDS_DEBOUNCE_MS, type PivotFieldsOptions } from "./pivotFields.js";
 
 const PANEL: PivotPanel = {
@@ -107,6 +107,35 @@ describe("createPivotFields", () => {
     expect(transport.revertOwnerEdit).toHaveBeenLastCalledWith("r2", "base");
   });
 
+  it("a field that groups another one, unticked and ticked again, goes with its saved grouping", async () => {
+    const { core, transport } = setup();
+    // Years over Date, both groupings of the one date column.
+    const fields: PivotPanel["fields"] = [{ name: "Date", kind: "date" }, { name: "Years", kind: "group" }, { name: "Amount", kind: "number" }];
+    const rows = [{ field: "Years", group: "years" }, { field: "Date", group: "months" }];
+    transport.pivotPanel.mockResolvedValue({ fileVersion: "v1", panel: { ...PANEL, fields, rows } });
+    await core.open("Pivot", "PivotTable1");
+    core.change((s) => toggleField(s, "Years", "group", false));
+    core.change((s) => toggleField(s, "Years", "group", true));
+    expect(core.state().state!.rows).toEqual([rows[1], rows[0]]);
+    await vi.advanceTimersByTimeAsync(PIVOT_FIELDS_DEBOUNCE_MS);
+    expect(transport.editPivot.mock.calls[0][0].rows).toEqual(["Date:months", "Years:years"]);
+
+    // By way of the filters as well; back where it was there is nothing to write.
+    core.change((s) => addTo(s, "Years", { zone: "filters", index: 0 }));
+    core.change((s) => addTo(s, "Years", { zone: "cols", index: 0 }));
+    await vi.advanceTimersByTimeAsync(PIVOT_FIELDS_DEBOUNCE_MS);
+    expect(transport.editPivot.mock.calls[1][0].cols).toEqual(["Years:years"]);
+    core.change((s) => toggleField(s, "Years", "group", false));
+    core.change((s) => addTo(s, "Years", { zone: "rows", index: 0 }));
+    await vi.advanceTimersByTimeAsync(PIVOT_FIELDS_DEBOUNCE_MS);
+    expect(transport.editPivot).toHaveBeenCalledTimes(2);
+
+    // The date itself can still be ungrouped.
+    core.change((s) => setGroup(s, { zone: "rows", index: 1 }, null));
+    await vi.advanceTimersByTimeAsync(PIVOT_FIELDS_DEBOUNCE_MS);
+    expect(transport.editPivot.mock.calls[2][0].rows).toEqual(["Years:years", { field: "Date", group: null }]);
+  });
+
   it("holds changes while deferred and writes them once on apply", async () => {
     const { core, transport } = setup();
     await core.open("Pivot", "PivotTable1");
@@ -159,6 +188,30 @@ describe("createPivotFields", () => {
     await vi.waitFor(() => expect(transport.editPivot).toHaveBeenCalledTimes(2));
     expect(transport.editPivot.mock.calls[1][0].values[0].agg).toBe("min");
     await vi.waitFor(() => expect(steps).toHaveLength(2));
+  });
+
+  it("does not write a change that waited into a changed file: a notice, and the panel is read again", async () => {
+    let mark = "a";
+    const { core, transport, notify } = setup(null, { fileMark: () => mark });
+    await core.open("Pivot", "PivotTable1");
+    core.change((s) => setAgg(s, 0, "max"));
+    mark = "b";
+    core.change((s) => setAgg(s, 0, "min"));
+    await vi.advanceTimersByTimeAsync(PIVOT_FIELDS_DEBOUNCE_MS);
+    expect(transport.editPivot).not.toHaveBeenCalled();
+    expect(notify.mock.calls).toEqual([["canvas_edit_conflict", undefined, true]]);
+    expect(transport.pivotPanel).toHaveBeenCalledTimes(2);
+    expect(core.state().state?.values[0].agg).toBe("sum");
+    // The next change is one of the file as it is now.
+    core.change((s) => setAgg(s, 0, "min"));
+    await vi.advanceTimersByTimeAsync(PIVOT_FIELDS_DEBOUNCE_MS);
+    expect(transport.editPivot).toHaveBeenCalledTimes(1);
+    // The pivot is gone: the panel closes, with that one notice.
+    core.change((s) => setAgg(s, 0, "max"));
+    mark = "c";
+    transport.pivotPanel.mockRejectedValueOnce("gone");
+    await core.apply();
+    expect([core.state().saved, notify.mock.calls.length]).toEqual([null, 2]);
   });
 
   it("ignores changes while read-only, without a panel, or when nothing changes", async () => {

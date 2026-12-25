@@ -160,6 +160,8 @@ pub(super) fn parse_row_number(r: &[u8]) -> Option<u32> {
 pub struct SharedStrings {
     text: String,
     ends: Vec<u32>,
+    /// The items with more than a text (formats, phonetic marks), ascending.
+    rich: Vec<u32>,
 }
 
 impl SharedStrings {
@@ -180,34 +182,47 @@ impl SharedStrings {
         self.text.get(start..end)
     }
 
-    fn push(&mut self, s: &str) {
+    /// Whether item `i` has more than its text: runs with formats, or phonetic marks.
+    pub fn is_rich(&self, i: u32) -> bool {
+        self.rich.binary_search(&i).is_ok()
+    }
+
+    fn push(&mut self, s: &str, rich: bool) {
+        if rich {
+            self.rich.push(self.ends.len() as u32);
+        }
         self.text.push_str(&decode_escapes(s));
         self.ends.push(self.text.len() as u32);
     }
 }
 
 /// Collects the text of a string item (`<si>` / `<is>`) until its end tag: the `<t>` of the
-/// item and of its runs, without phonetic runs (`<rPh>`).
+/// item and of its runs, without phonetic runs (`<rPh>`). Whether it has more than a `<t>`.
 pub(super) fn read_string_item<R: BufRead>(
     reader: &mut Reader<R>,
     buf: &mut Vec<u8>,
     end: &[u8],
     out: &mut String,
-) -> EResult<()> {
+) -> EResult<bool> {
     let mut in_t = false;
     let mut phonetic = 0u32;
+    let mut rich = false;
     loop {
         buf.clear();
         match reader.read_event_into(buf) {
             Ok(Event::Start(e)) => match e.local_name().as_ref().as_bytes() {
                 b"t" => in_t = phonetic == 0,
-                b"rPh" => phonetic += 1,
-                _ => {}
+                b"rPh" => {
+                    phonetic += 1;
+                    rich = true;
+                }
+                _ => rich = true,
             },
+            Ok(Event::Empty(e)) if e.local_name().as_ref().as_bytes() != b"t" => rich = true,
             Ok(Event::End(e)) => match e.local_name().as_ref().as_bytes() {
                 b"t" => in_t = false,
                 b"rPh" => phonetic = phonetic.saturating_sub(1),
-                n if n == end => return Ok(()),
+                n if n == end => return Ok(rich),
                 _ => {}
             },
             Ok(Event::Text(t)) if in_t => out.push_str(&t),
@@ -237,11 +252,13 @@ pub(super) fn parse_shared_strings<R: BufRead>(r: R) -> EResult<SharedStrings> {
             }
             Ok(Event::Start(e)) if e.local_name().as_ref().as_bytes() == b"si" => {
                 item.clear();
-                read_string_item(&mut reader, &mut inner, b"si", &mut item)
+                let rich = read_string_item(&mut reader, &mut inner, b"si", &mut item)
                     .map_err(|e| format!("sharedStrings.xml: {e}"))?;
-                sst.push(&item);
+                sst.push(&item, rich);
             }
-            Ok(Event::Empty(e)) if e.local_name().as_ref().as_bytes() == b"si" => sst.push(""),
+            Ok(Event::Empty(e)) if e.local_name().as_ref().as_bytes() == b"si" => {
+                sst.push("", false)
+            }
             Ok(Event::Eof) => break,
             Err(e) => return Err(format!("sharedStrings.xml: {e}")),
             _ => {}

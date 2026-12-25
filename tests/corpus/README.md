@@ -18,5 +18,5 @@ ships. Same terms as the crate (MIT OR Apache-2.0).
 The generators live in the AMBA repository (its Office eval harness); the files are committed
 as they are because regenerating stamps new creation times. Tests that need third-party
 templates or workbook shapes that cannot travel with the crate read them from that
-repository's `tests/office-corpus` and skip when it is absent (see `CONTRIBUTING.md`, "Test
-files").
+repository's `tests/office-corpus` and skip when it is absent, unless `AMBA_OFFICE_CORPUS` is set
+(see `CONTRIBUTING.md`, "Test files").

@@ -10,7 +10,8 @@ const CT_TABLE: &str = "application/vnd.openxmlformats-officedocument.spreadshee
 const DEFAULT_STYLE: &str = "TableStyleMedium2";
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
+    crate::xml_chars::clean(s)
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")

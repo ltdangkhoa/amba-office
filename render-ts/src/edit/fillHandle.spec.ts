@@ -132,6 +132,16 @@ describe("fill handle", () => {
     expect(fillHandleBox(t.geo, t.view, range(1, 1, 0, 16_383), () => true)).toBeNull();
   });
 
+  it("the redo of a fill sends its cells as the host gave them: a formula that was stored plain stays plain", async () => {
+    const t = setup();
+    t.transport.after = [{ row: 4, col: 1, value: null, formula: "$A$1:$A$9*2", style: 3, plain: true }];
+    t.drag(4, 1);
+    await settle();
+    await t.history.undo();
+    await t.history.redo();
+    expect(t.transport.puts.at(-1)!.cells).toEqual(t.transport.after);
+  });
+
   it("a drag down outlines the cells, shows the far value, and fills them with one undo step", async () => {
     const t = setup();
     await t.drag(4, 1, {}, true);

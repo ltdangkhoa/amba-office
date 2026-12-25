@@ -22,15 +22,23 @@
 //! results are kept with the parsed sheet, i.e. for this version of the file ([`super::ViewWorkbook`]
 //! is cached per path, modification time and size), and serve every sheet of that evaluation.
 //!
+//! A formula that is stored for one value takes the cell of its own row or column from a range where
+//! one value is needed, as after an edit; an array formula takes the whole range.
+//!
 //! A cell the evaluator cannot compute shows [`NOT_COMPUTED`] with the reason (the unknown
 //! function, …); an Excel error it can tell (`#N/A` from a `MATCH` that finds nothing) shows
 //! as that error.
 
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-use super::{CellValue, SheetKind, ViewSheet, ViewWorkbook};
+use super::{
+    read_part, read_rels, rels_part_of, CellValue, LayoutTable, SheetKind, ViewSheet, ViewWorkbook,
+};
 use crate::evaluator::{evaluate_workbook, sheet_key, SheetGrid, Val};
+use crate::xlsx::names::{in_table, Names};
 use crate::xlsx::structured_eval::{resolve, TableRefs};
 
 /// What a formula cell shows when AMBA could not compute it.
@@ -53,6 +61,7 @@ pub enum ComputedValue {
 
 /// A formula cell whose value AMBA computed because the file has none.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ComputedCell {
     /// The value shown.
     pub value: ComputedValue,
@@ -77,7 +86,73 @@ impl ComputedCell {
     }
 }
 
+/// The tables of every sheet, read when a formula or a defined name first needs them. They come from
+/// their own small parts: no sheet is parsed for them.
+pub(super) struct AllTables<'a> {
+    wb: &'a ViewWorkbook,
+    read: OnceCell<Vec<TableRefs>>,
+}
+
+impl<'a> AllTables<'a> {
+    pub(super) fn of(wb: &'a ViewWorkbook) -> Self {
+        Self {
+            wb,
+            read: OnceCell::new(),
+        }
+    }
+
+    fn get(&self) -> &[TableRefs] {
+        self.read.get_or_init(|| self.wb.all_tables())
+    }
+
+    /// `formula` of a cell of `sheet` with its structured references as cells.
+    pub(super) fn resolve<'f>(
+        &self,
+        formula: Cow<'f, str>,
+        sheet: &str,
+        (row, col): (u32, u32),
+    ) -> Cow<'f, str> {
+        if formula.contains('[') {
+            resolve(&formula, sheet, row, col, self.get()).into()
+        } else {
+            formula
+        }
+    }
+}
+
 impl ViewWorkbook {
+    /// The defined names as a calculation reads them.
+    pub(super) fn names(&self, tables: &AllTables<'_>) -> Names {
+        let names = self.defined_names.iter();
+        let tables = if names.clone().any(|n| in_table(&n.value)) {
+            tables.get()
+        } else {
+            &[]
+        };
+        Names::new(
+            names.map(|n| (&*n.name, n.local_sheet, &*n.value)),
+            &self.sheet_names(),
+            tables,
+        )
+    }
+
+    fn all_tables(&self) -> Vec<TableRefs> {
+        let mut archive = self.archive.clone();
+        let mut out = Vec::new();
+        for entry in &self.sheets {
+            let Some(part) = &entry.part else { continue };
+            for rel in read_rels(&mut archive, &rels_part_of(part)).unwrap_or_default() {
+                if !rel.ty.ends_with("/table") {
+                    continue;
+                }
+                let xml = read_part(&mut archive, &rel.target).ok().flatten();
+                let table = xml.and_then(|xml| LayoutTable::parse(&xml));
+                out.extend(table.map(|t| TableRefs::from_layout(&entry.name, &t)));
+            }
+        }
+        out
+    }
+
     /// Computes the uncached formulas of sheet `index` and of every sheet the evaluation
     /// reaches, storing the results in each sheet not computed yet.
     pub(super) fn compute_values(&self, index: usize) {
@@ -89,6 +164,8 @@ impl ViewWorkbook {
             return;
         }
         let keys: Vec<String> = self.sheets.iter().map(|s| sheet_key(&s.name)).collect();
+        let tables = AllTables::of(self);
+        let names = self.names(&tables);
         // The sheets the uncomputed formulas need, transitively.
         let mut order: Vec<(usize, Arc<ViewSheet>)> = Vec::new();
         let mut queue = VecDeque::from([index]);
@@ -108,7 +185,10 @@ impl ViewWorkbook {
                 too_large = true;
                 break;
             }
-            for (_, _, f) in sheet.uncached_formulas() {
+            for (r, c, f) in sheet.uncached_formulas() {
+                let own = &self.sheets[i].name;
+                let f = tables.resolve(f, own, (r, c));
+                let f = names.resolve(&f, own);
                 for name in crate::verifier::refs::referenced_sheets(&f) {
                     let key = sheet_key(&name);
                     if let Some(j) = keys.iter().position(|k| *k == key) {
@@ -129,19 +209,9 @@ impl ViewWorkbook {
             return;
         }
 
-        // Structured references (`[@Qty]`, `Sales[Amount]`) read as cell references.
-        let tables: Vec<TableRefs> = order
-            .iter()
-            .flat_map(|(i, s)| {
-                let name = &self.sheets[*i].name;
-                s.tables
-                    .iter()
-                    .map(move |t| TableRefs::from_layout(name, t))
-            })
-            .collect();
         let mut grids: Vec<SheetGrid> = order
             .iter()
-            .map(|(i, s)| grid_of(&self.sheets[*i].name, s, &tables))
+            .map(|(i, s)| grid_of(&self.sheets[*i].name, s, &tables, &names))
             .collect();
         for ((_, s), g) in order.iter().zip(grids.iter_mut()) {
             Self::mark_filtered(s, g);
@@ -231,7 +301,7 @@ fn result_of(grid: &SheetGrid, row: usize, col: usize) -> ComputedCell {
 
 /// The sheet as the evaluator's grid (1-based): stored values, cached formula results, and
 /// the formulas without one, to be evaluated.
-fn grid_of(name: &str, sheet: &ViewSheet, tables: &[TableRefs]) -> SheetGrid {
+fn grid_of(name: &str, sheet: &ViewSheet, tables: &AllTables<'_>, names: &Names) -> SheetGrid {
     let mut g = SheetGrid::named(name);
     g.hidden_rows.extend(
         sheet
@@ -245,12 +315,14 @@ fn grid_of(name: &str, sheet: &ViewSheet, tables: &[TableRefs]) -> SheetGrid {
         match (cell.formula, cell.value) {
             (_, CellValue::Error(e)) => g.set_error(r, c, e),
             (Some(f), v) => {
-                let raw = if f.contains('[') {
-                    format!("={}", resolve(&f, name, cell.row, cell.col, tables))
-                } else {
-                    format!("={f}")
-                };
+                // Structured references (`[@Qty]`, `Sales[Amount]`) read as cell references.
+                let f = tables.resolve(f, name, (cell.row, cell.col));
+                let raw = format!("={}", names.resolve(&f, name));
                 match v {
+                    // Stored for one value, as every formula that is no array.
+                    CellValue::Empty if !sheet.arrays().contains_key(&(cell.row, cell.col)) => {
+                        g.set_plain_formula(r, c, raw)
+                    }
                     CellValue::Empty => g.set_formula(r, c, raw, None),
                     CellValue::Number(n) => g.set_formula(r, c, raw, Some(n)),
                     CellValue::Bool(b) => g.set_formula_bool(r, c, raw, b),

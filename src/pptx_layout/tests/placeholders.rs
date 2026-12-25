@@ -36,6 +36,10 @@ fn an_empty_title_and_a_missing_body_are_listed_but_never_drawn() {
     );
     assert!((title.rect.x - 100.0).abs() < 0.01 && (title.rect.y - 200.0).abs() < 0.01);
     assert_eq!(title.size, Some(32.0));
+    let look = title.look.as_ref().unwrap();
+    assert_eq!(look.size, 32.0);
+    assert_eq!(look.color, crate::color::Rgba::rgb(0x1F, 0x4E, 0x79));
+    assert!(look.font.starts_with("700 32px"), "{}", look.font);
     assert_eq!(title.prompt, None, "the stock layout prompt is not custom");
     let body = &s.placeholders[1];
     assert_eq!(

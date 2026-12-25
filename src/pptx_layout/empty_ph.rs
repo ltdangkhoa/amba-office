@@ -4,10 +4,10 @@
 
 use crate::verifier::xml::El;
 
-use super::style::Levels;
-use super::text::body_text;
+use super::style::{Levels, RunProps};
+use super::text::{body_text, TextCtx};
 use super::walk::{find_ph, own_xfrm, ph_class, Layer, Map, Walker};
-use super::SlidePlaceholder;
+use super::{SlidePlaceholder, SlideTextLook};
 use crate::display::Rect;
 use crate::pptx::shapes::{placeholder, shape_id, type_matches};
 
@@ -47,13 +47,8 @@ fn prompt_of(layout_ph: Option<&El>) -> Option<String> {
 }
 
 impl Walker<'_, '_> {
-    /// The first level's font size of a placeholder of type `ty` (points).
-    fn first_level_size(
-        &self,
-        ty: &str,
-        layout_ph: Option<&El>,
-        master_ph: Option<&El>,
-    ) -> Option<f32> {
+    /// How text on the first level of a placeholder of type `ty` is written.
+    fn first_level(&self, ty: &str, layout_ph: Option<&El>, master_ph: Option<&El>) -> RunProps {
         let i = match ph_class(ty) {
             "title" => 0,
             "body" => 1,
@@ -64,7 +59,17 @@ impl Walker<'_, '_> {
         for src in [master_ph, layout_ph].into_iter().flatten() {
             levels.merge_el(src.child("txBody").and_then(|t| t.child("lstStyle")));
         }
-        levels.0[0].def_run.size
+        levels.0[0].def_run.clone()
+    }
+
+    fn look_of(&self, first: &RunProps) -> Option<SlideTextLook> {
+        let ctx = TextCtx {
+            fonts: self.fonts,
+            colors: &self.colors,
+            slide_number: self.index + 1,
+            lines: false,
+        };
+        ctx.look(first)
     }
 
     /// The empty text placeholders of `slide`: its own shapes without text, then the layout's
@@ -90,6 +95,7 @@ impl Walker<'_, '_> {
                 continue;
             };
             let (layout_ph, master_ph) = self.inherited(e, Layer::Slide);
+            let first = self.first_level(&ty, layout_ph.as_deref(), master_ph.as_deref());
             out.push(SlidePlaceholder {
                 shape: Some(id.to_string()),
                 ph_type: ph_of(e)
@@ -100,7 +106,8 @@ impl Walker<'_, '_> {
                 role: role(&ty).into(),
                 rect,
                 prompt: prompt_of(layout_ph.as_deref()),
-                size: self.first_level_size(&ty, layout_ph.as_deref(), master_ph.as_deref()),
+                size: first.size,
+                look: self.look_of(&first),
             });
         }
         let Some(layout) = self.src.layout.as_deref() else {
@@ -133,6 +140,7 @@ impl Walker<'_, '_> {
                 continue;
             };
             let rect: Rect = Map::EMU.rect(x.off.0, x.off.1, x.ext.0, x.ext.1);
+            let first = self.first_level(typed, Some(l), master_ph);
             out.push(SlidePlaceholder {
                 shape: None,
                 ph_type: ph_type.unwrap_or("").to_string(),
@@ -140,7 +148,8 @@ impl Walker<'_, '_> {
                 role: role(typed).into(),
                 rect,
                 prompt: prompt_of(Some(l)),
-                size: self.first_level_size(typed, Some(l), master_ph),
+                size: first.size,
+                look: self.look_of(&first),
             });
         }
         out

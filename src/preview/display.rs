@@ -446,7 +446,8 @@ pub(super) fn text_of(list: &DisplayList, fonts: &FontLibrary) -> String {
         let scale = (ctm.a * ctm.d - ctm.b * ctm.c).abs().sqrt();
         let size = (run.size * scale).max(0.01);
         let (x, y) = ctm.apply(run.x, run.y);
-        let advance = match run.glyphs.last() {
+        // Of text drawn from right to left the last glyph is the leftmost one.
+        let advance = match run.glyphs.iter().max_by(|a, b| a.x.total_cmp(&b.x)) {
             Some(g) => g.x + faces.advance(run, g.id).unwrap_or(run.size * 0.5),
             None => run.size * 0.5,
         };

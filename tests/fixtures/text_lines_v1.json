@@ -1,0 +1,293 @@
+{
+  "styles": [
+    {
+      "font": "400 11px \"Tiếng \\\"Việt\\\"\"",
+      "size": 11.0,
+      "shift": 0.0,
+      "color": 287454207,
+      "underline": false,
+      "strike": false,
+      "caps": false,
+      "small_caps": false
+    },
+    {
+      "font": "italic 700 6.5px \"Serif\"",
+      "size": 6.5,
+      "shift": -3.75,
+      "color": 3221225600,
+      "underline": true,
+      "strike": true,
+      "caps": false,
+      "small_caps": false
+    },
+    {
+      "font": "400 11px \"Tiếng \\\"Việt\\\"\"",
+      "size": 11.0,
+      "shift": 0.0,
+      "color": 287454207,
+      "underline": false,
+      "strike": false,
+      "caps": true,
+      "small_caps": false
+    },
+    {
+      "font": "400 11px \"Tiếng \\\"Việt\\\"\"",
+      "size": 8.75,
+      "shift": 0.0,
+      "color": 287454207,
+      "underline": false,
+      "strike": false,
+      "caps": false,
+      "small_caps": true
+    }
+  ],
+  "pieces": [
+    {
+      "paragraph": 3,
+      "rect": {
+        "x": 72.0,
+        "y": 72.5,
+        "w": 451.25,
+        "h": 47.25
+      },
+      "cell": null,
+      "clip": null,
+      "lines": [
+        {
+          "start": 0,
+          "end": 5,
+          "ending": "wrap",
+          "top": 72.5,
+          "bottom": 88.25,
+          "baseline": 84.0,
+          "ascent": 10.5,
+          "descent": 3.25,
+          "label": {
+            "text": "﻿Điều 1.\t",
+            "x0": 72.0,
+            "x1": 108.0,
+            "style": 1
+          },
+          "places": [
+            {
+              "offset": 0,
+              "x": 108.0
+            },
+            {
+              "offset": 1,
+              "x": 114.5
+            },
+            {
+              "offset": 3,
+              "x": 114.5
+            },
+            {
+              "offset": 5,
+              "x": 140.00781
+            }
+          ],
+          "gaps": false,
+          "styles": [
+            {
+              "start": 0,
+              "end": 1,
+              "style": 0
+            },
+            {
+              "start": 3,
+              "end": 5,
+              "style": 1
+            }
+          ]
+        },
+        {
+          "start": 5,
+          "end": 8,
+          "ending": "break",
+          "top": 72.5,
+          "bottom": 88.25,
+          "baseline": 84.0,
+          "ascent": 10.5,
+          "descent": 3.25,
+          "label": null,
+          "places": [
+            {
+              "offset": 5,
+              "x": 72.0
+            },
+            {
+              "offset": 6,
+              "x": 80.0
+            },
+            {
+              "offset": 7,
+              "x": 90.25
+            }
+          ],
+          "gaps": false,
+          "styles": [
+            {
+              "start": 5,
+              "end": 8,
+              "style": 0
+            }
+          ]
+        },
+        {
+          "start": 8,
+          "end": 8,
+          "ending": "pageBreak",
+          "top": 72.5,
+          "bottom": 88.25,
+          "baseline": 84.0,
+          "ascent": 10.5,
+          "descent": 3.25,
+          "label": null,
+          "places": [
+            {
+              "offset": 8,
+              "x": -4.5
+            }
+          ],
+          "gaps": false,
+          "styles": [
+            {
+              "start": 8,
+              "end": 8,
+              "style": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "paragraph": 1073741824,
+      "rect": {
+        "x": 72.0,
+        "y": 72.5,
+        "w": 451.25,
+        "h": 47.25
+      },
+      "cell": {
+        "x": 70.0,
+        "y": 70.0,
+        "w": 100.0,
+        "h": 60.0
+      },
+      "clip": {
+        "x": 64.5,
+        "y": 60.0,
+        "w": 128.0,
+        "h": 256.0
+      },
+      "lines": [
+        {
+          "start": 70000,
+          "end": 70002,
+          "ending": "end",
+          "top": 72.5,
+          "bottom": 88.25,
+          "baseline": 84.0,
+          "ascent": 10.5,
+          "descent": 3.25,
+          "label": null,
+          "places": [
+            {
+              "offset": 70000,
+              "x": 72.0
+            },
+            {
+              "offset": 70002,
+              "x": 1600.5
+            }
+          ],
+          "gaps": true,
+          "styles": []
+        }
+      ]
+    },
+    {
+      "paragraph": 4,
+      "rect": {
+        "x": 72.0,
+        "y": 72.5,
+        "w": 451.25,
+        "h": 47.25
+      },
+      "cell": null,
+      "clip": {
+        "x": 64.5,
+        "y": 60.0,
+        "w": 128.0,
+        "h": 256.0
+      },
+      "lines": [
+        {
+          "start": 70000,
+          "end": 70002,
+          "ending": "end",
+          "top": 72.5,
+          "bottom": 88.25,
+          "baseline": 84.0,
+          "ascent": 10.5,
+          "descent": 3.25,
+          "label": null,
+          "places": [
+            {
+              "offset": 70000,
+              "x": 72.0
+            },
+            {
+              "offset": 70002,
+              "x": 1600.5
+            }
+          ],
+          "gaps": true,
+          "styles": []
+        },
+        {
+          "start": 0,
+          "end": 3,
+          "ending": "end",
+          "top": 72.5,
+          "bottom": 88.25,
+          "baseline": 84.0,
+          "ascent": 10.5,
+          "descent": 3.25,
+          "label": null,
+          "places": [
+            {
+              "offset": 0,
+              "x": 72.0
+            },
+            {
+              "offset": 1,
+              "x": 79.5
+            },
+            {
+              "offset": 2,
+              "x": 93.0
+            },
+            {
+              "offset": 3,
+              "x": 97.25
+            }
+          ],
+          "gaps": false,
+          "styles": [
+            {
+              "start": 0,
+              "end": 2,
+              "style": 2
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "style": 3
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

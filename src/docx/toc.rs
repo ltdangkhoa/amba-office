@@ -543,7 +543,13 @@ fn refresh(
     };
     let tab_pos = text_width(doc);
     let mut last: Option<Vec<Vec<Entry>>> = None;
+    // The first layout is never the one returned: it needs no text lines.
+    let first = LayoutOptions {
+        lines: false,
+        ..opts.clone()
+    };
     for _ in 0..MAX_PASSES {
+        let opts = if last.is_none() { &first } else { opts };
         let paged = layout_document(doc, fonts, opts).map_err(lay)?;
         let tocs = find(doc).or_else(refuse)?;
         let entries: Vec<Vec<Entry>> = tocs.iter().map(|t| entries_of(t, &paged)).collect();

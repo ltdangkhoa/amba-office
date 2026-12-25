@@ -2,6 +2,7 @@
 // source, and when they go (a reload that holds them, a refusal, a clear).
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_STYLE, type CellRef, type CellSource } from "../grid/cellSource.js";
+import { staysText } from "./cellInput.js";
 import { createCellOverlay, optimisticCell } from "./cellOverlay.js";
 
 function ref(row: number, col: number, text: string, style = DEFAULT_STYLE, styleIndex = 0): CellRef {
@@ -42,7 +43,26 @@ describe("optimisticCell", () => {
     expect(optimisticCell(null, 2, 3, "")).toEqual({
       cell: { row: 2, col: 3, flags: 0, style: 0, value: { kind: "empty" }, text: null, formula: null, color: null, align: "left", fill: null },
       style: DEFAULT_STYLE,
+      was: null,
     });
+  });
+
+  it("a write under way stays a text only in a cell that is one in the file", () => {
+    const number = (edit: string): CellRef => {
+      const r = ref(0, 0, "12,345");
+      return { ...r, cell: { ...r.cell, value: { kind: "number", value: 12.345 }, edit } };
+    };
+    const after = (base: CellRef | null, ...typed: string[]) => typed.reduce<CellRef | null>((b, t) => optimisticCell(b, 0, 0, t), base);
+    // `1,5` typed in an ordinary cell is a number in Vietnamese, though it shows as a text until then.
+    expect(staysText(after(null, "1,5"))).toBe(false);
+    expect(staysText(after(number("12.3450"), "1,5"))).toBe(false);
+    expect(staysText(after(ref(0, 0, "old"), "1,5"))).toBe(false);
+    // The digits of a text cell, also after two writes; and a text that looks like a number.
+    expect(staysText(after(number("12.345"), "12.346"))).toBe(true);
+    expect(staysText(after(number("12.345"), "a", "12.346"))).toBe(true);
+    expect(staysText(after(ref(0, 0, "12.345"), "12.346"))).toBe(true);
+    // Its own text from the file, as before.
+    expect(staysText(ref(0, 0, "old"))).toBe(true);
   });
 
   it("a line break turns wrapping on (once)", () => {

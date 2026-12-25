@@ -44,6 +44,7 @@ mod render;
 
 use serde::{Deserialize, Serialize};
 
+pub(crate) use input::{decimal_point_kept, typed_number};
 pub use input::{parse_grouped_number, parse_input, InputClass, TypedNumber, SHORT_DATE_CODE};
 pub use locale::Locale;
 

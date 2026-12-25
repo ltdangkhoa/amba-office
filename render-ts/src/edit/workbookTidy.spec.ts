@@ -141,7 +141,7 @@ describe("createWorkbookTidy", () => {
     expect(tidy.state().confirming).toBe(false);
     expect(transport.tidy).toHaveBeenCalledWith("base", true);
     expect(steps).toHaveLength(1);
-    expect(steps[0]).toMatchObject({ sheet: "S", cells: [] });
+    expect(steps[0]).toMatchObject({ sheet: "S", cells: [], wide: true });
     expect(notify).toHaveBeenCalledWith("canvas_tidy_done", { cells: (1200).toLocaleString(), styles: "30", before: "3.0 MB", after: "200 KB" });
     expect(transport.tidyInfo).toHaveBeenCalledTimes(2);
     expect(await steps[0].replay!("before")).toBe(true);

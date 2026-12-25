@@ -111,6 +111,41 @@ const VOLATILE: [&str; 7] = [
     "INFO",
 ];
 
+/// Functions whose precedents are computed at evaluation.
+const DYNAMIC: [&str; 2] = ["INDIRECT", "OFFSET"];
+
+/// Whether `formula` calls a function that a spreadsheet calculates again on every occasion, and
+/// for which it writes the attribute `ca` itself.
+pub(crate) fn is_volatile(formula: &str) -> bool {
+    let b = formula.as_bytes();
+    let (mut word, mut i) = (0, 0);
+    while i < b.len() {
+        match b[i] {
+            quote @ (b'"' | b'\'') => {
+                i += 1;
+                i += b[i..].iter().take_while(|c| **c != quote).count() + 1;
+                word = i;
+            }
+            b'(' => {
+                // Without `_xlfn.`; no other function ends in a dot and one of these names.
+                let name = formula[word..i].rsplit('.').next().unwrap_or_default();
+                let is = |f: &&str| name.eq_ignore_ascii_case(f);
+                if VOLATILE.iter().chain(&DYNAMIC).any(is) {
+                    return true;
+                }
+                i += 1;
+                word = i;
+            }
+            c if c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.') || !c.is_ascii() => i += 1,
+            _ => {
+                i += 1;
+                word = i;
+            }
+        }
+    }
+    false
+}
+
 /// One bound of an area token: (row, col) parts with their `$`.
 type Bound = (Option<(bool, u32)>, Option<(bool, u32)>);
 
@@ -179,8 +214,13 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
                 Some(a) => out.areas.push(a),
                 None => out.names = true,
             }
-        } else if !out.other_sheets.contains(&key) {
-            out.other_sheets.push(key);
+        } else {
+            // `Inputs!Rate`: a name of that sheet may stand for cells of any sheet. Nothing is
+            // read here of `Inputs!#REF!`.
+            out.names |= !tok.is_empty() && parse_area(tok).is_none();
+            if !out.other_sheets.contains(&key) {
+                out.other_sheets.push(key);
+            }
         }
     };
     let take_ref = |i: &mut usize| -> String {
@@ -289,7 +329,7 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
                     let up = tok.to_ascii_uppercase();
                     let name = up.trim_start_matches("_XLFN.").trim_start_matches("_XLWS.");
                     out.volatile |= VOLATILE.contains(&name);
-                    out.dynamic_refs |= matches!(name, "INDIRECT" | "OFFSET");
+                    out.dynamic_refs |= DYNAMIC.contains(&name);
                     out.subtotal |= matches!(name, "SUBTOTAL" | "AGGREGATE");
                     out.names |= matches!(name, "LET" | "LAMBDA");
                     continue;
@@ -403,6 +443,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_volatile_function_is_found_outside_texts_and_sheet_names() {
+        for f in [
+            "NOW()",
+            "1+today()",
+            "_xlfn.RANDARRAY(2)",
+            "SUM(OFFSET(A1,1,0))",
+            "IF(A1=\"a\"\"(\",1,INDIRECT(\"B\"&2))",
+        ] {
+            assert!(is_volatile(f), "{f}");
+        }
+        for f in ["\"NOW(\"", "'NOW('!A1", "KNOWNOW()", "SUM(A1)", "NOW", ""] {
+            assert!(!is_volatile(f), "{f}");
+        }
+    }
+
+    #[test]
     fn precedents_are_read_from_the_text() {
         let f = analyze("SUM(C2:G2)+$A$1*'Data'!B3+Own!Z9+\"A1\"&1E+3", "Own");
         assert_eq!(f.areas.len(), 3, "{f:?}");
@@ -424,6 +480,10 @@ mod tests {
         assert!(analyze("A1#", "S").spill_ref);
         assert!(analyze("IFERROR(A1,#N/A)+TRUE", "S").known());
         assert_eq!(analyze("Sheet1:Sheet3!A1", "S").other_sheets.len(), 1);
+        // A name of another sheet may stand for cells of this one.
+        assert!(analyze("Inputs!Rate*2", "S").names);
+        assert!(analyze("'My inputs'!Rate*2", "S").names);
+        assert!(!analyze("Inputs!$B$2+SUM('My inputs'!A:B)", "S").names);
     }
 
     #[test]

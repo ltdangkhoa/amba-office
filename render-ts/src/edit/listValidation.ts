@@ -1,6 +1,6 @@
 /**
  * List data validation of a grid, headless. The host reads the rule that covers a cell
- * (`transport.readValidationList`: an inline list, a range or a defined name, at most 1000
+ * (`transport.readValidationList`: an inline list, a range or a defined name, at most 10,000
  * values); this model asks for the active cell's rule (the host shows a ▾ button at its right
  * edge while `hasList`), opens the list (button, Alt+↓) with its own keyboard (↑ ↓ Home End
  * PageUp PageDown, Enter picks, Esc closes, Tab picks and moves right, Shift+Tab picks and moves
@@ -22,6 +22,9 @@
  * through `onChange`; the host calls `refresh()` when the active cell, the sheet, the file
  * version, editability or the file changes, and keeps the popover's DOM.
  */
+import { ONE_GROUP } from "./cellInput.js";
+import { localeNumber } from "./clipboardParse.js";
+import { IDLE_WAIT_MS } from "./editHistory.js";
 import type { ListValidationTransport, SpreadsheetValidationList } from "./editTransport.js";
 
 /** The modifier state and key of a keyboard event (a DOM `KeyboardEvent` fits). */
@@ -57,7 +60,7 @@ export interface ListConfirm {
 export type ListConfirmAnswer = "yes" | "no" | "ok" | "retry" | "cancel";
 
 export interface ListValidationState {
-  /** The active cell's rule; null: none, or not read yet. */
+  /** The active cell's rule; null: none, or not read yet. Of an older version while it is read again. */
   readonly rule: SpreadsheetValidationList | null;
   readonly open: boolean;
   /** The highlighted item. */
@@ -68,6 +71,9 @@ export interface ListValidationOptions {
   transport: ListValidationTransport;
   /** Whether the host can reach the file now (rules are read only then). Default: always. */
   hasFile?: () => boolean;
+  /** What the file is now, and how often this session moved cells of a sheet (`WritePlaceOptions`): the list is lost with its cell. */
+  fileMark?: () => string;
+  cellsMoved?: (sheet: string) => number;
   sheetName: () => string | undefined;
   /** The version the tiles were read from; the rules are read again when it changes. */
   fileVersion: () => string | undefined;
@@ -92,6 +98,11 @@ export interface ListValidationOptions {
    * answer. Absent: `stop` refuses with `notify`, `warning` and `information` write with a note.
    */
   confirm?: (alert: ListConfirm) => Promise<ListConfirmAnswer> | ListConfirmAnswer;
+  /**
+   * Alt+↓ came while the cell's rule was being read (`handleKey` took it), and the cell has none:
+   * what the key does then, as when `handleKey` answers false.
+   */
+  noList?: (e: ListValidationKey) => void;
 }
 
 export interface ListValidation {
@@ -100,7 +111,13 @@ export interface ListValidation {
   onChange(fn: (s: ListValidationState) => void): () => void;
   /** Whether the active cell's rule has values to offer (never for a rule with `arrowHidden`). */
   hasList(): boolean;
-  /** Reads the active cell's rule again (the list closes and the previous rule is dropped first); a late answer is dropped. */
+  /**
+   * Reads the active cell's rule again; a late answer is dropped. Another cell than before: the
+   * list closes and the previous rule is dropped first. The same cell (the
+   * file has a new version by a write of this session that moved no cells): both stay until the
+   * answer, so a list just opened does not close under the keys. It closes when the marked item is
+   * no longer in it.
+   */
   refresh(): Promise<void>;
   /** The rule of cell (row, col) of `sheet`, cached per file version; never rejects. */
   lookup(sheet: string, row: number, col: number): Promise<SpreadsheetValidationList | null>;
@@ -121,35 +138,70 @@ export interface ListValidation {
    * `validate`): true writes, false keeps the editor open, `"cancel"` closes it unwritten.
    */
   allows(sheet: string, row: number, col: number, value: string): Promise<boolean | "cancel"> | boolean;
+  /**
+   * Tells `allows` whose check it runs (the cell editor's `checkOf`), so the alert is shown only
+   * while the editor waits for it. When the user went on, a value outside the list is refused
+   * without the alert: the text goes back into its cell, and the alert comes when it is committed
+   * there. Without it every check is taken as waited for.
+   */
+  follow(checkOf: (sheet: string, row: number, col: number, value: string) => "open" | "left" | "gone"): void;
 }
 
 /** At most this many cells' rules are kept per file version. */
 export const VALIDATION_CACHE_LIMIT = 400;
 
+/** The number `text` is typed for in `locale`; null when it is none, or a date or an amount the host reads. */
+function typedNumber(text: string, locale: string): number | null {
+  const [, body, percent] = /^(.*?)\s*(%?)$/.exec(text.trim())!;
+  if (/^[-+]?0\d/.test(body)) return null;
+  let plain: string | null = body;
+  if (/^[-+]?\d{1,3}(?:,\d{3})+$/.test(body)) plain = body.replace(/,/g, "");
+  else if (/^vi/i.test(locale) && ONE_GROUP.test(body)) plain = body.replace(".", "");
+  else if (!/^[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?$/i.test(body)) plain = localeNumber(body, locale);
+  if (plain === null || (percent && /e/i.test(plain))) return null;
+  return Number(percent ? `${plain}e-2` : plain);
+}
+
+/** Item `i` of a rule and a typed text: the same number, or the text it shows or is written with. */
+function sameItem(rule: Pick<SpreadsheetValidationList, "items" | "values">, i: number, text: string, typed: number | null, locale: string): boolean {
+  const written = rule.values?.[i] ?? rule.items[i];
+  // `12.345` for a cell that shows `12,345` in Vietnamese: the digits of a number in a text cell. The
+  // text of any other number is written `12.3450`.
+  const digits = written !== rule.items[i] && /^vi/i.test(locale) && ONE_GROUP.test(written);
+  const own = typed === null || digits ? null : typedNumber(written, locale);
+  if (own !== null && own === typed) return true;
+  if (rule.items[i].toLowerCase() !== text.toLowerCase() && written !== text) return false;
+  // `12,345` is how 12.345 is shown in Vietnamese, but typed it is a thousand times that.
+  return own === null || Math.abs(typed!) <= 100 * Math.abs(own);
+}
+
 /** The item a list opens on: the cell's text among the shown items or the underlying values, else the first. */
-export function listIndexOf(rule: Pick<SpreadsheetValidationList, "items" | "values">, text: string): number {
-  const current = Math.max(rule.items.indexOf(text), rule.values ? rule.values.indexOf(text) : -1);
-  return current >= 0 ? current : 0;
+export function listIndexOf(rule: Pick<SpreadsheetValidationList, "items" | "values">, text: string, locale = "en"): number {
+  // The text itself first: `1.10` and `1.1` can be two texts of a list.
+  const exact = Math.max(rule.items.indexOf(text), rule.values?.indexOf(text) ?? -1);
+  if (exact >= 0) return exact;
+  const typed = typedNumber(text, locale);
+  return Math.max(0, rule.items.findIndex((_, i) => sameItem(rule, i, text, typed, locale)));
 }
 
 /**
  * What the rule says of a typed value: `ok` (written, nothing shown), `note` (written after the
  * owner's answer, or with the message shown; `warn` for a warning rule), or `refuse` (not
  * written, the message shown). Formulas are never checked; an empty value only when the rule
- * does not ignore blanks (`allowBlank: false`, Excel's "Ignore blank" off); the list match
- * ignores case, as Excel's; a truncated list cannot prove a value is outside it
+ * does not ignore blanks (`allowBlank: false`, Excel's "Ignore blank" off); numbers match by
+ * their value as typed in `locale`, texts whatever their case, as Excel's; a truncated list cannot prove a value is outside it
  * (`settleTruncated` asks the host first).
  */
 export type ListVerdict = { kind: "ok" } | { kind: "note"; message: string | null; warn: boolean } | { kind: "refuse"; message: string | null };
 
 /** The verdict of `rule` on `value`; `message` null means the host's default text. */
-export function listVerdict(rule: SpreadsheetValidationList | null, value: string): ListVerdict {
+export function listVerdict(rule: SpreadsheetValidationList | null, value: string, locale = "en"): ListVerdict {
   const text = value.trim();
   if (text.startsWith("=")) return { kind: "ok" };
   if (!rule || !rule.showErrorMessage) return { kind: "ok" };
   if (!text) return rule.allowBlank ? { kind: "ok" } : outside(rule);
-  const low = text.toLowerCase();
-  if (rule.items.some((v) => v === text || v.toLowerCase() === low) || rule.values?.includes(text)) return { kind: "ok" };
+  const typed = typedNumber(text, locale);
+  if (rule.items.some((_, i) => sameItem(rule, i, text, typed, locale))) return { kind: "ok" };
   if (rule.truncated) return { kind: "ok" };
   return outside(rule);
 }
@@ -171,8 +223,9 @@ export async function settleTruncated(
   rule: SpreadsheetValidationList | null,
   value: string,
   accepts: ((value: string) => Promise<boolean | null>) | undefined,
+  locale = "en",
 ): Promise<SpreadsheetValidationList | null> {
-  if (!rule?.truncated || !accepts || !value.trim() || listVerdict({ ...rule, truncated: false }, value).kind === "ok") return rule;
+  if (!rule?.truncated || !accepts || !value.trim() || listVerdict({ ...rule, truncated: false }, value, locale).kind === "ok") return rule;
   let found: boolean | null;
   try {
     found = await accepts(value.trim());
@@ -205,6 +258,26 @@ export function editorPickWrite(
   };
 }
 
+const MODIFIERS = new Set(["Alt", "AltGraph", "Shift", "Control", "Meta", "CapsLock"]);
+
+const cacheKey = (sheet: string, row: number, col: number) => `${sheet}\u0000${row}\u0000${col}`;
+
+/** `read`, or a failure when it has not answered within `IDLE_WAIT_MS`; `late` is called then. */
+async function inTime<T>(read: Promise<T>, late: () => void): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silence = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      late();
+      reject(new Error("the cell's validation rule could not be read in time"));
+    }, IDLE_WAIT_MS);
+  });
+  try {
+    return await Promise.race([read, silence]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function createListValidation(o: ListValidationOptions): ListValidation {
   let s: ListValidationState = { rule: null, open: false, index: 0 };
   const listeners = new Set<(s: ListValidationState) => void>();
@@ -213,6 +286,7 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
     for (const fn of listeners) fn(s);
   }
 
+  let checkOf: Parameters<ListValidation["follow"]>[0] = () => "open";
   let cache = new Map<string, Promise<SpreadsheetValidationList | null>>();
   let cacheVersion: string | undefined;
   const hasFile = () => o.hasFile?.() ?? true;
@@ -224,7 +298,7 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
       cache = new Map();
       cacheVersion = version;
     }
-    const key = `${sheet}\u0000${row}\u0000${col}`;
+    const key = cacheKey(sheet, row, col);
     let hit = cache.get(key);
     if (!hit) {
       if (cache.size >= VALIDATION_CACHE_LIMIT) cache.clear();
@@ -241,25 +315,48 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
   const hasList = () => !!s.rule && !s.rule.arrowHidden && s.rule.items.length > 0;
 
   let seq = 0;
+  /** The cell the rule is of, or is being read for. */
+  let place = "";
+  let reading = false;
+  /** Alt+↓ pressed while the rule is read: answered with it. */
+  let wish: ListValidationKey | null = null;
+  const placeNow = () => JSON.stringify([o.fileMark?.(), o.cellsMoved?.(o.sheetName() ?? ""), o.sheetName(), o.active().row, o.active().col]);
   async function refresh() {
     const mine = ++seq;
     const { row, col } = o.active();
     const sheet = o.sheetName();
-    close();
-    // The previous cell's rule must not stay offered while this one is read.
-    if (s.rule) set({ rule: null });
+    const now = placeNow();
+    if (now !== place || !sheet) {
+      close();
+      // The previous cell's rule must not stay offered while this one is read.
+      if (s.rule) set({ rule: null });
+    }
+    place = now;
+    reading = !!sheet;
     if (!sheet) return;
     const found = await lookup(sheet, row, col);
-    if (mine === seq) set({ rule: found });
+    if (mine !== seq) return;
+    reading = false;
+    const marked = s.open ? s.rule?.items[s.index] : undefined;
+    set({ rule: found });
+    if (s.open) {
+      const at = hasList() ? found!.items.indexOf(marked!) : -1;
+      if (at < 0) close();
+      else setIndex(at);
+    }
+    const key = wish;
+    wish = null;
+    if (key && !s.open && !show() && !s.rule) o.noList?.(key);
   }
 
   function close() {
+    wish = null;
     if (s.open) set({ open: false });
   }
 
   function show(): boolean {
     if (!hasList()) return false;
-    set({ index: listIndexOf(s.rule!, o.currentText()), open: true });
+    set({ index: listIndexOf(s.rule!, o.currentText(), o.locale?.()), open: true });
     return true;
   }
 
@@ -278,6 +375,8 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
   }
 
   async function pick(i: number, move: ListPickMove = null) {
+    // Other cells are in its place, and the host has not said so yet.
+    if (placeNow() !== place) return void refresh();
     // The underlying value: a date goes in as its number and takes the target cell's format.
     const value = s.rule?.values?.[i] ?? s.rule?.items[i];
     close();
@@ -286,11 +385,18 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
   }
 
   function handleKey(e: ListValidationKey): boolean {
+    // Pressed after Alt+↓: the list is not wanted any more.
+    if (!MODIFIERS.has(e.key)) wish = null;
+    const asks = e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowDown";
+    // The selection moved and the host has not said so yet: the list is another cell's.
+    if ((s.open || asks) && placeNow() !== place) void refresh();
     if (!s.open) {
       // Alt+↓ on a validated cell is the list's key: it opens the list, or, with the arrow
       // hidden (or no values), does nothing; it never moves the selection (Excel).
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowDown") return show() || !!s.rule;
-      return false;
+      if (!asks) return false;
+      if (show() || s.rule) return true;
+      if (reading) wish = e;
+      return reading;
     }
     switch (e.key) {
       case "ArrowDown":
@@ -336,11 +442,12 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
 
   function allows(sheet: string, row: number, col: number, value: string): Promise<boolean | "cancel"> | boolean {
     if (value.trim().startsWith("=")) return true;
-    return lookup(sheet, row, col)
-      .then((r) => settleTruncated(r, value, wholeSource(sheet, row, col)))
-      .then(async (r): Promise<boolean | "cancel"> => {
-      const v = listVerdict(r, value);
+    const read = lookup(sheet, row, col).then((r) => settleTruncated(r, value, wholeSource(sheet, row, col), o.locale?.()));
+    return inTime(read, () => cache.delete(cacheKey(sheet, row, col))).then(async (r): Promise<boolean | "cancel"> => {
+      const v = listVerdict(r, value, o.locale?.());
       if (v.kind === "ok") return true;
+      const whose = o.confirm ? checkOf(sheet, row, col, value) : "open";
+      if (whose !== "open") return whose === "left" ? false : "cancel";
       const message = v.message ?? o.defaultMessage();
       const style = v.kind === "refuse" ? "stop" : v.warn ? "warning" : "information";
       if (o.confirm) {
@@ -381,5 +488,6 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
     pick,
     handleKey,
     allows,
+    follow: (of) => void (checkOf = of),
   };
 }

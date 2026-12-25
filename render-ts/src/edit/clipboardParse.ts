@@ -10,7 +10,8 @@
  *   `data-sheets-numberformat`, alignment, wrap, borders) and `colspan`/`rowspan` merges.
  * - `text/plain`: TSV as Excel writes it (quoted cells may hold tabs, line breaks and `""`).
  *
- * Values are what typing them reproduces (`'` before text that would read as a formula);
+ * Values are what typing them reproduces (`'` before text that would read as a formula). A number
+ * the HTML names (`x:num`, `data-sheets-value`) comes as `raw` too: `12.345` is typed for 12345 in Vietnamese;
  * numbers with the locale's thousands separators become plain numbers. Dates, times and
  * percentages are read by Rust in the viewer's locale, like typed input.
  */
@@ -18,6 +19,8 @@ import type { PasteBorderLine, PasteStyle, SpreadsheetArea } from "./pasteTypes.
 
 export interface PasteBlockCell {
   value: string;
+  /** The number the source says the cell has: typing `value` may read as another one. */
+  raw?: number;
   style?: PasteStyle;
 }
 
@@ -290,18 +293,20 @@ function textOf(td: Element): string {
     .trim();
 }
 
-function valueOf(td: Element, locale: string, shown = false): string {
-  if (shown) return textOf(td);
+const numberCell = (text: string): PasteBlockCell => ({ value: text, raw: Number(text) });
+
+function valueOf(td: Element, locale: string, shown = false): PasteBlockCell {
+  if (shown) return { value: textOf(td) };
   const num = td.getAttribute("x:num");
-  if (num !== null && num.trim() !== "" && Number.isFinite(Number(num))) return num.trim();
+  if (num !== null && num.trim() !== "" && Number.isFinite(Number(num))) return numberCell(num.trim());
   const sheets = td.getAttribute("data-sheets-value");
   if (sheets) {
     try {
       const v = JSON.parse(sheets) as Record<string, unknown>;
-      if (v["1"] === 3 && typeof v["3"] === "number") return String(v["3"]);
-      if (v["1"] === 4) return v["4"] ? "TRUE" : "FALSE";
+      if (v["1"] === 3 && typeof v["3"] === "number") return numberCell(String(v["3"]));
+      if (v["1"] === 4) return { value: v["4"] ? "TRUE" : "FALSE" };
       // Text in Sheets stays text, also when it reads like a number or a date.
-      if (v["1"] === 2 && typeof v["2"] === "string") return /^[=']|^[-+\d.,/: %]+$/.test(v["2"]) ? `'${v["2"]}` : v["2"];
+      if (v["1"] === 2 && typeof v["2"] === "string") return { value: /^[=']|^[-+\d.,/: %]+$/.test(v["2"]) ? `'${v["2"]}` : v["2"] };
     } catch {
       // not JSON: the shown text
     }
@@ -309,9 +314,9 @@ function valueOf(td: Element, locale: string, shown = false): string {
   const text = textOf(td);
   if (num !== null) {
     const n = localeNumber(text, locale) ?? text.replace(/\s/g, "");
-    if (Number.isFinite(Number(n))) return n;
+    if (Number.isFinite(Number(n))) return n ? numberCell(n) : { value: n };
   }
-  return inputOfText(text, locale);
+  return { value: inputOfText(text, locale) };
 }
 
 /** A CSS or attribute width (`48pt`, `64px`, `64`) in px; null when it is not one. */
@@ -365,7 +370,7 @@ export function blockFromHtml(html: string, locale: string, shown = false): Past
       // Inline styles on a single wrapping span/font (Numbers and similar) count as the cell's.
       const only = td.children.length === 1 ? td.children[0] : null;
       if (only && /^(span|font|p|div)$/i.test(only.tagName)) declarations(only.getAttribute("style") ?? "", d);
-      grid[r][c] = { value: valueOf(td, locale, shown), style: styleOf(d, td, locale) };
+      grid[r][c] = { ...valueOf(td, locale, shown), style: styleOf(d, td, locale) };
       for (let dr = 0; dr < rowspan; dr++) {
         grid[r + dr] ??= [];
         for (let dc = 0; dc < colspan; dc++) if (dr || dc) grid[r + dr][c + dc] = null;

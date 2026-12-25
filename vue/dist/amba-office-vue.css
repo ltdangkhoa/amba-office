@@ -88,10 +88,12 @@
 :root, [data-theme="light"], .light {
   --ao-shadow-dropdown: 0 10px 30px rgba(0, 0, 0, 0.12);
   --ao-shadow-tooltip: 0 8px 24px rgba(0, 0, 0, 0.25);
+  --ao-dialog-shade: rgba(15, 23, 42, 0.25);
 }
 [data-theme="dark"], .dark {
   --ao-shadow-dropdown: 0 10px 30px rgba(0, 0, 0, 0.5);
   --ao-shadow-tooltip: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --ao-dialog-shade: rgba(0, 0, 0, 0.4);
 }
 .ao\:pointer-events-auto {
   pointer-events: auto;
@@ -215,6 +217,12 @@
 .ao\:z-\[60\] {
   z-index: 60;
 }
+.ao\:z-\[99999\] {
+  z-index: 99999;
+}
+.ao\:z-\[100000\] {
+  z-index: 100000;
+}
 .ao\:m-0 {
   margin: 0px;
 }
@@ -232,6 +240,12 @@
 }
 .ao\:ms-\[4px\] {
   margin-inline-start: 4px;
+}
+.ao\:ms-\[8px\] {
+  margin-inline-start: 8px;
+}
+.ao\:ms-\[16px\] {
+  margin-inline-start: 16px;
 }
 .ao\:me-auto {
   margin-inline-end: auto;
@@ -311,6 +325,9 @@
 .ao\:h-\[8px\] {
   height: 8px;
 }
+.ao\:h-\[15px\] {
+  height: 15px;
+}
 .ao\:h-\[16px\] {
   height: 16px;
 }
@@ -335,6 +352,9 @@
 .ao\:h-full {
   height: 100%;
 }
+.ao\:h-px {
+  height: 1px;
+}
 .ao\:max-h-\[30\%\] {
   max-height: 30%;
 }
@@ -352,6 +372,9 @@
 }
 .ao\:max-h-\[360px\] {
   max-height: 360px;
+}
+.ao\:max-h-\[calc\(100vh-16px\)\] {
+  max-height: calc(100vh - 16px);
 }
 .ao\:min-h-0 {
   min-height: 0px;
@@ -400,6 +423,9 @@
 }
 .ao\:w-\[14px\] {
   width: 14px;
+}
+.ao\:w-\[15px\] {
+  width: 15px;
 }
 .ao\:w-\[16px\] {
   width: 16px;
@@ -467,6 +493,9 @@
 .ao\:max-w-\[calc\(100\%-36px\)\] {
   max-width: calc(100% - 36px);
 }
+.ao\:max-w-full {
+  max-width: 100%;
+}
 .ao\:min-w-0 {
   min-width: 0px;
 }
@@ -491,8 +520,14 @@
 .ao\:min-w-\[180px\] {
   min-width: 180px;
 }
+.ao\:min-w-\[190px\] {
+  min-width: 190px;
+}
 .ao\:min-w-\[200px\] {
   min-width: 200px;
+}
+.ao\:min-w-\[210px\] {
+  min-width: 210px;
 }
 .ao\:min-w-\[220px\] {
   min-width: 220px;
@@ -509,9 +544,6 @@
 .ao\:flex-1 {
   flex: 1;
 }
-.ao\:flex-\[0_0_104px\] {
-  flex: 0 0 104px;
-}
 .ao\:flex-\[0_0_260px\] {
   flex: 0 0 260px;
 }
@@ -520,6 +552,9 @@
 }
 .ao\:flex-auto {
   flex: auto;
+}
+.ao\:flex-initial {
+  flex: 0 auto;
 }
 .ao\:flex-none {
   flex: none;
@@ -532,6 +567,15 @@
 }
 .ao\:grow {
   flex-grow: 1;
+}
+.ao\:basis-0 {
+  flex-basis: 0px;
+}
+.ao\:basis-\[72px\] {
+  flex-basis: 72px;
+}
+.ao\:basis-\[108px\] {
+  flex-basis: 108px;
 }
 .ao\:\[transform\:translateX\(-50\%\)\] {
   transform: translateX(-50%);
@@ -593,6 +637,9 @@
 .ao\:items-start {
   align-items: flex-start;
 }
+.ao\:items-stretch {
+  align-items: stretch;
+}
 .ao\:justify-between {
   justify-content: space-between;
 }
@@ -607,6 +654,9 @@
 }
 .ao\:gap-1 {
   gap: var(--ao-spacing);
+}
+.ao\:gap-1\.5 {
+  gap: calc(var(--ao-spacing) * 1.5);
 }
 .ao\:gap-2 {
   gap: calc(var(--ao-spacing) * 2);
@@ -685,6 +735,9 @@
 .ao\:rounded-\[8px\] {
   border-radius: 8px;
 }
+.ao\:rounded-\[12px\] {
+  border-radius: 12px;
+}
 .ao\:rounded-\[50\%\] {
   border-radius: 50%;
 }
@@ -701,6 +754,10 @@
 .ao\:border {
   border-style: var(--tw-border-style);
   border-width: 1px;
+}
+.ao\:border-0 {
+  border-style: var(--tw-border-style);
+  border-width: 0px;
 }
 .ao\:border-2 {
   border-style: var(--tw-border-style);
@@ -773,6 +830,12 @@
 }
 .ao\:bg-border {
   background-color: var(--ao-color-border);
+}
+.ao\:bg-border\/60 {
+  background-color: var(--ao-color-border);
+  @supports (color: color-mix(in lab, red, red)) {
+    background-color: color-mix(in oklab, var(--ao-color-border) 60%, transparent);
+  }
 }
 .ao\:bg-card {
   background-color: var(--ao-color-card);
@@ -860,6 +923,9 @@
 }
 .ao\:py-0\.5 {
   padding-block: calc(var(--ao-spacing) * 0.5);
+}
+.ao\:py-1 {
+  padding-block: var(--ao-spacing);
 }
 .ao\:py-1\.5 {
   padding-block: calc(var(--ao-spacing) * 1.5);
@@ -957,6 +1023,10 @@
 .ao\:leading-\[1\.35\] {
   --tw-leading: 1.35;
   line-height: 1.35;
+}
+.ao\:leading-\[16px\] {
+  --tw-leading: 16px;
+  line-height: 16px;
 }
 .ao\:leading-\[18px\] {
   --tw-leading: 18px;
@@ -1132,6 +1202,12 @@
 .ao\:\[box-shadow\:0_6px_20px_rgb\(0_0_0\/22\%\)\] {
   box-shadow: 0 6px 20px rgb(0 0 0/22%);
 }
+.ao\:\[box-shadow\:0_10px_30px_-5px_rgb\(0_0_0\/0\.3\)\] {
+  box-shadow: 0 10px 30px -5px rgb(0 0 0/0.3);
+}
+.ao\:\[box-shadow\:0_25px_50px_-12px_rgb\(0_0_0\/0\.25\)\] {
+  box-shadow: 0 25px 50px -12px rgb(0 0 0/0.25);
+}
 .ao\:\[box-shadow\:inset_0_2px_0_var\(--ao-color-primary\)\,1px_0_0_var\(--ao-color-border\)\,-1px_0_0_var\(--ao-color-border\)\,0_1px_0_var\(--ao-color-border\)\] {
   box-shadow: inset 0 2px 0 var(--ao-color-primary),1px 0 0 var(--ao-color-border),-1px 0 0 var(--ao-color-border),0 1px 0 var(--ao-color-border);
 }
@@ -1262,8 +1338,14 @@
 .ao\:hover\:not-disabled\:bg-muted:hover:not(:disabled) {
   background-color: var(--ao-color-muted);
 }
+.ao\:hover\:not-disabled\:bg-primary:hover:not(:disabled) {
+  background-color: var(--ao-color-primary);
+}
 .ao\:hover\:not-disabled\:text-foreground:hover:not(:disabled) {
   color: var(--ao-color-foreground);
+}
+.ao\:hover\:not-disabled\:text-white:hover:not(:disabled) {
+  color: var(--ao-color-white);
 }
 .ao\:focus\:border-primary:focus {
   border-color: var(--ao-color-primary);
@@ -1280,11 +1362,21 @@
 .ao\:focus\:\[outline-offset\:2px\]:focus {
   outline-offset: 2px;
 }
+.ao\:focus\:outline-none:focus {
+  --tw-outline-style: none;
+  outline-style: none;
+}
 .ao\:focus-visible\:rounded-\[3px\]:focus-visible {
   border-radius: 3px;
 }
 .ao\:focus-visible\:border-primary:focus-visible {
   border-color: var(--ao-color-primary);
+}
+.ao\:focus-visible\:bg-primary:focus-visible {
+  background-color: var(--ao-color-primary);
+}
+.ao\:focus-visible\:text-white:focus-visible {
+  color: var(--ao-color-white);
 }
 .ao\:focus-visible\:shadow-\[0_0_0_2px_var\(--ao-color-primary\)\]:focus-visible {
   --tw-shadow: 0 0 0 2px var(--tw-shadow-color, var(--ao-color-primary));
@@ -1358,6 +1450,27 @@
 }
 .ao\:\[\&\[role\=button\]\]\:cursor-grab[role=button] {
   cursor: grab;
+}
+.context-menu-item.is-open .ao\:\[\.context-menu-item\.is-open_\&\]\:text-white\/90 {
+  color: var(--ao-color-white);
+  @supports (color: color-mix(in lab, red, red)) {
+    color: color-mix(in oklab, var(--ao-color-white) 90%, transparent);
+  }
+}
+.context-menu-item:focus-visible .ao\:\[\.context-menu-item\:focus-visible_\&\]\:text-white\/90 {
+  color: var(--ao-color-white);
+  @supports (color: color-mix(in lab, red, red)) {
+    color: color-mix(in oklab, var(--ao-color-white) 90%, transparent);
+  }
+}
+.context-menu-item:hover:not(:disabled) .ao\:\[\.context-menu-item\:hover\:not\(\:disabled\)_\&\]\:text-white\/90 {
+  color: var(--ao-color-white);
+  @supports (color: color-mix(in lab, red, red)) {
+    color: color-mix(in oklab, var(--ao-color-white) 90%, transparent);
+  }
+}
+[dir=rtl] .ao\:\[\[dir\=rtl\]_\&\]\:rotate-180 {
+  rotate: 180deg;
 }
 @property --tw-border-style {
   syntax: "*";

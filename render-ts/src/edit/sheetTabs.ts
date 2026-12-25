@@ -20,6 +20,7 @@
  * Framework-free: plain state announced through `onChange`; notices and name problems are keys
  * for the host to translate.
  */
+import { busyNow } from "./busyNow.js";
 import { binaryEditOff, type BinaryEditOffKey, type SheetOp, type SheetTab, type SheetTabsTransport } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
 
@@ -230,10 +231,13 @@ export function createSheetTabs(o: SheetTabModelOptions): SheetTabModel {
 
   async function run(ops: SheetOp[], done?: SheetTabsNoticeKey, params?: Record<string, string | number>): Promise<boolean> {
     if (!canEdit()) {
-      if (o.readOnly()) o.notify("canvas_edit_busy_notice");
+      if (busyNow(o)) o.notify("canvas_edit_busy_notice");
       return false;
     }
     const before = activeName();
+    const renaming = ops.find((x) => x.kind === "rename");
+    // A renamed or deleted sheet: what pointed at its cells by its name has lost them.
+    const moves = ops.flatMap((x) => (x.kind === "rename" ? [x.sheet, x.to] : x.kind === "delete" ? [x.sheet] : []));
     const send = () => o.writer.send((base) => o.transport.changeSheets(ops, base));
     const res = await send();
     if (!res) {
@@ -247,6 +251,9 @@ export function createSheetTabs(o: SheetTabModelOptions): SheetTabModel {
       o.writer.record({
         sheet: res.active,
         cells: [],
+        wide: true,
+        ...(moves.length ? { moves } : {}),
+        ...(renaming ? { renamed: { from: renaming.sheet, to: renaming.to } } : {}),
         replay: async (side) => {
           if (side === "before") {
             const id = revision;

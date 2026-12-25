@@ -12,6 +12,7 @@ use super::chart::SeriesIn;
 use super::chart_labels::LabelSpec;
 use super::shapes::ShapeSel;
 use super::text::ParaSpec;
+use super::timing::MotionStep;
 use super::EResult;
 
 /// Most ops one `presentation_edit` batch may contain.
@@ -104,7 +105,9 @@ pub enum Op {
         #[serde(default)]
         include_notes: bool,
     },
-    /// Replaces a slide's speaker notes, creating the notes page when the slide has none.
+    /// Replaces a slide's speaker notes, creating the notes page when the slide has none. Text
+    /// given as one string is compared with the notes: what it does not change keeps its
+    /// formats, links and fields. Paragraphs replace all of them.
     SetNotes {
         /// 1-based number of the slide to edit, counted in the deck as it is when this op runs.
         slide: usize,
@@ -626,6 +629,9 @@ pub struct DeckScope {
     pub new_slides: BTreeSet<u32>,
     /// Chart parts (and their embedded workbooks) that were rewritten.
     pub charts: BTreeSet<String>,
+    /// Slide id → what its animations follow, in order: shapes that are gone, paragraphs with
+    /// other numbers.
+    pub motion: BTreeMap<u32, Vec<MotionStep>>,
     /// The main part's content type switched from template to presentation.
     pub converted_template: bool,
 }
@@ -641,6 +647,9 @@ impl DeckScope {
         self.steps.extend(other.steps);
         for (slide, ids) in other.shapes {
             self.shapes.entry(slide).or_default().extend(ids);
+        }
+        for (slide, steps) in other.motion {
+            self.motion.entry(slide).or_default().extend(steps);
         }
         self.notes.extend(other.notes);
         self.layouts.extend(other.layouts);

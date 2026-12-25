@@ -20,6 +20,7 @@ pub mod level_edit;
 pub mod media;
 pub mod neutral;
 pub mod new_text;
+mod notes_edit;
 pub mod ops;
 pub mod para_atoms;
 pub mod para_edit;
@@ -31,10 +32,11 @@ pub mod step_undo;
 pub mod table;
 pub mod table_grid;
 pub mod text;
+pub mod timing;
 pub mod xfrm;
 mod z_order;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 
 use crate::verifier::xml::El;
@@ -109,6 +111,9 @@ pub struct Deck {
     pub(crate) max_slide_id: u32,
     /// Every slide id the batch has seen (for decks whose ids reach the maximum).
     pub(crate) seen_slide_ids: BTreeSet<u32>,
+    /// Highest id of a shape this batch took off a slide, by the slide's part: the next shape
+    /// there gets another one.
+    spent_shape_ids: BTreeMap<String, u32>,
 }
 
 impl Deref for Deck {
@@ -158,6 +163,7 @@ impl Deck {
             created: BTreeSet::new(),
             max_slide_id: 255,
             seen_slide_ids: BTreeSet::new(),
+            spent_shape_ids: BTreeMap::new(),
         };
         deck.seen_slide_ids = deck.slides()?.iter().map(|s| s.id).collect();
         deck.max_slide_id = deck
@@ -168,6 +174,21 @@ impl Deck {
             .unwrap_or(255)
             .max(255);
         Ok(deck)
+    }
+
+    /// The id a new shape on the slide `part` gets: neither one that is there nor one that was.
+    pub(crate) fn next_shape_id(&mut self, part: &str) -> EResult<u32> {
+        let spent = self
+            .spent_shape_ids
+            .get(part)
+            .map_or(0, |id| id.saturating_add(1));
+        Ok(shapes::next_id(&self.doc(part)?.root).max(spent))
+    }
+
+    /// Notes that the shape `id` was taken off the slide `part`.
+    pub(crate) fn spend_shape_id(&mut self, part: &str, id: u32) {
+        let last = self.spent_shape_ids.entry(part.to_string()).or_default();
+        *last = id.max(*last);
     }
 
     /// Slides in presentation order (`p:sldIdLst`).
@@ -381,6 +402,9 @@ impl Deck {
 
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
+pub mod motion_deck;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
 pub mod test_support;
 #[cfg(test)]
 mod tests;
@@ -392,6 +416,8 @@ pub(crate) mod tests_chart_caches;
 mod tests_dup;
 #[cfg(test)]
 mod tests_layout;
+#[cfg(test)]
+mod tests_motion;
 #[cfg(test)]
 mod tests_paste;
 #[cfg(test)]

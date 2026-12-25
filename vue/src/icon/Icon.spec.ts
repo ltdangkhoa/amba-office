@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { getFallbackIcon, Icon, isRegisteredIcon, registerIconCollections, resolveIconName } from ".";
 
 const HOST_ICONS = {
@@ -11,6 +13,18 @@ const HOST_ICONS = {
 };
 
 describe("offline Icon", () => {
+  it("has every icon the two packages name, without a host's own set", () => {
+    const sources = ["..", "../../../render-ts/src"].flatMap((folder) => {
+      const root = resolve(__dirname, folder);
+      return (readdirSync(root, { recursive: true }) as string[]).filter((f) => /\.(ts|vue)$/.test(f) && !/\.spec\.ts$/.test(f) && !existsSync(join(root, f.split(/[\\/]/)[0], "icons.ts"))).map((f) => readFileSync(join(root, f), "utf8"));
+    });
+    // A part with an `icons.ts` of its own registers those, and has its own spec for them.
+    // A host adds undo and redo to the format bar itself.
+    const named = new Set([...(sources.join("\n").match(/\bmdi:[a-z0-9-]+/g) ?? []), "mdi:undo", "mdi:redo"]);
+    expect(named.size).toBeGreaterThan(80);
+    expect([...named].filter((name) => !isRegisteredIcon(name))).toEqual([]);
+  });
+
   afterEach(() => vi.restoreAllMocks());
 
   it("renders a registered icon as an inline <svg> synchronously, without any network request", () => {

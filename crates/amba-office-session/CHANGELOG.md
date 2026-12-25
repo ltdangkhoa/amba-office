@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to `amba-office-session` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this crate
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version
+may break the API.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-31
+
+The first version.
+
+### Added
+
+- `Session`, the files a person has open: views of them, edits, undo and events, with one lock per
+  file and atomic writes. A write says which version of the file it was made for (`Precondition`),
+  and a file that changed meanwhile is a `SessionError::Conflict` instead of a lost change.
+- The ports an app implements: `FontSource`, `RevisionStore`, `BusyGuard` and `EventSink`.
+  `NoRevisions` is the store of an app that keeps no history.
+- Spreadsheets: geometry, tiles, charts, find, list validation and spills; cells typed into a grid,
+  operations, and `plan_and_apply`, which plans on the view a person saw and writes in one go.
+- `Session::workbook`, the workbook as `amba_office` reads it, for what no other call answers, and
+  `Session::change_drawing` for a picture, shape, group or chart that moves, goes or gets a link.
+- The plans for it: paste and cut, the fill handle, clearing, rows, columns and cells that come and
+  go, sheet tabs, formats and sizes, sorting, filters, tables, pivot tables, charts, pictures and
+  shapes, notes and links, find and replace.
+- Whole sheets and files: the filter of a very large sheet, the check of saved numbers, the
+  cleaning of a bloated file, the figures of a selection, print preview and PDF.
+- Text documents: `document_layout`, `document_page` and `document_update` for a viewer,
+  `document_page_with_links`, `document_step` and `document_hit` for an editor, and the edits of a
+  page view. Text typed in one go is one step to undo.
+- `Session::typed_lines`, the lines of a paragraph while somebody types in it, before the file has the text.
+- Slide decks: their drawing, and the edits of slides, text, pictures, tables, charts and shapes.
+  `deck_layout_with_lines` has the text lines of the slides for an editor.
+- `Limits`: the largest files that are opened, how many stay open, and how long a write waits for another one.
+- `atomic_write`, which replaces a file in one step, for the files an app writes without a session.
+- Older and protected files: `.xls`, `.xlsb`, `.ods`, `.doc`, `.ppt`, CSV and TSV, copies in the newer
+  types, and files with a password for as long as the app runs.

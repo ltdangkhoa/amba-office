@@ -15,7 +15,8 @@ pub struct Series {
 pub const KINDS: &[&str] = &["column", "bar", "line", "area", "pie"];
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
+    crate::xml_chars::clean(s)
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")

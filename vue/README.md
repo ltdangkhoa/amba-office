@@ -15,7 +15,7 @@ AutoFilter and sort, pivot views, notes, for a grid built on
 ## Install
 
 ```sh
-npm install amba-office-vue vue reka-ui
+npm install amba-office-vue amba-office-render vue reka-ui
 ```
 
 Ships `.vue` sources: a bundler with the Vue plugin (Vite + `@vitejs/plugin-vue`) compiles them.
@@ -60,6 +60,10 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 | 📊 | `PivotFieldPanel`, `PivotCreateDialog` | Drag fields between Filters, Columns, Rows, Values | [pivot tables](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#pivot-tables) |
 | 💬 | `NoteLayer`, `NoteDialog`, `PlaceHistory` | Note corners and threads, links, who changed a cell | [notes and history](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#notes-and-history) |
 | ❔ | `Icon`, `HelpTip`, `Tooltip`, `Switch` | Offline icons, [?] tips, tooltips, a switch | [use](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#use) |
+| 📗 | `SheetEditor`, `useSheetShell` (`amba-office-vue/sheet`) | The whole spreadsheet editor over one host port, with slots for your own tools | [sheet editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#sheet-editor) |
+| 📘 | `WordEditor` (`amba-office-vue/word`) | The whole Word editor over one host port | [Word editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/WORD.md) |
+| 📙 | `SlideEditor` (`amba-office-vue/slides`) | The whole slide editor over one host port | [slide editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/SLIDES.md) |
+| 🧮 | `useSheetGrid` (`amba-office-vue/sheet`) | The canvas grid's controller: layout, tiles, scroll, zoom, paint loop, behind a host port | [grid controller](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#grid-controller) |
 | 🌗 | Theme | Every colour and size is a `--ao-*` variable, light and dark | [theme](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#theme) |
 
 ## More
@@ -70,7 +74,8 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 
 ## Compatibility
 
-Vue 3.5+, Reka UI 2.10+. Use it with amba-office-render 0.3 and the amba-office crate 0.9.
+Vue 3.5+, Reka UI 2.10+. amba-office-render is a peer dependency; only the
+entries `/sheet`, `/word` and `/slides` import it. Use it with the amba-office crate 0.10.
 
 ## License
 

@@ -150,6 +150,10 @@ describe("cell links (pure)", () => {
     expect(cellActionKey(key("Delete", { metaKey: true }), rect(1, 1, 2, 2))).toBeNull();
     expect(cellActionKey(key("Delete", { altKey: true }), rect(1, 1, 2, 2))).toBeNull();
     expect(cellActionKey(key("Backspace"), rect(1, 1, 2, 2))).toBeNull();
+    // Several ranges are a multi-cell selection, whatever the last one is.
+    expect(cellActionKey(key("Delete"), [rect(1, 1, 2, 1), rect(5, 0)])).toBe("clear");
+    expect(cellActionKey(key("Delete"), [rect(1, 1), rect(5, 0)])).toBe("clear");
+    expect(cellActionKey(key("Delete"), [rect(1, 1)])).toBeNull();
   });
 });
 
@@ -450,7 +454,19 @@ describe("createCellActions", () => {
     expect(a.handleKey(key("x", { metaKey: true }))).toBe(false);
   });
 
-  it("read-only: the busy notice and no write; boxes do not open; an open editor or a write in flight writes nothing", async () => {
+  it("Delete with the last of several ranges on one cell empties them all as one undo step", async () => {
+    const { a, history, calls, g } = setup();
+    g.sel = rect(5, 0);
+    g.sels = [rect(1, 1, 2, 2), rect(3, 3), rect(5, 0)];
+    expect(a.handleKey(key("Delete"))).toBe(true);
+    await tick();
+    expect(calls.clears).toEqual([["KQKD", g.sels, "v1"]]);
+    expect(history.state().undoStack).toHaveLength(1);
+    await history.undo();
+    expect(calls.reverts).toHaveLength(1);
+  });
+
+  it("read-only: the busy notice and no write; boxes do not open; an open editor writes nothing, a write in flight says so", async () => {
     const { a, calls, g, notices } = setup();
     await a.refresh();
     g.readOnly = true;
@@ -458,6 +474,7 @@ describe("createCellActions", () => {
     expect(notices).toEqual([["canvas_edit_busy_notice", undefined, true]]);
     a.openComment();
     a.openLinkBox();
+    expect(notices.splice(1)).toEqual([["canvas_edit_busy_notice", undefined, true], ["canvas_edit_busy_notice", undefined, true]]);
     expect(a.state().dialog).toBeNull();
     expect(a.canEdit()).toBe(false);
     g.readOnly = false;
@@ -468,6 +485,7 @@ describe("createCellActions", () => {
     const first = a.clearContents();
     expect(await a.clearContents()).toBe(false);
     expect(await first).toBe(true);
+    expect(notices.splice(1).map((n) => n[0])).toEqual(["canvas_edit_busy_notice", "canvas_contents_cleared"]);
     g.sheet = undefined;
     expect(await a.clearContents()).toBe(false);
     expect(calls.clears).toHaveLength(1);
@@ -485,6 +503,289 @@ describe("createCellActions", () => {
     f.revision = false;
     expect(await a.saveComment("x")).toBe(true);
     expect(history.state().undoStack).toHaveLength(0);
+  });
+
+  it("typed text waits for its own cell; close drops one box's, forget all", async () => {
+    const { a, g, calls } = setup();
+    await a.refresh();
+    a.openComment();
+    a.typing({ text: "check this", reply: "mine" });
+    expect(await a.setResolved(true)).toBe(true);
+    expect(a.state().dialog).toMatchObject({ kind: "comment", row: 1, col: 1, typed: { reply: "mine" } });
+    g.active = { row: 7, col: 3 };
+    a.openComment();
+    expect(a.state().dialog).toEqual({ kind: "comment", row: 7, col: 3, text: "", exists: false, note: null });
+    a.typing({ text: "new" });
+    a.close();
+    a.openComment();
+    expect(a.state().dialog?.typed).toBeUndefined();
+    g.active = { row: 1, col: 1 };
+    a.openLinkBox();
+    expect(a.state().dialog?.typed).toBeUndefined();
+    a.openComment();
+    expect(a.state().dialog?.typed).toEqual({ reply: "mine" });
+    // What the box shows already does not wait.
+    a.typing({ text: "check this", reply: " " });
+    a.openLinkBox();
+    a.typing({ address: "example.org" });
+    a.openComment();
+    expect(a.state().dialog?.typed).toBeUndefined();
+    a.forget();
+    expect(a.state().dialog).toBeNull();
+    a.openLinkBox();
+    expect(a.state().dialog?.typed).toBeUndefined();
+    expect(calls.edits).toHaveLength(1);
+  });
+
+  it("waiting tells a host what is typed for every cell, restore gives it back, and forget tells nothing", async () => {
+    const { a, g } = setup();
+    await a.refresh();
+    const told: string[] = [];
+    a.onWaiting((l) => told.push(l.map((x) => `${x.kind} ${x.sheet} ${x.row},${x.col} ${JSON.stringify(x.typed)}`).join("; ")));
+    a.openComment();
+    a.typing({ text: "check this", reply: "mine" });
+    g.active = { row: 7, col: 3 };
+    a.openComment();
+    a.typing({ text: "new" });
+    expect(told.at(-1)).toBe('comment KQKD 1,1 {"reply":"mine"}; comment KQKD 7,3 {"text":"new"}');
+    const list = a.waiting();
+    const n = told.length;
+    a.forget();
+    expect([a.waiting(), told.length]).toEqual([[], n]);
+    // One entry for each field, as a host may keep them.
+    a.restore([...list, { ...list[0], typed: { text: "changed" } }]);
+    g.active = { row: 1, col: 1 };
+    a.openComment();
+    expect(a.state().dialog?.typed).toEqual({ text: "changed", reply: "mine" });
+    expect(await a.saveComment("changed")).toBe(true);
+    expect(a.waiting().map((x) => x.typed)).toEqual([{ text: "new" }, { reply: "mine" }]);
+    a.close();
+    expect(told.at(-1)).toBe('comment KQKD 7,3 {"text":"new"}');
+  });
+
+  describe("text that waits", () => {
+    /** The host's file: its mark, version and moves; `lost` is what it was given to offer. */
+    function waits(over: Partial<CellActionsOptions> = {}) {
+      const file = { mark: "a", version: "v1", moves: 0, name: "KQKD" as string | null };
+      const t = setup({
+        fileMark: () => file.mark,
+        fileVersion: () => file.version,
+        names: { cellsMoved: () => file.moves, sheetNow: (sheet, since) => (since === file.moves ? sheet : file.name) },
+        ...over,
+      });
+      const lost: unknown[][] = [];
+      t.a.onLost((l) => l.forEach((x) => lost.push([x.row, x.col, x.typed])));
+      const open = (row: number, col: number, kind: "comment" | "link" = "comment") => {
+        t.g.active = { row, col };
+        if (kind === "comment") t.a.openComment();
+        else t.a.openLinkBox();
+      };
+      const outside = async (notes?: SpreadsheetSheetNotes) => {
+        file.mark += "+";
+        file.version += "+";
+        if (notes) t.f.notes = notes;
+        await t.a.refresh();
+      };
+      return { ...t, file, lost, open, outside };
+    }
+
+    it("goes back into its box only in the same file, on the same cell, over the same note", async () => {
+      const t = waits();
+      await t.a.refresh();
+      t.open(1, 1);
+      t.a.typing({ text: "check this", reply: "mine" });
+      t.open(7, 3);
+      t.a.typing({ text: "new" });
+      t.open(2, 2, "link");
+      t.a.typing({ address: "example.org" });
+      t.open(9, 9);
+      expect(t.a.waiting().map((x) => [x.row, x.version, x.was === null])).toEqual([[1, "v1", false], [7, "v1", true], [2, "v1", false]]);
+      await t.outside({ comments: [note(4, 1)], links: t.f.notes.links });
+      // The note is there exactly once: the reply follows it. The rest has nothing to be found by.
+      expect(t.lost).toEqual([[7, 3, { text: "new" }], [2, 2, { address: "example.org" }]]);
+      expect(t.a.waiting().map((x) => [x.row, x.col, x.typed, x.version])).toEqual([[4, 1, { reply: "mine" }, "v1+"]]);
+      t.open(4, 1);
+      expect(t.a.state().dialog?.typed).toEqual({ reply: "mine" });
+    });
+
+    it.each([
+      ["a row inserted, typed from the top", [1, 2, 3], 1],
+      ["a row inserted, typed from the bottom", [3, 2, 1], 1],
+      ["a row deleted, typed from the bottom", [3, 2, 1], -1],
+      ["a row deleted, typed from the top", [1, 2, 3], -1],
+    ])("notes below each other, %s: each keeps its own text", async (_how, order, by) => {
+      for (const rows of [order.filter((r) => r < 3), order]) {
+        const t = waits();
+        const at = (move: number) => ({ comments: rows.map((r) => note(r + move, 1, { text: `note ${r}` })), links: [] });
+        t.f.notes = at(0);
+        await t.a.refresh();
+        // A reply, a changed text, and both.
+        const typed = (r: number) => (r === 1 ? { reply: "reply 1" } : r === 2 ? { text: "changed 2" } : { text: "changed 3", reply: "reply 3" });
+        for (const r of rows) {
+          t.open(r, 1);
+          t.a.typing({ text: `note ${r}`, ...typed(r) });
+        }
+        t.open(9, 9);
+        await t.outside(at(by));
+        expect(t.lost).toEqual([]);
+        expect(t.a.waiting().map((x) => [x.row, x.typed])).toEqual(rows.map((r) => [r + by, typed(r)]));
+        for (const r of rows) {
+          t.open(r + by, 1);
+          expect(t.a.state().dialog).toMatchObject({ text: `note ${r}`, typed: typed(r) });
+        }
+      }
+    });
+
+    it("two notes that read alike, or read alike when it was typed: no cell is certain", async () => {
+      for (const [before, after] of [
+        [[note(1, 1)], [note(2, 1), note(5, 5)]],
+        [[note(1, 1), note(5, 5)], [note(6, 5)]],
+      ]) {
+        const t = waits();
+        t.f.notes = { comments: before, links: [] };
+        await t.a.refresh();
+        t.open(1, 1);
+        t.a.typing({ text: "check this", reply: "mine" });
+        t.open(9, 9);
+        await t.outside({ comments: after, links: [] });
+        expect([t.lost, t.a.waiting()]).toEqual([[[1, 1, { reply: "mine" }]], []]);
+      }
+    });
+
+    it("another reply in the thread, or a changed text, is another note", async () => {
+      for (const now of [note(1, 1, { text: "changed" }), note(1, 1, { replies: [{ author: "Minh", text: "b", at: null, byAgent: false }] })]) {
+        const t = waits();
+        await t.a.refresh();
+        t.open(1, 1);
+        t.a.typing({ text: "mine" });
+        t.open(9, 9);
+        await t.outside({ comments: [now], links: [] });
+        expect(t.lost).toEqual([[1, 1, { text: "mine" }]]);
+        t.open(1, 1);
+        expect(t.a.state().dialog).toMatchObject({ text: now.text });
+        expect(t.a.state().dialog?.typed).toBeUndefined();
+      }
+    });
+
+    it("notes that cannot be read decide nothing until the box is asked for: then it is given up, and Save writes nothing", async () => {
+      const t = waits();
+      await t.a.refresh();
+      t.open(1, 1);
+      t.a.typing({ text: "check this", reply: "mine" });
+      t.open(9, 9);
+      t.f.readFails = true;
+      await t.outside();
+      expect([t.lost, t.a.waiting().map((x) => x.version)]).toEqual([[], [null]]);
+      t.open(1, 1);
+      await tick();
+      await tick();
+      expect(t.lost).toEqual([[1, 1, { reply: "mine" }]]);
+      expect(await t.a.saveComment("over it")).toBe(false);
+      expect([t.calls.edits, t.notices.at(-1)?.[0], t.a.state().dialog?.kind]).toEqual([[], "canvas_notes_unread", "comment"]);
+      // Read again: a note stands there that the box did not show.
+      t.f.readFails = false;
+      expect(await t.a.saveComment("over it")).toBe(false);
+      expect([t.calls.edits, t.notices.at(-1)?.[0]]).toEqual([[], "canvas_edit_conflict"]);
+    });
+
+    it("says its place again when this session moves cells or renames the sheet", async () => {
+      const t = waits();
+      await t.a.refresh();
+      t.open(7, 3);
+      t.a.typing({ text: "new" });
+      t.open(1, 1);
+      t.a.typing({ text: "check this", reply: "mine" });
+      t.open(9, 9);
+      const told: string[] = [];
+      t.a.onWaiting((l) => told.push(l.map((x) => `${x.sheet} ${x.row},${x.col} ${x.version}`).join("; ")));
+      t.file.moves++;
+      t.file.name = t.g.sheet = "Sales";
+      t.a.check();
+      expect(told.at(-1)).toBe("Sales 7,3 v1; Sales 1,1 v1");
+      await tick();
+      t.file.moves++;
+      t.file.name = null;
+      t.f.notes = { comments: [note(2, 1)], links: [] };
+      t.a.check();
+      expect(t.lost).toEqual([[7, 3, { text: "new" }]]);
+      // At its old cell it would be wrong: that is said before the notes are read.
+      expect(told.at(-1)).toBe("Sales 1,1 null");
+      t.file.version = "v2";
+      await tick();
+      expect(told.at(-1)).toBe("Sales 2,1 v2");
+    });
+
+    it("restored for another version, or without knowing what stood there, it is given up", async () => {
+      const t = waits();
+      await t.a.refresh();
+      const w = { kind: "comment" as const, sheet: "KQKD", row: 7, col: 3, typed: { text: "new" } };
+      t.a.restore([{ ...w, was: null, version: "v0" }]);
+      t.a.restore([{ ...w, was: null, version: null }]);
+      t.a.restore([{ ...w, row: 1, col: 1, version: "v1" }]);
+      expect([t.lost.length, t.a.waiting()]).toEqual([3, []]);
+      t.a.restore([{ ...w, was: null, version: "v1" }]);
+      t.open(7, 3);
+      expect(t.a.state().dialog?.typed).toEqual({ text: "new" });
+    });
+
+    it("the box opened before the notes were read shows the note that is there, and does not save over it", async () => {
+      const t = waits();
+      const read = t.a.refresh();
+      t.open(1, 1);
+      expect(t.a.state().dialog).toMatchObject({ text: "", exists: false });
+      await read;
+      expect(t.a.state().dialog).toMatchObject({ text: "check this", exists: true });
+      const late = waits();
+      const again = late.a.refresh();
+      late.open(1, 1);
+      late.a.typing({ text: "over it" });
+      await again;
+      expect(await late.a.saveComment("over it")).toBe(false);
+      expect([late.calls.edits, late.a.state().dialog?.kind, late.a.waiting().map((x) => x.typed)]).toEqual([[], "comment", [{ text: "over it" }]]);
+    });
+
+    it("a reply leaves its field while it is sent, and comes back before what was typed since when it is refused", async () => {
+      const t = waits();
+      await t.a.refresh();
+      t.open(1, 1);
+      t.a.typing({ text: "check this", reply: "one" });
+      t.f.refuse = { kind: "invalid", message: "no" };
+      const sent = t.a.sendReply("one");
+      expect(t.a.state().dialog?.typed).toBeUndefined();
+      t.a.typing({ text: "check this", reply: " two" });
+      expect(t.a.waiting().map((x) => x.typed)).toEqual([{ reply: "one two" }]);
+      expect(await sent).toBe(false);
+      expect(t.a.state().dialog?.typed).toEqual({ reply: "one two" });
+      const ok = t.a.sendReply("one two");
+      t.a.typing({ text: "check this", reply: " three" });
+      expect(await ok).toBe(true);
+      expect(t.a.state().dialog?.typed).toEqual({ reply: " three" });
+    });
+
+    it("a refused reply whose box was closed meanwhile, and one typed for a deleted note, are given up", async () => {
+      const t = waits();
+      await t.a.refresh();
+      t.open(1, 1);
+      t.a.typing({ text: "check this", reply: "one" });
+      t.f.refuse = { kind: "invalid", message: "no" };
+      const sent = t.a.sendReply("one");
+      t.a.close();
+      await sent;
+      expect(t.lost).toEqual([[1, 1, { reply: "one" }]]);
+      t.open(1, 1);
+      t.a.typing({ text: "check this", reply: "two" });
+      expect(await t.a.deleteComment()).toBe(true);
+      expect([t.lost.at(-1), t.a.waiting()]).toEqual([[1, 1, { reply: "two" }], []]);
+    });
+
+    it("an emptied text does not outlive a reply: the next Save would delete the thread", async () => {
+      const t = waits();
+      await t.a.refresh();
+      t.open(1, 1);
+      t.a.typing({ text: "", reply: "one" });
+      expect(await t.a.sendReply("one")).toBe(true);
+      expect([t.a.state().dialog, t.a.waiting()]).toEqual([null, []]);
+    });
   });
 
   it("host actions go through onAction with the note's cell and sheet", () => {

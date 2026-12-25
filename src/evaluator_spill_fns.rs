@@ -92,7 +92,7 @@ impl Parser<'_> {
             .filter(|(k, _)| whole(*k))
             .find_map(|(_, a)| a.as_ref().and_then(Arr::first_err));
         if let Some(e) = bad {
-            return self.excel_error_as(e, &format!("{name}: an argument holds an error"));
+            return self.element_error(e, &format!("{name}: an argument holds an error"));
         }
         match name {
             "SEQUENCE" => self.sequence(&args),

@@ -75,7 +75,7 @@ describe("the grid's own copy", () => {
     expect(p.kind).toBe("ok");
     if (p.kind !== "ok") return;
     expect(p.cells).toEqual([
-      { row: 5, col: 4, value: "10", styleFrom: "'Bảng ''A'''!B2" },
+      { row: 5, col: 4, value: "10", raw: 10, styleFrom: "'Bảng ''A'''!B2" },
       { row: 5, col: 5, value: "=B2*2.5", from: [1, 2], styleFrom: "'Bảng ''A'''!C2" },
       { row: 6, col: 4, value: "'00123", styleFrom: "'Bảng ''A'''!B4" },
       { row: 6, col: 5, value: "", styleFrom: "'Bảng ''A'''!C4" },
@@ -89,6 +89,25 @@ describe("the grid's own copy", () => {
     const p = planPaste(sourceFromCopy(copy, true, true), rect(0, 0), true);
     if (p.kind === "ok") expect(p.cells.map((c) => c.value)).toEqual(["10", "25", "'00123", ""]);
     const v = planPaste(sourceFromCopy({ ...copy, valuesOnly: true }, true, false), rect(0, 0), false);
-    if (v.kind === "ok") expect(v.cells[1]).toEqual({ row: 0, col: 1, value: "25" });
+    if (v.kind === "ok") expect(v.cells[1]).toEqual({ row: 0, col: 1, value: "25", raw: 25 });
+  });
+
+  it("keeps an error an error, and its text a text", () => {
+    const refs = [[ref(1, 1, { kind: "error", value: "#N/A" }), ref(1, 2, { kind: "error", value: "#DIV/0!" }, "1/0"), ref(1, 3, { kind: "text", value: "#N/A" })]];
+    const values = (only: boolean) => sourceFromCopy({ ...copy, rows: [1], refs }, true, only).block.cells[0].map((c) => c!.value);
+    expect(values(false)).toEqual(["#N/A", "=1/0", "'#N/A"]);
+    expect(values(true)).toEqual(["#N/A", "#DIV/0!", "'#N/A"]);
+  });
+
+  it("carries each number as the file has it, bit for bit", () => {
+    const numbers = [12.345, -999.125, 0.12345, 1 / 3, 0.1 + 0.2, 5e-324, 1.7976931348623157e308, 46000 + 52200 / 86400];
+    for (let n = 1; n < 1_000_000; n += 7) numbers.push(n / 1000, -n / 1e5);
+    const row = numbers.map((value, i) => ref(1, 1 + i, { kind: "number", value }, i % 3 ? null : "B1*2"));
+    for (const valuesOnly of [false, true]) {
+      const p = sourceFromCopy({ ...copy, rows: [1], refs: [row] }, true, valuesOnly);
+      const sent = JSON.parse(JSON.stringify(p.block.cells[0])) as Array<{ value: string; raw?: number }>;
+      const off = sent.findIndex((c, i) => (valuesOnly || i % 3 ? !Object.is(c.raw, numbers[i]) : c.raw !== undefined || c.value !== "=B1*2"));
+      expect(off).toBe(-1);
+    }
   });
 });

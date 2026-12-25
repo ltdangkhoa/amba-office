@@ -17,7 +17,7 @@ use super::footnotes::{MNote, NoteSlice};
 use super::measure::{measure_para, MPara};
 use super::numbering::format_number;
 use super::pages::{inherited, HfRefs};
-use super::paint::{Placed, StoryPlaced};
+use super::paint::{Pieces, Placed, StoryPlaced};
 use super::read::{Block, DocModel, FieldKind, Para, Section, SectionStart};
 use super::table::{measure_table, MTable};
 use super::{LayoutError, LayoutOptions};
@@ -121,9 +121,9 @@ pub(crate) struct Flow<'a> {
     pub(super) hf: Vec<HfRefs>,
     pub(super) totals: Option<Totals>,
     pub pages: Vec<PageBuild>,
-    pub placed: Vec<Placed>,
+    pub placed: Pieces<Placed>,
     /// Pieces of header, footer and text-box paragraphs drawn.
-    pub story_placed: RefCell<Vec<StoryPlaced>>,
+    pub story_placed: RefCell<Pieces<StoryPlaced>>,
     pub truncated: bool,
     pub(super) sect: usize,
     pub(super) page_in_section: usize,
@@ -171,8 +171,8 @@ impl<'a> Flow<'a> {
             hf: inherited(&model.sections),
             totals,
             pages: Vec::new(),
-            placed: Vec::new(),
-            story_placed: RefCell::new(Vec::new()),
+            placed: Pieces::new(opts.lines),
+            story_placed: RefCell::new(Pieces::new(opts.lines)),
             truncated: false,
             sect: 0,
             page_in_section: 0,

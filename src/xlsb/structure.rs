@@ -313,7 +313,8 @@ fn insert_before(xml: &mut String, close: &str, element: &str) -> Result<(), Sav
 }
 
 fn xml_attr(v: &str) -> String {
-    v.replace('&', "&amp;")
+    crate::xml_chars::clean(v)
+        .replace('&', "&amp;")
         .replace('"', "&quot;")
         .replace('<', "&lt;")
 }

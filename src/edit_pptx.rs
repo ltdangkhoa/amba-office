@@ -36,6 +36,7 @@ pub struct TemplateStart {
 }
 
 /// Result of an in-memory deck edit.
+#[non_exhaustive]
 pub struct DeckEdited {
     /// The edited package.
     pub bytes: Vec<u8>,
@@ -211,6 +212,7 @@ pub fn read_source(src: &Path) -> EResult<Vec<u8>> {
 
 /// A `.ppt` edit saved back as `.ppt` (BIN7).
 #[cfg(feature = "legacy")]
+#[non_exhaustive]
 pub struct EditedPpt {
     /// The saved `.ppt` bytes.
     pub bytes: Vec<u8>,

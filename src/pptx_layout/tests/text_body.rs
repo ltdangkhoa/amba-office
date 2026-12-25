@@ -159,3 +159,171 @@ fn text_lines_carry_the_paragraph_index_the_owner_edit_addresses() {
         vec![0, 1, 2]
     );
 }
+
+#[test]
+fn a_line_says_how_its_characters_look() {
+    let runs_xml = r#"<a:p><a:pPr><a:buChar char="•"/></a:pPr><a:r><a:rPr sz="2400" b="1"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:rPr><a:t>Đỏ </a:t></a:r><a:r><a:rPr sz="2400" u="sng"/><a:t>gạch</a:t></a:r><a:r><a:rPr sz="2400" baseline="30000"/><a:t>2</a:t></a:r></a:p>"#;
+    let s = one(r#"wrap="square""#, runs_xml, (600.0, 300.0));
+    let line = &s.texts[0];
+    assert_eq!(line.text, "Đỏ gạch2");
+    let at: Vec<_> = line.runs.iter().map(|r| (r.start, r.end)).collect();
+    assert_eq!(at, [(0, 3), (3, 7), (7, 8)], "without the bullet");
+    let look = |i: usize| &line.runs[i].look;
+    assert_eq!((look(0).size, look(0).color), (24.0, Rgba::rgb(0xC0, 0, 0)));
+    assert!(look(1).underline && !look(0).underline && !look(1).strike);
+    assert!(look(2).size < 24.0 && look(2).shift < 0.0, "{:?}", look(2));
+    // The font is the one the slide is drawn with.
+    let drawn = runs(&s.list);
+    let red = drawn.iter().find(|r| r.text.starts_with("Đỏ")).unwrap();
+    let font = &s.list.fonts[red.font.0 as usize];
+    assert_eq!(look(0).font, crate::display::css_font(font, red.size));
+}
+
+#[test]
+fn every_wrapped_line_has_the_looks_of_its_own_characters() {
+    let s = one(r#"wrap="square""#, &many(1, 2400), (150.0, 300.0));
+    assert!(s.texts.len() > 1);
+    for t in &s.texts {
+        let end = t.start + t.text.chars().count() as u32;
+        let at: Vec<_> = t.runs.iter().map(|r| (r.start, r.end)).collect();
+        assert_eq!(at, [(t.start, end)], "{:?}", t.text);
+    }
+}
+
+/// "Báo cáo **2026** quý ß", a break and "cuối", in capitals, as a shape's own style has them.
+fn in_capitals(cap: &str) -> String {
+    let run = |bold: &str, text: &str| {
+        format!(r#"<a:r><a:rPr sz="2400" {bold} cap="{cap}"/><a:t>{text}</a:t></a:r>"#)
+    };
+    let (a, b, c) = (
+        run("", "Báo cáo "),
+        run(r#"b="1""#, "2026"),
+        run("", " quý ß,"),
+    );
+    format!("<a:p>{a}{b}{c}<a:br/>{}</a:p>", run("", "cuối"))
+}
+
+#[test]
+fn text_drawn_in_capitals_has_the_letters_of_the_file() {
+    let s = one(r#"wrap="square""#, &in_capitals("all"), (600.0, 300.0));
+    let drawn: String = runs(&s.list).iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(drawn.replace(' ', ""), "BÁOCÁO2026QUÝSS,CUỐI");
+    let texts: Vec<_> = s.texts.iter().map(|t| (t.start, &t.text[..])).collect();
+    assert_eq!(texts, [(0, "Báo cáo 2026 quý ß,"), (20, "cuối")]);
+    let line = &s.texts[0];
+    let places: Vec<u32> = line.carets.iter().map(|c| c.0).collect();
+    assert_eq!(places, (0..=19).collect::<Vec<_>>());
+    let x = |i: usize| line.carets[i].1;
+    assert!(x(18) - x(17) > x(1) - x(0), "as wide as SS");
+    let at: Vec<_> = line.runs.iter().map(|r| (r.start, r.end)).collect();
+    assert_eq!(at, [(0, 8), (8, 12), (12, 19)]);
+    assert!(line.runs.iter().all(|r| r.look.capitals));
+}
+
+#[test]
+fn accents_that_stand_apart_in_the_file_count_with_their_letter() {
+    let text = "Vie\u{302}\u{323}t ß";
+    let run = |cap: &str| format!(r#"<a:p><a:r><a:rPr {cap}/><a:t>{text}</a:t></a:r></a:p>"#);
+    for cap in ["", r#"cap="all""#] {
+        let s = one(r#"wrap="square""#, &run(cap), (600.0, 300.0));
+        let line = &s.texts[0];
+        assert_eq!(line.text, "Việt ß", "{cap}");
+        let places: Vec<u32> = line.carets.iter().map(|c| c.0).collect();
+        assert_eq!(places, [0, 1, 2, 3, 4, 5, 6]);
+    }
+}
+
+#[test]
+fn small_capitals_leave_the_text_alone_too() {
+    let s = one(r#"wrap="square""#, &in_capitals("small"), (600.0, 300.0));
+    assert_eq!(s.texts[0].text, "Báo cáo 2026 quý ß,");
+    assert_eq!(s.texts[1].start, 20);
+}
+
+fn slide_of(bytes: &[u8]) -> String {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut part = String::new();
+    let mut file = zip.by_name("ppt/slides/slide1.xml").unwrap();
+    std::io::Read::read_to_string(&mut file, &mut part).unwrap();
+    part
+}
+
+/// What typing on the slide does: the paragraph's text goes back with one letter more.
+#[test]
+fn a_letter_typed_into_capitals_changes_nothing_else_in_the_file() {
+    use crate::pptx::para_edit::edit_paragraph_text;
+    for cap in ["all", "small"] {
+        let tree = shape(
+            2,
+            (50.0, 50.0, 600.0, 300.0),
+            r#"<a:prstGeom prst="rect"/>"#,
+            Some((r#"wrap="square""#, &in_capitals(cap))),
+        );
+        let deck = DeckSpec::default().with_slide(SlideSpec::new(tree));
+        let texts = deck.layout().slides.remove(0).texts;
+        let shown = format!("{}\u{b}{}", texts[0].text, texts[1].text);
+        let typed = edit_paragraph_text(&deck.bytes(), 1, 2, 0, &format!("{shown}g")).unwrap();
+        assert_eq!(typed.previous, shown);
+        let part = slide_of(&typed.bytes);
+        for text in ["Báo cáo ", "2026", " quý ß,", "cuốig"] {
+            assert!(
+                part.contains(&format!(">{text}</a:t>")),
+                "{cap} {text:?}: {part}"
+            );
+        }
+        assert_eq!(part.matches(r#"b="1""#).count(), 1);
+        let back = edit_paragraph_text(&typed.bytes, 1, 2, 0, &shown).unwrap();
+        assert_eq!(slide_of(&back.bytes), part.replace("cuốig", "cuối"));
+    }
+}
+
+#[test]
+fn a_replacement_in_capitals_has_its_own_letters_and_leaves_the_rest_of_the_run() {
+    use crate::edit_pptx::edit_pptx_bytes;
+    use crate::pptx::apply::Inputs;
+    use crate::pptx::ops::parse_ops;
+    for cap in ["all", "small"] {
+        let tree = shape(
+            2,
+            (50.0, 50.0, 600.0, 300.0),
+            r#"<a:prstGeom prst="rect"/>"#,
+            Some((r#"wrap="square""#, &in_capitals(cap))),
+        );
+        let deck = DeckSpec::default().with_slide(SlideSpec::new(tree));
+        let line = |bytes: &[u8]| {
+            let options = crate::pptx_layout::SlideOptions::default();
+            let fonts = crate::text::FontLibrary::bundled();
+            let deck = crate::pptx_layout::layout_pptx(bytes, &fonts, &options).unwrap();
+            deck.slides[0].texts[0].text.clone()
+        };
+        let replace = |find: &str| {
+            let op =
+                serde_json::json!([{ "op": "replace_text", "find": find, "replace": "Kỳ Groß" }]);
+            edit_pptx_bytes(
+                &deck.bytes(),
+                &parse_ops(&op).unwrap(),
+                &Inputs::default(),
+                true,
+            )
+        };
+        // What is found on the slide is what the file has.
+        let shown = line(&deck.bytes());
+        let found = &shown[shown.find("quý").unwrap()..shown.find(',').unwrap()];
+        assert_eq!(found, "quý ß");
+        let edited = replace(found).unwrap();
+        assert_eq!(line(&edited.bytes), "Báo cáo 2026 Kỳ Groß,");
+        let part = slide_of(&edited.bytes);
+        for text in ["Báo cáo ", "2026", " Kỳ Groß,", "cuối"] {
+            assert!(
+                part.contains(&format!(">{text}</a:t>")),
+                "{cap} {text:?}: {part}"
+            );
+        }
+        assert_eq!(part.matches(r#"b="1""#).count(), 1);
+        assert_eq!(part.matches(&format!(r#"cap="{cap}""#)).count(), 4);
+        assert!(
+            replace("QUÝ SS").is_err(),
+            "the capitals are not in the file"
+        );
+    }
+}

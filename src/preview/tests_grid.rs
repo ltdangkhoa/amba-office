@@ -354,6 +354,17 @@ fn sheet_tile_and_find_honour_cancel_and_deadline() {
     assert_eq!(doc.sheet_tile(0, 0..10, 0..3), Err(Error::Cancelled));
 }
 
+/// The last glyph of text drawn from right to left is its leftmost one.
+#[cfg(feature = "fallback-fonts")]
+#[test]
+fn page_text_has_no_more_spaces_after_right_to_left_text() {
+    let run = |t: &str, bold: &str| format!("<w:r><w:rPr>{bold}</w:rPr><w:t>{t}</w:t></w:r>");
+    let body = format!("<w:p>{}{}</w:p>", run("שלוםעולם", ""), run("abc", "<w:b/>"));
+    let bytes = crate::docx::test_support::mini(&body);
+    let text = open(&bytes, "p.docx").page_text(0).unwrap();
+    assert_eq!(text.trim_end(), "שלוםעולםabc");
+}
+
 #[cfg(feature = "fallback-fonts")]
 #[test]
 fn page_text_holds_the_paragraphs_in_order() {

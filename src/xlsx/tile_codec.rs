@@ -16,7 +16,7 @@
 //! |---|---|---|
 //! | 0 | `[u8; 4]` | magic `AMBT` |
 //! | 4 | `u16` | version (`1`) |
-//! | 6 | `u16` | flags: bit 0 the workbook uses the 1904 date system, bit 1 gridlines shown, bit 2 frozen pane present |
+//! | 6 | `u16` | flags: bit 0 the workbook uses the 1904 date system, bit 1 gridlines shown, bit 2 frozen pane present, bit 3 the cells are of another file version than asked for ([`mark_other_version`]) |
 //! | 8 | `u32` | sheet index (tab order) |
 //! | 12 | `u32` | first row of the tile (`row0`) |
 //! | 16 | `u32` | first column (`col0`) |
@@ -66,9 +66,9 @@
 //!      UTF-16 code units (where the viewer repeats the character) and `u32` the character's
 //!      code point. The character is not in the display text;
 //!    - flag bit 7: `str` editor text of a number, what the in-cell editor and the formula
-//!      bar show instead of the raw value (a date in the locale's short date, `12.5%`; see
-//!      `numfmt::NumFormat::edit_text`). Without it the editor shows the
-//!      raw number.
+//!      bar show instead of the raw value (a date in the locale's short date, `12.5%`, a
+//!      number that would be read as another one; see `numfmt::NumFormat::edit_text`), and the
+//!      plain digits in a text cell. Without it the editor shows the raw number.
 //!
 //!    Flags: bits 0–1 alignment of the value when the style says `general` (0 left, 1 right,
 //!    2 center), bit 2 has formula, bit 3 a conditional format applied (the style record is
@@ -84,6 +84,12 @@
 //!    `u32` row, `u32` column (sheet coordinates) and `str` note: formula cells whose value
 //!    AMBA computed because the file stored none. The note is empty when the value was
 //!    computed, else why it could not be (the cell then shows `#AMBA?`).
+//!    A row with its top bit set ([`COMPUTED_OUTDATED`]) is a third kind: the value the cell
+//!    shows may be out of date ([`crate::xlsx::view::ViewSheet::is_outdated`]); its note is
+//!    empty. It is the value saved in the file, unless an entry of the first kind for the same
+//!    cell comes just before: then it was computed from such a value. No row is that large,
+//!    so a renderer that does not know the kind finds no cell for the entry, skips it and shows
+//!    the value like any other. The kind therefore did not change [`TILE_FORMAT_VERSION`].
 //!
 //! 8–10. **Patterns**, **cell graphics** (X2P-F3) and **cell pads** (0.9.0), optional,
 //!    after section 7: see [`crate::xlsx::tile_extras`].
@@ -100,12 +106,15 @@
 //! as `formatVersion` ([`crate::preview::Document::sheet_layout_json`]). Hosts fetch the
 //! layout before any tile, so a renderer checks it there; the tile header has no spare field
 //! for it, and writing it into one would break the decoders of older renderers.
+//!
+//! Header flag bit 3 did not change it: a renderer that does not know the bit reads and draws
+//! the tile as before.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::color::Rgba;
-use crate::numfmt::{AlignHint, NumFormat};
+use crate::numfmt::{AlignHint, InputClass, NumFormat};
 use crate::xlsx::paint::paint_cell;
 use crate::xlsx::style_table::{
     BorderStyle, CellStyle, Edge, HAlign, StyleTable, Underline, VAlign, VertAlign,
@@ -120,11 +129,15 @@ pub const MAGIC: [u8; 4] = *b"AMBT";
 pub const VERSION: u16 = 1;
 /// The version of the tile and sheet layout wire format as a whole, which a renderer checks
 /// against its own (the layout JSON's `formatVersion`; see the module docs). Unlike
-/// [`VERSION`], which stays 1, this one moves with every change of what the crate writes into
-/// tiles or the layout JSON that a renderer reads: a new section, flag bit or style byte, a
-/// new or changed layout field. **Bump it in the same change**, and the renderer's
-/// `TILE_FORMAT_VERSION` (`render-ts/src/grid/formatVersion.ts`) with it, so a crate and a
-/// renderer that do not match fail with a clear message instead of misreading a tile.
+/// [`VERSION`], which stays 1, this one moves when a renderer that does not know a change would
+/// misread a tile or the layout JSON, or draw it wrong: a new section, a new or changed layout
+/// field or style byte, a flag bit that announces more bytes or changes how a cell looks.
+/// **Bump it in the same change**, and the renderer's `TILE_FORMAT_VERSION`
+/// (`render-ts/src/grid/formatVersion.ts`) with it, so a crate and a renderer that do not match
+/// fail with a clear message instead of misreading a tile.
+///
+/// A flag bit that a renderer may ignore, with every byte read and drawn as before, needs no new
+/// number: a new one would only make older renderers refuse the sheet ([`FLAG_OTHER_VERSION`]).
 pub const TILE_FORMAT_VERSION: u32 = 1;
 /// Size of the header in bytes.
 pub const HEADER_LEN: usize = 44;
@@ -141,6 +154,9 @@ pub const FLAG_DATE1904: u16 = 1;
 pub const FLAG_GRIDLINES: u16 = 2;
 /// Header flag: the sheet has a frozen pane.
 pub const FLAG_FROZEN: u16 = 4;
+/// Header flag: the file is no longer the version the tile was asked for
+/// ([`mark_other_version`]).
+pub const FLAG_OTHER_VERSION: u16 = 8;
 
 /// Cell kind: a styled cell without a value.
 pub const KIND_EMPTY: u8 = 0;
@@ -167,6 +183,10 @@ pub const CELL_TRUE: u8 = 1 << 5;
 pub const CELL_FILL: u8 = 1 << 6;
 /// Cell flag: the editor text of a number (`str`) follows.
 pub const CELL_EDIT: u8 = 1 << 7;
+
+/// Bit of a row in section 7 (computed cells): the cell's value may be out of date. The other bits
+/// are the row.
+pub const COMPUTED_OUTDATED: u32 = 1 << 31;
 
 /// Encodes the window `rows` × `cols` of `sheet` (tab index `sheet_index`), with cell text
 /// and styles from `table`. Windows larger than [`MAX_TILE_ROWS`] × [`MAX_TILE_COLS`] are cut.
@@ -267,7 +287,12 @@ pub fn encode_tile(
             flags |= CELL_FILL;
         }
         let edit = match cell.value {
-            CellValue::Number(n) => table.edit_text(cell.style, n),
+            // A number in a text cell has its plain digits: an editor knows by them that what is
+            // typed there stays text.
+            CellValue::Number(n) => table.edit_text(cell.style, n).or_else(|| {
+                let text = table.num_format(cell.style).input_class() == InputClass::Text;
+                text.then(|| format!("{n}"))
+            }),
             _ => None,
         };
         if edit.is_some() {
@@ -313,6 +338,9 @@ pub fn encode_tile(
                 cell.col,
                 strings.id(k.note.as_deref().unwrap_or("")),
             ));
+        }
+        if sheet.is_outdated(cell.row, cell.col) {
+            computed.push((cell.row | COMPUTED_OUTDATED, cell.col, strings.id("")));
         }
         prev_row = cell.row;
         count += 1;
@@ -516,14 +544,27 @@ fn border_code(s: BorderStyle) -> u8 {
     BORDER_STYLES.iter().position(|&b| b == s).unwrap_or(0) as u8
 }
 
+/// Marks an encoded tile as cells of another file version than the viewer asked for: it shows
+/// them, reads the sheet's layout again, and places nothing by them.
+///
+/// # Panics
+///
+/// When `tile` is shorter than a header, so not from [`encode_tile`].
+pub fn mark_other_version(tile: &mut [u8]) {
+    let flags = u16::from_le_bytes([tile[6], tile[7]]) | FLAG_OTHER_VERSION;
+    tile[6..8].copy_from_slice(&flags.to_le_bytes());
+}
+
 // ─── Decoder ───
 
 /// A decoded tile ([`decode_tile`]). Strings are resolved; style indexes point into `styles`.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct DecodedTile {
     /// Format version (always [`VERSION`]).
     pub version: u16,
-    /// Header flags: [`FLAG_DATE1904`], [`FLAG_GRIDLINES`], [`FLAG_FROZEN`].
+    /// Header flags: [`FLAG_DATE1904`], [`FLAG_GRIDLINES`], [`FLAG_FROZEN`],
+    /// [`FLAG_OTHER_VERSION`].
     pub flags: u16,
     /// Sheet index in tab order, 0-based.
     pub sheet: u32,
@@ -559,6 +600,9 @@ pub struct DecodedTile {
     pub hidden_cols: Vec<bool>,
     /// Cells whose value AMBA computed (section 7): row, column and note (empty when computed).
     pub computed: Vec<(u32, u32, String)>,
+    /// Cells whose value may be out of date (section 7, [`COMPUTED_OUTDATED`]): row and column.
+    /// One that is in `computed` too rests on such a value.
+    pub outdated: Vec<(u32, u32)>,
     /// Pattern fills and cell graphics (sections 8 and 9, [`crate::xlsx::tile_extras`]).
     pub extras: TileExtras,
 }
@@ -566,6 +610,7 @@ pub struct DecodedTile {
 /// One decoded style record. Enumerations stay as the raw codes of the module's format
 /// table, except the border styles, which are mapped back to [`BorderStyle`].
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct DecodedStyle {
     /// Font family name.
     pub font_name: String,
@@ -610,6 +655,7 @@ pub enum DecodedValue {
 
 /// One decoded cell record.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct DecodedCell {
     /// Row, 0-based sheet coordinates (not relative to the tile).
     pub row: u32,
@@ -817,9 +863,15 @@ pub fn decode_tile(bytes: &[u8]) -> Result<DecodedTile, String> {
     let col_widths = (0..col_count).map(|_| r.f32()).collect::<Result<_, _>>()?;
     let hidden_cols = r.bits(col_count)?;
     let mut computed = Vec::new();
+    let mut outdated = Vec::new();
     if r.at < bytes.len() {
         for _ in 0..r.u32()? {
-            computed.push((r.u32()?, r.u32()?, s(r.u32()?)?));
+            let (row, col, note) = (r.u32()?, r.u32()?, s(r.u32()?)?);
+            if row & COMPUTED_OUTDATED != 0 {
+                outdated.push((row & !COMPUTED_OUTDATED, col));
+            } else {
+                computed.push((row, col, note));
+            }
         }
     }
     let extras = if r.at < bytes.len() {
@@ -850,6 +902,7 @@ pub fn decode_tile(bytes: &[u8]) -> Result<DecodedTile, String> {
         col_widths,
         hidden_cols,
         computed,
+        outdated,
         extras,
     })
 }

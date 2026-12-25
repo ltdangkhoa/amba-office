@@ -1,6 +1,3 @@
-/*
- * A host may keep its own copy of this module; keep both in step.
- */
 /**
  * Decoder of `AMBD` display lists, the binary format of `amba-office`'s
  * `display::codec` (the crate's `src/display/codec.rs` specifies it in its

@@ -28,6 +28,7 @@ mod head;
 mod hit;
 mod layout;
 mod notes;
+mod outdated;
 mod parsed;
 mod print_setup;
 mod range;
@@ -83,6 +84,8 @@ pub(crate) mod tests_shape_links;
 mod tests_shape_overflow;
 #[cfg(test)]
 mod tests_shape_shadow;
+#[cfg(test)]
+mod tests_styles_patch;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -146,6 +149,7 @@ pub enum SheetKind {
 
 /// One entry of the workbook's sheet list, in tab order.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SheetEntry {
     /// The tab name, as written in `<sheet name>`.
     pub name: String,
@@ -198,6 +202,8 @@ pub struct ViewWorkbook {
     style_tables: Mutex<Vec<(Locale, Arc<StyleTable>)>>,
     /// Display values of uncached formulas are computed one evaluation at a time (`compute.rs`).
     compute_lock: Mutex<()>,
+    /// For the marks of saved values that may be out of date (`outdated.rs`).
+    outdated: outdated::Outdated,
     /// List validation rules by sheet index, parsed on first use (`validation.rs`).
     validations: Mutex<Vec<(usize, Arc<Vec<ListRule>>)>>,
     /// The value sets of list sources, built on the first check (`validation.rs`).
@@ -292,6 +298,7 @@ impl ViewWorkbook {
             theme_part,
             style_tables: Mutex::new(Vec::new()),
             compute_lock: Mutex::new(()),
+            outdated: outdated::Outdated::new(book.recalculates),
             validations: Mutex::new(Vec::new()),
             list_sets: Mutex::new(Vec::new()),
             max_cells: None,
@@ -416,6 +423,7 @@ impl ViewWorkbook {
         if sheet.uncached > 0 && sheet.computed.get().is_none() {
             self.compute_values(index);
         }
+        self.mark_outdated(index, &sheet);
         Ok(sheet)
     }
 
@@ -430,6 +438,8 @@ impl ViewWorkbook {
             let _whole = crate::preview::guard::unguarded();
             self.compute_values(index);
         }
+        let _whole = crate::preview::guard::unguarded();
+        self.mark_outdated(index, &sheet);
         Ok(sheet)
     }
 
@@ -578,6 +588,7 @@ impl ViewWorkbook {
                     .clone(),
             ),
             compute_lock: Mutex::new(()),
+            outdated: self.outdated.again(),
             validations: Mutex::new(Vec::new()),
             list_sets: Mutex::new(Vec::new()),
             max_cells: self.max_cells,
@@ -604,6 +615,7 @@ impl ViewWorkbook {
         }
         let mut fresh = Self::open(path)?;
         fresh.max_cells = self.max_cells;
+        fresh.outdated.late_as(&self.outdated);
         let same_sheets = fresh.sheets.len() == self.sheets.len()
             && fresh
                 .sheets
@@ -618,6 +630,11 @@ impl ViewWorkbook {
             *slot = None;
         }
         fresh.loaded = loaded;
+        // A name for a part of a table may stand for other cells now.
+        let fixed = |n: &DefinedName| !crate::xlsx::names::in_table(&n.value);
+        if fresh.defined_names == self.defined_names && fresh.defined_names.iter().all(fixed) {
+            fresh.outdated = fresh.outdated.after(&self.outdated, Some(index));
+        }
         Ok((fresh, true))
     }
 }
@@ -792,6 +809,8 @@ struct BookInfo {
     date1904: bool,
     active_tab: usize,
     defined_names: Vec<DefinedName>,
+    /// `calcPr fullCalcOnLoad`: the workbook is to be calculated when it is opened.
+    recalculates: bool,
 }
 
 fn parse_workbook(bytes: &[u8], rels: &[Rel]) -> EResult<BookInfo> {
@@ -802,6 +821,7 @@ fn parse_workbook(bytes: &[u8], rels: &[Rel]) -> EResult<BookInfo> {
         date1904: false,
         active_tab: 0,
         defined_names: Vec::new(),
+        recalculates: false,
     };
     // The defined name whose formula text is being read.
     let mut name: Option<DefinedName> = None;
@@ -830,6 +850,7 @@ fn parse_workbook(bytes: &[u8], rels: &[Rel]) -> EResult<BookInfo> {
                 }
             }
             Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref().as_bytes() {
+                b"calcPr" => info.recalculates = bool_attr(&e, b"fullCalcOnLoad"),
                 b"workbookPr" => info.date1904 = bool_attr(&e, b"date1904"),
                 b"workbookView" => {
                     info.active_tab = attr(&e, b"activeTab")

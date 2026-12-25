@@ -124,6 +124,7 @@ fn line(wa: &WordArt, size: f32) -> Vec<Block> {
         section_end: None,
         bars: Vec::new(),
         bar_all: false,
+        text_map: Default::default(),
     }))]
 }
 

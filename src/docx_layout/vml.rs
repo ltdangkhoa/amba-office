@@ -436,6 +436,7 @@ impl Reader<'_> {
             v_rel,
             v_pos,
             wrap,
+            in_cell: self.styles.word2013 || !matches!(attr(e, "allowincell"), Some("f" | "false")),
             dist: [
                 dist("top", 0.0),
                 dist("bottom", 0.0),

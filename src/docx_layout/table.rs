@@ -4,11 +4,15 @@
 //! and drawing with shading and borders.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use super::measure::{measure_para, para_gap, FieldText, MPara};
-use super::paint::{draw_border, draw_line, draw_para_decor, place, Images, Placed};
+use super::cell_floats::{CellFloat, CellFloats};
+use super::floats::Behind;
+use super::measure::{measure_para, measure_wrapped, para_gap, FieldText, MPara};
+use super::paint::{draw_border, draw_line, draw_para_decor, place, Pieces, Placed};
 use super::props::{Border, CellFmt, Margins, RowFmt, RowHeight, TblFmt, VAlign, VMerge, Width};
 use super::read::{Block, Table};
+use super::stack::StackCtx;
 use crate::display::{DisplayListBuilder, Rect};
 use crate::text::{Align, FontLibrary, TextError};
 
@@ -22,6 +26,8 @@ pub(crate) struct CellLine {
     pub table: Option<usize>,
     pub top: f32,
     pub bottom: f32,
+    /// The bottom, or the one of a floating object of the paragraph that starts here.
+    pub reach: f32,
 }
 
 /// A measured cell.
@@ -39,8 +45,12 @@ pub(crate) struct MCell {
     /// Nested tables, laid out at the cell's inner width.
     pub tables: Vec<MTable>,
     pub lines: Vec<CellLine>,
+    /// Floating objects anchored in the cell.
+    pub floats: Vec<CellFloat>,
     /// Content height, spacing of the first and last paragraph included.
     pub content_h: f32,
+    /// The same without the floating objects.
+    text_h: f32,
     /// Rows a vertical merge starting here covers (1 when not merged).
     pub rows: usize,
     /// Width of the border line above the row (and below it, for the last row): the row
@@ -59,6 +69,21 @@ impl MCell {
                 .get(start)
                 .map(|l| l.top)
                 .unwrap_or(self.content_h)
+        }
+    }
+
+    /// How far down lines `s..e` reach.
+    fn reach(&self, s: usize, e: usize) -> f32 {
+        let lines = self.lines[s..e].iter();
+        lines.map(|l| l.reach).fold(f32::NEG_INFINITY, f32::max)
+    }
+
+    /// The height of the content from line `start` on. An object above that line takes no room any
+    /// more: it is on the page before.
+    fn rest(&self, start: usize) -> f32 {
+        match start {
+            0 => self.content_h,
+            _ => self.text_h.max(self.reach(start, self.lines.len())) - self.base(start),
         }
     }
 
@@ -204,14 +229,16 @@ pub(crate) fn measure_table(
             let inner = (cw - margins.left - margins.right).max(1.0);
             let mut paras: Vec<MPara> = Vec::new();
             let mut tables: Vec<MTable> = Vec::new();
-            let mut lines = Vec::new();
+            let mut lines: Vec<CellLine> = Vec::new();
+            let mut floats = CellFloats::default();
             let mut y = 0.0f32;
             let mut prev: Option<(f32, Option<String>, bool)> = None;
             if c.fmt.vmerge != VMerge::Continue {
                 for b in &c.blocks {
                     match b {
                         Block::Para(p) => {
-                            for m in measure_para(fonts, p, inner, default_tab, field)? {
+                            let segs = measure_para(fonts, p, inner, default_tab, field)?;
+                            for (seg, mut m) in segs.into_iter().enumerate() {
                                 let same = prev.as_ref().is_some_and(|(_, s, _)| *s == m.style);
                                 let before = if m.fmt.contextual && same {
                                     0.0
@@ -223,6 +250,22 @@ pub(crate) fn measure_table(
                                     _ => 0.0,
                                 };
                                 y += para_gap(after, before);
+                                let first = lines.len();
+                                let bottom = floats.add(&m, y, first, inner, &margins);
+                                if floats.reach(y) {
+                                    let bands = |a: f32, b: f32| floats.band(inner, y, a, b);
+                                    let bands: super::measure::Bands<'_> = &bands;
+                                    m = measure_wrapped(
+                                        fonts,
+                                        p,
+                                        seg,
+                                        inner,
+                                        default_tab,
+                                        field,
+                                        Some(bands),
+                                    )?;
+                                    m.beside = Some(Arc::new(floats.beside(inner, y)));
+                                }
                                 let pi = paras.len();
                                 for (li, l) in m.lines.iter().enumerate() {
                                     lines.push(CellLine {
@@ -231,7 +274,11 @@ pub(crate) fn measure_table(
                                         table: None,
                                         top: y + l.top,
                                         bottom: y + l.bottom,
+                                        reach: y + l.bottom,
                                     });
+                                }
+                                if let Some(l) = lines.get_mut(first) {
+                                    l.reach = l.reach.max(bottom);
                                 }
                                 y += m.height();
                                 prev = Some((m.after, m.style.clone(), m.fmt.contextual));
@@ -250,6 +297,7 @@ pub(crate) fn measure_table(
                                     table: Some(ti),
                                     top: y,
                                     bottom: y + row.height,
+                                    reach: y + row.height,
                                 });
                                 y += row.height;
                             }
@@ -258,7 +306,8 @@ pub(crate) fn measure_table(
                     }
                 }
             }
-            let content_h = y + prev.map(|p| p.0).unwrap_or(0.0);
+            let text_h = y + prev.map(|p| p.0).unwrap_or(0.0);
+            let content_h = text_h.max(floats.bottom);
             cells.push(MCell {
                 col,
                 span,
@@ -269,7 +318,9 @@ pub(crate) fn measure_table(
                 paras,
                 tables,
                 lines,
+                floats: floats.list,
                 content_h,
+                text_h,
                 rows: 1,
                 rule_top: 0.0,
                 rule_bottom: 0.0,
@@ -467,7 +518,7 @@ impl MTable {
             }
             let base = c.base(s);
             let mut e = s;
-            while e < c.lines.len() && c.lines[e].bottom - base + c.pad() <= avail + 0.01 {
+            while e < c.lines.len() && c.lines[e].reach - base + c.pad() <= avail + 0.01 {
                 e += 1;
             }
             if e == s && s < c.lines.len() && force {
@@ -477,11 +528,11 @@ impl MTable {
                 progress = true;
             }
             let used = if e == c.lines.len() {
-                c.content_h - base
+                c.rest(s)
             } else {
                 done = false;
                 if e > s {
-                    c.lines[e - 1].bottom - base
+                    c.reach(s, e) - base
                 } else {
                     0.0
                 }
@@ -501,17 +552,37 @@ impl MTable {
 
     /// Draws the fragments placed on one page; `cursors` keeps where vertically merged
     /// cells' content continues across pages. Body paragraphs drawn are recorded in `placed`.
+    /// Floating objects of the cells are drawn over (or behind) the whole table.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &self,
         b: &mut DisplayListBuilder,
         frags: &[RowFrag],
         left: f32,
-        images: &Images,
+        ctx: &StackCtx<'_>,
         cursors: &mut BTreeMap<(usize, usize), usize>,
-        page: u32,
-        placed: &mut Vec<Placed>,
+        placed: &mut Pieces<Placed>,
+        behind: &mut Behind,
     ) {
+        let mut floats = Vec::new();
+        self.draw_cells(b, frags, left, ctx, cursors, placed, &mut floats);
+        for (f, rect, cell) in floats {
+            f.draw(b, ctx, rect, cell, behind);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_cells<'t>(
+        &'t self,
+        b: &mut DisplayListBuilder,
+        frags: &[RowFrag],
+        left: f32,
+        ctx: &StackCtx<'_>,
+        cursors: &mut BTreeMap<(usize, usize), usize>,
+        placed: &mut Pieces<Placed>,
+        floats: &mut Vec<(&'t CellFloat, Rect, Rect)>,
+    ) {
+        let (images, page) = (ctx.images, ctx.page);
         struct CellBox {
             row: usize,
             cell: usize,
@@ -519,6 +590,8 @@ impl MTable {
             y0: f32,
             y1: f32,
             frag: usize,
+            /// The fragment of the last row.
+            last_frag: usize,
         }
         let mut boxes: Vec<CellBox> = Vec::new();
         for (fi, f) in frags.iter().enumerate() {
@@ -531,6 +604,7 @@ impl MTable {
                     if let Some(bx) = open {
                         bx.y1 = f.y + f.height;
                         bx.last_row = f.row;
+                        bx.last_frag = fi;
                         continue;
                     }
                     // The merge started on an earlier page: continue its first cell here.
@@ -542,6 +616,7 @@ impl MTable {
                             y0: f.y,
                             y1: f.y + f.height,
                             frag: fi,
+                            last_frag: fi,
                         });
                     }
                     continue;
@@ -553,6 +628,7 @@ impl MTable {
                     y0: f.y,
                     y1: f.y + f.height,
                     frag: fi,
+                    last_frag: fi,
                 });
             }
         }
@@ -585,10 +661,13 @@ impl MTable {
                 let s = cursors.get(&(bx.row, bx.cell)).copied().unwrap_or(0);
                 let base = c.base(s);
                 let mut e = s;
-                while e < c.lines.len() && c.lines[e].bottom - base + c.pad() <= rect.h + 0.01 {
+                while e < c.lines.len() && c.lines[e].reach - base + c.pad() <= rect.h + 0.01 {
                     e += 1;
                 }
-                if bx.last_row == bx.row + c.rows - 1 && e == s && s < c.lines.len() {
+                // Nothing of the cell follows: what does not fit reaches out of it, but is there.
+                let last = &frags[bx.last_frag];
+                let mut cells = self.rows[last.row].cells.iter().zip(&last.ends);
+                if bx.last_row == bx.row + c.rows - 1 && cells.all(|(x, e)| *e == x.lines.len()) {
                     e = c.lines.len();
                 }
                 cursors.insert((bx.row, bx.cell), e);
@@ -602,11 +681,12 @@ impl MTable {
             };
             let base = c.base(s);
             let shown_h = if e == c.lines.len() {
-                c.content_h - base
+                c.rest(s)
             } else {
-                e.checked_sub(1)
-                    .map(|k| c.lines[k].bottom - base)
-                    .unwrap_or(0.0)
+                match e {
+                    0 => 0.0,
+                    _ => c.reach(s.min(e - 1), e) - base,
+                }
             };
             let free = (rect.h - c.pad() - shown_h).max(0.0);
             let shift = if s == 0 && e == c.lines.len() {
@@ -622,6 +702,13 @@ impl MTable {
             let cy = rect.y + c.margins.top + c.rule_top + shift - base;
             if matches!(self.rows[bx.row].fmt.height, RowHeight::Exact(_)) {
                 b.push_clip_rect(rect);
+            }
+            let width = (c.w - c.margins.left - c.margins.right).max(1.0);
+            for f in &c.floats {
+                let line = f.line.min(c.lines.len().saturating_sub(1));
+                if s <= line && line < e {
+                    floats.push((f, f.at(rect, (cx, cy), width, ctx.section, s > 0), inner));
+                }
             }
             let mut k = s;
             while k < e {
@@ -646,7 +733,7 @@ impl MTable {
                         })
                         .collect();
                     let mut inner = BTreeMap::new();
-                    nt.draw(b, &frags, cx + nt.x, images, &mut inner, page, placed);
+                    nt.draw_cells(b, &frags, cx + nt.x, ctx, &mut inner, placed, floats);
                     k = j;
                     continue;
                 }
@@ -671,6 +758,7 @@ impl MTable {
                     cx,
                     top,
                     bottom,
+                    top,
                     Some(inner),
                 );
                 for l in &c.lines[k..j] {

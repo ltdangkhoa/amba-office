@@ -26,10 +26,13 @@
  * Framework-free: labels are keys for the host to translate; the host builds its own bar
  * controls from these rules and the state (announced through `onChange`).
  */
+import { busyNow } from "./busyNow.js";
+import { cutText } from "../wholeText.js";
 import type { CellRect } from "../grid/geometry.js";
 import type { BorderPreset, CellFormatTransport, FormatAction, NumberKind, NumberPreset, SpreadsheetCellFormat, SpreadsheetNumberPreview } from "./editTransport.js";
 import { formatKeyAction, type EditOpsKey } from "./editOps.js";
 import type { EditWriter } from "./pasteFlow.js";
+import { cellsLeft, cellsPlace, placeHolds, placeLostKey, type WritePlace } from "./writePlace.js";
 
 /** The label keys of the presets below. */
 export type CellFormatLabelKey =
@@ -254,7 +257,7 @@ export function numberEntry(f: Pick<SpreadsheetCellFormat, "numFormat" | "number
 export function cellFormatAction(id: string, value: string | undefined, f: SpreadsheetCellFormat | null): FormatAction | null {
   switch (id) {
     case "font":
-      return value?.trim() ? { kind: "style", style: { font: value.trim().slice(0, 31) } } : null;
+      return value?.trim() ? { kind: "style", style: { font: cutText(value.trim(), 31) } } : null;
     case "size": {
       const n = Number(String(value ?? "").replace(",", "."));
       return Number.isFinite(n) && n >= 1 && n <= 409 ? { kind: "style", style: { size: Math.round(n * 2) / 2 } } : null;
@@ -346,7 +349,7 @@ export interface CellFormatState {
 }
 
 /** The notices the cell format reports (`fmt_merged_cleared` comes with `{ n }`). */
-export type CellFormatNoticeKey = "canvas_edit_busy_notice" | "fmt_merged_cleared" | "fmt_painter_armed";
+export type CellFormatNoticeKey = "canvas_edit_busy_notice" | "canvas_edit_conflict" | "canvas_cells_moved" | "fmt_merged_cleared" | "fmt_painter_armed";
 
 export interface CellFormatOptions {
   transport: CellFormatTransport;
@@ -355,6 +358,10 @@ export interface CellFormatOptions {
   hasFile: () => boolean;
   /** The sheet shown. */
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
+  /** How often this session moved cells of a sheet (`WritePlaceOptions.cellsMoved`). */
+  cellsMoved?: (sheet: string) => number;
   /** The grid's language (the readout and the preview format in it). */
   locale: () => string;
   /** The active cell (its format is read). */
@@ -371,7 +378,8 @@ export interface CellFormatOptions {
   editing: () => boolean;
   /** A write is saving. */
   saving: () => boolean;
-  notify: (key: CellFormatNoticeKey, params?: Record<string, string | number>) => void;
+  /** `warn`: the notice is a refusal. */
+  notify: (key: CellFormatNoticeKey, params?: Record<string, string | number>, warn?: boolean) => void;
   /**
    * Calls `fn` on the next pointer release anywhere (the selection the painter applies to is
    * then made); returns the unsubscribe. Absent: the painter arms but never applies.
@@ -422,6 +430,8 @@ export interface CellFormat {
   applyCustom(code: string): Promise<boolean>;
   /** Lets the painter go. */
   disarm(): void;
+  /** Cells moved, here or outside: an armed painter whose source this session moved lets go. */
+  cellsChanged(): void;
   /** Stops the pending read and the painter (the host is going away). */
   dispose(): void;
 }
@@ -434,11 +444,21 @@ export function createCellFormat(o: CellFormatOptions): CellFormat {
     for (const fn of listeners) fn(s);
   }
 
+  /** The sheet the open code dialog is about: its OK takes the selection of that moment, on this sheet only. */
+  let codeSheet: string | undefined;
+
   const canEdit = () => o.editable() && !o.readOnly() && !o.editing() && !o.saving();
 
+  /** True when nothing may start now; a busy file says so. */
+  function refusedNow(): boolean {
+    if (busyNow(o)) o.notify("canvas_edit_busy_notice");
+    return !canEdit();
+  }
+
   function openCustom(seed?: string) {
-    if (!canEdit()) return;
+    if (refusedNow()) return;
     const own = s.format?.numFormat ?? "General";
+    codeSheet = o.sheetName();
     set({ customCode: seed && s.format?.numberKind !== "date" ? seed : own });
   }
   function dateSeed(): string {
@@ -480,7 +500,7 @@ export function createCellFormat(o: CellFormatOptions): CellFormat {
   async function apply(action: FormatAction): Promise<boolean> {
     const sheet = o.sheetName();
     if (!sheet || !canEdit()) {
-      if (o.readOnly()) o.notify("canvas_edit_busy_notice");
+      if (busyNow(o)) o.notify("canvas_edit_busy_notice");
       return false;
     }
     const areas = (o.selections?.() ?? [o.selection()]).map((r) => ({ firstRow: r.firstRow, firstCol: r.firstCol, lastRow: r.lastRow, lastCol: r.lastCol }));
@@ -498,6 +518,8 @@ export function createCellFormat(o: CellFormatOptions): CellFormat {
       o.writer.record({
         sheet,
         cells: [],
+        // A merge empties all but one cell of each area.
+        ...(res.cleared ? { changes: areas } : {}),
         replay: async (side) => {
           if (side === "before") {
             const id = revision;
@@ -515,6 +537,8 @@ export function createCellFormat(o: CellFormatOptions): CellFormat {
   let unlisten: (() => void) | null = null;
   /** Bumped by every arm and let-go: a release's pending paste checks it is still the same arm. */
   let arms = 0;
+  /** The painter's source cells: they may lie elsewhere after a change. */
+  let paintAt: WritePlace | undefined;
   function disarm() {
     arms++;
     unlisten?.();
@@ -523,6 +547,7 @@ export function createCellFormat(o: CellFormatOptions): CellFormat {
   }
   function arm(locked: boolean) {
     disarm();
+    paintAt = cellsPlace(o);
     set({ painter: { ...o.selection() }, painterLocked: locked });
     unlisten = o.onPointerUp?.(onPaintUp) ?? null;
     o.notify("fmt_painter_armed");
@@ -538,17 +563,26 @@ export function createCellFormat(o: CellFormatOptions): CellFormat {
     const mine = arms;
     setTimeout(() => {
       if (mine !== arms || !s.painter) return;
-      if (!s.painterLocked) disarm();
-      void apply({ kind: "copyFormat", from });
+      const held = !paintAt || placeHolds(o, paintAt);
+      if (!s.painterLocked || !held) disarm();
+      if (held) void apply({ kind: "copyFormat", from });
+      else if (paintAt) o.notify(placeLostKey(o, paintAt), undefined, true);
     }, 0);
+  }
+  /** This session moved the painter's source cells: it lets go, and says so when it was to stay on. */
+  function cellsChanged() {
+    if (!s.painter || !paintAt || !cellsLeft(o, paintAt)) return;
+    const locked = s.painterLocked;
+    disarm();
+    if (locked) o.notify("canvas_cells_moved", undefined, true);
   }
 
   async function run(id: string, value?: string): Promise<boolean> {
     if (id === "painter") {
       if (value === "lock") {
-        if (canEdit()) arm(true);
+        if (!refusedNow()) arm(true);
       } else if (s.painter) disarm();
-      else if (canEdit()) arm(false);
+      else if (!refusedNow()) arm(false);
       return false;
     }
     if ((id === "number" || id === "date") && value === CUSTOM_NUMBER) {
@@ -568,9 +602,9 @@ export function createCellFormat(o: CellFormatOptions): CellFormat {
     const k = formatKeyAction(e);
     if (!k) return false;
     e.preventDefault();
-    // Read-only: the key is refused before anything starts (no patch, no write).
-    if (o.readOnly()) {
-      o.notify("canvas_edit_busy_notice");
+    // Busy: the key is refused before anything starts (no patch, no write).
+    if (busyNow(o)) {
+      if (!e.repeat) o.notify("canvas_edit_busy_notice");
       return true;
     }
     void run(k[0], k[1]);
@@ -595,10 +629,17 @@ export function createCellFormat(o: CellFormatOptions): CellFormat {
     closeCustom,
     previewCode,
     async applyCustom(code) {
+      const elsewhere = s.customCode !== null && codeSheet !== o.sheetName();
       closeCustom();
+      if (elsewhere) return false;
+      if (!canEdit()) {
+        o.notify("canvas_edit_busy_notice");
+        return false;
+      }
       return apply({ kind: "style", style: { num_format: code } });
     },
     disarm,
+    cellsChanged,
     dispose() {
       if (timer) clearTimeout(timer);
       timer = null;

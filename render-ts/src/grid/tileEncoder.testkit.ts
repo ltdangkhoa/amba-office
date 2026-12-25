@@ -6,7 +6,7 @@
  * tiles from Rust; this one only serves tests and mocks, so the canvas grid can be exercised
  * (and timed) in a browser without the backend. Test helper only (not published).
  */
-import { BORDER_STYLES, CELL_COLOR, CELL_EDIT, CELL_FILL, CELL_FORMULA, CELL_TRUE, H_ALIGN, PATTERNS, UNDERLINES, V_ALIGN, type TileGraphic, type TileStyle } from "./tileCodec.js";
+import { BORDER_STYLES, CELL_COLOR, CELL_EDIT, CELL_FILL, CELL_FORMULA, CELL_TRUE, COMPUTED_OUTDATED, H_ALIGN, PATTERNS, UNDERLINES, V_ALIGN, type TileGraphic, type TileStyle } from "./tileCodec.js";
 
 export interface EncCell {
   row: number;
@@ -24,6 +24,8 @@ export interface EncCell {
   edit?: string;
   /** Computed by the crate: `""` when computed, else why not. */
   amba?: string;
+  /** The value may be out of date (section 7); with `amba: ""` it was computed from such a one. */
+  outdated?: boolean;
   /** A data bar or icon (section 9). */
   graphic?: TileGraphic;
   /** Blanks of `_x` and `?` (section 10). */
@@ -156,6 +158,7 @@ export function encodeTile(t: EncTile): ArrayBuffer {
     }
     if (c.edit !== undefined) body.u32(sid(c.edit));
     if (c.amba !== undefined) computed.push([c.row, c.col, sid(c.amba)]);
+    if (c.outdated) computed.push([c.row + COMPUTED_OUTDATED, c.col, sid("")]);
     prev = c.row;
   }
 

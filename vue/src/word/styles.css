@@ -1,0 +1,14 @@
+/*
+ * Build entry of dist/word.css (`npm run build:css`): the `ao:` utilities of the Word editor alone. The
+ * theme and the utilities of the other parts are in dist/amba-office-vue.css, which a host loads first.
+ */
+@import "tailwindcss/theme.css" prefix(ao) theme(reference);
+@reference "../theme.css";
+@import "tailwindcss/utilities.css";
+
+/* Plain :hover, as in the main sheet. */
+@custom-variant hover (&:hover);
+
+@source "./";
+@source not "./**/*.spec.ts";
+@source not "./**/*.testkit.ts";

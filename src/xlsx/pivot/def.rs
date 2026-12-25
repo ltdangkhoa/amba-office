@@ -7,30 +7,7 @@ use serde_json::{json, Value};
 
 use super::super::{parse_range, EResult};
 use super::group::{Group, Rule};
-
-/// Why a pivot cannot be refreshed: a stable code and the owner-facing Vietnamese notice.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Refusal {
-    /// Stable machine code (`date_grouping`, `calc_field`, …).
-    pub code: &'static str,
-    /// Notice shown to the owner.
-    pub notice: String,
-}
-
-impl Refusal {
-    /// A refusal whose notice names the feature (`what`) that blocks refresh.
-    pub fn new(code: &'static str, what: &str) -> Self {
-        Self {
-            code,
-            notice: format!("Pivot này dùng {what} — chưa làm mới được"),
-        }
-    }
-
-    /// The error string an op returns: `pivot_refresh_refused[code]: notice`.
-    pub fn message(&self) -> String {
-        format!("pivot_refresh_refused[{}]: {}", self.code, self.notice)
-    }
-}
+use super::refusal::PivotRefusal;
 
 /// Aggregation of a data field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,11 +82,11 @@ pub struct ValueSort {
 }
 
 /// The `autoSortScope` of a pivot field; `Err` when it names no single data field.
-fn value_sort(f: &El) -> Result<Option<ValueSort>, Refusal> {
+fn value_sort(f: &El) -> Result<Option<ValueSort>, PivotRefusal> {
     let Some(scope) = f.child("autoSortScope") else {
         return Ok(None);
     };
-    let refusal = || Refusal::new("value_sort", "sắp xếp theo giá trị");
+    let refusal = || PivotRefusal::ValueSort;
     let refs = scope
         .child("pivotArea")
         .and_then(|a| a.child("references"))
@@ -178,7 +155,7 @@ pub struct PivotDef {
     pub db_fields: usize,
     pub source: Option<Source>,
     /// The first reason refresh would be refused, if any.
-    pub refusal: Option<Refusal>,
+    pub refusal: Option<PivotRefusal>,
 }
 
 fn flag(e: &El, k: &str, default: bool) -> bool {
@@ -222,7 +199,7 @@ impl PivotDef {
         let loc_el = pt.child("location").ok_or("pivot table without location")?;
         let (a, b) = parse_range(loc_el.get("ref").unwrap_or(""))?;
         let mut refusal = None;
-        let mut refuse = |r: Refusal| {
+        let mut refuse = |r: PivotRefusal| {
             if refusal.is_none() {
                 refusal = Some(r);
             }
@@ -248,14 +225,14 @@ impl PivotDef {
                     }),
                     Some("default") => {}
                     Some("blank") | Some("grand") => {}
-                    Some(_) => refuse(Refusal::new("custom_subtotal", "tổng phụ tùy chỉnh")),
+                    Some(_) => refuse(PivotRefusal::CustomSubtotal),
                 }
                 if it.get("f") == Some("1") {
-                    refuse(Refusal::new("calc_item", "mục tính toán"));
+                    refuse(PivotRefusal::CalcItem);
                 }
             }
             if SUBTOTAL_ATTRS.iter().any(|k| flag(f, k, false)) {
-                refuse(Refusal::new("custom_subtotal", "tổng phụ tùy chỉnh"));
+                refuse(PivotRefusal::CustomSubtotal);
             }
             fields.push(Field {
                 items,
@@ -300,12 +277,12 @@ impl PivotDef {
             .unwrap_or_default()
         {
             if d.get("showDataAs").is_some_and(|s| s != "normal") {
-                refuse(Refusal::new("show_as", "hiển thị giá trị dạng %"));
+                refuse(PivotRefusal::ShowAs);
             }
             let agg = match Agg::parse(d.get("subtotal").unwrap_or("sum")) {
                 Some(a) => a,
                 None => {
-                    refuse(Refusal::new("custom_subtotal", "hàm tổng hợp chưa hỗ trợ"));
+                    refuse(PivotRefusal::CustomAggregate);
                     Agg::Sum
                 }
             };
@@ -316,10 +293,10 @@ impl PivotDef {
             });
         }
         if pt.child("filters").is_some() {
-            refuse(Refusal::new("value_filter", "bộ lọc nhãn / giá trị"));
+            refuse(PivotRefusal::ValueFilter);
         }
         if pt.child("calculatedItems").is_some() {
-            refuse(Refusal::new("calc_item", "mục tính toán"));
+            refuse(PivotRefusal::CalcItem);
         }
         let mut cache_names = vec![];
         let mut groups = vec![];
@@ -339,11 +316,11 @@ impl PivotDef {
             let in_records = cf.get("databaseField") != Some("0");
             // A field outside the records is either a group of another field or a formula.
             if cf.get("formula").is_some() || (!in_records && group.is_none()) {
-                refuse(Refusal::new("calc_field", "trường tính toán"));
+                refuse(PivotRefusal::CalcField);
             }
             if in_records {
                 if db_fields < i {
-                    refuse(Refusal::new("layout", "bố cục chưa hỗ trợ"));
+                    refuse(PivotRefusal::Layout);
                 }
                 db_fields = i + 1;
             }
@@ -357,7 +334,7 @@ impl PivotDef {
                     Rule::Range(_) => true,
                 };
             if !ok {
-                refuse(Refusal::new("item_grouping", "nhóm mục"));
+                refuse(PivotRefusal::ItemGrouping);
             }
         }
         let cs = cache.child("cacheSource");
@@ -376,16 +353,16 @@ impl PivotDef {
                 }
             }),
             Some(("consolidation", _)) => {
-                refuse(Refusal::new("consolidation", "nhiều vùng hợp nhất"));
+                refuse(PivotRefusal::Consolidation);
                 None
             }
             _ => None,
         };
         if source.is_none() {
-            refuse(Refusal::new("external_source", "dữ liệu từ nguồn ngoài"));
+            refuse(PivotRefusal::ExternalSource);
         }
         if data.is_empty() {
-            refuse(Refusal::new("no_data_field", "không có trường giá trị"));
+            refuse(PivotRefusal::NoDataField);
         }
         let rows = field_list(pt, "rowFields");
         let cols = field_list(pt, "colFields");
@@ -395,10 +372,7 @@ impl PivotDef {
                 .position(|&f| f == -2)
                 .is_some_and(|p| p + 1 != axis.len())
             {
-                refuse(Refusal::new(
-                    "values_position",
-                    "Giá trị không ở vị trí cuối",
-                ));
+                refuse(PivotRefusal::ValuesPosition);
             }
         }
         let used = rows
@@ -423,10 +397,10 @@ impl PivotDef {
                         .all(|&(f, x)| fields.get(f).is_some_and(|f| x < f.items.len()))
             });
         if !sorts_ok {
-            refuse(Refusal::new("value_sort", "sắp xếp theo giá trị"));
+            refuse(PivotRefusal::ValueSort);
         }
         if fields.len() != cache_names.len() {
-            refuse(Refusal::new("layout", "bố cục chưa hỗ trợ"));
+            refuse(PivotRefusal::Layout);
         }
         Ok(Self {
             name: pt.get("name").unwrap_or("").to_string(),
@@ -499,7 +473,7 @@ impl PivotDef {
             "subtotals": axis_fields.iter().any(|f| f.default_subtotal),
             "grand_totals": { "rows": self.row_grand, "columns": self.col_grand },
             "refreshable": self.refusal.is_none(),
-            "refresh_blocked_by": self.refusal.as_ref().map(|r| r.code),
+            "refresh_blocked_by": self.refusal.as_ref().map(PivotRefusal::short_code),
         })
     }
 }

@@ -144,7 +144,30 @@ pub fn delete_break(
 ) -> Result<BreakDeleted, ParaError> {
     let mut doc = Document::open(input.to_vec())?;
     let blocks_before = doc.report_blocks()?;
-    let (path, wrapped) = paragraph_path_tracked(&mut doc, index)?;
+    let text = break_edit(&mut doc, index, expected, at, drop)?;
+    let what = if drop {
+        "removed the break paragraph"
+    } else {
+        "removed a break in paragraph"
+    };
+    let mut edited = done(&mut doc, blocks_before, format!("{what} {}", index + 1))?;
+    edited.bytes = doc.save()?;
+    Ok(BreakDeleted {
+        edited,
+        dropped: drop,
+        text,
+    })
+}
+
+/// [`delete_break`] on an open document; the text of the paragraph now at `index`.
+pub(super) fn break_edit(
+    doc: &mut Document,
+    index: u32,
+    expected: &str,
+    at: usize,
+    drop: bool,
+) -> Result<String, ParaError> {
+    let (path, wrapped) = paragraph_path_tracked(doc, index)?;
     let n = path.len();
     let block = doc.block_mut(path[0])?;
     let p = at_mut(block, &path[1..])?;
@@ -165,7 +188,7 @@ pub fn delete_break(
     if LayoutText::of(p).text != fit.inner_text(&view.text) {
         return Err(ParaRefusal::Unsupported("break-text-mismatch").into());
     }
-    let text = if drop {
+    if drop {
         if !empty(p) || has_sect(p) {
             return Err(ParaRefusal::Unsupported("break-drop-not-empty").into());
         }
@@ -176,7 +199,8 @@ pub fn delete_break(
                 return Err(ParaRefusal::Unsupported("break-drop-no-next").into());
             }
             doc.remove_block(path[0])?;
-            super::para_notes::shown(&LayoutText::of(doc.block(path[0])?).text)
+            let next = LayoutText::of(doc.block(path[0])?).text;
+            Ok(super::para_notes::shown(&next))
         } else {
             let block = doc.block_mut(path[0])?;
             let parent = at_mut(block, &path[1..n - 1])?;
@@ -189,23 +213,31 @@ pub fn delete_break(
             };
             let ci = el_index(parent, last).ok_or("paragraph path")?;
             parent.children.remove(ci);
-            super::para_notes::shown(&next.text)
+            Ok(super::para_notes::shown(&next.text))
         }
     } else {
-        expected.to_string()
-    };
-    let what = if drop {
-        "removed the break paragraph"
-    } else {
-        "removed a break in paragraph"
-    };
-    let mut edited = done(&mut doc, blocks_before, format!("{what} {}", index + 1))?;
-    edited.bytes = doc.save()?;
-    Ok(BreakDeleted {
-        edited,
-        dropped: drop,
-        text,
-    })
+        Ok(expected.to_string())
+    }
+}
+
+/// Whether what stands between paragraphs `from` and `to` may go with a range that reaches from one
+/// to the other, as [`delete_range`] tells it.
+pub(super) fn check_between(doc: &mut Document, from: u32, to: u32) -> Result<(), ParaError> {
+    let (a, _) = paragraph_path_tracked(doc, from)?;
+    let (b, _) = paragraph_path_tracked(doc, to)?;
+    let n = a.len();
+    if b.len() != n || a[..n - 1] != b[..n - 1] || b[n - 1] <= a[n - 1] {
+        return Err(ParaRefusal::Unsupported("range-not-siblings").into());
+    }
+    for i in a[n - 1] + 1..b[n - 1] {
+        if n == 1 {
+            scan_removed(doc.block(i)?)?;
+        } else {
+            let parent = at_ref(doc.block(a[0])?, &a[1..n - 1])?;
+            scan_removed(nth_el(parent, i).ok_or("paragraph path")?)?;
+        }
+    }
+    Ok(())
 }
 
 /// Why content removed with a range may not go: what the light editor never deletes. In a

@@ -123,7 +123,7 @@ describe("createPivotCreate", () => {
     expect(openFields).toHaveBeenCalledWith("Pivot", "PivotTable1");
     expect(core.state().dialog).toBeNull();
     expect(steps).toHaveLength(1);
-    expect(steps[0].sheet).toBe("Data");
+    expect(steps[0]).toMatchObject({ sheet: "Data", wide: true });
     expect(await steps[0].replay!("before")).toBe(true);
     expect(transport.revertOwnerEdit).toHaveBeenCalledWith("r1", "base");
     expect(showSheet).toHaveBeenLastCalledWith("Data");

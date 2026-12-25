@@ -45,6 +45,7 @@ use crate::xlsx::read::{Formulas, Sheet, Value, Workbook};
 use crate::xlsx::scope::EditScope;
 use crate::xlsx::size_patch::find;
 use crate::xlsx::style_table::{CellStyle, StyleTable};
+use crate::xml_chars::lines;
 
 /// The verdict on an `.ods` save.
 #[derive(Debug, Clone, Default)]
@@ -252,7 +253,9 @@ fn package(a: &Entries, b: &Entries, out: &[u8], structural: bool, r: &mut SaveC
                     if REWRITTEN.contains(&name.as_str()) || chart {
                         r.changes.push(format!("rewrote {name}"));
                         if chart {
-                            if let Err(e) = crate::verifier::wellformed::check(&b[i].1) {
+                            if let Err(e) =
+                                crate::verifier::wellformed::check_edited(&b[i].1, Some(bytes))
+                            {
                                 r.fail(format!("package: ill-formed XML in {name}: {e}"));
                             }
                         }
@@ -273,7 +276,8 @@ fn package(a: &Entries, b: &Entries, out: &[u8], structural: bool, r: &mut SaveC
     }
     for name in REWRITTEN {
         if let Some((_, bytes)) = b.iter().find(|(n, _)| n == name) {
-            if let Err(e) = crate::verifier::wellformed::check(bytes) {
+            let before = a.iter().find(|(n, _)| n == name).map(|e| &e.1[..]);
+            if let Err(e) = crate::verifier::wellformed::check_edited(bytes, before) {
                 r.fail(format!("package: ill-formed XML in {name}: {e}"));
             }
         }
@@ -544,7 +548,7 @@ impl TwinSide {
 }
 
 /// The save's value equality on borrowed values: two values a reader shows the same (a date and its
-/// serial are one number, empty text is empty).
+/// serial are one number, empty text is empty, characters the file cannot hold do not count).
 fn same_value(a: &Value<'_>, b: &Value<'_>) -> bool {
     let num = |v: &Value<'_>| match v {
         Value::Number(n) => Some(*n),
@@ -555,8 +559,8 @@ fn same_value(a: &Value<'_>, b: &Value<'_>) -> bool {
         (Some(x), Some(y)) => x == y,
         (Some(_), None) | (None, Some(_)) => false,
         (None, None) => match (a, b) {
-            (Value::Text(t), Value::Empty) | (Value::Empty, Value::Text(t)) => t.is_empty(),
-            (Value::Text(x), Value::Text(y)) => x == y,
+            (Value::Text(t), Value::Empty) | (Value::Empty, Value::Text(t)) => lines(t).is_empty(),
+            (Value::Text(x), Value::Text(y)) => lines(x) == lines(y),
             (Value::Error(x), Value::Error(y)) => x == y,
             (Value::Bool(x), Value::Bool(y)) => x == y,
             (Value::Empty, Value::Empty) => true,

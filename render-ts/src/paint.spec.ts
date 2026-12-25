@@ -1,11 +1,8 @@
-/*
- * A host may keep its own copy of this module; keep both in step.
- */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { decodeDisplayList, type DisplayList, type GlyphRunItem, type Item } from "./ambd.js";
-import { glyphRunDrift, graphemes } from "./glyphRun.js";
+import { drawRunText, glyphRunDrift, graphemes } from "./glyphRun.js";
 import { decodedImageCount, loadDisplayListImages, MAX_LAYERS, paintDisplayList, type DecodedImage, type PaintOptions } from "./paint.js";
 
 const golden = (name: string) =>
@@ -183,6 +180,26 @@ describe("paintDisplayList", () => {
     expect(mark).toMatchObject({ args: ["ệ", 56, 100], font: '400 11px "Noto Sans"', fillStyle: "#000000", letterSpacing: "0.5px" });
     // Restored after the run.
     expect(main.of("fillRect")[1].letterSpacing).toBe("0px");
+  });
+
+  it("ends a run's letter spacing on a context that reads \"\" and ignores it when set (Chromium)", () => {
+    let spacing = "";
+    const drawn: Array<[string, string]> = [];
+    const ctx = {
+      font: "",
+      get letterSpacing() {
+        return spacing;
+      },
+      set letterSpacing(v: string) {
+        if (v !== "") spacing = v;
+      },
+      fillText: (text: string) => void drawn.push([text, spacing]),
+      measureText: () => ({ width: 0 }),
+    };
+    const run = (text: string, letterSpacing: number): GlyphRunItem => ({ kind: "glyphs", font: 0, size: 10, color: 0x000000ff, x: 0, y: 0, letterSpacing, text, glyphs: [] });
+    drawRunText(ctx, run("spaced", 0.25));
+    drawRunText(ctx, run("plain", 0));
+    expect(drawn).toEqual([["spaced", "0.25px"], ["plain", "0px"]]);
   });
 
   it("places graphemes itself when the context has no letterSpacing, and uses a custom font resolver", () => {

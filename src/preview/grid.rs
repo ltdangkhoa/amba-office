@@ -61,7 +61,7 @@ pub struct FindOptions {
     ///   [`LookIn::Values`];
     /// - text: the text as stored, whatever its number format shows;
     /// - a number: with [`LookIn::Formulas`] the text the cell editor shows
-    ///   ([`StyleTable::edit_text`], else its plain decimal form); with [`LookIn::Values`] its
+    ///   ([`StyleTable::find_text`]); with [`LookIn::Values`] its
     ///   shown text (a value a conditional format hides never matches);
     /// - a boolean: `TRUE` / `FALSE`;
     /// - an error, an empty cell or a run of styled blanks: never.

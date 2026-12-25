@@ -162,6 +162,7 @@ impl Workbook {
         d.root.set("totalsRowCount", "1");
         d.root.remove("totalsRowShown");
         let mut cells: Vec<(u32, CellValue)> = vec![];
+        let mut plain = vec![];
         if let Some(cols) = d.root.child_mut("tableColumns") {
             let mut list: Vec<&mut El> = cols
                 .els_mut()
@@ -182,9 +183,12 @@ impl Workbook {
                 let col = t.first_col + i as u32;
                 let cname = escape_column(e.get("name").unwrap_or(""));
                 let v = match e.get("totalsRowFunction") {
-                    Some("custom") => e
-                        .child("totalsRowFormula")
-                        .map(|f| CellValue::Formula(f.text())),
+                    Some("custom") => e.child("totalsRowFormula").map(|f| {
+                        if !matches!(f.get("array"), Some("1" | "true")) {
+                            plain.push(col);
+                        }
+                        CellValue::Formula(f.text())
+                    }),
                     Some(f) => subtotal_code(f)
                         .map(|k| CellValue::Formula(format!("SUBTOTAL({k},{display}[{cname}])"))),
                     None => None,
@@ -207,6 +211,8 @@ impl Workbook {
                 cell_name(below, t.last_col)
             ),
         )?;
+        // A formula of the table's own, stored plain there, stays plain.
+        let plain: Vec<(u32, u32)> = plain.into_iter().map(|c| (below, c)).collect();
         let mut items = vec![];
         for (col, v) in cells {
             let style = self.style_index(&t.part, t.last_row, col)?;
@@ -214,6 +220,7 @@ impl Workbook {
         }
         if !items.is_empty() {
             self.write_cells(&t.part, &items)?;
+            self.keep_plain(&t.part, &plain)?;
         }
         for c in t.first_col..=t.last_col {
             scope.cell(&t.sheet, below, c);

@@ -305,3 +305,37 @@ fn a_deck_whose_slide_ids_reached_the_maximum_still_gets_new_slides() {
     assert_eq!(uniq.len(), ids.len(), "{ids:?}");
     assert!(ids.iter().all(|i| (256..=2_147_483_647).contains(i)));
 }
+
+/// A letter typed into the notes leaves the formats of the rest.
+#[test]
+fn a_letter_typed_into_notes_keeps_their_formats() {
+    let input = fixture("deck_template.pptx");
+    let notes = json!([{ "runs": ["Speak ", { "text": "slowly", "bold": true }, " here"] }]);
+    let before = run(
+        &input,
+        json!([{ "op": "add_slide", "layout": "Title Only", "title": "T", "notes": notes }]),
+    );
+    let bold = |bytes: &[u8]| {
+        parts(bytes)
+            .into_iter()
+            .filter(|(name, _)| name.starts_with("ppt/notesSlides/notesSlide"))
+            .any(|(_, xml)| String::from_utf8_lossy(&xml).contains(r#"b="1""#))
+    };
+    assert!(bold(&before.bytes));
+    let slide = before.slides_after;
+    let set = |text: serde_json::Value| {
+        run(
+            &before.bytes,
+            json!([{ "op": "set_notes", "slide": slide, "text": text }]),
+        )
+        .bytes
+    };
+    let after = set(json!("Speak slowly here."));
+    assert!(bold(&after), "the bold word became plain");
+    assert_eq!(
+        inspect(&after)["slides"][slide - 1]["notes"],
+        "Speak slowly here."
+    );
+    // The text that is there already changes nothing.
+    assert!(changed(&before.bytes, &set(json!("Speak slowly here"))).is_empty());
+}

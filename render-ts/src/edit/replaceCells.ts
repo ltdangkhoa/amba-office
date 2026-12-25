@@ -16,10 +16,13 @@
  * Framework-free: the status is a key with params for the host to translate; the state is
  * announced through `onChange`.
  */
+import { busyNow } from "./busyNow.js";
 import type { Cell } from "../grid/paintMarks.js";
 import type { ReplaceOptions, ReplaceResult, ReplaceTransport } from "./editTransport.js";
 import { cellsOfFlat, type FindAnswer, type FindBoxKey } from "./findCells.js";
 import type { EditWriter } from "./pasteFlow.js";
+import { ALL_CELLS } from "./structureEdit.js";
+import { placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 
 /**
  * Cells one replace-all writes: the default of the `cap` option, the host's own limit on one
@@ -32,7 +35,7 @@ export const REPLACE_CAP = 10_000;
 export const REPLACE_DEFAULT_OPTIONS: Readonly<ReplaceOptions> = { matchCase: false, entireCell: false, lookIn: "formulas", within: "sheet" };
 
 /** The status keys a replace reports (`done` `{ n }`, `skipped` `{ n, skipped }`, `capped` `{ n, max }`). */
-export type ReplaceStatusKey = "canvas_replace_done" | "canvas_replace_skipped" | "canvas_replace_capped" | "canvas_replace_none" | "canvas_edit_busy_notice";
+export type ReplaceStatusKey = "canvas_replace_done" | "canvas_replace_skipped" | "canvas_replace_capped" | "canvas_replace_none" | "canvas_edit_busy_notice" | "canvas_edit_conflict";
 
 /** The status line under the replace row. */
 export interface ReplaceStatus {
@@ -40,7 +43,7 @@ export interface ReplaceStatus {
   params?: Record<string, number>;
 }
 
-/** What a written replace reports: the cap first, then the skipped formulas, else the count. */
+/** What a written replace reports: the cap first, then the skipped cells, else the count. */
 export function replaceStatusOf(r: ReplaceResult, cap = REPLACE_CAP): ReplaceStatus {
   const n = r.replaced;
   if (r.capped) return { key: "canvas_replace_capped", params: { n, max: cap } };
@@ -92,6 +95,8 @@ export interface CellReplaceOptions {
   hasFile: () => boolean;
   /** The sheet shown. */
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
   /** The grid's language (values are matched as shown in it). */
   locale: () => string;
   active: () => Cell;
@@ -155,10 +160,14 @@ export function createCellReplace(o: CellReplaceOptions): CellReplace {
   }
 
   /** One owner write of the replace (undo records the revision); null when nothing was written. */
-  async function run(find: string, cell: Cell | null): Promise<ReplaceResult | null> {
-    const sheet = o.sheetName();
+  async function run(find: string, cell: Cell | null, place?: WritePlace): Promise<ReplaceResult | null> {
+    if (place && !placeHolds(o, place)) {
+      set({ status: { key: "canvas_edit_conflict" } });
+      return null;
+    }
+    const sheet = place ? place.sheet : o.sheetName();
     if (!sheet || !canEdit()) {
-      if (o.readOnly()) set({ status: { key: "canvas_edit_busy_notice" } });
+      if (place || busyNow(o)) set({ status: { key: "canvas_edit_busy_notice" } });
       return null;
     }
     const opts = options();
@@ -173,6 +182,8 @@ export function createCellReplace(o: CellReplaceOptions): CellReplace {
       o.writer.record({
         sheet,
         cells: [],
+        // Replace all answers how many cells it wrote, not which.
+        changes: at ? [{ firstRow: at.row, firstCol: at.col, lastRow: at.row, lastCol: at.col }] : opts.within === "sheet" ? [ALL_CELLS] : "all",
         replay: async (side) => {
           if (side === "before") {
             const id = revision;
@@ -213,17 +224,20 @@ export function createCellReplace(o: CellReplaceOptions): CellReplace {
     async replaceOne() {
       const f = o.find();
       const query = f.query().trim();
+      if (query && busyNow(o)) set({ status: { key: "canvas_edit_busy_notice" } });
       if (!query || !canEdit()) return;
+      const place = writePlace(o);
+      const a = { ...o.active() };
       await f.refresh();
-      const a = o.active();
-      if (f.matches().some((c) => c.row === a.row && c.col === a.col)) {
-        if (!(await run(query, a))) return;
+      // Another sheet's matches say nothing about the cell: the host then checks it itself.
+      if (place.sheet !== o.sheetName() || f.matches().some((c) => c.row === a.row && c.col === a.col)) {
+        if (!(await run(query, a, place))) return;
       }
       await f.next();
     },
     async replaceAll() {
       const query = o.find().query().trim();
-      if (!query || !canEdit()) return;
+      if (!query) return;
       const r = await run(query, null);
       if (r && r.replaced === 0 && !r.skipped) set({ status: { key: "canvas_replace_none" } });
     },

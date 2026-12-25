@@ -124,8 +124,8 @@ impl Deck {
         }
         let mut touched = vec![];
         let mut drop_idx = vec![];
+        let mut next = self.next_shape_id(&s.part)?;
         let d = self.doc(&s.part)?;
-        let mut next = shapes::next_id(&d.root);
         let tree = sp_tree_mut(&mut d.root)?;
         for (i, hit) in &plan {
             let Node::El(e) = &mut tree.children[*i] else {

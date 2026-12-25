@@ -16,9 +16,10 @@
  * announced through `onChange`; labels and notices are keys for the host to translate.
  */
 import { rectOf } from "./formulaRefs.js";
+import { ALL_CELLS } from "./structureEdit.js";
 import type { PivotInfo, PivotTransport } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
-import { pivotRefusal, type PivotRefusedKey } from "./pivotRefusal.js";
+import { pivotRefusal, pivotRefusalText, type PivotRefusalInfo, type PivotRefusalKey, type PivotRefusedKey } from "./pivotRefusal.js";
 
 /** Whether a file of this name can hold pivots the host reads and writes (`.xlsx`, `.xlsm`). */
 export function pivotFormat(fileName: string): boolean {
@@ -46,7 +47,7 @@ export type PivotRefreshMenuKey = "canvas_pivot_refresh";
 /** The tip of the file menu's "refresh all". */
 export type PivotRefreshTipKey = "canvas_pivot_refresh_all_tip";
 /** The notices a refresh reports; a refusal comes with `{ reason }` and `warn`. */
-export type PivotRefreshNoticeKey = "canvas_pivot_refreshed" | PivotRefusedKey;
+export type PivotRefreshNoticeKey = "canvas_pivot_refreshed" | "canvas_edit_busy_notice" | PivotRefusedKey;
 
 /** The right-click entry inside a pivot; the host shows `pivotMenuLabel(t(labelKey), reason)`. */
 export interface PivotRefreshEntry {
@@ -89,6 +90,8 @@ export interface PivotRefreshOptions {
   /** A cell editor is open. */
   editing: () => boolean;
   saving: () => boolean;
+  /** Words a refusal that has a code (`pivotRefusalText`), instead of the host's own text. */
+  refusalText?: (key: PivotRefusalKey, params?: Record<string, string>) => string;
   /** `warn`: the notice is a refusal. */
   notify: (key: PivotRefreshNoticeKey, params?: Record<string, string | number>, warn?: boolean) => void;
 }
@@ -133,16 +136,23 @@ export function createPivotRefresh(o: PivotRefreshOptions): PivotRefresh {
     }
   }
 
+  const worded = (reason: string, info?: PivotRefusalInfo) => (o.refusalText ? pivotRefusalText("refresh", reason, info, o.refusalText) : reason);
+
   const atActive = () => pivotAt(s.pivots, o.sheetName(), o.active());
 
   async function refresh(name: string | null): Promise<boolean> {
     const sheet = o.sheetName();
-    if (!sheet || !writable() || o.saving() || o.editing()) return false;
-    const refused = (message: string) => {
+    if (!sheet || !writable() || o.editing()) return false;
+    if (o.saving()) {
+      o.notify("canvas_edit_busy_notice", undefined, true);
+      return false;
+    }
+    const refused = (message: string, info?: PivotRefusalInfo) => {
       const notice = pivotRefusal(message);
-      if (notice) o.notify("canvas_pivot_refused", { reason: notice }, true);
+      if (notice) o.notify("canvas_pivot_refused", { reason: worded(notice, info) }, true);
       return !!notice;
     };
+    const areas = onSheet().filter((p) => name === null || p.name === name).map((p) => rectOf(p.location) ?? ALL_CELLS);
     const send = () => o.writer.send((base) => o.transport.refreshPivot(sheet, name, base), undefined, refused);
     const res = await send();
     if (!res) return false;
@@ -152,6 +162,7 @@ export function createPivotRefresh(o: PivotRefreshOptions): PivotRefresh {
       o.writer.record({
         sheet,
         cells: [],
+        changes: areas,
         replay: async (side) => {
           if (side === "before") {
             const id = revision;
@@ -173,7 +184,7 @@ export function createPivotRefresh(o: PivotRefreshOptions): PivotRefresh {
       {
         id: "pivot-refresh",
         labelKey: "canvas_pivot_refresh",
-        reason: p.refreshable ? null : (p.notice ?? ""),
+        reason: p.refreshable ? null : worded(p.notice ?? "", p),
         icon: "mdi:table-refresh",
         disabled: !p.refreshable || !writable(),
         run: () => void refresh(p.name),
@@ -187,7 +198,7 @@ export function createPivotRefresh(o: PivotRefreshOptions): PivotRefresh {
     const blocked = list.find((p) => !p.refreshable);
     return {
       disabled: !!blocked || !writable() || o.saving(),
-      reason: blocked ? `${blocked.name}: ${blocked.notice ?? ""}` : null,
+      reason: blocked ? `${blocked.name}: ${worded(blocked.notice ?? "", blocked)}` : null,
       tipKey: "canvas_pivot_refresh_all_tip",
       run: () => void refresh(null),
     };

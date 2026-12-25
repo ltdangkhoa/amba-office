@@ -21,13 +21,13 @@ problems privately as described in [SECURITY.md](SECURITY.md), not in a public i
 
    ```bash
    cargo test -p amba-office            # unit and integration tests
+   cargo test --workspace               # with the crates in crates/
    cargo test -p amba-office --doc      # doc examples, including the README
    cargo doc -p amba-office --no-deps --open
    ```
 
-   Inside the AMBA repository, run these from `src-tauri/` (the Cargo workspace root). A few
-   tests also read third-party templates from that repository's `tests/office-corpus/` (see
-   "Test files"); everywhere else they skip themselves and the rest of the suite runs.
+   A few tests need third-party templates that are not in this repository (see "Test files"). They
+   skip themselves, and the rest of the suite runs.
 
 3. Benchmarks are ignored tests. Run them in release mode, for example:
 
@@ -55,8 +55,8 @@ Office files are personal data more often than not. These rules are strict:
   file. Prefer writing your own. The templates some tests use (the Velis sample deck, Common
   Paper agreements, python-docx/python-pptx samples, an mdword reference document) and one
   invented stock workbook stay in the AMBA repository's `tests/office-corpus/`: those tests
-  call `host_corpus!` and skip when the directory is absent (`AMBA_OFFICE_CORPUS` points at a
-  copy). Outside that repository this leaves out the round trips, edits and gate checks on
+  call `host_corpus!` and skip when the directory is absent, and one line on stderr says so.
+  `AMBA_OFFICE_CORPUS` points at a copy; with it set, a missing folder or file fails the test. Outside that repository this leaves out the round trips, edits and gate checks on
   those files and the eleven layout variants built on them; the variants built on the
   bundled neutral templates still run.
 - Use invented names and numbers in fixtures. Vietnamese, CJK and right-to-left text are
@@ -95,10 +95,12 @@ request runs:
 | Job | What it checks |
 |---|---|
 | `fmt` | `cargo fmt --all --check` |
-| `clippy` | `cargo clippy --all-targets -- -D warnings` with default features, `--no-default-features`, `--no-default-features --features pdf`, `--no-default-features --features legacy` and `--all-features` |
-| `test` | `cargo test` on Linux, macOS and Windows with default features; on Linux also `--no-default-features --features fallback-fonts,pdf,legacy` |
-| `doc` | `cargo doc --no-deps --all-features` with `RUSTDOCFLAGS=-D warnings` (allowed to fail until the documentation bar is met) |
-| `msrv` | builds the crate and its tests with the toolchain named by `rust-version` |
+| `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` with default features and with `--all-features`; the root crate alone with `--no-default-features`, `--no-default-features --features pdf` and `--no-default-features --features legacy` |
+| `test` | `cargo test --workspace` on Linux, macOS and Windows with default features; on Linux also the root crate with `--no-default-features --features fallback-fonts,pdf,legacy` |
+| `doc` | `cargo doc --workspace --no-deps --all-features` with `RUSTDOCFLAGS=-D warnings` (allowed to fail until the documentation bar is met) |
+| `wasm` | `cargo check -p amba-office-view --target wasm32-unknown-unknown` |
+| `studio` | the example app: its page is packed, type-checked, tested and built, its Rust side linted and tested |
+| `msrv` | builds the crates and their tests with the toolchain named by `rust-version` |
 | `deny` | `cargo-deny`: licences, advisories, bans and sources, configured in [`deny.toml`](deny.toml) |
 | `semver` | `cargo-semver-checks` against the last release on crates.io (from 0.1) |
 | `fuzz` | weekly and on demand: each `cargo-fuzz` target for ten minutes |
@@ -107,21 +109,18 @@ Run the same checks before you open a pull request:
 
 ```bash
 cargo fmt --all --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy --all-targets --no-default-features -- -D warnings
-cargo test
+cargo test --workspace
 cargo test --no-default-features
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 cargo deny check                      # cargo install --locked cargo-deny
-cargo +1.89 check --all-features --lib --tests   # MSRV; rustup toolchain install 1.89
+cargo +1.89 check --workspace --all-features --lib --tests   # MSRV; rustup toolchain install 1.89
 ```
 
-**Inside the AMBA repository** (where the crate lives until its standalone release), the
-workflow does not run. Use `pnpm run office:ci` from the repository root instead: it runs
-rustfmt, both Clippy runs, a `--no-default-features` test build, the fuzz harnesses over the
-seed corpus and rustdoc against the `src-tauri/` workspace, plus `cargo-deny` when it is
-installed. `--msrv` adds the MSRV build when that toolchain is installed, and `--strict` makes
-every step required as in CI.
+The page packages and the studio have their checks in their own folders: `npx vitest run` and the type
+check in `render-ts/` and `vue/`; in `crates/amba-office-studio/`, `node scripts/pack.mjs` and then
+`npm test`.
 
 ### Licences of dependencies
 
@@ -215,7 +214,7 @@ described in [docs/MAINTAINING.md](docs/MAINTAINING.md).
 3. **Golden binaries.** Formats the crate emits, such as tile v1, are pinned by golden files
    that a second, independent decoder also reads.
 
-4. **Render harness** (in the AMBA repo: `pnpm run fidelity`, `scripts/office-fidelity.mjs`).
+4. **Render harness** (run by the maintainers, not in this repository).
    `examples/fidelity_corpus.rs` (feature `test-support`) writes one small synthetic workbook
    per feature (number formats en-US and vi-VN, fonts, fills, borders, alignment and wrap,
    merges, frozen panes, `cellIs` conditional formats, sizes, hidden rows and columns,

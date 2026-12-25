@@ -1,73 +1,98 @@
 # Maintaining amba-office
 
-This page is for the maintainer. amba-office is developed inside the AMBA desktop app
-repository, which is where it is tested together with the app. This public repository is a
-generated copy of the crate: the maintainer syncs it from AMBA and imports outside
-contributions back. Two scripts in the AMBA repository do this, `scripts/oss-export.mjs --sync`
-and `scripts/oss-import.mjs`. The sync never rewrites history; it adds one commit on top of
-the current one.
+This page is for the maintainers: what is in this repository, how a change gets in, and how a version
+gets out. For contributors there is [CONTRIBUTING.md](../CONTRIBUTING.md); what a version number
+promises is in [POLICY.md](POLICY.md).
+
+**This repository is the source.** Every change is made here. Apps, the maintainers' own included, use
+the published crates and packages with exact versions, and hold no copy of the code.
+
+## What is where
+
+| Folder | What | Released as |
+|---|---|---|
+| the root | the engine: read, edit, save, lay out | crate `amba-office` |
+| `crates/amba-office-view/` | the caret in a page of text | crate `amba-office-view` |
+| `crates/amba-office-session/` | open files, locks, safe writes, undo | crate `amba-office-session` |
+| `render-ts/` | canvas viewers and the parts of a grid without a framework | npm `amba-office-render` |
+| `vue/` | the sheet, Word and slide editors, and their parts | npm `amba-office-vue` |
+| `crates/amba-office-studio/` | an example app | never |
+
+The root is a workspace with the crates in `crates/`. The studio is a workspace of its own, with a
+second `Cargo.lock` in its `src-tauri/`.
 
 ## The normal cycle
 
-1. Work in AMBA and merge to its `main` after the full gate passes.
-2. Make a local checkout of this repository (once), and keep it clean.
-3. Sync: `node scripts/oss-export.mjs --sync <clone> --author @<file>` (add `--dry-run` first to
-   see the added, changed and deleted files). The script adds one commit,
-   "Sync from AMBA <short sha>", with the new changelog lines and an `AMBA-Sync: <full sha>`
-   trailer, and records the same sha in `.amba-sync`.
-4. Review the commit in the clone (`git show --stat`), run `cargo test --locked`,
-   `cargo clippy --all-targets -- -D warnings` and `cargo deny check` there, then push.
-5. To release: bump the version and changelog in AMBA, sync, tag the sync commit, publish the
-   crate and create the GitHub release.
+1. A branch and a pull request, also for the maintainers. A fix comes with a test that fails without it.
+2. Lines under `[Unreleased]` in the changelog of each crate or package that changed: `CHANGELOG.md`
+   in the root, in `crates/*/`, in `render-ts/` and in `vue/`.
+3. All jobs of the CI are green. Then merge.
 
-Files that exist only in this repository (for example issue templates added on GitHub) are
-listed in `.oss-keep` at the root, one path per line, or `dir/` for a whole directory. The sync
-leaves them alone; everything else tracked here is replaced by the generated tree and files
-that left the crate are deleted. The export refuses files from the host test corpus, office
-files over 1 MB, and any text that must not be public.
+A test that is red on one system only shows a fault on that system. Mend the fault. Do not loosen the
+test, and do not leave it out for that system, unless what it asks for does not exist there.
 
-## Outside pull requests
+## What the CI does not test
 
-1. Review and discuss on GitHub as usual. Do not merge on GitHub; leave the pull request
-   approved, or merge it into a scratch branch for the next step.
-2. In AMBA, on a new branch (never `main`):
-   `node scripts/oss-import.mjs <clone> <old-sha>..<new-sha>`, or save a patch with
-   `git format-patch` and use `--patch <file>`. The commits are applied under
-   `src-tauri/crates/amba-office/` with their original authors and an
-   `Imported-From: <public sha>` trailer. A patch that touches paths outside the crate,
-   the root `Cargo.lock` or the root `Cargo.toml` is refused and the paths are listed; port
-   those changes by hand.
-3. Run the AMBA gate, then merge the branch to AMBA `main`.
-4. Sync. The script accepts the public commits because their shas appear as `Imported-From`
-   trailers in AMBA; the sync commit then replaces them with the same content, so the two
-   histories do not fork. Public commits that were never imported make the sync stop and
-   tell you to run the import first.
+- **Third-party files.** Some tests of the engine need templates that may not be passed on here. In the
+  CI they are skipped, and a line in the log says so. The maintainers have the files and run, before
+  each release of the engine:
 
-## A hotfix
+  ```bash
+  AMBA_OFFICE_CORPUS=/absolute/path/to/the/folder cargo test --workspace --locked
+  ```
 
-Fix it in AMBA first, with a test, merge, and sync. Do not commit directly to this repository:
-the next sync would either refuse (foreign commit) or overwrite the change. If a fix really
-must land here first, import it into AMBA straight away as above.
+  With the variable set nothing is skipped: a folder or file that is not there is an error.
+- **A running app.** No job opens a window. Start the studio (its
+  [README](../crates/amba-office-studio/README.md) says how) and open, change, save and undo one
+  spreadsheet, one Word document and one slide deck, on macOS and on Windows.
 
-## An embargoed security fix
+## A release
 
-The order matters, so that nothing becomes public early:
+1. **Versions.** Before 1.0 a change that can break a user's code raises the minor version. A crate or
+   package without changes keeps its version. The places:
 
-1. Fix privately in AMBA. Keep the details out of commit messages, changelog lines and test
-   names until the release; the public repository, the crate and the advisory must not
-   describe it yet.
-2. Release the AMBA app with the fix, so users of the app are covered first.
-3. Sync, review, and push.
-4. Publish the crate (bump the patch version).
-5. Publish the GitHub security advisory, naming the fixed version.
+   | Version of | Also in |
+   |---|---|
+   | `amba-office` | `crates/amba-office-session/Cargo.toml`, the studio's `src-tauri/Cargo.toml`, `README.md`, the pairing lines in the READMEs of `render-ts/` and `vue/` |
+   | `amba-office-view` | `crates/amba-office-session/Cargo.toml`, the studio's `src-tauri/Cargo.toml` |
+   | `amba-office-session` | the studio's `src-tauri/Cargo.toml` |
+   | `amba-office-render` | its `package-lock.json`, `RENDER_VERSION` in `render-ts/src/grid/formatVersion.ts`, `peerDependencies` in `vue/package.json` |
+   | `amba-office-vue` | its `package-lock.json` |
 
-Before the release nothing about the fix goes into this repository, its issues or pull requests,
-the crate changelog, or any file that the sync exports. Reports come in through GitHub private
-vulnerability reporting (see [SECURITY.md](../SECURITY.md)); keep the discussion there.
+   Then renew both `Cargo.lock` files with a `cargo check`. A new minor version of `amba-office` means
+   one of `amba-office-session` too, since its API has types of the engine in it.
+2. **Changelogs.** `[Unreleased]` becomes the version and the date.
+3. **Tests.** The CI is green on that commit, and the two checks above were made on it.
+4. **Look at what is packed.** In a clean checkout: `cargo package --workspace --locked`, which also
+   compiles the packed crates, and `npm pack --dry-run` in `render-ts/` and `vue/`. crates.io has a
+   size limit, and the fonts are most of `amba-office`.
+5. **Publish,** in this order. Each asks for the ones before it:
+   1. `amba-office` and `amba-office-view`
+   2. `amba-office-session`
+   3. `amba-office-render`
+   4. `amba-office-vue`
+6. **Tag** the commit `v` and the version of `amba-office` and make a GitHub release from the
+   changelogs. If only another part is released, the tag has its name: `amba-office-vue-v0.3.1`.
 
-## Pausing the sync
+A published version cannot be replaced. `cargo yank` and `npm deprecate` keep new users off a bad one;
+the way out is the next version.
 
-Create `.agent/oss-sync-paused` in the AMBA repository with the reason as its text (for
-example "embargoed fix in flight"). While it exists, `--sync` refuses and prints the reason.
-Resume by deleting the file; the next sync then carries everything merged in the meantime as
-one commit.
+### Pre-releases
+
+An app that needs a fix before the next version gets a pre-release: `0.10.1-alpha.1`, on npm with
+`npm publish --tag next`, so that nobody gets it without asking for it. The steps are those of a
+release; step 3 may be the CI alone. Leave out no crate that the pre-release needs: a pre-release of
+`amba-office` is not used by an `amba-office-session` that asks for the last release.
+
+## A security fix
+
+Reports come in through GitHub's private vulnerability reporting (see [SECURITY.md](../SECURITY.md)),
+and the discussion stays there.
+
+1. Make the fix in the private fork of the draft advisory. The CI does not run there, so run the tests
+   by hand.
+2. Until the release nothing about it appears in this repository: no branch, no issue, no changelog
+   line, no telling test name.
+3. Merge, release a patch version at once, then publish the advisory with the fixed version.
+4. Tell the apps whose maintainers you know that there is a version to take. Do not say more than the
+   advisory does before it is out.

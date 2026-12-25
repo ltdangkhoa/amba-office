@@ -69,6 +69,7 @@ fn resolved() -> bool {
 /// One comment of a thread.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ThreadEntry {
     /// Display name of the author.
     pub author: String,
@@ -81,6 +82,7 @@ pub struct ThreadEntry {
 /// The thread on one cell, 0-based: the first comment, then the replies in order.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct CommentThread {
     /// Row, 0-based.
     pub row: u32,
@@ -119,7 +121,7 @@ fn cell_of(reff: &str) -> Option<(u32, u32)> {
 }
 
 fn check_text(text: &str) -> EResult<()> {
-    if text.trim().is_empty() {
+    if crate::xml_chars::clean(text).trim().is_empty() {
         return Err("the reply is empty".into());
     }
     if text.chars().count() > MAX_NOTE_CHARS {
@@ -400,6 +402,7 @@ impl Workbook {
         at: Option<&str>,
     ) -> EResult<()> {
         check_text(text)?;
+        let text = &*crate::xml_chars::lines(text);
         let top = match self.thread_top(part, row, col)? {
             Some(top) => Some(top),
             None => {

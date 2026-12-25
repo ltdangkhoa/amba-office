@@ -5,8 +5,9 @@ use serde_json::json;
 
 use super::*;
 use crate::gate_pptx::verify_pptx_edit;
+use crate::pptx::motion_deck::{motion_deck, NEXT};
 use crate::pptx::step_diff::deck_texts;
-use crate::pptx::test_support::{fixture, run};
+use crate::pptx::test_support::{fixture, part_text, run};
 
 fn undo_all(current: &[u8], pre: &[u8], post: &[u8]) -> Undone {
     let u = undo(
@@ -39,6 +40,83 @@ fn a_changed_shape_gets_its_old_text_back() {
         pptx_step_diff(&pre, &u.bytes).unwrap().is_empty(),
         "nothing differs from the old deck"
     );
+}
+
+/// Its link has an action and no target, so there is no relationship to bring back.
+#[test]
+fn a_button_that_leads_to_the_next_slide_is_put_back() {
+    let d = motion_deck(true);
+    let id = d.button.unwrap();
+    for op in [
+        json!([{ "op": "set_text", "slide": 1, "shape_id": id, "text": "Sang trang" }]),
+        json!([{ "op": "delete_shape", "slide": 1, "shape_id": id }]),
+    ] {
+        let post = run(&d.bytes, op).bytes;
+        let u = undo_all(&post, &d.bytes, &post);
+        assert_eq!(u.undone.len(), 1);
+        assert_eq!(deck_texts(&u.bytes).unwrap(), deck_texts(&d.bytes).unwrap());
+        assert!(part_text(&u.bytes, &d.slides[0]).contains(NEXT));
+    }
+}
+
+#[test]
+fn the_animations_come_back_with_the_shape_and_with_the_text() {
+    let d = motion_deck(false);
+    for (op, what) in [
+        (
+            json!({ "op": "delete_shape", "slide": 1, "shape_id": d.body }),
+            "the shape",
+        ),
+        (
+            json!({ "op": "set_text", "slide": 1, "shape_id": d.body, "text": "Khác" }),
+            "the text",
+        ),
+    ] {
+        let post = run(&d.bytes, json!([op])).bytes;
+        let part = &d.slides[0];
+        assert!(!part_text(&post, part).contains("p:pRg"), "{what}");
+        let u = undo_all(&post, &d.bytes, &post);
+        let timing = |bytes: &[u8]| {
+            let xml = part_text(bytes, part);
+            xml[xml.find("<p:timing>").unwrap()..].to_string()
+        };
+        assert_eq!(timing(&u.bytes), timing(&d.bytes), "{what}");
+        assert_eq!(u.applied.len(), 1, "{:?}", u.applied);
+    }
+}
+
+/// Something else went since: the shape gets its own animation back, not that one's.
+#[test]
+fn the_animations_of_a_shape_that_went_since_stay_away() {
+    let d = motion_deck(false);
+    let delete = |id: u32| json!([{ "op": "delete_shape", "slide": 1, "shape_id": id }]);
+    let post = run(&d.bytes, delete(d.body)).bytes;
+    let current = run(&post, delete(d.picture)).bytes;
+    let u = undo_all(&current, &d.bytes, &post);
+    let xml = part_text(&u.bytes, &d.slides[0]);
+    assert!(xml.contains("<p:pRg st=\"2\" end=\"2\"/>"));
+    assert!(!xml.contains(&format!("spid=\"{}\"", d.picture)));
+    assert_eq!(u.applied.len(), 1, "{:?}", u.applied);
+}
+
+#[test]
+fn animations_that_cannot_come_back_are_named() {
+    let d = motion_deck(false);
+    let delete = json!([{ "op": "delete_shape", "slide": 1, "shape_id": d.body }]);
+    let post = run(&d.bytes, delete).bytes;
+    // Someone changed the animations since.
+    let mut deck = Deck::open(post.clone()).unwrap();
+    let root = &mut deck.doc(&d.slides[0]).unwrap().root;
+    root.walk_mut(&mut |e| {
+        if e.local() == "cMediaNode" {
+            e.set("vol", "50000");
+        }
+    });
+    deck.touch(&d.slides[0]);
+    let u = undo_all(&deck.save().unwrap(), &d.bytes, &post);
+    assert_eq!(u.undone.len(), 1);
+    let line = format!("the animation of shape {} did not come back", d.body);
+    assert_eq!(u.applied[1..], [line]);
 }
 
 #[test]

@@ -90,6 +90,61 @@ describe("tile codec", () => {
     expect(t.cells[2].value).toEqual({ kind: "error", value: "#AMBA?" });
   });
 
+  describe("blanks of `_x` and `?` (section 10, numfmt pads)", () => {
+    const ACC = { row: 0, col: 0, value: 0, text: " -   ", fill: { at: 1, ch: " " } };
+    const POS = { row: 1, col: 0, value: 100197.6, text: " 100,198 ", fill: { at: 1, ch: " " } };
+    const tile = (cells: Parameters<typeof encodeTile>[0]["cells"]) => encodeTile({ row0: 0, col0: 0, rowCount: 2, colCount: 1, cells });
+
+    it("decodes a tile without section 10: no cell has pads", () => {
+      const golden = decodeTile(new Uint8Array(readFileSync(GOLDEN)));
+      expect(golden.cells.some((c) => c.pads)).toBe(false);
+      const t = decodeTile(tile([ACC, POS]));
+      expect(t.cells.map((c) => c.pads)).toEqual([undefined, undefined]);
+    });
+
+    it("decodes section 10 written by hand after empty sections 7–9", () => {
+      // Section 10 as the crate writes it: u32 n; per cell u32 row, u32 col, u8 k, k × (u32 at, u32 code point).
+      const pads: Array<[number, number, Array<[number, string]>]> = [
+        [0, 0, [[0, "("], [2, "0"], [3, "0"], [4, ")"]]],
+        [1, 0, [[0, "("], [8, ")"]]],
+      ];
+      const tail: number[] = [];
+      const u32 = (v: number) => tail.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, v >>> 24);
+      u32(0); // section 7: no computed cells
+      u32(0); // section 8: no patterns
+      u32(0); // section 9: no graphics
+      u32(pads.length);
+      for (const [r, c, ps] of pads) {
+        u32(r);
+        u32(c);
+        tail.push(ps.length);
+        for (const [at, ch] of ps) (u32(at), u32(ch.codePointAt(0)!));
+      }
+      const head = new Uint8Array(tile([ACC, POS]));
+      const bytes = new Uint8Array(head.length + tail.length);
+      bytes.set(head);
+      bytes.set(tail, head.length);
+      const t = decodeTile(bytes);
+      expect(t.cells[0].pads).toEqual([{ at: 0, ch: "(" }, { at: 2, ch: "0" }, { at: 3, ch: "0" }, { at: 4, ch: ")" }]);
+      expect(t.cells[1].pads).toEqual([{ at: 0, ch: "(" }, { at: 8, ch: ")" }]);
+      expect(t.cells[0].text).toBe(" -   ");
+      // Anything after section 10 is still an error.
+      const extra = new Uint8Array(bytes.length + 1);
+      extra.set(bytes);
+      expect(() => decodeTile(extra)).toThrow(/trailing bytes/);
+    });
+
+    it("round-trips pads through the TypeScript encoder", () => {
+      const zero = [{ at: 0, ch: "(" }, { at: 2, ch: "0" }, { at: 3, ch: "0" }, { at: 4, ch: ")" }];
+      const pos = [{ at: 0, ch: "(" }, { at: 8, ch: ")" }];
+      const t = decodeTile(tile([{ ...ACC, pads: zero }, { ...POS, pads: pos }]));
+      expect(t.cells[0]).toMatchObject({ text: " -   ", fill: { at: 1, ch: " " }, pads: zero });
+      expect(t.cells[1]).toMatchObject({ text: " 100,198 ", pads: pos });
+      // Without pads the encoder writes no section 10 (nor empty sections 7–9).
+      expect(tile([ACC, POS]).byteLength).toBe(tile([{ ...ACC, pads: [] }, POS]).byteLength);
+    });
+  });
+
   it("rejects foreign bytes, newer versions and truncated tiles", () => {
     const bytes = new Uint8Array(readFileSync(GOLDEN));
     expect(() => decodeTile(new Uint8Array([1, 2, 3, 4]))).toThrow(/magic/);

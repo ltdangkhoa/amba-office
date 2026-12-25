@@ -13,11 +13,13 @@ use quick_xml::events::Event;
 use super::sheet::CellRange;
 use super::xml::{attr, bool_attr, xml_reader};
 use super::{CellValue, ViewWorkbook};
-use crate::numfmt::{self, builtin_code, FormatOptions, Locale, Value};
+use crate::numfmt::{
+    self, builtin_code, typed_number, FormatOptions, InputClass, Locale, NumFormat, Value,
+};
 use crate::xlsx::{fmt_num, EResult};
 
 /// Most values one dropdown offers.
-pub const MAX_LIST_ITEMS: usize = 1000;
+pub const MAX_LIST_ITEMS: usize = 10_000;
 
 /// What happens when a typed value is not in the list (`errorStyle`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -56,12 +58,14 @@ pub struct ListRule {
 /// The rule that covers one cell, with its values resolved.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ValidationList {
     /// The allowed values as the source cells show them (a date as `05/01/2026`, a price as
     /// `1,200 đ`), at most [`MAX_LIST_ITEMS`].
     pub items: Vec<String>,
-    /// What picking an item writes, parallel to `items`: the cell's value (`46027`), which
-    /// takes the target cell's own format. The same as `items` for texts.
+    /// What picking an item types, parallel to `items`: the cell's value (`46027`), which
+    /// takes the target cell's own format; in vi-VN `12.3450` for 12.345, as an editor shows it.
+    /// The same as `items` for texts.
     pub values: Vec<String>,
     /// The source held more values than `items`.
     pub truncated: bool,
@@ -284,7 +288,9 @@ impl ViewWorkbook {
         else {
             return Ok(None);
         };
-        let Some((items, truncated)) = self.list_items(index, &rule.source, 0, locale)? else {
+        let as_text = self.is_text_cell(index, row, col)?;
+        let Some((items, truncated)) = self.list_items(index, &rule.source, 0, locale, as_text)?
+        else {
             return Ok(None);
         };
         if truncated {
@@ -305,29 +311,45 @@ impl ViewWorkbook {
         }))
     }
 
-    /// The values of a list source written on sheet `index`, at most [`MAX_LIST_ITEMS`].
+    /// Whether what is typed into the cell stays text (format `@`).
+    fn is_text_cell(&self, index: usize, row: u32, col: u32) -> EResult<bool> {
+        let sheet = self.sheet_at(index)?;
+        let Some(c) = sheet.cell(row, col) else {
+            return Ok(false);
+        };
+        let (id, code) = self.style_num_fmt(c.style);
+        Ok(id == 49 || code.is_some_and(|c| NumFormat::parse(c).input_class() == InputClass::Text))
+    }
+
+    /// The values of a list source written on sheet `index`, at most [`MAX_LIST_ITEMS`]. For a
+    /// text cell (`as_text`) a number is written with its plain digits.
     fn list_items(
         &self,
         index: usize,
         source: &str,
         depth: u8,
         locale: Locale,
+        as_text: bool,
     ) -> EResult<Option<(Items, bool)>> {
         let mut items = Items::default();
         let mut truncated = false;
-        let found = self.each_source_value(index, source, depth, locale, |shown, value| {
-            if items.shown.len() >= MAX_LIST_ITEMS {
-                truncated = true;
-                return false;
-            }
-            items.shown.push(shown);
-            items.values.push(value);
-            true
-        })?;
+        let found =
+            self.each_source_value(index, source, depth, locale, |shown, value, number| {
+                if items.shown.len() >= MAX_LIST_ITEMS {
+                    truncated = true;
+                    return false;
+                }
+                // An item of the rule itself is text, shown as it is written.
+                let digits = number.filter(|_| as_text && shown != value).map(fmt_num);
+                items.shown.push(shown);
+                items.values.push(digits.unwrap_or(value));
+                true
+            })?;
         Ok(found.then_some((items, truncated)))
     }
 
-    /// Calls `f` with every value of a list source written on sheet `index` (shown, written)
+    /// Calls `f` with every value of a list source written on sheet `index` (shown, written, and
+    /// the number it is)
     /// until it answers false; false when the source is not a list, a range or a name of one.
     fn each_source_value(
         &self,
@@ -335,11 +357,16 @@ impl ViewWorkbook {
         source: &str,
         depth: u8,
         locale: Locale,
-        mut f: impl FnMut(String, String) -> bool,
+        mut f: impl FnMut(String, String, Option<f64>) -> bool,
     ) -> EResult<bool> {
         if let Some(items) = inline_items(source) {
+            let opts = FormatOptions {
+                date1904: self.date1904,
+                locale,
+            };
             for v in items {
-                if !f(v.clone(), v) {
+                let number = typed_number(&v, &opts);
+                if !f(v.clone(), v, number) {
                     break;
                 }
             }
@@ -385,19 +412,20 @@ impl ViewWorkbook {
         at: usize,
         range: CellRange,
         locale: Locale,
-        mut f: impl FnMut(String, String) -> bool,
+        mut f: impl FnMut(String, String, Option<f64>) -> bool,
     ) -> EResult<()> {
         let sheet = self.sheet_at(at)?;
         let format = FormatOptions {
             date1904: self.date1904,
             locale,
         };
+        let general = NumFormat::parse("General");
         for c in sheet.cells_in(
             range.first_row..range.last_row.saturating_add(1),
             range.first_col..range.last_col.saturating_add(1),
         ) {
-            let (shown, value) = match c.value {
-                CellValue::Text(t) => (t.to_string(), t.to_string()),
+            let (shown, value, number) = match c.value {
+                CellValue::Text(t) => (t.to_string(), t.to_string(), None),
                 CellValue::Number(n) => {
                     let (id, code) = self.style_num_fmt(c.style);
                     let code = code
@@ -405,18 +433,19 @@ impl ViewWorkbook {
                         .or_else(|| builtin_code(id, locale).map(str::to_string))
                         .unwrap_or_else(|| "General".into());
                     let text = numfmt::format(Value::Number(n), &code, &format).text;
-                    (text, fmt_num(n))
+                    let typed = general.edit_text(n, &format);
+                    (text, typed.unwrap_or_else(|| fmt_num(n)), Some(n))
                 }
                 CellValue::Bool(b) => {
                     let t = (if b { "TRUE" } else { "FALSE" }).to_string();
-                    (t.clone(), t)
+                    (t.clone(), t, None)
                 }
                 CellValue::Empty | CellValue::Error(_) => continue,
             };
             if shown.is_empty() {
                 continue;
             }
-            if !f(shown, value) {
+            if !f(shown, value, number) {
                 break;
             }
         }
@@ -429,8 +458,8 @@ impl ViewWorkbook {
     /// rule or its source is not a list.
     ///
     /// The match is Excel's: the value is trimmed, a source cell's shown text matches whatever
-    /// the case (`xanh` is in `Đỏ,Xanh`), and its written value matches as it is (a date typed
-    /// as its serial `46027`, a price as `1200`). An empty value or a formula is not in any
+    /// the case (`xanh` is in `Đỏ,Xanh`), and a number matches by its value, however it is typed (a
+    /// date by its serial `46027`, a price as `1200`). An empty value or a formula is not in any
     /// list; whether it is allowed (`allowBlank`, formulas) is the caller's rule, as are
     /// `showErrorMessage` and the error style.
     ///
@@ -469,7 +498,12 @@ impl ViewWorkbook {
         let Some(set) = self.list_set(index, &rule.source, locale)? else {
             return Ok(None);
         };
-        Ok(Some(set.contains(value)))
+        let opts = FormatOptions {
+            date1904: self.date1904,
+            locale,
+        };
+        let as_text = self.is_text_cell(index, row, col)?;
+        Ok(Some(set.contains(value, &opts, as_text)))
     }
 
     /// The value set of a list source written on sheet `index`, read once per workbook.
@@ -488,9 +522,13 @@ impl ViewWorkbook {
                 return Ok(set.clone());
             }
         }
+        let opts = FormatOptions {
+            date1904: self.date1904,
+            locale,
+        };
         let mut set = ListSet::default();
-        let found = self.each_source_value(index, source, 0, locale, |shown, value| {
-            set.insert(&shown, value);
+        let found = self.each_source_value(index, source, 0, locale, |shown, _, number| {
+            set.insert(&shown, number, &opts);
             true
         })?;
         let set = found.then(|| Arc::new(set));
@@ -506,30 +544,51 @@ impl ViewWorkbook {
 }
 
 /// The values of one list source for membership checks: the shown texts folded to lower case,
-/// and the written values as they are.
+/// and the bits of its numbers. `misread` are the shown texts that are typed for another number,
+/// `texts` those of the cells without a number.
 #[derive(Debug, Default)]
 pub(super) struct ListSet {
     shown: HashSet<String>,
-    values: HashSet<String>,
+    numbers: HashSet<u64>,
+    misread: HashSet<String>,
+    texts: HashSet<String>,
 }
 
 impl ListSet {
-    fn insert(&mut self, shown: &str, value: String) {
-        // A text's written value is its shown text, which the folded set already matches.
-        if value != shown {
-            self.values.insert(value);
+    fn insert(&mut self, shown: &str, number: Option<f64>, opts: &FormatOptions) {
+        if let Some(n) = number {
+            self.numbers.insert(bits(n));
+            // `12,345` is how 12.345 is shown in vi-VN, but typed it is a thousand times that.
+            if typed_number(shown, opts).is_some_and(|t| t.abs() > 100.0 * n.abs()) {
+                self.misread.insert(shown.to_lowercase());
+            }
+        } else {
+            self.texts.insert(shown.to_lowercase());
         }
         self.shown.insert(shown.to_lowercase());
     }
 
-    /// Whether `value` (trimmed) is a shown text, whatever its case, or a written value.
-    fn contains(&self, value: &str) -> bool {
+    /// Whether `value` (trimmed) is a shown text, whatever its case, or typed for one of the numbers;
+    /// in a text cell (`as_text`), whether it reads like one of them.
+    fn contains(&self, value: &str, opts: &FormatOptions, as_text: bool) -> bool {
         let text = value.trim();
         if text.is_empty() {
             return false;
         }
-        self.values.contains(text) || self.shown.contains(&text.to_lowercase())
+        let low = text.to_lowercase();
+        let shown = self.shown.contains(&low);
+        if as_text {
+            let n = text.parse().ok().filter(|n| fmt_num(*n) == text);
+            return shown || n.is_some_and(|n| self.numbers.contains(&bits(n)));
+        }
+        shown && (!self.misread.contains(&low) || self.texts.contains(&low))
+            || typed_number(text, opts).is_some_and(|n| self.numbers.contains(&bits(n)))
     }
+}
+
+/// The bits of `n`, the same for both zeros.
+fn bits(n: f64) -> u64 {
+    (n + 0.0).to_bits()
 }
 
 /// The cache key of a [`ListSet`]: the sheet the rule is written on, its source, the locale.

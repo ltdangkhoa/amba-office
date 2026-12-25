@@ -428,13 +428,16 @@ describe("resize flow: coalesced writes and undo", () => {
   it("a resize waits for another write of the file (whenIdle) and is then sent on its version", async () => {
     let saving = true;
     let idle: () => void = () => {};
-    const { file, drag } = setup({ over: { saving: () => saving, whenIdle: () => new Promise<void>((r) => (idle = r)) } });
+    const { file, flow, drag } = setup({ over: { saving: () => saving, whenIdle: () => new Promise<void>((r) => (idle = r)) } });
+    expect(flow.pending()).toBe(false);
     await drag(104, 10, 150, 10);
     expect(file.resizes).toHaveLength(0);
+    expect(flow.pending()).toBe(true);
     saving = false;
     idle();
     await tick();
     expect(file.resizes).toHaveLength(1);
+    expect(flow.pending()).toBe(false);
   });
 
   it("without whenIdle the flow checks saving() on a timer", async () => {

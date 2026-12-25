@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::drawing::{Float, FloatContent, Geom, HRel, Pos, VRel, Wrap, WrapSide};
 use super::flow::placeholder;
-use super::measure::FieldText;
+use super::measure::{FieldText, MPara};
 use super::props::{attr, twips};
 use super::read::{Block, Inline, Section};
 use super::stack::{stack, StackItem};
@@ -126,6 +126,15 @@ fn anchor_of(b: &Block) -> Option<&Anchor> {
     }
 }
 
+/// Whether `f` was made of blocks that stand in the file in front of the paragraph it is anchored
+/// in: a frame or a positioned table.
+pub(crate) fn is_frame(f: &Float) -> bool {
+    match &f.content {
+        FloatContent::TextBox(blocks, _) => blocks.first().is_some_and(|b| anchor_of(b).is_some()),
+        _ => false,
+    }
+}
+
 /// The floating box of a frame's paragraphs or of one positioned table.
 fn float_of(a: &Anchor, mut blocks: Vec<Block>) -> Float {
     let mut w = a.w;
@@ -147,6 +156,7 @@ fn float_of(a: &Anchor, mut blocks: Vec<Block>) -> Float {
         v_rel: a.v_rel,
         v_pos: a.v_pos,
         wrap: a.wrap,
+        in_cell: true,
         dist: a.dist,
         fill: None,
         line: None,
@@ -269,16 +279,24 @@ fn auto_width(
         let StackItem::Para(m, _) = item else {
             return width;
         };
-        let indents =
-            m.fmt.ind_left.max(0.0) + m.fmt.first_line.max(0.0) + m.fmt.ind_right.max(0.0);
-        for line in m.laid.iter().flat_map(|l| l.lines.iter()) {
-            w = w.max(line.width_used + indents);
-        }
+        w = w.max(widest(m));
     }
-    if w <= 0.0 {
+    fitted(w, width)
+}
+
+/// The width the widest line of `m` takes, indents included.
+pub(crate) fn widest(m: &MPara) -> f32 {
+    let indents = m.fmt.ind_left.max(0.0) + m.fmt.first_line.max(0.0) + m.fmt.ind_right.max(0.0);
+    let lines = m.laid.iter().flat_map(|l| l.lines.iter());
+    lines.fold(0.0, |w, line| w.max(line.width_used + indents))
+}
+
+/// The width of a frame whose widest line takes `widest`, where `width` is the most there is.
+pub(crate) fn fitted(widest: f32, width: f32) -> f32 {
+    if widest <= 0.0 {
         width
     } else {
-        w.min(width)
+        widest.min(width)
     }
 }
 

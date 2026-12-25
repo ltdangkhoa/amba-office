@@ -162,6 +162,49 @@ fn vietnamese_text_nfc_and_nfd() {
     assert_eq!(text_diff("Hoa\u{300}", "Hoà"), (2, 4, "à".to_string()));
 }
 
+/// Characters of the file that are composed in a group: a letter typed beside them leaves them as
+/// the file has them, and they are deleted together.
+#[test]
+fn characters_that_are_composed_in_a_group_stay_together() {
+    let groups = [
+        (
+            "a syllable of three letters",
+            "\u{1100}\u{1161}\u{11A8}",
+            "\u{AC01}",
+        ),
+        (
+            "more marks than fit the letter",
+            "a\u{30D}\u{323}",
+            "\u{1EA1}\u{30D}",
+        ),
+        ("a letter that stands for two", "\u{958}", "\u{915}\u{93C}"),
+        (
+            "a mark that stands for two",
+            "\u{F40}\u{F73}",
+            "\u{F40}\u{F71}\u{F72}",
+        ),
+    ];
+    for (what, group, shown) in groups {
+        let file = format!("x{group}yz");
+        let input = mini(&para(&[(B, file.as_str())]));
+        let old = format!("x{shown}yz");
+        // The text the file has after the edit; an edit reads it back as `new`.
+        let made = |new: String| -> String {
+            let (bytes, xml) = edit(&input, 0, &old, &new);
+            let back = check_paragraph(&bytes, 0, &new);
+            assert!(back.is_ok(), "{what}: {new:?} is not read back");
+            runs_of(&xml, 0).into_iter().map(|r| r.1).collect()
+        };
+        let after = made(format!("x{shown}qyz"));
+        assert_eq!(after, format!("x{group}qyz"), "{what}: typed after");
+        let before = made(format!("xq{shown}yz"));
+        assert_eq!(before, format!("xq{group}yz"), "{what}: typed before");
+        let beside = made(format!("x{shown}z"));
+        assert_eq!(beside, format!("x{group}z"), "{what}: deleted beside");
+        assert_eq!(made("xyz".to_string()), "xyz", "{what}: deleted");
+    }
+}
+
 #[test]
 fn text_diff_is_minimal() {
     assert_eq!(text_diff("abc", "abc"), (3, 3, String::new()));
@@ -328,8 +371,12 @@ fn check_refuses_missing_and_text_read_differently() {
 fn refuses_bad_text_and_text_read_differently() {
     let input = mini(&para(&[("", "Text")]));
     assert_eq!(
-        refused(&input, 0, "Text", "Te\u{7}xt"),
+        refused(&input, 0, "Text", "Te\u{fff9}xt"),
         ParaRefusal::BadText
+    );
+    assert_eq!(
+        refused(&input, 0, "Text", "Te\u{7}xt\u{fffe}"),
+        ParaRefusal::NoChange
     );
     assert_eq!(refused(&input, 0, "Text", "Text"), ParaRefusal::NoChange);
     assert_eq!(

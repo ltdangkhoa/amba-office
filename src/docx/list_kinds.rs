@@ -63,7 +63,7 @@ impl NumberKind {
     }
 
     /// The `w:abstractNum` of this kind with id `id`.
-    pub(super) fn abstract_num(self, id: u32) -> El {
+    pub(crate) fn abstract_num(self, id: u32) -> El {
         let multi = if self == NumberKind::Legal {
             "multilevel"
         } else {

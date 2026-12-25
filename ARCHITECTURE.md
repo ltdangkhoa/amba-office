@@ -25,37 +25,46 @@ flowchart TB
 
     K{{Contract: DisplayList or AMBD bytes<br/>plus input events}}
 
-    V[View layer: viewport · hit-test<br/>selection · find · input to ops<br/>pure Rust, builds for wasm32]
+    S[Session: amba-office-session<br/>open files · versions · locks · undo · plans]
 
-    C[Core: this crate<br/>read · edit · save · layout · PDF · preview]
+    V[View layer: amba-office-view<br/>hit-test · caret · selection in a page of text<br/>pure Rust, builds for wasm32]
+
+    C[Core: amba-office<br/>read · edit · save · layout · PDF · preview]
 
     P1 --> R1
     P2 --> R1
     P3 --> R2 & R3
-    R1 & R2 & R3 --> K --> V --> C
+    R1 & R2 & R3 --> K --> S --> C
+    S --> V
+    R3 -. caret in the page .-> V
     P2 -. thumbnail · PDF .-> C
 ```
 
-The crate is the bottom layer of a stack in which every UI technology is just a renderer:
+`amba-office` is the bottom layer of a stack in which every UI technology is just a renderer:
 
-- **Core (this crate).** Reads, edits, saves and lays out the files and produces a
+- **Core (`amba-office`, the root of this repository).** Reads, edits, saves and lays out the files and produces a
   `DisplayList` (`display`), which is written as AMBD bytes, PNG or PDF. It has no UI code and
   no app state.
-- **View layer.** Viewport, hit-testing, selection, caret, find, and pointer, key and IME events
-  turned into ops. Pure Rust with no UI toolkit, so it also builds for wasm32. It is
-  being carved out of the hosts' viewer code one slice at a time and is not published yet.
-- **Renderers.** They paint the `DisplayList` and forward input events to the view layer.
-  They hold no layout of their own: anything that needs geometry asks the view layer. The
+- **View layer ([`amba-office-view`](crates/amba-office-view/README.md)).** Where a click lands in a
+  page of text, where the caret stands, where the arrow keys take it, and what a selection covers.
+  Pure Rust with no dependencies and no UI toolkit, so it also builds for wasm32. The viewport and
+  the selection of a spreadsheet are still in the renderers and move here one slice at a time.
+- **Session ([`amba-office-session`](crates/amba-office-session/README.md)).** The files a person has
+  open: views of them, edits planned from what a person does, one lock per file, version checks and
+  undo. It asks the app through ports for fonts, a store of old versions, and who else is working on
+  a file. No UI framework and no async runtime.
+- **Renderers.** They paint the `DisplayList` and forward input events to the layers below.
+  They lay out no text of their own: the lines and their places come from the core. The
   reference renderer is TypeScript on a 2D canvas, for WebView hosts. A Rust GUI, wgpu, Swift
   or Kotlin renderer works the same way. Native Rust renderers read the `DisplayList` struct;
   renderers in other languages decode AMBD, whose format is specified in `display::codec`.
 - **Products.** Menus, UX and app features, such as an agent, live in the host app and never
-  move down into the stack.
+  move down into the stack. [`amba-office-studio`](crates/amba-office-studio/README.md) is a small one,
+  kept here as an example of how the parts go together.
 
 A host can start at any level. To get thumbnails or PDF it calls the core directly (`preview`).
-To show documents it uses a renderer over the view layer. To build its own UI it writes a
-renderer. The contract in the middle (the `DisplayList` or AMBD format plus the view layer's
-events) is what keeps every renderer thin and their output the same.
+To show and edit documents it uses a renderer over the session. To build its own UI it writes a
+renderer. The contract in the middle (the `DisplayList` or AMBD format plus the input events) is what keeps every renderer thin and their output the same.
 
 ## Map
 

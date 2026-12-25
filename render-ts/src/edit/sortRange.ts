@@ -17,9 +17,11 @@
  * Framework-free: the dialog is plain state announced through `onChange`; menu labels and
  * notices are keys for the host to translate.
  */
+import { busyNow } from "./busyNow.js";
 import type { CellRect } from "../grid/geometry.js";
 import type { SheetRange, SortPlan, SortTransport } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
+import { cellsPlace, placeHolds, placeLostKey, type PlaceLostKey, type WritePlace } from "./writePlace.js";
 
 /** One sort: the rows of `range` by `keyCol`; `header` keeps the first row in place. */
 export interface SortSpec {
@@ -75,8 +77,11 @@ export function sortedRows(spec: Pick<SortSpec, "range" | "header">): number {
   return spec.range.lastRow - spec.range.firstRow + 1 - (spec.header ? 1 : 0);
 }
 
-/** The notices the sort reports; `canvas_sorted` comes with `{ n }` (rows sorted), the refusals with `warn`. */
-export type SortNoticeKey = "canvas_sorted" | "canvas_sort_nothing" | "canvas_edit_busy_notice" | SortFilterRefusalKey;
+/**
+ * The notices the sort reports; `canvas_sorted` comes with `{ n }` (rows sorted), `canvas_sort_in_order`
+ * when the host changed nothing in the file, the refusals with `warn`.
+ */
+export type SortNoticeKey = "canvas_sorted" | "canvas_sort_in_order" | "canvas_sort_nothing" | "canvas_edit_busy_notice" | PlaceLostKey | SortFilterRefusalKey;
 
 /** The menu labels' keys. */
 export type SortMenuKey = "canvas_sort_asc" | "canvas_sort_desc" | "canvas_sort_custom";
@@ -99,6 +104,10 @@ export interface SortRangeOptions {
   writer: EditWriter;
   /** The sheet shown. */
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
+  /** How often this session moved cells of a sheet (`WritePlaceOptions.cellsMoved`). */
+  cellsMoved?: (sheet: string) => number;
   /** The viewer's language: the plan reads header texts in it. */
   locale: () => string;
   /** The selection the plan starts from. */
@@ -131,8 +140,8 @@ export interface SortRange {
   refused(message: string): boolean;
   /** The block a sort of the selection works on; null (with a notice when the plan failed) when there is none. */
   plan(): Promise<SortPlan | null>;
-  /** Sorts as one write and records its undo step; true when written. */
-  run(spec: SortSpec): Promise<boolean>;
+  /** Sorts as one write and records its undo step; true when written, or when the rows were in order. `at`: where the command was chosen, when that was earlier. */
+  run(spec: SortSpec, at?: WritePlace): Promise<boolean>;
   /** A→Z (`descending` false) / Z→A by the active cell's column over the planned block. */
   quick(descending: boolean): Promise<boolean>;
   /** Opens the "Sort…" dialog on the planned block. */
@@ -141,12 +150,16 @@ export interface SortRange {
   confirm(choice: Pick<SortSpec, "keyCol" | "descending" | "header">): Promise<void>;
   /** Closes the dialog without a write. */
   cancel(): void;
+  /** Cells moved, here or outside: a dialog whose range may lie elsewhere closes, with its notice. */
+  cellsChanged(): void;
   /** The right-click entries; none when the file is not editable. */
   menu(): SortMenuEntry[];
 }
 
 export function createSortRange(o: SortRangeOptions): SortRange {
   let s: SortRangeState = { dialog: null };
+  /** Where the open dialog's sort goes. */
+  let dialogAt: WritePlace | undefined;
   const listeners = new Set<(s: SortRangeState) => void>();
   function setDialog(dialog: SortDialog | null) {
     s = { dialog };
@@ -176,21 +189,33 @@ export function createSortRange(o: SortRangeOptions): SortRange {
     return p;
   }
 
-  async function run(spec: SortSpec): Promise<boolean> {
-    const sheet = o.sheetName();
-    if (!sheet || !canEdit()) {
-      if (o.readOnly()) o.notify("canvas_edit_busy_notice");
+  async function run(spec: SortSpec, at?: WritePlace): Promise<boolean> {
+    if (at && !placeHolds(o, at)) {
+      o.notify(placeLostKey(o, at), undefined, true);
       return false;
     }
-    const send = () => o.writer.send((base) => o.transport.sort(sheet, spec.range, spec.keyCol, spec.descending, spec.header, base), undefined, refused);
+    const sheet = at ? at.sheet : o.sheetName();
+    if (!sheet || !canEdit()) {
+      if (at || busyNow(o)) o.notify("canvas_edit_busy_notice");
+      return false;
+    }
+    let sentOn = "";
+    const send = () => o.writer.send((base) => o.transport.sort(sheet, spec.range, spec.keyCol, spec.descending, spec.header, (sentOn = base)), undefined, refused);
     const res = await send();
     if (!res) return false;
+    // The version it was sent on: the rows were in order and nothing else had to change. (A missing
+    // revision alone does not say so: a file without a history has none either.)
+    if (res.fileVersion === sentOn) {
+      o.notify("canvas_sort_in_order");
+      return true;
+    }
     o.notify("canvas_sorted", { n: sortedRows(spec) });
     let revision = res.revisionId;
     if (revision) {
       o.writer.record({
         sheet,
         cells: [],
+        moves: [sheet],
         replay: async (side) => {
           if (side === "before") {
             const id = revision;
@@ -207,9 +232,11 @@ export function createSortRange(o: SortRangeOptions): SortRange {
 
   async function quick(descending: boolean): Promise<boolean> {
     if (!canEdit()) {
-      if (o.readOnly()) o.notify("canvas_edit_busy_notice");
+      if (busyNow(o)) o.notify("canvas_edit_busy_notice");
       return false;
     }
+    const at = cellsPlace(o);
+    const col = o.active().col;
     // Busy from the click on, so nothing (an edit, an undo) slips in between the plan and the write.
     o.setSaving(true);
     let p: SortPlan | null;
@@ -219,20 +246,32 @@ export function createSortRange(o: SortRangeOptions): SortRange {
       o.setSaving(false);
     }
     if (!p) return false;
-    return run({ range: p.range, keyCol: sortKeyCol(p.range, o.active().col), descending, header: p.header });
+    return run({ range: p.range, keyCol: sortKeyCol(p.range, col), descending, header: p.header }, at);
   }
 
   async function custom() {
+    if (busyNow(o)) o.notify("canvas_edit_busy_notice");
     if (!canEdit()) return;
+    const at = cellsPlace(o);
+    const col = o.active().col;
     const p = await plan();
     if (!p) return;
-    setDialog({ range: p.range, keyCol: sortKeyCol(p.range, o.active().col), descending: false, header: p.header, headers: p.headers });
+    if (!placeHolds(o, at)) return o.notify(placeLostKey(o, at), undefined, true);
+    dialogAt = at;
+    setDialog({ range: p.range, keyCol: sortKeyCol(p.range, col), descending: false, header: p.header, headers: p.headers });
   }
 
   async function confirm(choice: Pick<SortSpec, "keyCol" | "descending" | "header">) {
     const d = s.dialog;
     if (d) setDialog(null);
-    if (d) await run({ range: d.range, ...choice });
+    if (d) await run({ range: d.range, ...choice }, dialogAt);
+  }
+
+  /** The open dialog names a range: it closes once the range may lie elsewhere. */
+  function cellsChanged() {
+    if (!s.dialog || !dialogAt || placeHolds(o, dialogAt)) return;
+    setDialog(null);
+    o.notify(placeLostKey(o, dialogAt), undefined, true);
   }
 
   function menu(): SortMenuEntry[] {
@@ -258,6 +297,7 @@ export function createSortRange(o: SortRangeOptions): SortRange {
     quick,
     custom,
     confirm,
+    cellsChanged,
     cancel() {
       if (s.dialog) setDialog(null);
     },

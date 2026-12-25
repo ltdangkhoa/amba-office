@@ -13,7 +13,7 @@
  * grid's scrollbar and never scrolls the grid. A wheel inside an open panel (the sheet list)
  * scrolls that panel.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { HelpTip } from "../help-tip";
 import { Icon } from "../icon";
 import { useOfficeI18n } from "../i18n";
@@ -41,17 +41,49 @@ const overflow = ref(false);
 const atStart = ref(true);
 const atEnd = ref(true);
 const panel = ref<SheetPanel | null>(null);
-const renaming = ref<{ name: string; draft: string } | null>(null);
+/**
+ * The rename box. `sent`: its name is on the way to the file; `refused`: the name the file did not
+ * take. `mark`: the file the sheet was picked in (`sheetsMark`); `lost`: nobody can say any more
+ * which sheet that is, so the name is only there to copy, or to give to a tab picked anew.
+ */
+const renaming = ref<{ name: string; draft: string; mark?: string; sent?: boolean; refused?: string; lost?: boolean } | null>(null);
 let renameInput: HTMLInputElement | null = null;
 const setRenameInput = (el: unknown) => (renameInput = el instanceof HTMLInputElement ? el : null);
 const editable = computed(() => m.editable());
 const shown = computed(() => editable.value || m.names.value.length > 1);
 
+/** The box belongs to no tab: its name is there to read and copy. */
+const lostId = `sheet-rename-lost-${useId()}`;
+const renameLost = computed(() => !!renaming.value?.lost && !renaming.value.sent);
+
+/**
+ * Lets the box go from its tab when the sheet it was opened for is gone, or when another writer
+ * changed the file: the tab of that name may be another sheet then. It does not find back by itself.
+ */
+function checkSheet() {
+  const r = renaming.value;
+  if (!r || r.sent || r.lost) return;
+  if (r.mark === m.sheetsMark?.() && m.visible.value.some((s) => s.name === r.name)) return;
+  if (r.draft === r.name) return void (renaming.value = null);
+  const focused = !!renameInput && document.activeElement === renameInput;
+  r.lost = true;
+  if (focused) void nextTick(() => renameInput?.focus());
+}
+
 const renameProblem = computed(() => {
   const r = renaming.value;
-  if (!r || r.draft === r.name) return null;
+  if (!r || r.sent || renameLost.value || r.draft === r.name) return null;
   return m.nameProblem(r.draft, m.names.value.filter((n) => n !== r.name));
 });
+
+// A host that closes the file asks for the name, or keeps it.
+watch(
+  () => (renaming.value && renaming.value.draft !== renaming.value.name ? { sheet: renaming.value.name, name: renaming.value.draft } : null),
+  (now, was) => (now?.sheet === was?.sheet && now?.name === was?.name ? undefined : m.holdName?.(now)),
+  { flush: "sync" },
+);
+watch(() => m.fileKey?.(), () => (renaming.value = null), { flush: "sync" });
+watch(() => [m.sheetsMark?.(), m.visible.value, renaming.value?.sent], checkSheet, { flush: "sync" });
 
 // ─── Overflow and scrolling (the strip only; never the grid) ───
 function measure() {
@@ -96,6 +128,8 @@ function reveal() {
 }
 
 let resize: ResizeObserver | null = null;
+/** The bar goes away: a box that loses the focus with it sends nothing, the host has its name. */
+let gone = false;
 onMounted(() => {
   if (typeof ResizeObserver !== "undefined" && strip.value) {
     resize = new ResizeObserver(() => measure());
@@ -104,6 +138,7 @@ onMounted(() => {
   void nextTick(reveal);
 });
 onBeforeUnmount(() => {
+  gone = true;
   resize?.disconnect();
   window.removeEventListener("pointermove", onDragMove);
   window.removeEventListener("pointerup", onDragEnd);
@@ -113,7 +148,7 @@ watch(() => [m.activeName.value, m.visible.value.map((s) => s.name).join("\u0000
 // ─── Selecting and renaming ───
 let dragged = false;
 function select(name: string) {
-  if (dragged || renaming.value) return;
+  if (dragged || (renaming.value && document.activeElement === renameInput)) return;
   panel.value = null;
   m.select(name);
   emit("focusGrid");
@@ -122,7 +157,11 @@ function select(name: string) {
 function startRename(name: string) {
   if (!m.canEdit.value) return;
   panel.value = null;
-  renaming.value = { name, draft: name };
+  const r = renaming.value;
+  // A name whose sheet is not known any more goes to the tab picked now. Only Enter sends it.
+  if (r?.lost && !r.sent) renaming.value = { name, draft: r.draft, mark: m.sheetsMark?.(), refused: r.draft };
+  // A name the file did not take is not dropped for the next one: its box comes first.
+  else if (r?.refused === undefined && !r?.sent) renaming.value = { name, draft: name, mark: m.sheetsMark?.() };
   void nextTick(() => {
     renameInput?.focus();
     renameInput?.select();
@@ -130,15 +169,37 @@ function startRename(name: string) {
 }
 
 async function commitRename(onBlur = false) {
+  if (gone) return;
+  // Asked again right before the write: what the file is now, not what was last drawn.
+  checkSheet();
   const r = renaming.value;
-  if (!r) return;
+  if (!r || r.sent || r.lost) return;
   if (renameProblem.value) {
-    if (onBlur) renaming.value = null;
+    if (onBlur && r.refused === undefined) renaming.value = null;
     return;
   }
-  renaming.value = null;
+  // Only the user sends a refused name again.
+  if (onBlur && r.draft === r.refused) return;
+  if (r.draft === r.name) {
+    renaming.value = null;
+    emit("focusGrid");
+    return;
+  }
+  r.sent = true;
   emit("focusGrid");
-  if (r.draft !== r.name) await m.rename(r.name, r.draft);
+  let ok: unknown = false;
+  try {
+    ok = await m.rename(r.name, r.draft);
+  } finally {
+    if (ok === false) {
+      r.refused = r.draft;
+      r.sent = false;
+    } else if (renaming.value === r) {
+      renaming.value = null;
+      // The bar may be gone, and its watchers with it.
+      if (gone) m.holdName?.(null);
+    }
+  }
 }
 
 function cancelRename() {
@@ -372,13 +433,14 @@ const INPUT =
         @dblclick="startRename(s.name)"
         @contextmenu="onContextMenu($event, s.name)"
       >
-        <template v-if="renaming?.name === s.name">
+        <template v-if="renaming && !renameLost && renaming.name === s.name">
           <input
             :ref="setRenameInput"
             v-model="renaming.draft"
             :class="[INPUT, renameProblem ? 'invalid ao:border-destructive' : 'ao:border-primary']"
             :maxlength="(m.nameMax ?? SHEET_NAME_MAX) + 10"
             :aria-invalid="!!renameProblem"
+            :readonly="renaming.sent"
             data-testid="sheet-rename-input"
             spellcheck="false"
             @keydown.enter.prevent="commitRename()"
@@ -396,6 +458,18 @@ const INPUT =
         </template>
         <span v-else class="sheet-tab-name ao:overflow-hidden ao:text-ellipsis">{{ s.name }}</span>
       </div>
+      <input
+        v-if="renaming && renameLost"
+        :ref="setRenameInput"
+        :value="renaming.draft"
+        :class="[INPUT, 'ao:border-destructive']"
+        :title="renaming.name"
+        data-testid="sheet-rename-input"
+        readonly
+        :aria-describedby="lostId"
+        @keydown.esc.stop.prevent="cancelRename()"
+      />
+      <span v-if="renaming && renameLost" :id="lostId" class="ao:mt-[7px] ao:shrink-0 ao:px-[6px] ao:text-[12px] ao:whitespace-nowrap ao:text-destructive" role="alert" data-testid="sheet-rename-lost">{{ t("sheet_rename_lost") }}</span>
       <span
         v-if="drop"
         class="sheet-drop-line ao:absolute ao:top-[2px] ao:bottom-[2px] ao:w-[2px] ao:-ml-[1px] ao:bg-primary ao:rounded-[1px] ao:z-[2] ao:pointer-events-none"

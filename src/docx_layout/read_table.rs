@@ -41,7 +41,12 @@ impl Reader<'_> {
         let grid_twips: Vec<u32> = grid.iter().map(|w| (w * 20.0).round() as u32).collect();
         // Changed table properties: one revision at the table's first paragraph.
         if let Some(e) = tpr.and_then(|p| p.child("tblPrChange")) {
-            self.record(e, RevisionKind::TableFormat, (0, 0), String::new());
+            self.record(
+                e,
+                RevisionKind::TableFormat,
+                Default::default(),
+                String::new(),
+            );
         }
         let map_slot = if self.table_nest == 0 && self.next_id.is_some() {
             self.tables.push(super::TableMap {
@@ -97,14 +102,19 @@ impl Reader<'_> {
             let revs_before = self.revisions.len();
             let mut opened = 0;
             if let Some((e, kind)) = row_rev {
-                let open = self.record(e, kind, (0, 0), String::new());
+                let open = self.record(e, kind, Default::default(), String::new());
                 if self.markup {
                     self.open.push(open);
                     opened += 1;
                 }
             }
             if let Some(e) = trpr.and_then(|p| p.child("trPrChange")) {
-                let open = self.record(e, RevisionKind::TableFormat, (0, 0), String::new());
+                let open = self.record(
+                    e,
+                    RevisionKind::TableFormat,
+                    Default::default(),
+                    String::new(),
+                );
                 if self.markup {
                     self.open.push(open);
                     opened += 1;
@@ -142,7 +152,14 @@ impl Reader<'_> {
                 let cell_change = tc
                     .child("tcPr")
                     .and_then(|x| x.child("tcPrChange"))
-                    .map(|e| self.record(e, RevisionKind::TableFormat, (0, 0), String::new()));
+                    .map(|e| {
+                        self.record(
+                            e,
+                            RevisionKind::TableFormat,
+                            Default::default(),
+                            String::new(),
+                        )
+                    });
                 let cell_bar = self.markup && cell_change.is_some();
                 if let (true, Some(o)) = (cell_bar, cell_change) {
                     self.open.push(Open {

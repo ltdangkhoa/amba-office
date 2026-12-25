@@ -1,0 +1,266 @@
+//! What the page reads of a deck: its slides, the format of a text, its layouts, a chart's data
+//! and a table's grid, and the PDF of its slides or notes; and a new deck.
+//!
+//! The slides are counted from 0 where they are drawn and from 1 everywhere else, as in
+//! `amba_office_session`.
+
+use std::path::Path;
+
+use amba_office::display::pdf::{collect_missing_scripts, PdfOptions};
+use amba_office::edit_pptx::edit_pptx_bytes;
+use amba_office::pptx::{apply::Inputs, neutral};
+use amba_office::pptx_layout::pdf::DeckPdfOptions;
+use amba_office_session::deck_objects::{ChartRead, TableGrid};
+use amba_office_session::deck_slides::{apply_slide_ops, SlideEditOp, SlideLayouts};
+use amba_office_session::deck_text::{is_text_refusal, FormatReadout, TextTarget};
+use amba_office_session::deck_view::DeckLayout;
+use amba_office_session::{
+    Actor, DeckOptions, EditedDeck, Precondition, SessionError, Version, WriteMeta,
+};
+use serde::Deserialize;
+use tauri::ipc::Response;
+use tauri::WebviewWindow;
+
+use crate::edits::TOOL;
+use crate::error::{Kind, StudioError};
+use crate::files::{name_of, FileInfo};
+use crate::printing::{save_pdf, Pdf};
+use crate::views::{shown, unread};
+use crate::xlsx_copy::{not_made, place};
+use crate::{blocking, dialogs, App, Result, Studio};
+
+/// A paragraph of a slide.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Paragraph {
+    /// The slide, from 1.
+    pub slide: usize,
+    /// The shape that holds the text, or the table.
+    pub shape_id: u32,
+    /// The table cell (row, column), from 0.
+    pub cell: Option<(usize, usize)>,
+    /// The paragraph in that text, from 0.
+    pub para: usize,
+}
+
+impl From<Paragraph> for TextTarget {
+    fn from(p: Paragraph) -> TextTarget {
+        TextTarget {
+            slide: p.slide,
+            shape_id: p.shape_id,
+            cell: p.cell,
+            para: p.para,
+        }
+    }
+}
+
+/// What the PDF of a deck holds.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DeckJob {
+    /// A page of notes for each slide instead of the slide alone.
+    pub notes: bool,
+    /// The slides, from 1, in this order; all of them when left out.
+    pub slides: Option<Vec<u32>>,
+    pub include_hidden: bool,
+}
+
+/// The error for `e`, which came from the text of a slide. The session gives a refusal as an
+/// invalid call; the slide editor reads it as a refusal with its reason.
+pub(crate) fn text_error(e: SessionError) -> StudioError {
+    let e = StudioError::from(e);
+    if e.kind != Kind::Invalid || !is_text_refusal(&e.code) {
+        return e;
+    }
+    StudioError::refused(e.code, e.message, None)
+}
+
+/// The language of the labels of what is drawn as a stand-in.
+fn language(locale: &str) -> &str {
+    match locale.trim() {
+        "" => "en",
+        locale => locale,
+    }
+}
+
+pub fn layout(s: &Studio, id: &str, locale: &str) -> Result<DeckLayout> {
+    let t = s.files.target(id)?;
+    let layout = s.session.deck_layout_with_lines(&t, language(locale));
+    let layout = layout.map_err(|e| unread(&t, e))?;
+    shown(s, id, &t, &layout.file_version);
+    Ok(layout)
+}
+
+/// Slide `slide`, from 0, as an encoded drawing.
+pub fn slide(s: &Studio, id: &str, slide: u32, version: &str, locale: &str) -> Result<Vec<u8>> {
+    let t = s.files.target(id)?;
+    let held = Version::from(version);
+    let drawing = s.session.deck_slide(&t, slide, &held, language(locale));
+    drawing.map_err(|e| unread(&t, e))
+}
+
+/// The deck's layouts, and which one each slide has.
+pub fn layouts(s: &Studio, id: &str) -> Result<SlideLayouts> {
+    Ok(s.session.slide_layouts(&s.files.target(id)?)?)
+}
+
+pub fn chart(s: &Studio, id: &str, slide: usize, shape_id: u32) -> Result<ChartRead> {
+    let t = s.files.target(id)?;
+    Ok(s.session.slide_chart(&t, slide, shape_id)?)
+}
+
+pub fn table(s: &Studio, id: &str, slide: usize, shape_id: u32) -> Result<TableGrid> {
+    let t = s.files.target(id)?;
+    Ok(s.session.slide_table(&t, slide, shape_id)?)
+}
+
+/// The format of the characters `from..to`, or at the caret when they are none.
+pub fn format(
+    s: &Studio,
+    id: &str,
+    at: Paragraph,
+    from: usize,
+    to: usize,
+) -> Result<FormatReadout> {
+    let t = s.files.target(id)?;
+    let format = s.session.slide_format(&t, &at.into(), (from, to));
+    format.map_err(text_error)
+}
+
+/// Writes the PDF of the deck `id` to `to`, which the person chose.
+pub fn export(s: &Studio, id: &str, job: &DeckJob, locale: &str, to: &Path) -> Result<Pdf> {
+    let t = s.files.target(id)?;
+    let lang = language(locale);
+    let title = t.path.file_stem().unwrap_or_default().to_string_lossy();
+    let options = DeckPdfOptions {
+        slides: job.slides.clone(),
+        include_hidden: job.include_hidden,
+        notes_pages: job.notes,
+        pdf: PdfOptions::default().with_title(title).with_lang(lang),
+        locale: lang.into(),
+    };
+    save_pdf(s, to, || {
+        let (pdf, missing) = collect_missing_scripts(|| s.session.deck_pdf(&t, &options));
+        Ok((pdf.map_err(|e| unread(&t, e))?, missing))
+    })
+}
+
+/// Makes the deck `to` with one empty slide, no title and no author, and opens it. A file that exists is never written
+/// over.
+pub fn new_deck(s: &Studio, to: &Path) -> Result<FileInfo> {
+    let to = place(to, "pptx")?;
+    let _running = s.writes.begin();
+    let failed = |m: String| StudioError::failed("internal", m);
+    let template = neutral::template_bytes().map_err(failed)?;
+    let empty = edit_pptx_bytes(&template, &[], &Inputs::default(), true).map_err(failed)?;
+    let meta = WriteMeta::new(&Actor::Owner, TOOL);
+    let new = Precondition::MustNotExist;
+    // Not those of the template, nor its program.
+    let options = DeckOptions::default().with_title_and_author("", "");
+    let write = |deck: &[u8]| -> std::result::Result<EditedDeck, SessionError> {
+        let first = apply_slide_ops(deck, &[SlideEditOp::Add { after: 0 }]);
+        let first = first.map_err(|m| SessionError::invalid("edit", m))?;
+        Ok(first.deck)
+    };
+    let done = s
+        .session
+        .write_deck_from(&to, &empty.bytes, &new, options, &meta, write);
+    done.map_err(not_made)?;
+    s.files.add_any(&to.path)
+}
+
+#[tauri::command(async)]
+pub async fn studio_deck_layout(
+    app: App<'_>,
+    id: String,
+    locale: Option<String>,
+) -> Result<DeckLayout> {
+    let locale = locale.unwrap_or_default();
+    blocking(app, move |s| layout(s, &id, &locale)).await
+}
+
+/// The drawing as bytes, not JSON.
+#[tauri::command(async)]
+pub async fn studio_deck_slide(
+    app: App<'_>,
+    id: String,
+    slide: u32,
+    version: String,
+    locale: Option<String>,
+) -> Result<Response> {
+    let locale = locale.unwrap_or_default();
+    let bytes = blocking(app, move |s| self::slide(s, &id, slide, &version, &locale));
+    bytes.await.map(Response::new)
+}
+
+#[tauri::command(async)]
+pub async fn studio_deck_layouts(app: App<'_>, id: String) -> Result<SlideLayouts> {
+    blocking(app, move |s| layouts(s, &id)).await
+}
+
+#[tauri::command(async)]
+pub async fn studio_deck_chart(
+    app: App<'_>,
+    id: String,
+    slide: usize,
+    shape_id: u32,
+) -> Result<ChartRead> {
+    blocking(app, move |s| chart(s, &id, slide, shape_id)).await
+}
+
+#[tauri::command(async)]
+pub async fn studio_deck_table(
+    app: App<'_>,
+    id: String,
+    slide: usize,
+    shape_id: u32,
+) -> Result<TableGrid> {
+    blocking(app, move |s| table(s, &id, slide, shape_id)).await
+}
+
+#[tauri::command(async)]
+pub async fn studio_deck_format(
+    app: App<'_>,
+    id: String,
+    at: Paragraph,
+    from: usize,
+    to: usize,
+) -> Result<FormatReadout> {
+    blocking(app, move |s| format(s, &id, at, from, to)).await
+}
+
+/// `None` when the person cancelled the save dialog.
+#[tauri::command(async)]
+pub async fn studio_deck_export_pdf(
+    app: App<'_>,
+    window: WebviewWindow,
+    id: String,
+    job: DeckJob,
+    locale: Option<String>,
+) -> Result<Option<Pdf>> {
+    let locale = locale.unwrap_or_default();
+    blocking(app, move |s| {
+        let source = s.files.target(&id)?;
+        let mark = if job.notes { "-notes" } else { "" };
+        let to = dialogs::save(&window, &source.path, "pdf", mark)?;
+        to.map(|to| export(s, &id, &job, &locale, &to)).transpose()
+    })
+    .await
+}
+
+/// `None` when the person cancelled the save dialog. `name`: what the dialog offers, without an
+/// ending.
+#[tauri::command(async)]
+pub async fn studio_new_deck(
+    app: App<'_>,
+    window: WebviewWindow,
+    name: String,
+) -> Result<Option<FileInfo>> {
+    blocking(app, move |s| {
+        // A name, whatever the page sends: never a folder.
+        let name = name_of(Some(Path::new(&name)));
+        let to = dialogs::save_new(&window, &name, "pptx")?;
+        to.map(|to| new_deck(s, &to)).transpose()
+    })
+    .await
+}

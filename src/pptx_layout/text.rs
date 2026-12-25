@@ -14,15 +14,22 @@
 //!   `normAutofit` without them and the text overflows, the text is shrunk (line spacing first,
 //!   then the font scale in steps of 10 %) until it fits.
 
+use std::sync::Arc;
+
+use unicode_normalization::UnicodeNormalization;
+
 use crate::verifier::xml::El;
 
+use super::lines::LocalParagraph;
 use super::style::{
     autonum_label, Anchor, Autofit, BodyProps, Bullet, Levels, Overflow, ParaProps, RunProps,
     Spacing,
 };
 use super::theme::Colors;
+use super::{SlideTextLook, SlideTextRun};
 use crate::color::Rgba;
-use crate::display::{Affine, DisplayListBuilder, Rect};
+use crate::display::{css_font, Affine, DisplayListBuilder, Rect};
+use crate::docx_layout::TextOffsets;
 use crate::text::{
     layout_paragraph, Baseline, FontLibrary, LaidParagraph, LineSpacing, Paragraph, ParagraphProps,
     Run, RunStyle, SpanKind, TextError,
@@ -37,6 +44,8 @@ pub(crate) struct TextCtx<'a, 'c> {
     pub colors: &'a Colors<'c>,
     /// 1-based slide number, for `slidenum` fields.
     pub slide_number: u32,
+    /// Keep the paragraphs for the text lines of an editor.
+    pub lines: bool,
 }
 
 /// One laid-out line, in the coordinates the text was drawn in.
@@ -47,10 +56,19 @@ pub(crate) struct LocalLine {
     /// First character of the line in the paragraph's text (Unicode scalar values, bullet
     /// excluded).
     pub start: u32,
+    /// In the letters of the file.
     pub text: String,
     pub rect: Rect,
     /// Character offsets in the paragraph's text with their caret x.
     pub carets: Vec<(u32, f32)>,
+    /// The looks of its characters.
+    pub runs: Vec<SlideTextRun>,
+}
+
+impl LocalLine {
+    pub fn is_blank(&self) -> bool {
+        self.text.trim().is_empty()
+    }
 }
 
 /// A laid-out text body.
@@ -64,6 +82,10 @@ pub(crate) struct LaidText {
     /// Hyperlinked text: the rectangle of each linked span in the coordinates the lines are
     /// in, and its relationship id (resolved by the slide walker, which knows the part).
     pub links: Vec<(Rect, String)>,
+    /// The paragraphs as laid out, when [`TextCtx::lines`] asks for them.
+    pub bodies: Vec<LocalParagraph>,
+    /// What cuts the text off, in the same coordinates.
+    pub clip: Option<Rect>,
 }
 
 /// A paragraph ready for layout, with the byte length of its bullet label.
@@ -77,6 +99,12 @@ struct Prepared {
     after: Option<Spacing>,
     /// The hyperlink relationship id (`a:hlinkClick`) of each run of `para`, by run index.
     links: Vec<Option<String>>,
+    /// Which runs are drawn in capitals, by run index.
+    capitals: Vec<bool>,
+    /// The text without the bullet, in the letters of the file.
+    own: String,
+    /// The offsets in `own` of the characters as they are drawn.
+    offsets: TextOffsets,
 }
 
 /// The relationship id of an `a:hlinkClick` child of `el`, if it has a link.
@@ -87,6 +115,11 @@ pub(crate) fn hlink_rid(el: &El) -> Option<String> {
         .find(|(k, _)| k.ends_with(":id"))
         .map(|(_, v)| v.clone())
         .filter(|v| !v.is_empty())
+}
+
+/// Whether text is drawn in capitals, whatever letters the file has.
+fn is_capitals(rp: &RunProps) -> bool {
+    rp.caps.as_deref() == Some("all")
 }
 
 fn symbol_bullet(c: char, font: Option<&str>) -> char {
@@ -131,6 +164,22 @@ impl<'a, 'c> TextCtx<'a, 'c> {
         }
     }
 
+    /// The look of text typed with `rp`; `None` when there is no font at all.
+    pub(crate) fn look(&self, rp: &RunProps) -> Option<SlideTextLook> {
+        let s = self.run_style(rp, "", 1.0);
+        let font = self.fonts.resolve(&s.family, s.bold, s.italic)?;
+        let size = s.effective_size();
+        Some(SlideTextLook {
+            font: css_font(&font, size),
+            size,
+            shift: -s.rise(),
+            color: s.color,
+            underline: s.underline,
+            strike: s.strike,
+            capitals: is_capitals(rp),
+        })
+    }
+
     fn run_style(&self, rp: &RunProps, text: &str, scale: f32) -> RunStyle {
         let color = if rp.no_fill == Some(true) {
             Rgba(0)
@@ -173,6 +222,8 @@ impl<'a, 'c> TextCtx<'a, 'c> {
             }
             let mut runs = Vec::new();
             let mut links: Vec<Option<String>> = Vec::new();
+            let mut capitals = Vec::new();
+            let mut own = Vec::new();
             let mut max_size: f32 = 0.0;
             for r in p.els() {
                 let (text, rpr) = match r.local() {
@@ -195,14 +246,20 @@ impl<'a, 'c> TextCtx<'a, 'c> {
                 if let Some(e) = rpr {
                     rp.merge(&RunProps::read(e));
                 }
-                let text = match rp.caps.as_deref() {
-                    Some("all") => text.to_uppercase(),
-                    _ => text,
+                let in_capitals = is_capitals(&rp);
+                // As the text engine composes it.
+                own.push(text.nfc().collect::<String>());
+                capitals.push(in_capitals);
+                let text = match in_capitals {
+                    true => text.to_uppercase(),
+                    false => text,
                 };
                 max_size = max_size.max(rp.size.unwrap_or(18.0));
                 runs.push(Run::new(text.clone(), self.run_style(&rp, &text, scale)));
                 links.push(rpr.and_then(hlink_rid));
             }
+            let parts = own.iter().map(String::as_str);
+            let offsets = TextOffsets::of_parts(parts.zip(capitals.iter().copied()));
             let has_text = runs.iter().any(|r| !r.text.trim().is_empty());
             if runs.is_empty() {
                 let mut rp = props.def_run.clone();
@@ -261,6 +318,7 @@ impl<'a, 'c> TextCtx<'a, 'c> {
                 label_bytes = text.len();
                 runs.insert(0, Run::new(text, st));
                 links.insert(0, None);
+                capitals.insert(0, false);
             }
             let mar_l = props.mar_l.unwrap_or(0.0);
             let para = Paragraph {
@@ -285,6 +343,9 @@ impl<'a, 'c> TextCtx<'a, 'c> {
                 before: props.before,
                 after: props.after,
                 links,
+                capitals,
+                own: own.concat(),
+                offsets,
             });
         }
         out
@@ -443,8 +504,9 @@ impl<'a, 'c> TextCtx<'a, 'c> {
             b.push_clip_rect(c);
         }
         let mut y = y0;
-        for (i, (l, p)) in laid.iter().zip(&prepared).enumerate() {
-            b.paragraph(l, x0, y);
+        out.clip = clip;
+        for (i, (l, p)) in laid.into_iter().zip(&prepared).enumerate() {
+            b.paragraph(&l, x0, y);
             for line in &l.lines {
                 for sp in line.spans.iter().filter(|s| s.kind == SpanKind::Text) {
                     if let Some(Some(rid)) = p.links.get(sp.run) {
@@ -455,8 +517,20 @@ impl<'a, 'c> TextCtx<'a, 'c> {
             }
             let text = &l.text[p.label_bytes.min(l.text.len())..];
             out.paragraphs.push(text.to_string());
-            collect_lines(&mut out.lines, i, l, p.label_bytes, x0, y);
-            y += l.height;
+            collect_lines(&mut out.lines, self.lines, (i, p), &l, x0, y);
+            let height = l.height;
+            if self.lines {
+                out.bodies.push(LocalParagraph {
+                    laid: Arc::new(l),
+                    label: p.label_bytes,
+                    text: p.own.clone(),
+                    offsets: p.offsets.clone(),
+                    capitals: p.capitals.clone(),
+                    x: x0,
+                    y,
+                });
+            }
+            y += height;
         }
         if clip.is_some() {
             b.pop();
@@ -518,45 +592,78 @@ fn overflow_clip(
     cut.then(|| Rect::new(x, y, w, h))
 }
 
-/// The lines of a laid paragraph whose box starts at (`x`, `y`), bullet label excluded.
+/// The lines of a laid paragraph whose box starts at (`x`, `y`), bullet label excluded. `blank`:
+/// also those without a letter or a sign.
 fn collect_lines(
     out: &mut Vec<LocalLine>,
-    paragraph: usize,
+    blank: bool,
+    (paragraph, p): (usize, &Prepared),
     l: &LaidParagraph,
-    label: usize,
     x: f32,
     y: f32,
 ) {
-    let chars_before = |byte: usize| -> u32 {
+    let label = p.label_bytes;
+    // As drawn, and in the file: a letter can have more than one capital.
+    let drawn_before = |byte: usize| -> u32 {
         let b = byte.max(label).min(l.text.len());
         l.text[label.min(l.text.len())..b].chars().count() as u32
     };
+    let chars_before = |byte: usize| p.offsets.floor(drawn_before(byte));
     for line in &l.lines {
         let s = line.range.start.max(label);
         let e = line.range.end.max(s);
-        let text: String = l
-            .text
-            .get(s..e)
-            .unwrap_or("")
-            .trim_end_matches(['\n', '\r'])
-            .to_string();
-        if text.trim().is_empty() {
+        let drawn = l.text.get(s..e).unwrap_or("");
+        let drawn = drawn.trim_end_matches(['\n', '\r']);
+        let start = chars_before(s);
+        let end = chars_before(s + drawn.len());
+        let text = p.own.chars().skip(start as usize);
+        let text: String = text.take((end - start) as usize).collect();
+        if !blank && text.trim().is_empty() {
             continue;
         }
         let carets = line
             .carets
             .iter()
             .filter(|c| c.offset >= label)
-            .map(|c| (chars_before(c.offset), x + c.x))
+            .filter_map(|c| Some((p.offsets.get(drawn_before(c.offset))?, x + c.x)))
             .collect::<Vec<_>>();
         let x_start = carets.first().map(|c| c.1).unwrap_or(x);
         let x_end = carets.last().map(|c| c.1).unwrap_or(x).max(x_start + 1.0);
+        let mut runs: Vec<SlideTextRun> = Vec::new();
+        let drawn = line.spans.iter().filter(|sp| sp.kind != SpanKind::Leader);
+        for sp in drawn {
+            let from = chars_before(sp.range.start).clamp(start, end);
+            let to = chars_before(sp.range.end).clamp(start, end);
+            if from >= to {
+                continue;
+            }
+            let of = p.para.runs.get(sp.run).map(|r| &r.style);
+            let look = SlideTextLook {
+                font: sp.css_font(),
+                size: sp.size,
+                shift: sp.baseline_shift,
+                color: sp.color,
+                underline: of.is_some_and(|s| s.underline),
+                strike: of.is_some_and(|s| s.strike),
+                capitals: p.capitals.get(sp.run).copied().unwrap_or_default(),
+            };
+            match runs.last_mut() {
+                Some(r) if r.end == from && r.look == look => r.end = to,
+                _ => runs.push(SlideTextRun {
+                    start: from,
+                    end: to,
+                    look,
+                }),
+            }
+        }
+        runs.sort_by_key(|r| r.start);
         out.push(LocalLine {
             paragraph,
-            start: chars_before(s),
+            start,
             text,
             rect: Rect::new(x_start, y + line.y_top, x_end - x_start, line.height),
             carets,
+            runs,
         });
     }
 }

@@ -11,6 +11,9 @@
  * is in the background). The grid's copy is current only while no bump happened since it was
  * made; otherwise the paste reads the clipboard as before, so a later external copy always wins.
  *
+ * A clipboard may refuse the copy, or take it late. Until it has it (`clipboardLacksCopy`), what it
+ * holds in place of it is older than the copy, and a paste takes the copy (`copyBeatsClipboard`).
+ *
  * The state (generation counters, the patched `Clipboard` prototype) is module-level, so it is
  * per JS realm: every grid in one page or webview shares it, which matches the one system
  * clipboard they share.
@@ -21,10 +24,18 @@ let gridGeneration = -1;
 let ownWrites = 0;
 let installed = false;
 let trusted = true;
+/** What the clipboard holds in place of the grid's copy: a text, null when not known, undefined when it has the copy. */
+let instead: string | null | undefined;
 
 /** Something else may have changed the clipboard. */
 export function clipboardChanged() {
   generation++;
+}
+
+/** Another number once something may have changed the clipboard: whether that was so while a copy was made. */
+export function clipboardGeneration(): number {
+  install(); // Changes count from the first question on.
+  return generation;
 }
 
 function install() {
@@ -52,18 +63,49 @@ function install() {
   }
 }
 
-/** The grid just made its own copy (remembered before its clipboard write). */
+/** The grid just made its own copy, and the clipboard has it unless `clipboardLacksCopy` says otherwise. */
 export function markGridCopy() {
   install();
   generation++;
   gridGeneration = generation;
+  instead = undefined;
 }
 
-/** Runs the grid's own clipboard write without counting it as a change. */
+/**
+ * The clipboard does not have the grid's copy (yet): it still holds `text`, null when that is not
+ * known. Nothing is taken from it once something else may have changed the clipboard.
+ */
+export function clipboardLacksCopy(text: string | null = null) {
+  if (gridCopyIsCurrent()) instead = text;
+}
+
+/** The clipboard has the grid's copy after all. */
+export function clipboardTookCopy() {
+  instead = undefined;
+}
+
+/** Whether what the clipboard holds in place of the grid's copy is still to be learned. */
+export function clipboardTextWanted(): boolean {
+  return instead === null && gridCopyIsCurrent();
+}
+
+/**
+ * Whether the grid's copy is newer than `text`, which the clipboard holds and which is not the copy's.
+ * What the clipboard held when it did not take the copy is older, whatever the page saw since; any
+ * other text is newer. Not known what it held: as far as the page can see (`gridCopyIsCurrent`).
+ */
+export function copyBeatsClipboard(text: string | null, same: (a: string, b: string) => boolean): boolean {
+  if (instead === undefined) return false;
+  return instead && text ? same(instead, text) : gridCopyIsCurrent();
+}
+
+/** Calls the grid's own clipboard write (one call of the clipboard, made at once) without counting it as a change. */
 export async function gridWrite<T>(write: () => Promise<T>): Promise<T> {
+  install();
   ownWrites++;
   try {
-    return await write();
+    // Not awaited: another write of the page while this one is answered does count.
+    return write();
   } finally {
     ownWrites--;
   }

@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The page only listens to the app's events. Dialogs and files are the Rust side's.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

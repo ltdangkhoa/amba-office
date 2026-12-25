@@ -138,7 +138,7 @@ fn cell_without_a_rule_and_unsupported_sources() {
 
 #[test]
 fn list_is_capped_and_arrow_can_be_hidden() {
-    let rows: String = (1..=1200)
+    let rows: String = (1..=10_200)
         .map(|r| {
             format!(
                 r#"<row r="{r}">{}</row>"#,
@@ -148,7 +148,7 @@ fn list_is_capped_and_arrow_can_be_hidden() {
         .collect();
     let body = format!(
         "<sheetData>{rows}</sheetData>{}",
-        dv("", "C1", "$A$1:$A$1200")
+        dv("", "C1", "$A$1:$A$10200")
     );
     let wb = book(&["S"], &[body], "");
     let v = wb.validation_list("S", 0, 2).unwrap().unwrap();

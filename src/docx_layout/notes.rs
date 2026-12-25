@@ -132,6 +132,14 @@ pub(crate) fn label_texts(
     for b in blocks {
         match b {
             Block::Para(p) => {
+                // The paragraphs of a frame are paragraphs of the body.
+                for i in &p.inlines {
+                    if let Inline::Float(f) = i {
+                        if let FloatContent::TextBox(inner, _) = &f.content {
+                            label_texts(inner, texts, breaks, depth + 1);
+                        }
+                    }
+                }
                 let Some(id) = p.id else { continue };
                 let labelled = p
                     .inlines

@@ -9,6 +9,7 @@ use serde::Deserialize;
 use super::text::{set_paragraphs, ParaSpec};
 use super::EResult;
 use crate::xlsx::{cell_name, fmt_num, parse_range};
+use crate::xml_chars::clean;
 
 /// Plot types whose series have `c:cat` / `c:val` (scatter and bubble charts use x/y
 /// values and are not edited here).
@@ -453,7 +454,8 @@ pub fn set_data(
         return Err("give categories and/or series".into());
     }
     let cats: Vec<String> = match categories {
-        Some(c) => c.to_vec(),
+        // As the chart's part holds them: its workbook has to say the same.
+        Some(c) => c.iter().map(|c| clean(c).into_owned()).collect(),
         None => data.series[0].categories.clone(),
     };
     let n_final = if remove_others {
@@ -489,7 +491,8 @@ pub fn set_data(
                 }
             ));
         }
-        resolved.push((spec.and_then(|s| s.name.clone()), values));
+        let name = spec.and_then(|s| s.name.as_deref());
+        resolved.push((name.map(|n| clean(n).into_owned()), values));
     }
     let pies = data
         .types

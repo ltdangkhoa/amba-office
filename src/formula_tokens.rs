@@ -1,37 +1,48 @@
 //! Formula tokenizer for the workbook evaluator (split from evaluator.rs).
 
+use crate::a1::{parse_cell_ref, split_sheet_prefix};
+
 /// Tokenizer for Excel formulas.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Token {
     Number(f64),
     StringLit(String),
     Ident(String),
-    Colon,  // :
-    Comma,  // , or ;
-    LParen, // (
-    RParen, // )
-    Plus,   // +
-    Minus,  // -
-    Star,   // *
-    Slash,  // /
-    Caret,  // ^
-    Eq,     // =
-    NotEq,  // <> or !=
-    Lt,     // <
-    LtEq,   // <=
-    Gt,     // >
-    GtEq,   // >=
-    Amp,    // & (text join)
-    Hash,   // # after a reference: its spill range (`A1#`)
+    Colon,   // :
+    Comma,   // , or ;
+    LParen,  // (
+    RParen,  // )
+    Plus,    // +
+    Minus,   // -
+    Star,    // *
+    Slash,   // /
+    Caret,   // ^
+    Eq,      // =
+    NotEq,   // <> or !=
+    Lt,      // <
+    LtEq,    // <=
+    Gt,      // >
+    GtEq,    // >=
+    Amp,     // & (text join)
+    Hash,    // # after a reference: its spill range (`A1#`)
+    Percent, // % after an operand: a hundredth of it
+    /// Something this evaluator does not read, by its first sign: `{1,2}`, `[1]`, `~`. A formula that
+    /// needs it has no value; it may stand in a branch of `IF` that is not taken.
+    Unread(char),
     /// An error literal (`#REF!`, `#N/A`), canonical spelling.
     Error(&'static str),
 }
 
+/// The parts of a formula. What this evaluator does not read is [`Token::Unread`] and never left out:
+/// the formula would have another value. An error when the end of a text or a number is not clear.
 pub(super) fn tokenize(expr: &str) -> Result<Vec<Token>, String> {
     let mut tokens = Vec::new();
     let chars: Vec<char> = expr.chars().collect();
     let len = chars.len();
     let mut i = 0;
+    // Where an `@` stood, and whether the values of a list in braces are being read.
+    let mut single = Vec::new();
+    let mut list = false;
 
     // Skip optional leading '='
     if i < len && chars[i] == '=' {
@@ -63,28 +74,40 @@ pub(super) fn tokenize(expr: &str) -> Result<Vec<Token>, String> {
                 s.push(chars[i]);
                 i += 1;
             }
-            if i < len && chars[i] == '"' {
-                i += 1;
+            if i == len {
+                return Err("a text without its closing quote".into());
             }
+            i += 1;
             tokens.push(Token::StringLit(s));
             continue;
         }
 
         // Numbers: e.g. 123, 123.45, 50%
         if ch.is_ascii_digit() || (ch == '.' && i + 1 < len && chars[i + 1].is_ascii_digit()) {
-            let mut num_str = String::new();
+            let from = i;
             while i < len && (chars[i].is_ascii_digit() || chars[i] == '.') {
-                num_str.push(chars[i]);
                 i += 1;
             }
-            if let Ok(mut val) = num_str.parse::<f64>() {
-                if i < len && chars[i] == '%' {
-                    val /= 100.0;
-                    i += 1;
+            // An exponent: 1E3, 1.5E-13
+            if i < len && matches!(chars[i], 'e' | 'E') {
+                let sign = usize::from(matches!(chars.get(i + 1), Some('+' | '-')));
+                let digits = chars[i + 1 + sign..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_digit())
+                    .count();
+                if digits > 0 {
+                    i += 1 + sign + digits;
                 }
-                tokens.push(Token::Number(val));
-                continue;
             }
+            let text: String = chars[from..i].iter().collect();
+            let number = text.parse::<f64>().ok().filter(|n| n.is_finite());
+            let mut val = number.ok_or_else(|| format!("{text} is no number"))?;
+            if i < len && chars[i] == '%' {
+                val /= 100.0;
+                i += 1;
+            }
+            tokens.push(Token::Number(val));
+            continue;
         }
 
         // Quoted sheet prefix: 'P&L'!A1 ('' escapes a quote inside the name)
@@ -209,18 +232,125 @@ pub(super) fn tokenize(expr: &str) -> Result<Vec<Token>, String> {
                     i += 1;
                 }
             }
-            '!' if i + 1 < len && chars[i + 1] == '=' => {
-                tokens.push(Token::NotEq);
-                i += 2;
+            '%' => {
+                tokens.push(Token::Percent);
+                i += 1;
+            }
+            '@' => {
+                single.push(tokens.len());
+                i += 1;
+            }
+            '{' if is_plain_list(&tokens, &chars[i..]) => {
+                list = true;
+                i += 1;
+            }
+            '}' if list => {
+                list = false;
+                i += 1;
+            }
+            // One part up to its end: the commas inside separate no arguments.
+            '{' | '[' => {
+                tokens.push(Token::Unread(ch));
+                i += closing(&chars[i..]).ok_or_else(|| format!("{ch} without its end"))? + 1;
             }
             _ => {
-                // Skip unknown or unhandled symbols
+                tokens.push(Token::Unread(ch));
                 i += 1;
             }
         }
     }
 
+    for at in single.into_iter().rev() {
+        if !is_one_value(&tokens, at) {
+            tokens.insert(at, Token::Unread('@'));
+        }
+    }
     Ok(anchor_calls(tokens))
+}
+
+/// Where the bracket at the start of `chars` closes. In braces a text may hold brackets; in `[…]` a
+/// quote is a sign like any other, and `'` stands before a bracket that belongs to a name.
+fn closing(chars: &[char]) -> Option<usize> {
+    let mut open: Vec<char> = Vec::new();
+    let mut quote = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let in_name = open.last() == Some(&'[');
+        match chars[i] {
+            '\'' if in_name => i += 1,
+            '"' if !in_name => quote = !quote,
+            _ if quote => {}
+            c @ ('{' | '[') => open.push(c),
+            '}' | ']' => {
+                open.pop();
+                if open.is_empty() {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Functions with one value whatever their arguments are.
+const ONE_VALUE: [&str; 9] = [
+    "INDEX", "MATCH", "VLOOKUP", "HLOOKUP", "SUMIF", "SUMIFS", "COUNTIF", "COUNTIFS", "COUNTA",
+];
+
+/// Functions of a flat list of numbers.
+const OF_NUMBERS: [&str; 6] = ["SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "COUNT"];
+
+/// Whether a list in braces, at the start of `chars`, is an argument of a function that reads its
+/// numbers as if they were arguments of their own: `SUM({1,2,3})`. Any other list is an array.
+fn is_plain_list(tokens: &[Token], chars: &[char]) -> bool {
+    // The call the list stands in: back to its parenthesis.
+    let mut depth = 0usize;
+    let open = tokens.iter().rposition(|t| match t {
+        Token::RParen => {
+            depth += 1;
+            false
+        }
+        Token::LParen if depth == 0 => true,
+        Token::LParen => {
+            depth -= 1;
+            false
+        }
+        _ => false,
+    });
+    let of_numbers = matches!(tokens.last(), Some(Token::LParen | Token::Comma))
+        && matches!(open.and_then(|at| tokens[..at].last()), Some(Token::Ident(name))
+            if OF_NUMBERS.contains(&name.as_str()));
+    let Some(end) = chars.iter().position(|c| *c == '}') else {
+        return false;
+    };
+    let after = chars[end + 1..].iter().find(|c| !c.is_whitespace());
+    of_numbers
+        && matches!(after, Some(',' | ')'))
+        && chars[1..end].iter().any(char::is_ascii_digit)
+        && chars[1..end]
+            .iter()
+            .all(|c| c.is_ascii_digit() || ".,;- ".contains(*c))
+}
+
+/// Whether the `@` before `tokens[at]` (one value of what follows) changes nothing: before a cell, or
+/// a function that gives one value.
+fn is_one_value(tokens: &[Token], at: usize) -> bool {
+    let Some(Token::Ident(name)) = tokens.get(at) else {
+        return false;
+    };
+    let of_range = |t: Option<&Token>| matches!(t, Some(Token::Colon | Token::Hash));
+    match tokens.get(at + 1) {
+        Some(Token::LParen) => {
+            OF_NUMBERS.contains(&name.as_str()) || ONE_VALUE.contains(&name.as_str())
+        }
+        next => {
+            parse_cell_ref(split_sheet_prefix(name).1).is_some()
+                && !of_range(next)
+                && !(at > 0 && of_range(tokens.get(at - 1)))
+        }
+    }
 }
 
 /// `ANCHORARRAY(A1)` (how a file stores `A1#`) read as `A1#`.

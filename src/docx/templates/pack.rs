@@ -78,7 +78,7 @@ pub(super) fn esc(s: &str) -> String {
             '>' => o.push_str("&gt;"),
             '"' => o.push_str("&quot;"),
             c if (c as u32) < 0x20 => o.push(' '),
-            c => o.push(c),
+            c => o.extend(crate::xml_chars::held(c)),
         }
     }
     o

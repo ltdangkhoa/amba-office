@@ -296,7 +296,7 @@ describe("createSheetTabs: changes", () => {
     expect(tabs.activeName()).toBe("Sheet4");
     expect(notify).toHaveBeenCalledWith("sheet_added", undefined);
     expect(steps).toHaveLength(1);
-    expect(steps[0]).toMatchObject({ sheet: "Sheet4", cells: [] });
+    expect(steps[0]).toMatchObject({ sheet: "Sheet4", cells: [], wide: true });
 
     expect(await undo(steps)).toBe(true);
     expect(host.transport.revertOwnerEdit).toHaveBeenCalledWith("rev2", "v2");
@@ -434,7 +434,7 @@ describe("createSheetTabs: changes", () => {
     expect(tabs.hidden()[0]).toMatchObject({ name: "Sheet2", state: "hidden" });
   });
 
-  it("refuses while read-only with the busy notice, and silently while typing, saving or not editable", async () => {
+  it("refuses while read-only or saving with the busy notice, and silently while typing or not editable", async () => {
     const { tabs, host, flags, notify } = setup();
     await tabs.load();
     flags.readOnly = true;
@@ -449,7 +449,7 @@ describe("createSheetTabs: changes", () => {
       expect(await tabs.hide("Sheet1"), k).toBe(false);
       flags[k] = was;
     }
-    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls).toEqual([["canvas_edit_busy_notice"], ["canvas_edit_busy_notice"]]);
     expect(host.transport.changeSheets).not.toHaveBeenCalled();
     expect(tabs.canEdit()).toBe(true);
   });
@@ -463,6 +463,15 @@ describe("createSheetTabs: changes", () => {
     expect(host.transport.sheetTabs).toHaveBeenCalledTimes(2);
     expect(tabs.names()).toEqual(["Sheet1", "Sheet2", "Sheet3"]);
     expect(steps).toHaveLength(0);
+  });
+
+  it("the steps of a rename and a delete name the sheets whose cells are lost, others name none", async () => {
+    const { tabs, steps } = setup();
+    await tabs.load();
+    await tabs.rename("Sheet1", "Sales");
+    await tabs.move("Sales", 2);
+    await tabs.remove("Sheet2");
+    expect(steps.map((s) => s.moves)).toEqual([["Sheet1", "Sales"], undefined, ["Sheet2"]]);
   });
 
   it("records no step for a change without a revision", async () => {

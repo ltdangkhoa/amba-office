@@ -34,7 +34,7 @@ impl Parser<'_> {
             "MATCH" => {
                 let want = self.arg_value(args.first()?)?;
                 let Some(Arg::Range(rect)) = args.get(1) else {
-                    return self.excel_error_as("#N/A", "MATCH needs a range");
+                    return self.gap_error("#N/A", "MATCH needs a range");
                 };
                 let mode = match args.get(2) {
                     None => Mode::Ascending,
@@ -52,7 +52,7 @@ impl Parser<'_> {
             }
             "INDEX" => {
                 let Some(Arg::Range(rect)) = args.first() else {
-                    return self.excel_error("INDEX needs a range");
+                    return self.gap_error("#VALUE!", "INDEX needs a range");
                 };
                 let a = self.arg_num(args.get(1))?;
                 let b = match args.get(2) {
@@ -80,7 +80,7 @@ impl Parser<'_> {
                 let vertical = name == "VLOOKUP";
                 let want = self.arg_value(args.first()?)?;
                 let Some(Arg::Range(rect)) = args.get(1) else {
-                    return self.excel_error(&format!("{name} needs a range"));
+                    return self.gap_error("#VALUE!", &format!("{name} needs a range"));
                 };
                 let index = self.arg_num(args.get(2))?;
                 let mode = match args.get(3) {
@@ -119,7 +119,7 @@ impl Parser<'_> {
             Arg::Scalar(v) => Some(v.clone()),
             Arg::Omitted => Some(Val::Empty),
             Arg::Range(r) if r.rows == 1 && r.cols == 1 => self.cell_at(r, 0, 0).ok(),
-            Arg::Range(_) => self.excel_error("a range where one value is needed"),
+            Arg::Range(_) => self.gap_error("#VALUE!", "a range where one value is needed"),
         }
     }
 
@@ -203,7 +203,13 @@ impl Parser<'_> {
     /// A cell of a lookup range: `Some(None)` when its value is an Excel error (it is
     /// skipped, and the error is not the formula's), `None` while it waits for a value.
     pub(super) fn lookup_cell(&mut self, rect: &Rect, dr: usize, dc: usize) -> Option<Option<Val>> {
-        let saved = (self.error_value, self.error_kind, self.issue.clone());
+        let saved = (
+            self.error_value,
+            self.error_kind,
+            self.sure,
+            self.gap,
+            self.issue.clone(),
+        );
         if let Ok(v) = self.cell_at(rect, dr, dc) {
             return Some(Some(v));
         }
@@ -219,7 +225,13 @@ impl Parser<'_> {
         if !error {
             return None;
         }
-        (self.error_value, self.error_kind, self.issue) = saved;
+        (
+            self.error_value,
+            self.error_kind,
+            self.sure,
+            self.gap,
+            self.issue,
+        ) = saved;
         Some(None)
     }
 }

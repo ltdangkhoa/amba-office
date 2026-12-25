@@ -291,7 +291,10 @@ fn refuses_cutting_a_field_math_and_unsupported_content() {
 fn refuses_frames_missing_targets_bad_text_and_no_change() {
     let (input, id) = deck(&para(&[("", "abc")]));
     assert_eq!(refused(&input, id, 0, "abc"), ParaRefusal::NoChange);
-    assert_eq!(refused(&input, id, 0, "a\u{7}c"), ParaRefusal::BadText);
+    assert_eq!(
+        refused(&input, id, 0, "a\u{7}bc\u{ffff}"),
+        ParaRefusal::NoChange
+    );
     assert_eq!(
         refused(&input, id, 0, &"x".repeat(MAX_PARA_CHARS + 1)),
         ParaRefusal::BadText
@@ -335,6 +338,37 @@ fn newlines_are_normalised_and_the_result_reports_the_paragraph_count() {
     assert_eq!(count_paras(&done.bytes, id), 3);
 }
 
+/// One write with a letter at the start and one at the end: what lies between keeps its format.
+#[test]
+fn two_changes_in_one_write_keep_the_format_between_them() {
+    let (input, id) = deck(&para(&[("", "Report "), (B, "2026"), ("", " Q3")]));
+    let done = edit(&input, id, 0, "xReport 2026 Q3x");
+    assert_eq!(
+        runs_of(&done.bytes, id, 0),
+        vec![r("", "xReport "), r("b=1", "2026"), r("", " Q3x")]
+    );
+    // Each takes the format of its own place, and a paragraph break may be one of them.
+    let (input, id) = deck(&para(&[(B, "Doanh thu"), ("", " năm nay "), (I, "tăng")]));
+    let done = edit(&input, id, 0, "Doanh thu\nnăm nay đã tăng mạnh");
+    assert_eq!(done.paragraphs, 2);
+    assert_eq!(runs_of(&done.bytes, id, 0), vec![r("b=1", "Doanh thu")]);
+    assert_eq!(
+        runs_of(&done.bytes, id, 1),
+        vec![r("", "năm nay đã "), r("i=1", "tăng mạnh")]
+    );
+}
+
+/// Text typed over a selection is one change, whatever letters it shares with the old text.
+#[test]
+fn text_typed_over_a_selection_takes_one_format() {
+    let (input, id) = deck(&para(&[(B, "The old plan"), ("", " of the team")]));
+    let done = edit(&input, id, 0, "A new idea for that group");
+    assert_eq!(
+        runs_of(&done.bytes, id, 0),
+        vec![r("b=1", "A new idea for that group")]
+    );
+}
+
 // ─── Fields as atoms, joins, table cells and group children (F-p-fix) ───
 
 const DATE: &str = r#"<a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="datetime1"><a:rPr lang="vi-VN" b="1"/><a:t>20/11/2026</a:t></a:fld>"#;
@@ -368,6 +402,40 @@ fn typing_around_a_field_keeps_it_whole() {
     // A deletion over the whole field removes it.
     let done = edit(&input, id, 0, "Ngày: ");
     assert!(!has_date(&done.bytes));
+}
+
+#[test]
+fn a_field_between_two_changes_is_kept() {
+    let (input, id) = deck(&field_para());
+    let done = edit(&input, id, 0, "xNgày: 20/11/2026 y");
+    assert!(has_date(&done.bytes));
+    assert_eq!(
+        paragraph_text(&done.bytes, 1, id, 0).unwrap(),
+        "xNgày: 20/11/2026 y"
+    );
+    // One of the changes is inside the date: the text is what was typed, no longer a field.
+    let done = edit(&input, id, 0, "xNgày: 20/12/2026 y");
+    assert!(!has_date(&done.bytes));
+    assert_eq!(
+        paragraph_text(&done.bytes, 1, id, 0).unwrap(),
+        "xNgày: 20/12/2026 y"
+    );
+}
+
+#[test]
+fn a_slide_number_between_two_rewritten_words_is_kept() {
+    let num = format!(
+        r#"<a:p>{}<a:fld id="{{B6F15528-21DE-4FAA-801E-634DDDAF4B2C}}" type="slidenum"><a:rPr lang="en-US"/><a:t>7</a:t></a:fld>{}</a:p>"#,
+        run("", "Slide "),
+        run(B, " overview")
+    );
+    let (input, id) = deck(&num);
+    let done = edit(&input, id, 0, "Trang 1 tổng quan");
+    assert!(part_text(&done.bytes, "ppt/slides/slide1.xml").contains("type=\"slidenum\""));
+    assert_eq!(
+        runs_of(&done.bytes, id, 0),
+        vec![r("", "Trang "), r("b=1", " tổng quan")]
+    );
 }
 
 #[test]
@@ -498,4 +566,29 @@ fn table_cells_and_group_children_take_text() {
         paragraph_text(&done.bytes, 1, 91, 0).unwrap(),
         "Nhận đơn hàng mới"
     );
+}
+
+#[test]
+fn every_refusal_is_found_by_its_code() {
+    /// All of them in turn. A new one does not compile until it has its place here.
+    fn after(r: ParaRefusal) -> Option<ParaRefusal> {
+        use ParaRefusal::*;
+        match r {
+            NotFound => Some(Frame),
+            Frame => Some(NoText),
+            NoText => Some(Field),
+            Field => Some(Math),
+            Math => Some(Unsupported),
+            Unsupported => Some(BadText),
+            BadText => Some(NoChange),
+            NoChange => Some(BadFormat),
+            BadFormat => None,
+        }
+    }
+    for r in std::iter::successors(Some(ParaRefusal::NotFound), |r| after(*r)) {
+        assert_eq!(ParaRefusal::from_code(r.code()), Some(r));
+    }
+    for other in ["", "edit", "notfound", "ppt_shape_unsupported"] {
+        assert_eq!(ParaRefusal::from_code(other), None, "{other}");
+    }
 }

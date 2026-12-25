@@ -1,9 +1,9 @@
 //! Verification gate (ADR-067 §3) for engine-A pptx edits. The output must be a valid
 //! package (well-formed changed parts, content types, no dangling relationships, no
 //! orphan parts), open as a deck, keep masters/layouts/themes canonical-equal, have the
-//! slide order the declared steps produce, leave every undeclared shape, slide property,
-//! relationship and notes page as it was, and keep every rewritten chart's cached values
-//! equal to its embedded workbook. Anything else rejects the output.
+//! slide order the declared steps produce and the animations they leave, leave every
+//! undeclared shape, slide property, relationship and notes page as it was, and keep every
+//! rewritten chart's cached values equal to its embedded workbook. Anything else rejects the output.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Cursor;
@@ -17,6 +17,7 @@ use calamine::{open_workbook_from_rs, Data, Reader, Xlsx};
 use super::gate::GateReport;
 use super::pptx::ops::DeckScope;
 use super::pptx::shapes::{shape_id, SHAPE_KINDS};
+use super::pptx::timing::{self, MotionStep};
 use crate::xlsx::parse_range;
 
 type Parts = BTreeMap<String, Vec<u8>>;
@@ -124,9 +125,13 @@ fn canon_el(e: &El) -> String {
     })
 }
 
-/// Shapes of a slide keyed by id (canonical XML) and the slide without its shapes.
-fn split_slide(b: &[u8]) -> Option<(Vec<(u32, String)>, String)> {
+/// Shapes of a slide keyed by id (canonical XML) and the slide without its shapes, its animations
+/// after `motion`.
+fn split_slide(b: &[u8], motion: &[MotionStep]) -> Option<(Vec<(u32, String)>, String)> {
     let mut d = xml::parse(b).ok()?;
+    for step in motion {
+        timing::apply(&mut d.root, step);
+    }
     let root_attrs = d.root.attrs.clone();
     let root_name = d.root.name.clone();
     let tree = d.root.child_mut("cSld")?.child_mut("spTree")?;
@@ -231,7 +236,7 @@ fn check_parts(
 
     for name in r.parts_changed.iter().chain(&r.parts_added) {
         if crate::verifier::wellformed::is_xml_part(name) {
-            if let Err(e) = crate::verifier::wellformed::check(&out[name]) {
+            if let Err(e) = crate::verifier::wellformed::check_written(name, &out[name], orig) {
                 p.push(format!("package: ill-formed XML in {name}: {e}"));
             }
         }
@@ -330,7 +335,12 @@ fn check_parts(
             continue;
         };
         if bo != ba {
-            match (split_slide(bo), split_slide(ba)) {
+            let motion = scope.motion.get(id).map_or(&[][..], Vec::as_slice);
+            if let (Ok(o), Ok(a)) = (xml::parse(bo), xml::parse(ba)) {
+                let wrong = timing::problems(&o.root, &a.root, motion);
+                p.extend(wrong.into_iter().map(|w| format!("slide {id}: {w}")));
+            }
+            match (split_slide(bo, motion), split_slide(ba, &[])) {
                 (Some((sho, resto)), Some((sha, resta))) => {
                     if resto != resta {
                         p.push(format!("outside the requested change: slide {id} properties outside its shapes changed"));
@@ -379,7 +389,19 @@ fn check_parts(
             let mut used = vec![];
             super::pptx::media::referenced_rids(&d.root, &r_prefix(&d.root), &mut used);
             let have: BTreeSet<&String> = rs_a.iter().map(|x| &x.0).collect();
-            for u in used.iter().filter(|u| !have.contains(u)) {
+            // An empty reference the original has too does not block the edit.
+            let mut was = vec![];
+            if let Ok(d) = xml::parse(bo) {
+                super::pptx::media::referenced_rids(&d.root, &r_prefix(&d.root), &mut was);
+            }
+            let empty = |ids: &[String]| ids.iter().filter(|u| u.is_empty()).count();
+            if empty(&used) > empty(&was) {
+                p.push(format!(
+                    "slide {id}: an empty reference has no relationship"
+                ));
+            }
+            let named = used.iter().filter(|u| !u.is_empty());
+            for u in named.filter(|u| !have.contains(u)) {
                 p.push(format!("slide {id}: reference {u} has no relationship"));
             }
             for (rid, kind, target) in &rs_o {
@@ -459,7 +481,7 @@ fn check_parts(
         if !layout_ok {
             p.push(format!("new slide {id} has no valid layout"));
         }
-        if let Some((sh, _)) = out.get(part).and_then(|b| split_slide(b)) {
+        if let Some((sh, _)) = out.get(part).and_then(|b| split_slide(b, &[])) {
             let mut seen = BTreeSet::new();
             for (sid, _) in sh {
                 if !seen.insert(sid) {

@@ -21,6 +21,9 @@ function setup(over: Partial<SortRangeOptions> = {}) {
     planFails: false,
     refuse: null as unknown,
     revision: true,
+    slow: false,
+    /** The rows are in order: the host writes nothing and answers the version it was sent. */
+    inOrder: false,
   };
   const transport: SortTransport & { writeCells(): Promise<never> } = {
     async writeCells(): Promise<never> {
@@ -33,11 +36,13 @@ function setup(over: Partial<SortRangeOptions> = {}) {
     },
     async sort(sheet, range, keyCol, descending, header, base) {
       calls.sorts.push([sheet, range, keyCol, descending, header, base]);
+      if (f.slow) await new Promise((r) => setTimeout(r, 10));
       if (f.refuse) {
         const e = f.refuse;
         f.refuse = null;
         throw e;
       }
+      if (f.inOrder) return { fileVersion: base, revisionId: null, recalculated: 0 };
       version++;
       return { fileVersion: `v${version}`, revisionId: f.revision ? `rev${version - 1}` : null, recalculated: 0 };
     },
@@ -114,6 +119,22 @@ describe("createSortRange", () => {
     expect(notices).toEqual([["canvas_sorted", { n: 9 }, undefined]]);
   });
 
+  it("undo pressed while the block is planned takes the sort: twice takes the step before too, and a full history changes nothing", async () => {
+    for (const [steps, presses, left] of [[1, 2, 0], [100, 1, 99]]) {
+      const { sort, history, calls, f } = setup();
+      f.slow = true;
+      const undone: number[] = [];
+      for (let i = 0; i < steps; i++) history.record({ sheet: "KQKD", cells: [], replay: async () => (undone.push(i), true) });
+      const sorted = sort.quick(false);
+      const pressed = Array.from({ length: presses }, () => history.undo());
+      await sorted;
+      await Promise.all(pressed);
+      expect(calls.reverts.map(([id]) => id)).toEqual(["rev1"]);
+      expect(undone).toEqual(presses === 2 ? [0] : []);
+      expect(history.state().undoStack).toHaveLength(left);
+    }
+  });
+
   it("undo reverts the sort's revision, redo sorts again and keeps the new revision", async () => {
     const { sort, history, calls } = setup();
     await sort.quick(true);
@@ -127,11 +148,46 @@ describe("createSortRange", () => {
     expect(calls.reverts[1][0]).toBe("rev3");
   });
 
-  it("keeps no undo step without a revision", async () => {
-    const { sort, history, f } = setup();
+  it("keeps no undo step without a revision, and says the rows are sorted: the file changed", async () => {
+    const { sort, history, f, notices } = setup();
     f.revision = false;
     expect(await sort.quick(false)).toBe(true);
     expect(history.state().undoStack).toHaveLength(0);
+    expect(notices).toEqual([["canvas_sorted", { n: 9 }, undefined]]);
+  });
+
+  it("rows in order: says so, and leaves the steps to undo and to redo as they were", async () => {
+    const { sort, history, calls, f, notices } = setup();
+    await sort.quick(false);
+    await sort.quick(true);
+    await history.undo();
+    const { undoStack, redoStack } = history.state();
+    expect([undoStack.length, redoStack.length]).toEqual([1, 1]);
+    const before = [history.baseVersion(), history.cellsMoved()];
+    notices.length = 0;
+    f.inOrder = true;
+    await sort.quick(false);
+    expect(calls.sorts).toHaveLength(3);
+    expect(notices).toEqual([["canvas_sort_in_order", undefined, undefined]]);
+    expect(history.state().undoStack).toBe(undoStack);
+    expect(history.state().redoStack).toBe(redoStack);
+    expect([history.baseVersion(), history.cellsMoved()]).toEqual(before);
+    // Pressed after the sort has ended, undo takes the step before it.
+    await new Promise((r) => setTimeout(r, 0));
+    await history.undo();
+    expect(calls.reverts.map(([id]) => id)).toEqual(["rev2", "rev1"]);
+  });
+
+  it("undo pressed while rows in order are sorted takes no earlier step", async () => {
+    const { sort, history, calls, f } = setup();
+    await sort.quick(false);
+    f.inOrder = f.slow = true;
+    const sorted = sort.quick(false);
+    const undone = history.undo();
+    await sorted;
+    await undone;
+    expect(calls.reverts).toEqual([]);
+    expect(history.state().undoStack).toHaveLength(1);
   });
 
   it("a failed or empty plan says there is nothing to sort; no file means no plan and no notice", async () => {
@@ -166,7 +222,7 @@ describe("createSortRange", () => {
     expect(notices).toHaveLength(1);
   });
 
-  it("read-only says the grid is busy; an open editor or a write saving just do nothing", async () => {
+  it("read-only or a write saving says the grid is busy; an open editor just does nothing", async () => {
     const { sort, history, calls, g, notices } = setup();
     g.readOnly = true;
     expect(await sort.quick(false)).toBe(false);
@@ -183,7 +239,7 @@ describe("createSortRange", () => {
     history.setSaving(true);
     expect(await sort.quick(false)).toBe(false);
     history.setSaving(false);
-    expect(notices).toHaveLength(2);
+    expect(notices.splice(2)).toEqual([["canvas_edit_busy_notice", undefined, undefined]]);
     expect(calls.plans).toHaveLength(0);
     expect(sort.state().dialog).toBeNull();
   });

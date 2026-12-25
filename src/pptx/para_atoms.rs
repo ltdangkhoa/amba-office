@@ -19,14 +19,17 @@ use crate::verifier::xml::{El, Node};
 
 use super::ops::DeckScope;
 use super::para_edit::{
-    cell_para, locate_at, text_body_mut, text_items, text_of, Item, ParaEdited, ParaError,
-    ParaRefusal, Target,
+    cell_para, locate_at, text_body, text_body_mut, text_items, text_of, Item, ParaEdited,
+    ParaError, ParaRefusal, Target,
 };
 use super::shapes::{at, at_mut, sp_tree, sp_tree_mut};
+use super::timing::record_split;
 use super::Deck;
+use crate::docx::para_edit::text_diff;
+use crate::text_changes::{text_changes, Change};
 
 /// The `[start, end)` character spans of the non-empty fields among `its`.
-fn field_spans(its: &[Item]) -> Vec<(usize, usize)> {
+pub(super) fn field_spans(its: &[Item]) -> Vec<(usize, usize)> {
     let mut out = vec![];
     let mut start = 0;
     for it in its {
@@ -50,19 +53,16 @@ fn keeps_fields(spans: &[(usize, usize)], a: usize, b: usize) -> bool {
     })
 }
 
-/// The diff `(a, b, ins)` of `old` moved so that it cuts no field (see the module docs).
+/// The diff `(a, b, ins)` of the characters `o` moved so that it cuts none of the fields at
+/// `spans` (see the module docs).
 pub(super) fn fit_fields(
-    its: &[Item],
-    old: &str,
-    a: usize,
-    b: usize,
-    ins: String,
-) -> Result<(usize, usize, String), ParaRefusal> {
-    let spans = field_spans(its);
-    if keeps_fields(&spans, a, b) {
+    spans: &[(usize, usize)],
+    o: &[char],
+    (a, b, ins): Change,
+) -> Result<Change, ParaRefusal> {
+    if keeps_fields(spans, a, b) {
         return Ok((a, b, ins));
     }
-    let o: Vec<char> = old.chars().collect();
     let i: Vec<char> = ins.chars().collect();
     // Only a pure insertion or a pure deletion has equivalent positions.
     if a != b && !i.is_empty() {
@@ -99,7 +99,7 @@ pub(super) fn fit_fields(
                 (a2 + 1, b2 + 1)
             };
             (a2, b2) = step;
-            if keeps_fields(&spans, a2, b2) {
+            if keeps_fields(spans, a2, b2) {
                 let ins = if pure_del {
                     String::new()
                 } else {
@@ -110,6 +110,24 @@ pub(super) fn fit_fields(
         }
     }
     Err(ParaRefusal::Field)
+}
+
+/// The changes that make `new` of `old`, the text of `its`: each cuts no field, and what lies
+/// between two of them stays as it is. When a field stands in the way of one of several, all of
+/// them are one change, as if the text from the first to the last was typed.
+pub(super) fn changes_of(its: &[Item], old: &str, new: &str) -> Result<Vec<Change>, ParaRefusal> {
+    let spans = field_spans(its);
+    let chars: Vec<char> = old.chars().collect();
+    let fit = |change: Change| fit_fields(&spans, &chars, change);
+    let changes = text_changes(old, new, &spans);
+    if changes.len() > 1 {
+        if let Ok(moved) = changes.into_iter().map(&fit).collect::<Result<Vec<_>, _>>() {
+            if moved.windows(2).all(|w| w[0].1 < w[1].0) {
+                return Ok(moved);
+            }
+        }
+    }
+    Ok(vec![fit(text_diff(old, new))?])
 }
 
 /// Merges paragraph `t.para + 1` into `t.para` of the addressed text body (see the module
@@ -128,6 +146,7 @@ pub fn join_paragraphs(input: &[u8], t: &Target) -> Result<ParaEdited, ParaError
             .unwrap_or_default()
     };
     let previous = read(first);
+    let count = text_body(el, t.cell).map_or(0, |b| b.els().filter(|e| e.local() == "p").count());
 
     let mut joined = first.clone();
     let end = joined
@@ -164,6 +183,10 @@ pub fn join_paragraphs(input: &[u8], t: &Target) -> Result<ParaEdited, ParaError
     deck.touch(&loc.part);
     let mut scope = DeckScope::default();
     scope.shape(loc.slide_id, loc.top_id);
+    if t.cell.is_none() {
+        let at = (loc.slide_id, loc.part.as_str());
+        record_split(&mut deck, &mut scope, at, t.shape_id, (count, t.para, 1, 1))?;
+    }
     Ok(ParaEdited {
         bytes: deck.save()?,
         scope,

@@ -175,7 +175,7 @@ pub(crate) fn esc(text: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\t' | '\n' | '\r' => out.push(ch),
-            c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => {
+            c if !crate::xml_chars::allowed(c) => {
                 let _ = write!(out, "_x{:04X}_", c as u32);
             }
             '_' if is_escape_at(&chars, i) => out.push_str("_x005F_"),

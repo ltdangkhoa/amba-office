@@ -178,6 +178,25 @@ describe("createDrawingEdit", () => {
     expect(d.state().selected?.anchor).toBe(0);
   });
 
+  it("a drag, a nudge and a delete while a write saves are said once each, and write nothing", async () => {
+    const { d, history, calls, notices: notes, x, y } = setup();
+    history.setSaving(true);
+    d.press(x, y);
+    d.up();
+    expect(notes).toEqual([]); // the press selects
+    d.press(x, y);
+    d.move({ x: x + 40, y });
+    d.move({ x: x + 60, y });
+    d.up();
+    expect(notes.splice(0).map((n) => n[0])).toEqual(["canvas_edit_busy_notice"]);
+    d.handleKey(key("ArrowLeft"));
+    d.handleKey({ ...key("ArrowLeft"), repeat: true });
+    d.handleKey(key("Delete"));
+    await tick();
+    expect(notes.map((n) => n[0])).toEqual(["canvas_edit_busy_notice", "canvas_edit_busy_notice"]);
+    expect([calls.move, calls.del]).toEqual([[], []]);
+  });
+
   it("selects but never drags an object without an anchor, or on a file it cannot write", () => {
     const noAnchor = setup({}, [obj(-1, 1, 1)]);
     expect(noAnchor.d.press(noAnchor.x, noAnchor.y)).toBe(true);
@@ -206,6 +225,70 @@ describe("createDrawingEdit", () => {
     expect(calls.move).toHaveLength(1);
     expect(calls.move[0][2]).toMatchObject({ x: geo.cols.offset(1) + 11, y: geo.rows.offset(1) + 1, width: 100, height: 60 });
     expect(history.state().undoStack).toHaveLength(1);
+  });
+
+  it("Delete right after the arrows: that object's move is dropped, another object's is written first", async () => {
+    const two = [obj(0, 1, 1, 100, 60, "chart", ""), obj(1, 12, 1, 100, 60, "chart", "")];
+    const own = setup({}, two);
+    own.d.pick(own.x, own.y);
+    own.d.nudgeBy(5, 0);
+    await own.d.remove();
+    own.fire();
+    await tick();
+    expect([own.calls.move.length, own.calls.del.map((c) => c[1])]).toEqual([0, [0]]);
+    const t = setup({}, two);
+    t.d.pick(t.x, t.y);
+    t.d.nudgeBy(5, 0);
+    t.d.pick(t.x, t.geo.headerH + t.geo.rows.offset(12) + 20);
+    expect(t.d.state().selected?.anchor).toBe(1);
+    await t.d.remove();
+    t.fire();
+    await tick();
+    expect([t.calls.move.map((c) => c[1]), t.calls.del.map((c) => [c[1], c[2]])]).toEqual([[0], [[1, "v2"]]]);
+  });
+
+  it("undo right after an arrow key takes that move, not the step before; a dropped move leaves it", async () => {
+    const setupWith = () => {
+      const t = setup({}, [obj(0, 1, 1)]);
+      const undone: string[] = [];
+      t.history.record({ sheet: "S", cells: [], replay: async () => (undone.push("before"), true) });
+      t.d.pick(t.x, t.y);
+      t.d.nudgeBy(1, 0);
+      t.d.nudgeBy(1, 0);
+      const pressed = t.history.undo();
+      return { ...t, undone, pressed };
+    };
+    const t = setupWith();
+    await tick();
+    expect([t.undone, t.calls.reverts]).toEqual([[], []]);
+    t.fire();
+    await t.pressed;
+    expect([t.undone, t.calls.move.length, t.calls.reverts]).toEqual([[], 1, [["r2", "v2"]]]);
+    // The grid goes away before the pause is over: nothing is written, nothing is undone.
+    const gone = setupWith();
+    gone.d.dispose();
+    await gone.pressed;
+    expect([gone.undone, gone.calls.move]).toEqual([[], []]);
+    // The move is refused: the undo was meant for it.
+    const refused = setupWith();
+    refused.f.refuse = { kind: "failed", message: "disk" };
+    refused.fire();
+    await refused.pressed;
+    expect(refused.undone).toEqual([]);
+    await refused.history.undo();
+    expect(refused.undone).toEqual(["before"]);
+  });
+
+  it("arrows on a second object write the first one's move, not drop it", async () => {
+    const t = setup({}, [obj(0, 1, 1, 100, 60, "chart", ""), obj(1, 12, 1, 100, 60, "chart", "")]);
+    t.d.pick(t.x, t.y);
+    t.d.nudgeBy(5, 0);
+    t.d.pick(t.x, t.geo.headerH + t.geo.rows.offset(12) + 20);
+    t.d.nudgeBy(5, 0);
+    await tick();
+    t.fire();
+    await tick();
+    expect(t.calls.move.map((c) => c[1])).toEqual([0, 1]);
   });
 
   it("Delete removes the selected object as one edit, says so, and undo restores it", async () => {

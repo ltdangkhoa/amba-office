@@ -25,6 +25,8 @@ export interface EditOpsKey {
   metaKey: boolean;
   altKey: boolean;
   shiftKey: boolean;
+  /** The key is held: a refused action says so once, not at every repeat. */
+  repeat?: boolean;
   preventDefault(): void;
 }
 

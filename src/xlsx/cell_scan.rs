@@ -291,6 +291,8 @@ pub(crate) fn row_cells(xml: &[u8], row: &RowLoc) -> Option<Vec<CellLoc>> {
 pub(crate) struct CellRaw<'a> {
     /// `t`.
     pub t: Option<&'a [u8]>,
+    /// The cell has a `vm`: it shows a picture or a record, and its error stands for that.
+    pub rich: bool,
     /// The `<f>` start tag and its text (escaped; empty for `<f/>`).
     pub f: Option<(&'a [u8], &'a [u8])>,
     /// The `<v>` text (escaped); `Some(b"")` for `<v/>`.
@@ -317,6 +319,7 @@ pub(crate) fn read_cell<'a>(xml: &'a [u8], c: &CellLoc) -> CellRaw<'a> {
     let tag = &xml[c.start..c.open_end];
     let mut out = CellRaw {
         t: attr(tag, b"t"),
+        rich: attr(tag, b"vm").is_some(),
         ..Default::default()
     };
     if c.end == c.open_end {
@@ -390,6 +393,56 @@ fn rfind_cell(hay: &[u8], at: usize, floor: usize) -> Option<usize> {
     }
 }
 
+/// First row, first column, last row and last column of a range, 0-based.
+pub(crate) type CellBox = (u32, u32, u32, u32);
+
+/// The smallest range that holds `a` and `b`.
+pub(crate) fn joined(a: Option<CellBox>, b: Option<CellBox>) -> Option<CellBox> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))),
+        (a, b) => a.or(b),
+    }
+}
+
+/// The range from the first to the last `<c>` of `rows`, whatever they hold: what the engine
+/// writes as `<dimension>`. Reads the first and the last cell of each row, on several threads.
+/// `Some(None)`: no cell; `None`: a cell without a valid `r`.
+pub(crate) fn cell_box(xml: &[u8], rows: &[RowLoc]) -> Option<Option<CellBox>> {
+    let one = |part: &[RowLoc]| -> Option<Option<CellBox>> {
+        let mut out = None;
+        for row in part {
+            let body = row.body();
+            let hay = &xml[..body.end];
+            let Some(first) = find_tag(hay, b"c", body.start) else {
+                continue;
+            };
+            let last = rfind_cell(hay, body.end - 1, body.start)?;
+            for at in [first, last] {
+                let tag = &hay[at..tag_end(hay, at)?];
+                let p = refs::parse_cell(std::str::from_utf8(attr(tag, b"r")?).ok()?)?;
+                out = joined(out, Some((p.row, p.col, p.row, p.col)));
+            }
+        }
+        Some(out)
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, 8);
+    let size = rows.len().div_ceil(threads).max(4_096);
+    if rows.len() <= size {
+        return one(rows);
+    }
+    let found: Vec<_> = std::thread::scope(|s| {
+        let hs: Vec<_> = rows.chunks(size).map(|p| s.spawn(move || one(p))).collect();
+        hs.into_iter().map(|h| h.join().ok().flatten()).collect()
+    });
+    let mut out = None;
+    for f in found {
+        out = joined(out, f?);
+    }
+    Some(out)
+}
+
 /// The last 0-based column of `row` holding a value or formula, if any.
 pub(crate) fn last_value_col(xml: &[u8], row: &RowLoc) -> Option<u32> {
     let body = row.body();
@@ -401,7 +454,7 @@ pub(crate) fn last_value_col(xml: &[u8], row: &RowLoc) -> Option<u32> {
         let s = rfind_cell(&xml[..body.end], at - 1, body.start)?;
         let c = cell_at(&xml[..body.end], s)?;
         let raw = read_cell(xml, &c);
-        if has_content(&raw) && !(raw.f.is_none() && raw.t == Some(b"e")) {
+        if has_content(&raw) {
             return Some(c.col);
         }
         at = s;

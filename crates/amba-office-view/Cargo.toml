@@ -1,0 +1,18 @@
+[package]
+name = "amba-office-view"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Where a caret stands and where a key takes it, on the laid-out pages of a text document: hit test, steps by character, word, line and page, words, paragraphs and selections. No dependencies."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ltdangkhoa/amba-office"
+documentation = "https://docs.rs/amba-office-view"
+readme = "README.md"
+keywords = ["docx", "caret", "editor", "selection", "text"]
+categories = ["text-editors"]
+
+[lib]
+name = "amba_office_view"
+
+# None, on purpose: the crate also has to run inside a page as web assembly.
+[dependencies]

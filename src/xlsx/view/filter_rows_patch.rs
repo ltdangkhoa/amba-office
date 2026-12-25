@@ -52,6 +52,8 @@ impl ViewSheet {
             pool: self.pool.clone(),
             formulas: self.formulas.clone(),
             shared: self.shared.clone(),
+            arrays: self.arrays.clone(),
+            asked: self.asked.clone(),
             dimension: self.dimension,
             used: self.used,
             values: self.values,
@@ -81,6 +83,7 @@ impl ViewSheet {
             uncached: self.uncached,
             // SUBTOTAL and AGGREGATE read hidden rows: computed again on first use.
             computed: OnceLock::new(),
+            marks: self.marks.carried(|_| true),
         };
         let changed: BTreeSet<u32> = hidden.iter().chain(shown).copied().collect();
         s.refit_rows(table, &changed);

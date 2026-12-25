@@ -42,6 +42,7 @@ pub struct DocTemplateStart {
 }
 
 /// The result of an in-memory docx edit, ready for [`verify_docx_edit`].
+#[non_exhaustive]
 pub struct DocEdited {
     /// The edited package.
     pub bytes: Vec<u8>,
@@ -75,9 +76,11 @@ fn run_once(
     pre: Pre,
     ops: &[Op],
     opts: &ApplyOptions,
+    tracked_batch: bool,
     hook: impl FnOnce(&mut Document) -> EResult<()>,
 ) -> EResult<DocEdited> {
     let mut doc = Document::open(input.to_vec())?;
+    doc.tracked_batch = tracked_batch;
     let blocks_before = doc.content_blocks()?;
     let mut first = vec![];
     if pre.clear_body {
@@ -191,13 +194,13 @@ pub fn edit_full_as(
         limit: limit.cloned(),
         media,
     };
-    let mut edited = run_once(input, pre, ops, &opts, hook)?;
+    let mut edited = run_once(input, pre, ops, &opts, track_changes, hook)?;
     if track_changes {
         let plain = ApplyOptions {
             track_changes: false,
             ..opts
         };
-        edited.untracked = Some(run_once(input, pre, ops, &plain, |_| Ok(()))?.bytes);
+        edited.untracked = Some(run_once(input, pre, ops, &plain, true, |_| Ok(()))?.bytes);
     }
     Ok(edited)
 }
@@ -307,6 +310,7 @@ pub fn is_doc(p: &Path) -> bool {
 
 /// A `.doc` edit saved back as `.doc` (BIN11).
 #[cfg(feature = "legacy")]
+#[non_exhaustive]
 pub struct EditedDoc {
     /// The saved `.doc` bytes.
     pub bytes: Vec<u8>,

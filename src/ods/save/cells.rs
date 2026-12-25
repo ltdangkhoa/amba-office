@@ -15,6 +15,7 @@ use crate::ods::twin::TwinView;
 use crate::xlsx::read::Value;
 use crate::xlsx::scope::EditScope;
 use crate::xlsx::style_table::CellStyle;
+use crate::xml_chars::lines;
 
 /// A cell value, owned.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,7 +41,8 @@ impl TVal {
         }
     }
 
-    /// Two values a reader shows the same (a date and its serial are one number).
+    /// Two values a reader shows the same (a date and its serial are one number; characters
+    /// the file cannot hold do not count).
     pub fn same(&self, other: &TVal) -> bool {
         let num = |v: &TVal| match v {
             TVal::Num(n) | TVal::Date(n) => Some(*n),
@@ -49,7 +51,8 @@ impl TVal {
         match (num(self), num(other)) {
             (Some(a), Some(b)) => a == b,
             _ => match (self, other) {
-                (TVal::Text(a), TVal::Empty) | (TVal::Empty, TVal::Text(a)) => a.is_empty(),
+                (TVal::Text(a), TVal::Empty) | (TVal::Empty, TVal::Text(a)) => lines(a).is_empty(),
+                (TVal::Text(a), TVal::Text(b)) => lines(a) == lines(b),
                 (a, b) => a == b,
             },
         }
@@ -236,7 +239,7 @@ fn esc_text(s: &str) -> String {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
-            c if (c as u32) < 0x20 => {}
+            c if (c as u32) < 0x20 || !crate::xml_chars::allowed(c) => {}
             c => out.push(c),
         }
     }
@@ -325,13 +328,11 @@ fn set_value(cell: &mut XEl, v: &TVal, display: &str, date_style: bool, date1904
         TVal::Text(t) => {
             cell.set("office:value-type", "string");
             cell.set("calcext:value-type", "string");
-            // Paragraph text cannot hold every character (control characters); the
-            // attribute keeps it exactly.
-            if t.chars()
-                .any(|c| (c as u32) < 0x20 && !matches!(c, '\n' | '\t'))
-                || t.contains('\r')
-            {
-                cell.set("office:string-value", t);
+            // Paragraph text cannot hold a carriage return; the attribute keeps it exactly.
+            // What no XML can hold is in neither.
+            let t = lines(t);
+            if t.contains('\r') {
+                cell.set("office:string-value", &t);
             }
         }
         TVal::Bool(b) => {
@@ -347,7 +348,7 @@ fn set_value(cell: &mut XEl, v: &TVal, display: &str, date_style: bool, date1904
     }
     let shown = match v {
         TVal::Empty => None,
-        TVal::Text(t) => Some(t.clone()),
+        TVal::Text(t) => Some(lines(t).into_owned()),
         TVal::Err(e) => Some(e.clone()),
         _ => Some(display.to_string()),
     };

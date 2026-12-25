@@ -63,8 +63,7 @@ pub(crate) fn esc(text: &str) -> String {
             '\n' => out.push_str("&#10;"),
             '\t' => out.push_str("&#9;"),
             '\r' => out.push_str("&#13;"),
-            c if (c as u32) < 0x20 => {}
-            c => out.push(c),
+            c => out.extend(crate::xml_chars::held(c)),
         }
     }
     out

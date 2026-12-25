@@ -80,8 +80,11 @@ export interface SpillGuardOptions {
   /** Whether the ranges can be read now (a file, a sheet and a version are known). */
   readable: () => boolean;
   sheetName: () => string | undefined;
-  /** Delete on spilled cells: the selection, whether the grid takes edits, and the refusal. */
-  clear?: { selection: () => SpillRect; editable: () => boolean; refuse: () => void };
+  /**
+   * Delete on spilled cells: the selection, every selected range (default: `selection()`; one that
+   * is part of a spill refuses them all), whether the grid takes edits, and the refusal.
+   */
+  clear?: { selection: () => SpillRect; selections?: () => readonly SpillRect[]; editable: () => boolean; refuse: () => void };
 }
 
 export interface SpillGuard {
@@ -125,7 +128,7 @@ export function createSpillGuard(o: SpillGuardOptions): SpillGuard {
   function handleKey(e: SpillKey): boolean {
     const c = o.clear;
     if (!c || e.key !== "Delete" || e.ctrlKey || e.metaKey || e.altKey || !c.editable()) return false;
-    if (!s.ranges.length || !partOfSpill(s.ranges, c.selection())) return false;
+    if (!s.ranges.length || !(c.selections?.() ?? [c.selection()]).some((r) => partOfSpill(s.ranges, r))) return false;
     e.preventDefault();
     c.refuse();
     return true;

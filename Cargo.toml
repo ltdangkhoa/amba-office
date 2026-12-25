@@ -1,6 +1,6 @@
 [package]
 name = "amba-office"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 # MSRV (docs/POLICY.md). Floor set by the locked dependency tree: `zip` 9.9 and `calamine`
 # 0.39 declare rust-version 1.89. CI checks it in the `msrv` job.
@@ -15,7 +15,7 @@ categories = ["parser-implementations", "encoding", "text-processing", "renderin
 # Repository-only files: CI, the cargo-fuzz project and the test that runs its harnesses, and
 # the npm packages (render-ts, vue) with any node_modules, which ship on npm, not in the crate;
 # the web demo and the docs' screenshots.
-exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml", "render-ts/", "vue/", "node_modules/", "examples/web-demo/", "docs/img/"]
+exclude = [".github/", ".gitattributes", "fuzz/", "tests/fuzz_seeds.rs", "deny.toml", "render-ts/", "vue/", "crates/", "node_modules/", "examples/web-demo/", "docs/img/", "docs/MAINTAINING.md"]
 
 [lib]
 name = "amba_office"
@@ -154,6 +154,11 @@ required-features = ["test-support"]
 # Independent strict reader of the compound files `cfb::Writer` writes (tests only). Renamed so
 # it does not clash with the crate's own `cfb` module.
 cfb_ref = { package = "cfb", version = "0.7" }
+# Independent strict XML reader of the parts the crate writes (tests only).
+roxmltree = "0.20"
+
+[workspace]
+members = ["crates/amba-office-view", "crates/amba-office-session"]
 
 # Tests include timing checks (a 200-page document, a 5,000-row print) that assume an
 # optimised build of the crate and its text, PDF and zip dependencies.

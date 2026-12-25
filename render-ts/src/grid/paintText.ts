@@ -6,22 +6,23 @@
 import type { TileStyle } from "./tileCodec.js";
 import { cssColor } from "./borders.js";
 import type { CellRef } from "./cellSource.js";
-import { fitCellWidth, innerWidth, neededWidth, textLeft } from "./cellFit.js";
+import { clusters, fitCellWidth, innerWidth, neededWidth, textLeft } from "./cellFit.js";
 import { decimalOf, generalFit } from "./generalFit.js";
 import type { Region } from "./geometry.js";
 import type { Ctx2D, PaintOptions, PaintStats } from "./paintCells.js";
 import type { TilePad } from "./tileCodec.js";
-import { CELL_PAD, expandFill, FIT_EPS, fitsWidth, fontFor, fontPx, hashes, INDENT_PX, LINE_HEIGHT, overflowSpan, paddedWidth, shiftPads, validPads, wrapLines, type MeasureCache } from "./textLayout.js";
+import { CELL_PAD, expandFill, FIT_EPS, fitsWidth, fontFor, fontPx, hashes, INDENT_PX, LINE_HEIGHT, overflowSpan, padExtra, paddedWidth, shiftPads, validPads, wrapLines, type MeasureCache } from "./textLayout.js";
 
-/** Text of a cell as painted: its display text. */
-export function cellText(ref: CellRef): string {
+/** Text of a cell as painted: the formula in formula view, else the display text. */
+export function cellText(ref: CellRef, showFormulas = false): string {
+  if (showFormulas && ref.cell.formula) return `=${ref.cell.formula}`;
   return ref.cell.text ?? "";
 }
 
 /** Effective horizontal alignment of a cell's text. */
-export function hAlignOf(ref: CellRef): "left" | "right" | "center" | "fill" | "justify" {
+export function hAlignOf(ref: CellRef, showFormulas = false): "left" | "right" | "center" | "fill" | "justify" {
   const h = ref.style.hAlign;
-  if (h === "general") return ref.cell.align;
+  if (h === "general") return showFormulas && ref.cell.formula ? "left" : ref.cell.align;
   if (h === "centerContinuous") return "center";
   if (h === "distributed") return "justify";
   return h;
@@ -38,6 +39,16 @@ export interface Span {
   lastCol: number;
 }
 
+/**
+ * The mark of a value the crate computed because the file stored none: a small triangle in
+ * the cell's top-left corner, blue when computed, amber when it could not be calculated here
+ * (`failed`): no value, or the saved one, which may be out of date.
+ */
+function paintComputedMark(ctx: Ctx2D, x0: number, y0: number, failed: boolean) {
+  ctx.fillStyle = failed ? "#D97706" : "#6B8FD6";
+  for (let i = 0; i < 5; i++) ctx.fillRect(x0 + 1, y0 + 1 + i, 5 - i, 1);
+}
+
 export function paintText(
   ctx: Ctx2D,
   ref: CellRef,
@@ -51,10 +62,12 @@ export function paintText(
 ) {
   const { geo, measure, palette } = o;
   const s = ref.style;
-  let text = cellText(ref);
+  // The cell shows its formula instead of its value.
+  const asFormula = !!o.showFormulas && !!ref.cell.formula;
+  let text = cellText(ref, o.showFormulas);
   if (!text) return;
   // Blanks of `_x` and `?`: laid out as wide as their characters, drawn as nothing.
-  let pads = validPads(text, ref.cell.pads);
+  let pads = asFormula ? null : validPads(text, ref.cell.pads);
   let font = fontFor(s);
   let size = fontPx(s.fontSize || 11);
   let lineH = size * LINE_HEIGHT;
@@ -65,10 +78,11 @@ export function paintText(
   const cellW = x1 - x0;
   const cellH = y1 - y0;
   if (cellW <= 1 || cellH <= 1) return;
+  if (o.computedMarks && ref.cell.amba && span.lastCol >= reg.c0 && span.col <= reg.c1) paintComputedMark(ctx, x0, y0, !!ref.cell.amba.note || !!ref.cell.amba.outdated);
   const color = ref.cell.color ?? s.fontColor;
   const fillStyle = color ? cssColor(color) : palette.text;
-  const isNumber = ref.cell.value.kind === "number";
-  let h = hAlignOf(ref);
+  const isNumber = ref.cell.value.kind === "number" && !asFormula;
+  let h = hAlignOf(ref, o.showFormulas);
   const indent = s.indent * INDENT_PX;
   // The width text must fit in: a single column's stored width at the screen's precision.
   const fitW = span.col === span.lastCol ? fitCellWidth(cellW, geo.colChars(span.col), measure.dpr, geo.mdw) : cellW;
@@ -76,7 +90,7 @@ export function paintText(
   // A cell beside the region shows in it only through overflow: text that is too wide and
   // aligned towards the region, reaching its edge.
   if (span.lastCol < reg.c0 || span.col > reg.c1) {
-    if (ref.cell.value.kind !== "text" || wraps(s) || s.shrink || s.rotation !== 0 || h === "fill") return;
+    if (ref.cell.value.kind !== "text" || wraps(s) || s.shrink || s.rotation !== 0 || h === "fill" || asFormula) return;
     const need = neededWidth(paddedWidth(measure, font, text, pads), indent);
     const left = span.lastCol < reg.c0;
     if (left ? h === "right" : h === "left" || h === "justify") return;
@@ -93,6 +107,9 @@ export function paintText(
   }
 
   let lines: string[];
+  // A number that fits by Excel's whole-pixel layout but not by the screen's snapped one is
+  // drawn on Excel's pens, inside its padding (Excel's saved bestFit widths are that tight).
+  let excelPens = false;
   let clipL = x0;
   let clipR = x1 - 1;
   if (wraps(s) && !isNumber) {
@@ -118,13 +135,17 @@ export function paintText(
       w = paddedWidth(measure, font, text, pads);
     }
     const hashed = isNumber && !s.shrink && !fitsWidth(measure, font, text, inner, w, pads);
+    excelPens = isNumber && !s.shrink && !hashed && w > inner + FIT_EPS;
     if (hashed) {
       text = hashes(measure, font, inner);
       pads = null;
-    } else if (ref.cell.fill) {
-      const plain = text.length;
-      text = expandFill(measure, font, text, ref.cell.fill, inner, pads);
-      if (pads) pads = shiftPads(pads, ref.cell.fill.at, text.length - plain);
+    } else if (ref.cell.fill && !o.showFormulas) {
+      // On Excel's pens the text already takes the whole cell: no room for the fill.
+      if (!excelPens) {
+        const plain = text.length;
+        text = expandFill(measure, font, text, ref.cell.fill, inner, pads);
+        if (pads) pads = shiftPads(pads, ref.cell.fill.at, text.length - plain);
+      }
     } else if (h === "fill") {
       pads = null;
       const fw = measure.width(font, text) || 1;
@@ -164,7 +185,7 @@ export function paintText(
   else top = y1 - 1 - blockH - 1;
   if (lines.length > 1 && top < y0 + 1 && v !== "bottom") top = y0 + 1;
 
-  const textW = lines.length === 1 ? paddedWidth(measure, font, lines[0], pads) : 0;
+  const textW = lines.length !== 1 ? 0 : excelPens ? measure.excelWidth(font, lines[0]) + padExtra(measure, font, pads, true) : paddedWidth(measure, font, lines[0], pads);
   const needsClip = lines.length > 1 || textW > clipR - clipL - 2 * CELL_PAD || blockH > cellH;
   // Set before `save` so a `restore` keeps it.
   if (o.state.font !== font) {
@@ -185,12 +206,51 @@ export function paintText(
     const x = h === "right" ? textLeft("right", x0, clipR, lw, indent) : h === "center" ? textLeft("center", x0, x1 - 1, lw) : textLeft("left", x0, clipR, lw, indent);
     const baseline = top + i * lineH + (lineH - (ascent + descent)) / 2 + ascent;
     ctx.textAlign = "left";
-    if (pads) drawPadded(ctx, measure, font, line, pads, x, baseline);
+    if (excelPens) drawOnExcelPens(ctx, measure, font, line, pads, x, baseline);
+    else if (pads) drawPadded(ctx, measure, font, line, pads, x, baseline);
     else for (const [run, dx] of measure.runs(font, line)) ctx.fillText(run, x + dx, baseline);
     decorate(ctx, s, x, baseline, lw, size, x0 + CELL_PAD, x1 - 1 - CELL_PAD);
     stats.texts++;
   }
   if (needsClip) ctx.restore();
+}
+
+/**
+ * Width of `text` for a column AutoFit: the wider of Excel's layout (whole-pixel glyphs) and
+ * the grid's own (glyphs snapped to the screen's device pixels), so a fitted column holds the
+ * text by the painter's rule too and never shows `####`. Give it `autofitRef`'s text, so `_x`
+ * and `?` blanks count at their characters' widths.
+ */
+export function autofitTextWidth(measure: Pick<MeasureCache, "excelWidth" | "width">, font: string, text: string): number {
+  return Math.max(measure.excelWidth(font, text), measure.width(font, text));
+}
+
+/**
+ * `ref` as AutoFit measures it: each pad's placeholder space replaced by its character. Both
+ * widths of the grid's measurer are sums of per-glyph advances, so this text is exactly as wide
+ * as the painter lays the padded text out (`paddedWidth`, `fitsWidth` with `pads`).
+ */
+export function autofitRef(ref: CellRef | null): CellRef | null {
+  const text = ref?.cell.text;
+  const pads = text ? validPads(text, ref.cell.pads) : null;
+  if (!ref || !text || !pads) return ref;
+  const chars = text.split("");
+  for (const p of pads) chars[p.at] = p.ch;
+  return { ...ref, cell: { ...ref.cell, text: chars.join("") } };
+}
+
+/** `text` drawn glyph by glyph on Excel's whole-pixel pens from `x`; a pad advances the pen
+ * by its character's width and draws nothing. */
+function drawOnExcelPens(ctx: Ctx2D, measure: MeasureCache, font: string, text: string, pads: readonly TilePad[] | null, x: number, baseline: number) {
+  const padAt = new Map(pads?.map((p) => [p.at, p.ch]));
+  let pen = 0;
+  let at = 0;
+  for (const c of clusters(text)) {
+    const pad = padAt.get(at);
+    if (pad === undefined && c.trim()) ctx.fillText(c, x + pen, baseline);
+    pen += measure.excelWidth(font, pad ?? c);
+    at += c.length;
+  }
 }
 
 /** A line whose pads (sorted placeholder spaces) take their characters' widths: the pieces

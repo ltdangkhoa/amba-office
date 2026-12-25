@@ -1,0 +1,39 @@
+[package]
+name = "amba-office-session"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Views of and safe writes to Office files for apps built on amba-office: open spreadsheets, one lock per file, atomic writes, and the ports an app implements (revisions, busy files, events)."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ltdangkhoa/amba-office"
+documentation = "https://docs.rs/amba-office-session"
+readme = "README.md"
+keywords = ["xlsx", "docx", "pptx", "office", "editor"]
+categories = ["filesystem"]
+
+[lib]
+name = "amba_office_session"
+
+[dependencies]
+amba-office = { version = "0.10.0", path = "../.." }
+# The caret model that the text of a page is handed to.
+amba-office-view = { version = "0.1.0", path = "../amba-office-view" }
+# Content hashes of file versions.
+sha2 = "0.10"
+# The JSON a viewer reads: sheet geometry, find matches, charts.
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# The parts of two packages, compared.
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+base64 = "0.22"
+# Text of CSV and TSV files.
+encoding_rs = "0.8"
+unicode-normalization = "0.1"
+# Names of the temporary files of atomic writes.
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+# Synthetic .xls, .ppt and compound files.
+amba-office = { version = "0.10.0", path = "../..", features = ["test-support"] }
+# Workbooks for the view tests.
+rust_xlsxwriter = { version = "0.105", default-features = false }

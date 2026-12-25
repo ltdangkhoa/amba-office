@@ -228,6 +228,7 @@ export function createNumberCheck(o: NumberCheckOptions): NumberCheck {
         o.writer.record({
           sheet: o.sheetName() ?? "",
           cells: [],
+          wide: true,
           replay: async (side) => {
             if (side === "before") {
               const id = revision;

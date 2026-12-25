@@ -5,6 +5,8 @@
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
+use crate::xml_chars::{clean, cleaned, held};
+
 #[derive(Clone, Debug)]
 pub enum Node {
     El(El),
@@ -128,15 +130,18 @@ impl El {
 
 /// Appends text to the element, continuing its last text node when `joins`.
 fn push_text(el: &mut El, text: &str, joins: bool) {
+    let text = clean(text);
     if joins {
         if let Some(Node::Text(last)) = el.children.last_mut() {
-            last.push_str(text);
+            last.push_str(&text);
             return;
         }
     }
-    el.children.push(Node::Text(text.to_owned()));
+    el.children.push(Node::Text(text.into_owned()));
 }
 
+/// The tree of a part. Characters XML cannot hold are left out, as they are when it is written:
+/// a part that has some is read, and compared, as it will be once it is saved.
 pub fn parse(bytes: &[u8]) -> Result<Doc, String> {
     parse_split(bytes, &mut |_, el| Some(el))
 }
@@ -189,7 +194,7 @@ pub(crate) fn parse_split(
                         .unwrap_or_else(|_| a.value.to_string());
                     el.attrs.push((
                         String::from_utf8_lossy(a.key.as_ref().as_bytes()).to_string(),
-                        v,
+                        cleaned(v),
                     ));
                 }
                 el.attrs.shrink_to_fit();
@@ -226,7 +231,7 @@ pub(crate) fn parse_split(
                 push_text(stack.last_mut().unwrap(), &s, joins);
             }
             Event::CData(c) => {
-                let s = (*c).to_owned();
+                let s = clean(&c).into_owned();
                 stack.last_mut().unwrap().children.push(Node::Text(s));
             }
             Event::Comment(c) => stack
@@ -253,13 +258,14 @@ pub(crate) fn parse_split(
     Ok(Doc { decl, root })
 }
 
+/// Characters XML cannot hold are left out ([`crate::xml_chars`]), here and in [`esc_attr`].
 fn esc_text(s: &str, out: &mut String) {
     for c in s.chars() {
         match c {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
-            _ => out.push(c),
+            _ => out.extend(held(c)),
         }
     }
 }
@@ -272,7 +278,7 @@ fn esc_attr(s: &str, out: &mut String) {
             '\n' => out.push_str("&#10;"),
             '\r' => out.push_str("&#13;"),
             '\t' => out.push_str("&#9;"),
-            _ => out.push(c),
+            _ => out.extend(held(c)),
         }
     }
 }

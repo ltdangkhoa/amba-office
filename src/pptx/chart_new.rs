@@ -11,7 +11,8 @@ use crate::xlsx::{cell_name, fmt_num};
 pub const KINDS: &[&str] = &["column", "bar", "line", "pie", "area", "doughnut"];
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
+    crate::xml_chars::clean(s)
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
@@ -244,6 +245,14 @@ impl Deck {
         if matches!(kind, "pie") && series.len() > 1 {
             return Err("a pie chart shows one series".into());
         }
+        // The chart's part and its workbook have to hold the same names.
+        let clean = |s: &String| crate::xml_chars::clean(s).into_owned();
+        let cats: Vec<String> = cats.iter().map(clean).collect();
+        let mut series = series.to_vec();
+        for s in &mut series {
+            s.name = s.name.as_ref().map(clean);
+        }
+        let (cats, series) = (&cats[..], &series[..]);
         let (_, part) = self.next_part("ppt/charts/chart", ".xml");
         let (_, emb) = self.next_part("ppt/embeddings/Microsoft_Excel_Worksheet", ".xlsx");
         let doc = xml::parse(chart_xml(kind, title, cats, series).as_bytes())?;

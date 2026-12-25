@@ -259,6 +259,8 @@ pub struct DocScope {
     pub stories: BTreeSet<String>,
     /// Parts created: header/footer parts (referenced from a section) and media parts.
     pub new_parts: BTreeSet<String>,
+    /// Lists added to the numbering part for the new blocks.
+    pub lists: super::new_lists::NewLists,
     /// Targets of relationships the main document part gained (media parts, link URLs).
     pub rel_targets: BTreeSet<String>,
     /// Original body blocks whose section properties got a new page size or margins

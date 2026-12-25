@@ -23,6 +23,7 @@ pub mod inspect;
 pub mod list_kinds;
 pub mod media;
 pub mod neutral;
+pub mod new_lists;
 pub mod ops;
 pub mod owner_comment;
 pub mod owner_field;
@@ -48,7 +49,9 @@ pub mod para_places;
 pub mod para_replace;
 pub mod para_split;
 mod para_text;
+pub mod para_texts;
 mod para_tracked;
+pub(crate) mod para_typed;
 pub mod replace;
 pub mod review;
 pub mod revise;
@@ -93,6 +96,8 @@ pub struct Document {
     pub(crate) changed: BTreeSet<usize>,
     /// Tracked-changes context (`document_edit { track_changes: true }`).
     pub(crate) rev: Option<Rev>,
+    /// The batch is one of tracked changes, or its twin without them ("accept all").
+    pub(crate) tracked_batch: bool,
     pub(crate) styles: Option<styles::Styles>,
     /// Image files new content may use (path as given, bytes).
     pub(crate) media: std::sync::Arc<Vec<(String, Vec<u8>)>>,
@@ -187,12 +192,40 @@ impl Document {
             origin: (0..n).map(Some).collect(),
             changed: BTreeSet::new(),
             rev: None,
+            tracked_batch: false,
             styles: None,
             media: Default::default(),
             scope: target::ParaScope::Body,
             focus_origin: Vec::new(),
         })
         .and_then(target::apply_ambient)
+    }
+
+    /// A document whose body has these blocks and nothing else, for an edit of paragraphs that are
+    /// kept in memory. It has no styles of its own and is never saved.
+    pub(crate) fn of_blocks(blocks: Vec<El>) -> EResult<Self> {
+        static PACKAGE: std::sync::OnceLock<EResult<std::sync::Arc<[u8]>>> =
+            std::sync::OnceLock::new();
+        let package = PACKAGE.get_or_init(|| Ok(neutral::template_bytes()?.into()));
+        let mut parts = Parts::open_shared(package.clone()?, &Limits::default())?;
+        let main = "word/document.xml".to_string();
+        let n = blocks.len();
+        let mut body = El::new("w:body");
+        body.children = blocks.into_iter().map(Node::El).collect();
+        let root = El::new("w:document").with_child(body);
+        parts.put_parsed(&main, crate::verifier::xml::Doc { decl: None, root });
+        Ok(Self {
+            parts,
+            main,
+            origin: vec![None; n],
+            changed: BTreeSet::new(),
+            rev: None,
+            tracked_batch: false,
+            styles: None,
+            media: Default::default(),
+            scope: target::ParaScope::Body,
+            focus_origin: Vec::new(),
+        })
     }
 
     /// The part whose root holds the blocks edits address: a focused header, footer or notes

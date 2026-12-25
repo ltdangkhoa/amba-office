@@ -3,15 +3,20 @@
 //! floating objects anchored in a paragraph (and lines wrapped beside them), table rows and
 //! row fragments with repeated header rows, and endnotes.
 
-use super::drawing::{FloatContent, VRel};
-use super::floats::{band, draw_float, exclusion, float_rect, Excl};
-use super::flow::{Flow, MBlock, Stop, EPS};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use super::drawing::VRel;
+use super::floats::{band, draw_float, exclusion, float_rect, Beside, Excl};
+use super::flow::{Flow, MBlock, PageBuild, Stop, EPS};
 use super::footnotes::NoteSlice;
+use super::frames::is_frame;
 use super::measure::{measure_wrapped, MPara};
 use super::notes::NoteKind;
-use super::paint::{draw_line, draw_para_decor, place, StoryPlaced};
+use super::paint::{draw_line, draw_para_decor, place, Pieces, Placed, StoryPlaced};
 use super::read::Para;
-use super::stack::{stack, StackCtx, StackItem};
+use super::stack::StackCtx;
 use super::table::{MTable, RowFrag};
 use crate::display::Rect;
 
@@ -22,6 +27,9 @@ struct LineNotes {
     slices: Vec<NoteSlice>,
     carry: Option<NoteSlice>,
 }
+
+/// Where the content of vertically merged cells goes on ([`MTable::draw`]).
+type Cursors = BTreeMap<(usize, usize), usize>;
 
 impl Flow<'_> {
     /// Notes of `notes` not yet on any page.
@@ -186,6 +194,7 @@ impl Flow<'_> {
                 let col = self.column();
                 let sec = self.section().clone();
                 let mut overflows = false;
+                let mut framed = Vec::new();
                 for f in &m.floats {
                     let rect = float_rect(f, &sec, col, y0);
                     // A frame or positioned table below its paragraph that runs past the
@@ -195,6 +204,9 @@ impl Flow<'_> {
                         && rect.bottom() > self.c.body_bottom + EPS;
                     floats.push(rect);
                     if let Some(e) = exclusion(f, rect) {
+                        if is_frame(f) {
+                            framed.push(e.clone());
+                        }
                         self.c.excl.push(e);
                     }
                 }
@@ -210,7 +222,7 @@ impl Flow<'_> {
                         let excl: Vec<Excl> = self.c.excl.clone();
                         let bands = |a: f32, b: f32| band(&excl, col, y0, a, b);
                         let field = self.field_text();
-                        wrapped = Some(measure_wrapped(
+                        let mut lines = measure_wrapped(
                             self.fonts,
                             p,
                             seg,
@@ -218,7 +230,11 @@ impl Flow<'_> {
                             self.model.default_tab,
                             &field,
                             Some(&bands),
-                        )?);
+                        )?;
+                        let mut around = excl[..mark].to_vec();
+                        around.append(&mut framed);
+                        lines.beside = Some(Arc::new(Beside { around, col, y: y0 }));
+                        wrapped = Some(lines);
                     }
                 }
             }
@@ -291,25 +307,25 @@ impl Flow<'_> {
                 }
                 // Body paragraphs only: since F-w-hdr2 `place` also records story paragraphs, and an
                 // endnote paragraph is pushed as a story piece below.
+                let line_top = y0 + mm.lines[start].top - base;
                 if mm.id.is_some() {
-                    place(&mut self.placed, page, mm, start, end, x, top, bottom, None);
+                    let out = &mut self.placed;
+                    place(out, page, mm, start, end, x, top, bottom, line_top, None);
                 }
                 // An endnote paragraph: the editor's caret target (F-w-edit WE2).
                 if let Some(sid) = mm.sid.filter(|_| mm.id.is_none()) {
-                    self.story_placed.borrow_mut().push(StoryPlaced {
+                    let sink = self.story_placed.get_mut();
+                    let lines = sink.lines_of(mm, start, end, x, line_top);
+                    sink.push(StoryPlaced {
                         sid,
                         page,
                         rect: Rect::new(x, top, mm.width, (bottom - top).max(0.0)),
                         chars: (mm.lines[start].chars.0, mm.lines[end - 1].chars.1),
                         align: mm.fmt.align,
                         cell: None,
-                        objects: super::paint::line_objects(
-                            mm,
-                            start,
-                            end,
-                            x,
-                            y0 + mm.lines[start].top - base,
-                        ),
+                        clip: None,
+                        objects: super::paint::line_objects(mm, start, end, x, line_top),
+                        lines,
                     });
                 }
             }
@@ -341,10 +357,30 @@ impl Flow<'_> {
     }
 
     fn draw_floats(&mut self, m: &MPara, rects: &[Rect]) {
+        self.draw_on_page(|pb, ctx, placed, _| {
+            for (f, r) in m.floats.iter().zip(rects) {
+                draw_float(&mut pb.b, ctx, f, *r, &mut pb.behind);
+                // Body paragraphs of a frame or a positioned table stay the editor's caret targets.
+                let mut drawn = ctx.body.borrow_mut();
+                if f.fit {
+                    placed.append(&mut drawn);
+                }
+                drawn.clear();
+            }
+        });
+    }
+
+    /// Draws on the current page: `draw` gets it, what drawing a story needs, the body's pieces
+    /// and the cursors of the table that is being placed.
+    fn draw_on_page(
+        &mut self,
+        draw: impl FnOnce(&mut PageBuild, &StackCtx<'_>, &mut Pieces<Placed>, &mut Cursors),
+    ) {
         let model = self.model;
         let field = self.field_text();
         let sec = self.section().clone();
         let page = self.pages.len().saturating_sub(1) as u32;
+        let body = RefCell::new(self.placed.like());
         let ctx = StackCtx {
             fonts: self.fonts,
             images: &model.images,
@@ -354,39 +390,10 @@ impl Flow<'_> {
             page,
             depth: 0,
             sink: &self.story_placed,
+            body: &body,
         };
         if let Some(pb) = self.pages.last_mut() {
-            for (f, r) in m.floats.iter().zip(rects) {
-                draw_float(&mut pb.b, &ctx, f, *r, &mut pb.behind);
-            }
-        }
-        // Body paragraphs of a frame stay the editor's caret targets.
-        for (f, r) in m.floats.iter().zip(rects) {
-            let FloatContent::TextBox(blocks, _) = &f.content else {
-                continue;
-            };
-            if !f.fit {
-                continue;
-            }
-            let Ok((items, _)) = stack(self.fonts, blocks, r.w, model.default_tab, &field) else {
-                continue;
-            };
-            for it in &items {
-                if let StackItem::Para(p, y) = it {
-                    let (top, n) = (r.y + y, p.lines.len());
-                    place(
-                        &mut self.placed,
-                        page,
-                        p,
-                        0,
-                        n,
-                        r.x,
-                        top,
-                        top + p.height(),
-                        None,
-                    );
-                }
-            }
+            draw(pb, &ctx, &mut self.placed, &mut self.c.cursors);
         }
     }
 
@@ -423,19 +430,10 @@ impl Flow<'_> {
         }
         if !self.dry {
             let left = self.column().0 + t.x;
-            let page = self.pages.len().saturating_sub(1) as u32;
-            let model = self.model;
-            if let Some(pb) = self.pages.last_mut() {
-                t.draw(
-                    &mut pb.b,
-                    frags,
-                    left,
-                    &model.images,
-                    &mut self.c.cursors,
-                    page,
-                    &mut self.placed,
-                );
-            }
+            self.draw_on_page(|pb, ctx, placed, cursors| {
+                t.draw(&mut pb.b, frags, left, ctx, cursors, placed, &mut pb.behind);
+                placed.append(&mut ctx.body.borrow_mut());
+            });
         }
         frags.clear();
     }

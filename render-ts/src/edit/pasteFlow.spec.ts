@@ -99,7 +99,8 @@ function setup(over: Partial<PasteFlowOptions> & { clipboard?: ClipboardData | n
   });
   /** Runs the timers that are still live (the paste key's wait for the native event). */
   const fire = () => {
-    for (const t of timers) if (t.live) (t.live = false), t.fn();
+    // Not those a timer starts: the clipboard's own limit begins when the key's wait ends.
+    for (const t of [...timers]) if (t.live) (t.live = false), t.fn();
   };
   return {
     flow,
@@ -157,7 +158,7 @@ describe("paste flow", () => {
       {
         sheet: "KQKD",
         cells: [
-          { row: 2, col: 1, value: "0.25", style: { bold: true, num_format: "0.0%" } },
+          { row: 2, col: 1, value: "0.25", raw: 0.25, style: { bold: true, num_format: "0.0%" } },
           { row: 2, col: 2, value: "Tổng", style: {} },
         ],
         merges: [],
@@ -217,6 +218,22 @@ describe("paste flow", () => {
     await t.flow.paste(true);
     expect(t.readClipboard).toHaveBeenCalledTimes(2);
     expect(t.transport.pastes[1].valuesOnly).toBe(true);
+  });
+
+  it("a clipboard that answers too late is not pasted: a notice, no write, and the next paste works", async () => {
+    let answer!: (c: ClipboardData) => void;
+    const t = setup({ readClipboard: () => new Promise((r) => (answer = r)) });
+    const late = t.flow.paste(false);
+    await settle();
+    expect(t.flow.state().pasting).toBe(true);
+    t.fire();
+    await late;
+    expect([t.flow.state().pasting, t.notices.map((n) => n[0])]).toEqual([false, ["canvas_paste_denied"]]);
+    answer({ html: null, text: "late" });
+    await settle();
+    expect([t.transport.pastes, t.history.state().undoStack]).toEqual([[], []]);
+    await t.flow.paste(false, { html: null, text: "now" });
+    expect(t.history.state().undoStack).toHaveLength(1);
   });
 
   it("a second paste key restarts the wait and keeps the last ⇧", async () => {
@@ -334,7 +351,7 @@ describe("paste flow", () => {
     expect(t.flow.state().pasting).toBe(false);
   });
 
-  it("one paste at a time; none while a write saves or without a sheet", async () => {
+  it("one paste at a time and none while a write saves, each refused one with its notice; none without a sheet", async () => {
     const t = setup();
     const states: boolean[] = [];
     t.flow.onChange((s) => states.push(s.pasting));
@@ -351,7 +368,11 @@ describe("paste flow", () => {
     t.show("");
     await t.flow.paste(false, { html: null, text: "d" });
     expect(t.transport.pastes).toHaveLength(1);
-    expect(t.notices).toEqual([["canvas_pasted", { count: 1 }, undefined]]);
+    expect(t.notices).toEqual([
+      ["canvas_edit_busy_notice", undefined, true],
+      ["canvas_pasted", { count: 1 }, undefined],
+      ["canvas_edit_busy_notice", undefined, true],
+    ]);
   });
 
   it("a write without a revision records no undo step; a refused write records none either", async () => {
@@ -467,6 +488,8 @@ describe("paste flow", () => {
     ownCopy();
     t.flags.readOnly = true;
     t.flow.markCut(rect(1, 2));
+    // Not marked, and said: a paste would write a copy.
+    expect(t.notices.splice(0)).toEqual([["canvas_edit_busy_notice", undefined, true]]);
     t.flags.readOnly = false;
     t.flags.canPaste = false;
     t.flow.markCut(rect(1, 2));
@@ -478,6 +501,46 @@ describe("paste flow", () => {
     expect(t.flow.state().cutMark!.rect).not.toBe(r); // a copy of the rectangle
     expect(t.flow.cancelCut()).toBe(true);
     expect(t.flow.cancelCut()).toBe(false);
+    expect(t.flow.state().cutMark).toBeNull();
+  });
+
+  it("cut: marked once its copy is made, and only when that is a copy of exactly its cells", () => {
+    const t = setup();
+    const mark = () => t.flow.state().cutMark;
+    ownCopy();
+    t.flow.markCut(rect(1, 2));
+    // Pressed: the cut before it ends, and the copy before it marks nothing.
+    const done = t.flow.beginCut(rect(1, 2));
+    expect(mark()).toBeNull();
+    ownCopy({ text: "new" });
+    done();
+    expect(mark()?.copy.text).toBe("new");
+
+    const cells = ownCopy().refs[0][0];
+    const others: Array<Partial<GridCopy>> = [{ sheet: "Other" }, { firstCol: 1 }, { rows: [2] }, { rows: [1, 2], refs: [[cells], [cells]] }, { refs: [[cells, cells]] }, { valuesOnly: true }];
+    for (const other of others) {
+      ownCopy(other);
+      t.flow.markCut(rect(1, 2));
+      expect(mark(), JSON.stringify(other)).toBeNull();
+    }
+    ownCopy();
+    t.flags.sameFile = false;
+    t.flow.markCut(rect(1, 2));
+    expect(mark()).toBeNull();
+  });
+
+  it("cut: Esc or another cut while the copy is made leaves the first one unmarked", () => {
+    const t = setup();
+    ownCopy();
+    const first = t.flow.beginCut(rect(1, 2));
+    const second = t.flow.beginCut(rect(1, 2));
+    first();
+    expect(t.flow.state().cutMark).toBeNull();
+    second();
+    expect(t.flow.state().cutMark).not.toBeNull();
+    const third = t.flow.beginCut(rect(1, 2));
+    t.flow.cancelCut();
+    third();
     expect(t.flow.state().cutMark).toBeNull();
   });
 

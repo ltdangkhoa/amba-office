@@ -54,6 +54,12 @@ describe("FormulaBar", () => {
     expect(keys(x)).toEqual(["Escape"]);
   });
 
+  it("while the committed text is checked every key goes to the host", () => {
+    const x = bar({ editable: true, editing: true, checking: true });
+    for (const k of ["a", "ArrowLeft", "Delete", "F2", "Enter"]) key(x, k);
+    expect(keys(x)).toEqual(["a", "ArrowLeft", "Delete", "F2", "Enter"]);
+  });
+
   it("while editing: input goes to the host; Enter, Tab, F4, Esc go to the host; caret keys and composition stay in the box", async () => {
     const x = bar({ editable: true, editing: true });
     expect(box(x).element.readOnly).toBe(false);

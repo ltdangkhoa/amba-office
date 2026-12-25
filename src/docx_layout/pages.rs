@@ -2,6 +2,7 @@
 //! from the previous page), finishing it (column lines, the footnote area) and drawing the
 //! headers and footers once the page count is known.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use super::floats::Behind;
@@ -214,7 +215,7 @@ impl Flow<'_> {
         };
         let mut b = std::mem::take(&mut pb.b);
         let page = self.pages.len() as u32 - 1;
-        let mut placed = Vec::new();
+        let mut placed = self.story_placed.borrow().like();
         {
             let note = |i: usize| self.note(i);
             draw_area(
@@ -259,6 +260,8 @@ impl Flow<'_> {
                 FieldKind::SectionPages => section_pages.to_string(),
             };
             let width = sec.text_width();
+            // No paragraph of a header or a footer is one of the body.
+            let body = RefCell::new(self.placed.like());
             let ctx = StackCtx {
                 fonts: self.fonts,
                 images: &model.images,
@@ -268,6 +271,7 @@ impl Flow<'_> {
                 page: i as u32,
                 depth: 0,
                 sink: &self.story_placed,
+                body: &body,
             };
             let pb = &mut self.pages[i];
             for (part, is_header) in [(header, true), (footer, false)] {

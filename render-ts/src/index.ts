@@ -24,7 +24,7 @@ export {
   type RunGlyph,
   type Stroke,
 } from "./ambd.js";
-export { drawRunText, glyphRunDrift, graphemes, type TextCtx } from "./glyphRun.js";
+export { drawRunText, glyphRunDrift, graphemePlaces, graphemes, kernedFont, runStandsAs, type TextCtx } from "./glyphRun.js";
 export {
   decodedImageCount,
   loadDisplayListImages,
@@ -39,6 +39,20 @@ export {
 } from "./paint.js";
 export { releaseCanvas } from "./releaseCanvas.js";
 export { FramedPageError, splitFramedPage, type FramedPage } from "./framedPage.js";
+export {
+  decodeTextLines,
+  splitPageWithLines,
+  TextLinesError,
+  type LineEnding,
+  type LineLabel,
+  type LineStyle,
+  type PageLines,
+  type PageWithLines,
+  type StyleRun,
+  type TextLine as LaidTextLine,
+  type TextPiece,
+} from "./textLines.js";
+export { cutText, wholeCalls, wholeText, wholeValue } from "./wholeText.js";
 export { faceDescriptor, quoteFamily, registerFonts, type FontFaceData, type FontTarget, type RegisterFontsResult } from "./fonts.js";
 export { PageLayout, type Anchor, type PageSize } from "./layout.js";
 export { buildPageText, caretAt, cellAt, cellText, SPACE_GAP, wordRange, lineRange, type Box, type PageText, type TextCell, type TextLine } from "./text.js";
@@ -84,7 +98,34 @@ export {
 export { SheetTabs, type SheetTabsOptions } from "./grid/tabs.js";
 export { cellA1, colLetters, colWidthPx, rangeA1, rowHeightPx, type SheetAxisRun, type SheetLayoutJson, type SheetMerge, type SheetTable } from "./grid/sheetLayout.js";
 export { checkTileFormat, NO_FORMAT_VERSION, RENDER_VERSION, TILE_FORMAT_VERSION, TileFormatError } from "./grid/formatVersion.js";
-export { decodeTile, TILE_MAGIC, TILE_VERSION, type Tile, type TileCell, type TilePad, type TileStyle } from "./grid/tileCodec.js";
+export {
+  BORDER_STYLES,
+  CELL_CF,
+  CELL_COLOR,
+  CELL_EDIT,
+  CELL_FILL,
+  CELL_FORMULA,
+  CELL_TRUE,
+  COMPUTED_OUTDATED,
+  decodeTile,
+  H_ALIGN,
+  PATTERNS,
+  TILE_FLAG_FROZEN,
+  TILE_FLAG_OTHER_VERSION,
+  TILE_FLAG_GRIDLINES,
+  TILE_MAGIC,
+  TILE_VERSION,
+  UNDERLINES,
+  V_ALIGN,
+  type Tile,
+  type TileCell,
+  type TileComputed,
+  type TileGraphic,
+  type TileMerge,
+  type TilePad,
+  type TilePattern,
+  type TileStyle,
+} from "./grid/tileCodec.js";
 export { decodeTileSoA, decodeTileSoAData, isTileSoA, TileSoA, tileSoATransfer, type TileCellExtra, type TileSoAData } from "./grid/tileCodec.js";
 export {
   defaultTileWorkerFactory,
@@ -98,16 +139,17 @@ export {
   type TileWorkerLike,
 } from "./grid/tileDecodePool.js";
 export { GRID_MAX_SCROLL_PX, ScrollScale } from "./grid/scrollScale.js";
-export { fitFrozen, SheetGeometry, type CellRect, type Hit, type Merge, type ViewState } from "./grid/geometry.js";
+export { fitFrozen, SheetGeometry, type Box as GridBox, type CellRect, type Hit, type Merge, type Region as GridRegion, type ViewState } from "./grid/geometry.js";
 export { Axis, type PxRun } from "./grid/axis.js";
-export { tileCellSource, type CellRef, type CellSource } from "./grid/cellSource.js";
-export { DARK_HEADERS, LIGHT_PALETTE, type Palette, type PaintStats as GridPaintStats } from "./grid/paintCells.js";
+export { DEFAULT_STYLE as DEFAULT_TILE_STYLE, tileCellSource, type CellRef, type CellSource } from "./grid/cellSource.js";
+export { autofitRef, autofitTextWidth, cellText as gridCellText, DARK_HEADERS, LIGHT_PALETTE, type Ctx2D as GridContext, type Palette, type PaintStats as GridPaintStats } from "./grid/paintCells.js";
 export { paintFrame, type FrameInput } from "./grid/paintGrid.js";
 export {
   chartOrigin,
   decodeCharts,
   loadChartImages,
   paintCharts,
+  paintSelectedDrawing,
   resolveChartFont,
   type GridChart,
   type SheetCellPoint,
@@ -121,6 +163,42 @@ export {
 } from "./grid/sheetDrawings.js";
 export { cellMatches, findInTiles } from "./grid/gridFind.js";
 export { tsvField } from "./grid/gridSelection.js";
+
+// ─── Parts for a host that drives the canvas itself: tile loading, wheel, zoom, timing hooks ───
+export { createTileClient, type TileClient, type TileClientOptions, type TileRequest, type Viewport } from "./grid/tileClient.js";
+export {
+  estimateTileBytes,
+  LOOKAHEAD_S,
+  MAX_AHEAD,
+  prefetchPlan,
+  TILE_BUDGET_BYTES,
+  TileMotion,
+  warmOrder,
+  type TileBox,
+  type TileVelocity,
+} from "./grid/tileBudget.js";
+export { BudgetLru } from "./grid/budgetLru.js";
+export {
+  innerScrollTakes,
+  normalizeWheel,
+  ScrollAccumulator,
+  type Delta as GridScrollDelta,
+  type ScrollPos as GridScrollPos,
+  type WheelLike as GridWheelLike,
+} from "./grid/virtualScroll.js";
+export {
+  anchoredScroll,
+  clampPct,
+  clientToView,
+  MAX_ZOOM_PCT,
+  MIN_ZOOM_PCT,
+  stepPct,
+  viewToClient,
+  WHEEL_ZOOM_RATE,
+  wheelZoom,
+  ZOOM_PRESETS,
+} from "./grid/zoomMath.js";
+export type { GridPerfSink, PerfFrame, PerfLayout, PerfRequest, PerfTile } from "./grid/gridPerf.js";
 
 // ─── Editing building blocks (headless): text layout, cell fit, editor caret and box ───
 export {
@@ -149,7 +227,7 @@ export { CARET_KEYS, caretAction, type CaretAction, type CaretInput } from "./ed
 export { editorRect, editorTextWidth, type EditorDom, type EditorRect, type EditorRectInput } from "./edit/editorLayout.js";
 
 // ─── Clipboard and paste: clipboard parsing, the grid's HTML copy, its own-copy tracking, paste placement ───
-export { inputOf } from "./edit/cellInput.js";
+export { editedInput, inputOf } from "./edit/cellInput.js";
 export type { PasteBorderLine, PasteStyle, SpreadsheetArea, SpreadsheetPasteCell } from "./edit/pasteTypes.js";
 export {
   blockFromClipboard,
@@ -164,11 +242,12 @@ export {
   type PasteBlockCell,
 } from "./edit/clipboardParse.js";
 export { gridHtml, type GridHtmlInput } from "./edit/gridClipboardHtml.js";
-export { clipboardChanged, gridCopyIsCurrent, gridWrite, markGridCopy } from "./edit/gridClipboardOwner.js";
+export { clipboardChanged, clipboardGeneration, clipboardLacksCopy, clipboardTookCopy, clipboardTextWanted, gridCopyIsCurrent, gridWrite, markGridCopy } from "./edit/gridClipboardOwner.js";
 export {
   currentCopy,
   MAX_PASTE_CELLS,
   planPaste,
+  ownCopyFor,
   recallCopy,
   rememberCopy,
   sourceFromCopy,
@@ -462,11 +541,14 @@ export {
   type EditStep,
   type PendingCell,
   type ResizeStep,
+  type CommitResult,
+  type CommitTurn,
 } from "./edit/editHistory.js";
 
 // ─── Cell editor: the editor session (open, draft, modes, keys, commit) over the edit history, and the editor element's view ───
 export {
   createCellEditor,
+  goesOn,
   EDIT_SESSION_ATTR,
   type CellEditor,
   type CellEditorKey,
@@ -478,6 +560,10 @@ export {
   type EditorMode,
   type EditorOrigin,
   type EditorTextField,
+  type KeptText,
+  type OwedCellText,
+  standbyIgnores,
+  standbyKey,
 } from "./edit/cellEditor.js";
 export {
   createEditorScrollLock,
@@ -493,6 +579,7 @@ export {
   editorMeasurer,
   editorNaturalStyle,
   editorRectOf,
+  editorStandbyStyle,
   editorWrappedStyle,
   holdsEditorScroll,
   isSecondaryPress,
@@ -505,6 +592,7 @@ export {
   type EditorMeasureStyle,
   type EditorScrollHold,
   type EditorScrollLock,
+  type EditorStandbyStyle,
   type EditorStyle,
   type EditorTextMetrics,
   type EditorViewGeometry,
@@ -546,6 +634,7 @@ export {
   type FillPointer,
   type FillTip,
 } from "./edit/fillHandle.js";
+export { sameInput } from "./edit/textTracks.js";
 export { createCellOverlay, optimisticCell, type CellOverlay } from "./edit/cellOverlay.js";
 export {
   AUTOSCROLL_MAX_PX,
@@ -648,6 +737,8 @@ export {
   type CellActionsState,
   type CellActionTarget,
   type CellNoteDialog,
+  type CellNoteTyped,
+  type CellWaiting,
   type CellPos,
   type LinkTarget,
   type NoteCorner,
@@ -671,6 +762,7 @@ export {
   type SortRangeState,
   type SortSpec,
 } from "./edit/sortRange.js";
+export { cellsLeft, cellsPlace, placeHolds, placeLostKey, writePlace, type PlaceLostKey, type WritePlace, type WritePlaceOptions } from "./edit/writePlace.js";
 export {
   activeFilters,
   createAutoFilter,
@@ -866,7 +958,7 @@ export {
   type DrawingKeyAction,
   type DrawingNoticeKey,
 } from "./edit/drawingEdit.js";
-export { CHART_TYPE_NAMES, createChartEdit, type ChartEdit, type ChartEditOptions } from "./edit/chartEdit.js";
+export { CHART_TYPE_NAMES, createChartEdit, type ChartEdit, type ChartEditOptions, type ShownChartEdit } from "./edit/chartEdit.js";
 export {
   createDrawingPointer,
   DEFAULT_DRAWING_SELECTION_STYLE,
@@ -885,7 +977,18 @@ export {
 } from "./edit/drawingSelection.js";
 
 // ─── Pivot tables: refresh, create from a selection, the field panel and its moves, host refusals, headless ───
-export { pivotCreateRefusal, pivotEditRefusal, pivotRefusal, pivotRefusalOf, type PivotRefusedKey, type PivotWrite } from "./edit/pivotRefusal.js";
+export {
+  PIVOT_REFUSALS,
+  pivotCreateRefusal,
+  pivotEditRefusal,
+  pivotRefusal,
+  pivotRefusalOf,
+  pivotRefusalText,
+  type PivotRefusalInfo,
+  type PivotRefusalKey,
+  type PivotRefusedKey,
+  type PivotWrite,
+} from "./edit/pivotRefusal.js";
 export {
   createPivotRefresh,
   pivotAt,

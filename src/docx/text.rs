@@ -137,6 +137,28 @@ pub fn para_text(c: &El) -> String {
         .collect()
 }
 
+/// Whether anything in `c` would be lost with it: text, also deleted text of a tracked change, a
+/// picture, a note or comment reference, a field, a content control, a formula. Its properties,
+/// empty runs and marks such as bookmarks do not count.
+pub(crate) fn holds_something(c: &El) -> bool {
+    c.els().any(|e| match e.local() {
+        "t" | "delText" => !e.text().is_empty(),
+        "r" | "ins" | "del" | "moveFrom" | "moveTo" | "hyperlink" | "smartTag" | "customXml" => {
+            holds_something(e)
+        }
+        "pPr"
+        | "rPr"
+        | "smartTagPr"
+        | "customXmlPr"
+        | "proofErr"
+        | "permStart"
+        | "permEnd"
+        | "lastRenderedPageBreak" => false,
+        // Bookmarks, and where a comment or a moved text begins and ends.
+        l => !l.ends_with("RangeStart") && !l.ends_with("RangeEnd") && !l.starts_with("bookmark"),
+    })
+}
+
 pub fn at_path_mut<'a>(e: &'a mut El, path: &[usize]) -> &'a mut El {
     let mut cur = e;
     for &i in path {
@@ -188,7 +210,7 @@ pub fn t_el(text: &str) -> El {
         .with_text(text)
 }
 
-/// Runs for plain text (`\t` → tab, `\n` → line break) with the given properties.
+/// Runs for plain text (`\t` → tab, `\n`, U+000B and U+000C → line break) with the given properties.
 pub fn text_run(rpr: Option<&El>, text: &str) -> El {
     let mut r = El::new("w:r");
     if let Some(p) = rpr.filter(|p| p.els().next().is_some()) {
@@ -197,7 +219,7 @@ pub fn text_run(rpr: Option<&El>, text: &str) -> El {
     let mut buf = String::new();
     for ch in text.chars() {
         match ch {
-            '\t' | '\n' => {
+            '\t' | '\n' | '\u{b}' | '\u{c}' => {
                 if !buf.is_empty() {
                     r.children.push(Node::El(t_el(&std::mem::take(&mut buf))));
                 }

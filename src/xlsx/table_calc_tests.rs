@@ -128,3 +128,37 @@ fn fill_table_column_refuses_cells_without_a_formula_or_outside_the_data() {
         assert!(e.contains("not a data cell"), "{cell}: {e}");
     }
 }
+
+/// A column of array formulas says so in the table, where a new row takes its formula from.
+#[test]
+fn a_column_of_array_formulas_is_marked_as_one() {
+    let mut ops = typed("C3", "=SUM($B$2:$B$4*B3)", false);
+    let row = json!({ "op": "add_table_row", "table": "Sales" });
+    ops.as_array_mut().unwrap().push(row.clone());
+    let (out, _) = run(&book(false), ops);
+    let t = part_text(&out.bytes, "xl/tables/table1.xml");
+    assert!(
+        t.contains(r#"<calculatedColumnFormula array="1">SUM("#),
+        "{t}"
+    );
+    let sheet = |bytes: &[u8]| part_text(bytes, "xl/worksheets/sheet1.xml");
+    for at in ["C2", "C3", "C4", "C5"] {
+        let array = format!(r#"<f t="array" ref="{at}">SUM("#);
+        assert!(sheet(&out.bytes).contains(&array), "{}", sheet(&out.bytes));
+    }
+    // Stored plain, as other programs write it, the column stays plain in a new row.
+    let mut p = crate::verifier::package::Package::open(book(false)).unwrap();
+    let t = part_text(&book(false), "xl/tables/table1.xml");
+    let at = t.find(r#"name="Calc""#).unwrap();
+    let end = at + t[at..].find("/>").unwrap();
+    let formula = "<calculatedColumnFormula>Sales[Qty]*2</calculatedColumnFormula>";
+    let t = format!("{}>{formula}</tableColumn>{}", &t[..end], &t[end + 2..]);
+    p.write("xl/tables/table1.xml", t.into_bytes());
+    let out = run(&p.save().unwrap(), json!([row])).0.bytes;
+    let xml = sheet(&out);
+    assert!(xml.contains("Sales[Qty]*2</f>"), "{xml}");
+    assert!(
+        !xml.contains(r#"t="array""#) && !xml.contains("SPILL"),
+        "{xml}"
+    );
+}

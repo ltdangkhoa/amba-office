@@ -336,3 +336,200 @@ fn a_two_hundred_page_document_renders_quickly() {
     let budget = 12.0;
     assert!(took.as_secs_f32() < budget, "{pages} pages took {took:?}");
 }
+
+/// The cell texts of every row of the only table, without their formatting.
+fn table_rows(source: &str) -> Vec<Vec<String>> {
+    let xml = document_xml(&markdown_docx(source, &MarkdownOptions::default()).unwrap());
+    let text = |cell: &str| -> String {
+        cell.split("<w:t xml:space=\"preserve\">")
+            .skip(1)
+            .filter_map(|t| t.split("</w:t>").next())
+            .collect()
+    };
+    xml.split("<w:tr>")
+        .skip(1)
+        .map(|row| {
+            let row = row.split("</w:tr>").next().unwrap_or("");
+            row.split("<w:tc>").skip(1).map(text).collect()
+        })
+        .collect()
+}
+
+#[test]
+fn cells_beyond_the_header_are_kept() {
+    let rows = table_rows(
+        "| Quý | Thu |\n|---|---|\n| 1 | 120 | **30** | - 5 |\n| 2 |\n| 3 | 90 | | a\\|b\n",
+    );
+    assert_eq!(
+        rows,
+        [
+            ["Quý", "Thu", "", ""],
+            ["1", "120", "30", "- 5"],
+            ["2", "", "", ""],
+            ["3", "90", "", "a|b"],
+        ]
+    );
+    // The formatting of a kept cell is read as in the others.
+    let source = "| a |\n|---|\n| 1 | **x** `y|z` [w](https://example.com) |\n";
+    let xml = document_xml(&markdown_docx(source, &MarkdownOptions::default()).unwrap());
+    assert!(xml.contains("<w:b/><w:bCs/></w:rPr><w:t xml:space=\"preserve\">x</w:t>"));
+    assert!(xml.contains("<w:hyperlink r:id="), "{xml}");
+    // A row that fits is as before, with and without its outer bars, in a quote too.
+    for source in [
+        "| a | b |\n|---|---|\n| 1 | 2 |\n",
+        "a | b\n---|---\n1 | 2\n",
+        "> | a | b |\n> |---|---|\n> | 1 | 2 |\n",
+    ] {
+        assert_eq!(table_rows(source), [["a", "b"], ["1", "2"]], "{source}");
+    }
+    let quoted = table_rows("> | a |\n> |---|\n> | 1 | 2 |  \n> | 3 |\n");
+    assert_eq!(quoted, [["a", ""], ["1", "2"], ["3", ""]]);
+}
+
+#[test]
+fn a_row_wider_than_a_word_table_keeps_its_rest_in_the_last_cell() {
+    let cells: Vec<String> = (1..=70).map(|n| n.to_string()).collect();
+    let rows = table_rows(&format!("| a |\n|---|\n| {} |\n", cells.join(" | ")));
+    assert_eq!(rows[1].len(), 63);
+    assert_eq!(rows[1][61], "62");
+    assert_eq!(rows[1][62], "63 | 64 | 65 | 66 | 67 | 68 | 69 | 70");
+}
+
+#[test]
+fn one_long_row_does_not_square_up_a_table_of_many_short_ones() {
+    let long = vec!["x"; 63].join(" | ");
+    let source = format!("| a |\n|---|\n| {long} |\n{}", "| 1 |\n".repeat(5_000));
+    let rows = table_rows(&source);
+    assert_eq!((rows.len(), rows[1].len()), (5_002, 63));
+    assert!(rows[2..].iter().all(|r| r == &["1"]), "nothing is lost");
+}
+
+#[test]
+fn a_table_of_five_thousand_rows_is_whole() {
+    let mut source = String::from("| Số | Tiền |\n|---|---:|\n");
+    for n in 1..=5_000 {
+        source.push_str(&format!("| R{n:05} | {n}.000 |\n"));
+    }
+    let doc = markdown_pages(
+        &source,
+        &FontLibrary::bundled(),
+        &MarkdownOptions::default(),
+    )
+    .unwrap();
+    let text: String = doc.pages.iter().map(|p| page_text(&p.list)).collect();
+    for n in 1..=5_000 {
+        assert!(text.contains(&format!("R{n:05}")), "row {n}");
+    }
+}
+
+/// The text of the pages without spaces, labels included, up to the footer.
+fn printed(source: &str) -> String {
+    let opts = MarkdownOptions::default();
+    let doc = markdown_pages(source, &FontLibrary::bundled(), &opts).unwrap();
+    let text: String = doc.pages.iter().map(|p| page_text(&p.list)).collect();
+    squash(&text).replace("Page1of1", "")
+}
+
+/// Lines that begin with a number, and what the page shows of them.
+const NUMBERED: &[(&str, &str)] = &[
+    // Dates are text.
+    (
+        "1. 10. 2026\n1. 11. 2026\n1. 12. 2026\n",
+        "1.10.20261.11.20261.12.2026",
+    ),
+    ("15. 3. 2026 họp\n", "15.3.2026họp"),
+    (
+        "15. 3. 2026 họp\n\n16. 3. 2026 ký\n",
+        "15.3.2026họp16.3.2026ký",
+    ),
+    ("15.\t3. 2026 họp\n", "15.3.2026họp"),
+    ("> 1. 10. 2026\n> 1. 11. 2026\n", "1.10.20261.11.2026"),
+    (
+        "- 1. 10. 2026 nộp\n- khác\n",
+        "\u{2022}1.10.2026nộp\u{2022}khác",
+    ),
+    ("15. 3. 2026 họp\n    - bàn\n", "15.3.2026họp\u{25E6}bàn"),
+    ("15. 3.\n", "15.3."),
+    ("1. 12.5 triệu\n", "1.12.5triệu"),
+    ("2026. Kế hoạch\n", "2026.Kếhoạch"),
+    // A date between items, and the items behind it.
+    ("1. một\n2. 15. 3. 2026\n3. ba\n", "1.một2.15.3.20263.ba"),
+    // Lists keep the numbers they have.
+    ("1. a\n2. b\n3. c\n", "1.a2.b3.c"),
+    ("3. a\n4. b\n", "3.a4.b"),
+    ("3. a\n5. b\n6. c\n", "3.a5.b6.c"),
+    ("3) a\n4) b\n", "3.a4.b"),
+    ("1. a\n1. b\n1. c\n", "1.a2.b3.c"),
+    ("1. a\n\n   more\n\n2. b\n", "1.amore2.b"),
+    ("- a\n\t1. b\n\t2. c\n- d\n", "\u{2022}aa.bb.c\u{2022}d"),
+];
+
+#[test]
+fn numbered_lines_keep_their_numbers() {
+    for (source, want) in NUMBERED {
+        assert_eq!(printed(source), *want, "{source}");
+    }
+}
+
+#[test]
+fn a_date_is_one_line_of_text() {
+    let source = "1. 10. 2026 nộp **thuế**\n1. 11. 2026\n";
+    let xml = document_xml(&markdown_docx(source, &MarkdownOptions::default()).unwrap());
+    assert!(!xml.contains("<w:numPr>"), "{xml}");
+    assert_eq!(xml.matches("<w:p>").count(), 2, "{xml}");
+}
+
+/// Lines whose signs are no format, as the page must show them.
+#[test]
+fn signs_that_are_no_format_stay_in_the_text() {
+    for text in [
+        "10*20*30",
+        "Thùng 10*20*30 cm",
+        "10cm*20cm*5cm",
+        "Đơn giá*10*Đơn vị",
+        "Dài*Rộng*Cao",
+        "x**2 + y**2",
+        "=B2*(1+10%)*(1-5%)*(1+2%)",
+        "____________",
+        "____ ____",
+        "Họ tên:\n____________\nKý",
+        "**** 1234",
+        "> 10*20*30",
+    ] {
+        let want = squash(text.trim_start_matches("> "));
+        assert_eq!(printed(text), want, "{text}");
+        let xml = document_xml(&markdown_docx(text, &MarkdownOptions::default()).unwrap());
+        assert!(!xml.contains("<w:i/>") && !xml.contains("<w:b/>"), "{xml}");
+    }
+    // In a table, also beyond its header.
+    let rows = table_rows("| a |\n|---|\n| 10*20*30 | 5*6*7 |\n");
+    assert_eq!(rows[1], ["10*20*30", "5*6*7"]);
+}
+
+#[test]
+fn real_formats_code_links_and_rules_are_as_before() {
+    let source = "*nghiêng*, (*tạm*), **đậm** và ***cả hai***, **Dài 5*3*2 cm**\n\n\
+                  `a*b*c` [xem](https://example.com/x*y*z)\n\n---\n\n***\n\n___\n";
+    let docx = markdown_docx(source, &MarkdownOptions::default()).unwrap();
+    let xml = document_xml(&docx);
+    let run = |rpr: &str, text: &str| {
+        format!("<w:rPr>{rpr}</w:rPr><w:t xml:space=\"preserve\">{text}</w:t>")
+    };
+    let (bold, italic) = ("<w:b/><w:bCs/>", "<w:i/><w:iCs/>");
+    for want in [
+        run(italic, "nghiêng"),
+        run(italic, "tạm"),
+        run(bold, "đậm"),
+        run(&format!("{bold}{italic}"), "cả hai"),
+        run("<w:rStyle w:val=\"InlineCode\"/>", "a*b*c"),
+    ] {
+        assert!(xml.contains(&want), "{want}: {xml}");
+    }
+    assert_eq!(xml.matches("<w:pStyle w:val=\"Rule\"/>").count(), 3);
+    assert!(printed(source).contains("Dài5*3*2cm"));
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&docx[..])).unwrap();
+    let mut rels = String::new();
+    let mut part = zip.by_name("word/_rels/document.xml.rels").unwrap();
+    std::io::Read::read_to_string(&mut part, &mut rels).unwrap();
+    assert!(rels.contains("https://example.com/x*y*z"), "{rels}");
+}

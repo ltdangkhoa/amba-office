@@ -1,0 +1,121 @@
+/*! amba-office-vue | built with tailwindcss (MIT License) */
+@layer properties;
+.ao\:sr-only\! {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border-width: 0 !important;
+}
+.ao\:m-0 {
+  margin: 0px;
+}
+.ao\:mb-0 {
+  margin-bottom: 0px;
+}
+.ao\:mb-2 {
+  margin-bottom: calc(var(--ao-spacing, 0.25rem) * 2);
+}
+.ao\:flex {
+  display: flex;
+}
+.ao\:flex\! {
+  display: flex !important;
+}
+.ao\:inline-block {
+  display: inline-block;
+}
+.ao\:size-4 {
+  width: calc(var(--ao-spacing, 0.25rem) * 4);
+  height: calc(var(--ao-spacing, 0.25rem) * 4);
+}
+.ao\:h-full {
+  height: 100%;
+}
+.ao\:min-h-0 {
+  min-height: 0px;
+}
+.ao\:max-w-xl\! {
+  max-width: var(--ao-container-xl, 36rem) !important;
+}
+.ao\:min-w-0 {
+  min-width: 0px;
+}
+.ao\:grow {
+  flex-grow: 1;
+}
+.ao\:animate-spin {
+  animation: var(--ao-animate-spin, spin 1s linear infinite);
+}
+.ao\:flex-col {
+  flex-direction: column;
+}
+.ao\:items-center\! {
+  align-items: center !important;
+}
+.ao\:justify-end {
+  justify-content: flex-end;
+}
+.ao\:gap-1\! {
+  gap: var(--ao-spacing, 0.25rem) !important;
+}
+.ao\:gap-2 {
+  gap: calc(var(--ao-spacing, 0.25rem) * 2);
+}
+.ao\:rounded-full {
+  border-radius: calc(infinity * 1px);
+}
+.ao\:border-2 {
+  border-style: var(--tw-border-style);
+  border-width: 2px;
+}
+.ao\:border-current {
+  border-color: currentcolor;
+}
+.ao\:border-r-transparent {
+  border-right-color: transparent;
+}
+.ao\:text-\[0\.90625rem\]\/\[1\.35rem\]\! {
+  font-size: 0.90625rem !important;
+  line-height: 1.35rem !important;
+}
+.ao\:text-xs {
+  font-size: var(--ao-text-xs, 0.8125rem);
+  line-height: var(--tw-leading, var(--ao-text-xs--line-height, 1.15rem));
+}
+.ao\:font-semibold\! {
+  --tw-font-weight: var(--ao-font-weight-semibold, 600) !important;
+  font-weight: var(--ao-font-weight-semibold, 600) !important;
+}
+.ao\:text-muted-foreground {
+  color: var(--ao-color-muted-foreground, rgb(100 116 139));
+}
+.ao\:text-primary {
+  color: var(--ao-color-primary, rgb(37 99 235));
+}
+@property --tw-border-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
+@property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@layer properties {
+  @supports ((-webkit-hyphens: none) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+    :where([class*="ao:"]), :where([class*="ao:"])::before, :where([class*="ao:"])::after, :where([class*="ao:"])::backdrop {
+      --tw-border-style: solid;
+      --tw-font-weight: initial;
+    }
+  }
+}

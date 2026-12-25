@@ -504,7 +504,7 @@ fn simple(formula: &str, comparison: bool) -> bool {
     let mut logical = false;
     for (i, t) in toks.iter().enumerate() {
         match t {
-            Token::Colon => return false,
+            Token::Colon | Token::Unread(_) => return false,
             Token::Ident(name) => {
                 let call = toks.get(i + 1) == Some(&Token::LParen);
                 let up = name.to_ascii_uppercase();

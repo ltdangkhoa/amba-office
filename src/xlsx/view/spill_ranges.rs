@@ -18,6 +18,7 @@ pub const MAX_SPILL_RANGES: usize = 20_000;
 /// One spill: its range (0-based, inclusive) and the anchor's formula.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SpillRange {
     /// First row (the anchor's), 0-based.
     pub first_row: u32,

@@ -49,7 +49,8 @@ fn chars(s: &str, from: usize, to: usize) -> String {
 }
 
 /// Replaces `span` (a caret when its ends are equal) of the document `input` with `lines`,
-/// each a list of runs; at least two lines (a single line is a plain text edit).
+/// each a list of runs; at least two lines (a single line is a plain text edit). Characters a file
+/// cannot hold are left out.
 pub fn paste_paragraphs(
     input: &[u8],
     span: &Span,
@@ -61,6 +62,11 @@ pub fn paste_paragraphs(
     if lines.len() > MAX_PASTE_LINES {
         return Err(ParaRefusal::Unsupported("paste-too-many-lines").into());
     }
+    let run = |r: &PasteRun| PasteRun {
+        text: crate::xml_chars::lines(&r.text).into_owned(),
+        ..r.clone()
+    };
+    let lines: Vec<Vec<PasteRun>> = lines.iter().map(|l| l.iter().map(run).collect()).collect();
     let first = span.from;
     // Where the paste lands: the caret paragraph, its text and the part the paste replaces.
     let (mut doc, blocks_before, expected, head, tail) = if span.to == span.from {
@@ -97,28 +103,11 @@ pub fn paste_paragraphs(
         let tail = chars(&joined, span.from_offset, joined.chars().count());
         (doc, blocks_before, joined, head, tail)
     };
-    // The text the caret paragraph has after the paste, and where each line ends in it.
     let texts: Vec<String> = lines
         .iter()
         .map(|l| l.iter().map(|r| r.text.as_str()).collect())
         .collect();
-    let mut ends = Vec::with_capacity(texts.len());
-    let mut at = head.chars().count();
-    for t in &texts {
-        at += t.chars().count();
-        ends.push(at);
-    }
-    let whole = format!("{head}{}{tail}", texts.concat());
-    let mut current = expected;
-    if whole != current {
-        edit_text_in(&mut doc, first, &current, &whole, None)?;
-        current = whole;
-    }
-    // One split per line break, last first: each one's first half keeps the earlier offsets.
-    for &cut in ends[..ends.len() - 1].iter().rev() {
-        let (_, kept, _) = split_in(&mut doc, first, &current, cut)?;
-        current = kept;
-    }
+    lines_in(&mut doc, first, expected, &head, &texts, &tail)?;
     // Rich runs: bold, italic and underline per run, on the paragraph its line ended up in.
     let mut start = head.chars().count();
     for (k, line) in lines.iter().enumerate() {
@@ -154,6 +143,37 @@ pub fn paste_paragraphs(
         edited,
         paragraphs: lines.len(),
     })
+}
+
+/// Writes the lines `texts` between `head` and `tail`, the parts of the text `current` of paragraph
+/// `index` that stay: every line after the first is a paragraph of its own.
+pub(super) fn lines_in(
+    doc: &mut Document,
+    index: u32,
+    mut current: String,
+    head: &str,
+    texts: &[String],
+    tail: &str,
+) -> Result<(), ParaError> {
+    // Where each line ends in the text the paragraph has before it is split.
+    let mut ends = Vec::with_capacity(texts.len());
+    let mut at = head.chars().count();
+    for t in texts {
+        at += t.chars().count();
+        ends.push(at);
+    }
+    ends.pop();
+    let whole = format!("{head}{}{tail}", texts.concat());
+    if whole != current {
+        edit_text_in(doc, index, &current, &whole, None)?;
+        current = whole;
+    }
+    // One split per line break, last first: each one's first half keeps the earlier offsets.
+    for &cut in ends.iter().rev() {
+        let (_, kept, _) = split_in(doc, index, &current, cut)?;
+        current = kept;
+    }
+    Ok(())
 }
 
 /// Formats characters `[a, b)` of paragraph `index` as the format bar does.

@@ -13,6 +13,7 @@ use crate::edit::{edit_xlsx_bytes, Edited};
 use crate::edit_pptx::DeckEdited;
 use crate::gate::verify_xlsx_edit;
 use crate::gate_pptx::verify_pptx_edit;
+use crate::pptx::motion_deck::motion_deck;
 use crate::pptx::test_support as deck;
 use crate::xlsx::ops::parse_ops;
 
@@ -318,6 +319,48 @@ fn pptx_changed_slide_order_is_refused() {
     });
     let p = pptx_problems(&input, &e, &out);
     assert!(has(&p, "slide order"), "{p:?}");
+}
+
+/// A picture, a chart or a film without its id is broken: an edit cannot bring one in, but one
+/// that was there before does not block it. The empty links of the film and the button are none.
+#[test]
+fn pptx_empty_reference_is_refused_unless_it_was_there() {
+    let d = motion_deck(true);
+    let text = |t: &str| json!([{"op": "set_text", "slide": 1, "placeholder": "title", "text": t}]);
+    let e = deck::run(&d.bytes, text("New title"));
+    let xml = deck::part_text(&d.bytes, &d.slides[0]);
+    for (tag, attr) in [
+        ("<a:blip ", "r:embed"),
+        ("<c:chart ", "r:id"),
+        ("<a:videoFile ", "r:link"),
+    ] {
+        let start = xml.find(tag).unwrap_or_else(|| panic!("no {tag}"));
+        let key = format!("{attr}=\"");
+        let at = start + xml[start..].find(&key).unwrap() + key.len();
+        let whole = format!("{key}{}\"", &xml[at..at + xml[at..].find('"').unwrap()]);
+        let broken = |bytes: &[u8]| {
+            let empty = format!("{key}\"");
+            tamper(bytes, |p| replace(p, &d.slides[0], &whole, &empty))
+        };
+        let p = pptx_problems(&d.bytes, &e, &broken(&e.bytes));
+        assert!(has(&p, "an empty reference"), "{tag}: {p:?}");
+        // `run` asserts that the gate takes it.
+        let e = deck::run(&broken(&d.bytes), text("Newer title"));
+        assert!(!deck::part_text(&e.bytes, &d.slides[0]).contains(&whole));
+    }
+}
+
+/// The link of a film has an empty id; one that names a missing relationship is a fault.
+#[test]
+fn pptx_reference_without_a_relationship_is_refused() {
+    let d = motion_deck(true);
+    let new = json!([{"op": "set_text", "slide": 1, "placeholder": "title", "text": "New title"}]);
+    let e = deck::run(&d.bytes, new);
+    let out = tamper(&e.bytes, |p| {
+        replace(p, &d.slides[0], r#"r:id="""#, r#"r:id="rId99""#)
+    });
+    let p = pptx_problems(&d.bytes, &e, &out);
+    assert!(has(&p, "reference rId99 has no relationship"), "{p:?}");
 }
 
 #[test]

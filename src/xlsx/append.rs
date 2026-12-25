@@ -306,14 +306,19 @@ impl Workbook {
             scope.edit(e);
         }
         let tpl = if tpl >= at { tpl + n32 } else { tpl };
-        let (tpl_formulas, tpl_styles) = {
+        let (tpl_formulas, tpl_styles, tpl_plain) = {
             let d = self.doc(&part)?;
             let f = shared::expanded_formulas(&d.root);
             let mut forms = BTreeMap::new();
+            let mut plain = Vec::new();
             let mut styles = BTreeMap::new();
             for c in block.first_col..=block.last_col {
                 if let Some(x) = f.get(&(tpl, c)) {
                     forms.insert(c, x.split("{array,").next().unwrap_or(x).to_string());
+                    let cell = super::cells::find_cell(&d.root, tpl, c);
+                    if !cell.is_some_and(super::cells::has_array_form) {
+                        plain.push(c);
+                    }
                 }
                 let s = super::cells::find_cell(&d.root, tpl, c)
                     .and_then(|x| x.get("s"))
@@ -321,9 +326,11 @@ impl Workbook {
                     .unwrap_or(0);
                 styles.insert(c, s);
             }
-            (forms, styles)
+            (forms, styles, plain)
         };
         let mut items = vec![];
+        // The filled formulas that have the form of a plain one.
+        let mut filled = vec![];
         for (i, row) in spec.rows.iter().enumerate() {
             let r = at + i as u32;
             for j in 0..width {
@@ -337,6 +344,9 @@ impl Workbook {
                 let value = match given {
                     Some(v) => Some(v),
                     None if spec.fill_formulas => tpl_formulas.get(&c).map(|f| {
+                        if tpl_plain.contains(&c) {
+                            filled.push((r, c));
+                        }
                         CellValue::Formula(refs::edit_formula(
                             f,
                             &RefEdit::Translate {
@@ -356,6 +366,7 @@ impl Workbook {
             }
         }
         self.write_cells(&part, &items)?;
+        self.keep_plain(&part, &filled)?;
         for (r, c, _, _) in &items {
             scope.cell(&name, *r, *c);
         }

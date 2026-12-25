@@ -137,6 +137,29 @@ fn aggregates_read_array_arithmetic() {
     );
 }
 
+/// By what users report of `MIN(IF(…))` over empty cells, not by a measurement.
+#[test]
+fn an_empty_cell_that_if_picks_for_an_array_is_zero() {
+    let g = grid(&[
+        ("A1", "x"),
+        ("A2", "x"),
+        ("A3", "y"),
+        ("B1", "4"),
+        ("B3", "6"),
+        ("C1", "=MIN(IF(A1:A3=\"x\",B1:B3))"),
+        ("C2", "=AVERAGE(IF(A1:A3=\"x\",B1:B3))"),
+        ("C3", "=COUNT(IF(A1:A3=\"x\",B1:B3))"),
+        ("C4", "=MIN(IF((A1:A3=\"x\")*(B1:B3<>\"\"),B1:B3))"),
+        // One test for the whole range, which stays a range.
+        ("C5", "=MIN(IF(A1=\"x\",B1:B3))"),
+        ("C6", "=MIN(B1:B3)"),
+    ]);
+    assert_eq!(
+        shows(&g, &["C1", "C2", "C3", "C4", "C5", "C6"]),
+        ["0", "2", "2", "4", "4", "4"]
+    );
+}
+
 #[test]
 fn errors_inside_aggregated_arrays() {
     let g = grid(&[

@@ -27,6 +27,7 @@
 //! keeps its own properties, so the two sections become one.
 
 use crate::verifier::xml::{El, Node};
+use crate::xml_chars::{lines, lines_at};
 
 use super::para_content::Mode;
 use super::para_edit::{
@@ -242,6 +243,7 @@ pub fn split_paragraph(
 /// Enter after typing (WL34): writes body paragraph `index`'s typed `text` (the paragraph read
 /// as `expected` before it; `caret` as in [`super::para_edit::edit_paragraph_text_at`]) and
 /// splits it at character `at` of `text`, as one edit: one gate, one write, one revision.
+/// Characters a file cannot hold are left out; `caret` and `at` count without them.
 pub fn split_paragraph_typed(
     input: &[u8],
     index: u32,
@@ -250,6 +252,8 @@ pub fn split_paragraph_typed(
     caret: Option<usize>,
     at: usize,
 ) -> Result<ParaSplit, ParaError> {
+    let (caret, at) = (caret.map(|c| lines_at(text, c)), lines_at(text, at));
+    let (expected, text) = (&*lines(expected), &*lines(text));
     let mut doc = Document::open(input.to_vec())?;
     let blocks_before = doc.report_blocks()?;
     if text != expected {
@@ -387,8 +391,29 @@ pub fn merge_paragraphs(
 ) -> Result<ParaMerged, ParaError> {
     let mut doc = Document::open(input.to_vec())?;
     let blocks_before = doc.report_blocks()?;
-    let (a, a_wrapped) = paragraph_path_tracked(&mut doc, index)?;
-    let (b, b_wrapped) = paragraph_path_tracked(&mut doc, index + 1)?;
+    merge_in(&mut doc, index, expected, expected_next)?;
+    let mut edited = done(
+        &mut doc,
+        blocks_before,
+        format!("joined paragraphs {} and {}", index + 1, index + 2),
+    )?;
+    edited.bytes = doc.save()?;
+    Ok(ParaMerged {
+        edited,
+        text: format!("{expected}{expected_next}"),
+        junction: expected.chars().count(),
+    })
+}
+
+/// The merge of [`merge_paragraphs`] inside an open document.
+pub(super) fn merge_in(
+    doc: &mut Document,
+    index: u32,
+    expected: &str,
+    expected_next: &str,
+) -> Result<(), ParaError> {
+    let (a, a_wrapped) = paragraph_path_tracked(doc, index)?;
+    let (b, b_wrapped) = paragraph_path_tracked(doc, index + 1)?;
     let n = a.len();
     // Siblings only: two body blocks in a row or two paragraphs in a row of one cell.
     if b.len() != n || a[..n - 1] != b[..n - 1] || b[n - 1] != a[n - 1] + 1 {
@@ -486,17 +511,7 @@ pub fn merge_paragraphs(
     if text_of(kept) != format!("{inner_p}{inner_q}") {
         return Err(ParaRefusal::Unsupported("join-text-mismatch").into());
     }
-    let mut edited = done(
-        &mut doc,
-        blocks_before,
-        format!("joined paragraphs {} and {}", index + 1, index + 2),
-    )?;
-    edited.bytes = doc.save()?;
-    Ok(ParaMerged {
-        edited,
-        text: format!("{expected}{expected_next}"),
-        junction: expected.chars().count(),
-    })
+    Ok(())
 }
 
 #[cfg(test)]

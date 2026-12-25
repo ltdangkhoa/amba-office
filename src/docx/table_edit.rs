@@ -48,7 +48,7 @@ use super::format::page_break_paragraph;
 use super::para_edit::{boundaries, inspect, paragraph_path, ParaError, ParaRefusal};
 use super::para_split::{done, split_in};
 use super::table::tables;
-use super::text::{at_path_mut, para_text};
+use super::text::{at_path_mut, holds_something};
 use super::Document;
 use crate::edit_docx::DocEdited;
 
@@ -821,7 +821,7 @@ impl Model {
                 .collect()
         };
         let has_content = |n: &Node| match n {
-            Node::El(e) if e.local() == "p" => !para_text(e).is_empty(),
+            Node::El(e) if e.local() == "p" => holds_something(e),
             Node::El(_) => true,
             _ => false,
         };

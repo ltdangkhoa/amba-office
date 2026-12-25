@@ -26,9 +26,11 @@
  *
  * Framework-free: the dialog is plain state announced through `onChange`.
  */
+import { busyNow } from "./busyNow.js";
 import type { CellRect } from "../grid/geometry.js";
 import type { CellShift, SheetRange, StructureAction, StructureAxis, StructureTransport } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
+import { placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 
 /** One insert or delete: `count` rows or columns at `at` (insert: before `at`). */
 export interface StructureChange {
@@ -42,6 +44,8 @@ export interface StructureChange {
 export const SHEET_ROWS = 1_048_576;
 /** Columns of a worksheet (Excel's grid: A..XFD). */
 export const SHEET_COLS = 16_384;
+/** Every cell of a sheet. */
+export const ALL_CELLS: CellRect = { firstRow: 0, firstCol: 0, lastRow: SHEET_ROWS - 1, lastCol: SHEET_COLS - 1 };
 
 /**
  * Whether `r` is whole rows / whole columns, as Excel reads a selection: whole columns only
@@ -140,6 +144,8 @@ export interface StructureKey {
   metaKey: boolean;
   shiftKey: boolean;
   altKey: boolean;
+  /** The key is held: a refused action says so once, not at every repeat. */
+  repeat?: boolean;
 }
 
 /** ⌘⇧= / Ctrl++ → insert, ⌘- → delete, else null (no modifier, ⌥ held or another key). */
@@ -241,7 +247,7 @@ export interface StructureEditState {
  * The notices structure edits report; `canvas_inserted`/`canvas_deleted` come with the change,
  * `canvas_cells_inserted`/`canvas_cells_deleted` (a shift of cells) with `cells` too.
  */
-export type StructureNoticeKey = "canvas_inserted" | "canvas_deleted" | "canvas_cells_inserted" | "canvas_cells_deleted" | "canvas_edit_busy_notice" | ShiftRefusalKey;
+export type StructureNoticeKey = "canvas_inserted" | "canvas_deleted" | "canvas_cells_inserted" | "canvas_cells_deleted" | "canvas_edit_busy_notice" | "canvas_edit_conflict" | ShiftRefusalKey;
 
 /** A shift of cells: the range inserted or deleted and where the others go. */
 export interface CellShiftChange {
@@ -256,6 +262,8 @@ export interface StructureEditOptions {
   geometry: () => { lastRow: number; lastCol: number } | null;
   /** The sheet shown. */
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
   selection: () => CellRect;
   /** Whether the file may be edited at all (no structure entries or keys otherwise). */
   editable: () => boolean;
@@ -279,8 +287,10 @@ export interface StructureEdit {
   canEdit(): boolean;
   /** The right-click entries for the selection; none when the file is not editable. */
   menu(): StructureMenuEntry[];
-  /** Runs `c` on the shown sheet and records its undo step; true when written. */
-  run(c: StructureChange): Promise<boolean>;
+  /** The place of a command chosen now (`run`'s `at`, for a menu that stays open). */
+  here(): WritePlace;
+  /** Runs `c` on the shown sheet, or on the one of `at`, and records its undo step; true when written. */
+  run(c: StructureChange, at?: WritePlace): Promise<boolean>;
   /** Inserts (right, down) or deletes (left, up) the cells of `range`, one undo step; true when written. */
   shiftCells(range: SheetRange, shift: CellShift): Promise<boolean>;
   /** ⌘⇧= / ⌘- on the grid; true when handled (the host then prevents the default). */
@@ -299,6 +309,8 @@ export interface StructureEdit {
 
 export function createStructureEdit(o: StructureEditOptions): StructureEdit {
   let s: StructureEditState = { dialog: null };
+  /** The sheet the open dialog is about: its OK takes the selection of that moment, on this sheet only. */
+  let dialogSheet: string | undefined;
   const listeners = new Set<(s: StructureEditState) => void>();
   function set(dialog: StructureDialog | null) {
     s = { dialog };
@@ -319,6 +331,7 @@ export function createStructureEdit(o: StructureEditOptions): StructureEdit {
       o.writer.record({
         sheet,
         cells: [],
+        moves: [sheet],
         replay: async (side) => {
           if (side === "before") {
             const id = revision;
@@ -333,17 +346,30 @@ export function createStructureEdit(o: StructureEditOptions): StructureEdit {
     return true;
   }
 
-  async function run(c: StructureChange): Promise<boolean> {
-    const sheet = o.sheetName();
-    if (!sheet || !canEdit() || o.saving() || insertsWholeAxis(c)) return false;
+  /** The sheet a change goes to; null, with its notice when it had waited, when it cannot run. */
+  function sheetFor(at?: WritePlace): string | null {
+    if (at && !placeHolds(o, at)) {
+      o.notify("canvas_edit_conflict");
+      return null;
+    }
+    const sheet = at ? at.sheet : o.sheetName();
+    if (sheet && canEdit() && !o.saving()) return sheet;
+    if (at || busyNow(o)) o.notify("canvas_edit_busy_notice");
+    return null;
+  }
+
+  async function run(c: StructureChange, at?: WritePlace): Promise<boolean> {
+    if (insertsWholeAxis(c)) return false;
+    const sheet = sheetFor(at);
+    if (!sheet) return false;
     const send = () => o.writer.send((base) => o.transport.changeStructure(sheet, c.axis, c.action, c.at, c.count, base));
     return write(sheet, send, () => o.notify(c.action === "insert" ? "canvas_inserted" : "canvas_deleted", c));
   }
 
   async function shiftCells(range: SheetRange, shift: CellShift): Promise<boolean> {
-    const sheet = o.sheetName();
     const call = o.transport.shiftCells;
-    if (!sheet || !call || !canEdit() || o.saving()) return false;
+    const sheet = call ? sheetFor() : null;
+    if (!sheet || !call) return false;
     const r = { firstRow: range.firstRow, lastRow: range.lastRow, firstCol: range.firstCol, lastCol: range.lastCol };
     const refused = (message: string) => {
       const key = shiftRefusalKey(message);
@@ -355,19 +381,24 @@ export function createStructureEdit(o: StructureEditOptions): StructureEdit {
     return write(sheet, send, () => o.notify(insert ? "canvas_cells_inserted" : "canvas_cells_deleted", undefined, { range: r, shift }));
   }
 
+  function ask(action: StructureAction) {
+    dialogSheet = o.sheetName();
+    set({ action, choice: defaultStructureChoice(action, o.selection(), canShift()) });
+  }
+
   function openDialog(action: StructureAction) {
     if (!o.editable() || o.editing()) return;
     if (action === "insert" && !sheetInsertAllowed(o.selection())) return;
-    if (!canEdit()) return o.notify("canvas_edit_busy_notice");
-    set({ action, choice: defaultStructureChoice(action, o.selection(), canShift()) });
+    if (busyNow(o)) return o.notify("canvas_edit_busy_notice");
+    ask(action);
   }
 
   function handleKey(e: StructureKey): boolean {
     if (!o.editable() || o.editing()) return false;
     const action = structureKeyAction(e);
     if (!action) return false;
-    if (!canEdit()) {
-      o.notify("canvas_edit_busy_notice");
+    if (busyNow(o)) {
+      if (!e.repeat) o.notify("canvas_edit_busy_notice");
       return true;
     }
     const r = o.selection();
@@ -375,7 +406,7 @@ export function createStructureEdit(o: StructureEditOptions): StructureEdit {
     // ⌘⇧= on the whole sheet does nothing (taken, so the browser does not zoom).
     if (whole && action === "insert" && wholeSheet(r)) return true;
     if (whole) void run(changeFor(r, whole, action));
-    else set({ action, choice: defaultStructureChoice(action, r, canShift()) });
+    else ask(action);
     return true;
   }
 
@@ -387,6 +418,7 @@ export function createStructureEdit(o: StructureEditOptions): StructureEdit {
     },
     canEdit,
     menu: () => (o.editable() ? structureMenu(o.selection(), o.geometry()) : []),
+    here: () => writePlace(o),
     run,
     shiftCells,
     handleKey,
@@ -402,6 +434,11 @@ export function createStructureEdit(o: StructureEditOptions): StructureEdit {
       set(null);
       const c = choice ?? d.choice;
       if (!structureDialogOptions(d.action, canShift()).some((x) => x.choice === c)) return false;
+      if (dialogSheet !== o.sheetName()) return false;
+      if (!canEdit() || o.saving()) {
+        o.notify("canvas_edit_busy_notice");
+        return false;
+      }
       const sel = o.selection();
       const shift = choiceShift(c);
       if (shift) return shiftCells(sel, shift);

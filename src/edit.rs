@@ -1,9 +1,11 @@
 //! In-memory flow of a workbook edit: apply ops → recompute cached values → (autofit) →
 //! save. Verification ([`crate::gate`]) and writing the file are the caller's part.
 
+use super::xlsx::cell_patch::CellPatch;
 use super::xlsx::ops::{apply_ops, Op};
 use super::xlsx::recalc::{recalc, RecalcStats};
 use super::xlsx::scope::EditScope;
+use super::xlsx::style_patch::{edit_styles_fast, FastStyled, Why};
 use super::xlsx::{EResult, Workbook};
 
 /// The result of an in-memory edit, ready for [`crate::gate::verify_xlsx_edit`].
@@ -69,8 +71,78 @@ fn edit_in(
     })
 }
 
+/// The result of [`edit_styles_bytes`]: an edit that is already verified.
+#[non_exhaustive]
+pub struct Styled {
+    /// The edit, as [`edit_xlsx_bytes`] gives it. Nothing was recalculated.
+    pub edited: Edited,
+    /// The report of [`crate::gate_styles::verify_style_patch`], which let it through.
+    pub gate: crate::gate::GateReport,
+    /// What changed in the worksheet, for an open view.
+    pub patch: CellPatch,
+    /// The merged ranges changed: an open view has to read the sheet again.
+    pub merges_changed: bool,
+}
+
+/// Why [`edit_styles_bytes`] gives no result after its gate said no.
+pub const STYLES_REFUSED: Why = "the check refused the result";
+
+/// Applies a batch of cell formats and merges to an xlsx package by splicing them into the
+/// sheet ([`crate::xlsx::style_patch`]), and verifies the result with
+/// [`crate::gate_styles::verify_style_patch`].
+///
+/// `Err` is the reason to leave the batch to [`edit_xlsx_bytes`] and the full gate: it is of a
+/// kind the splice does not take, or the gate refused the result, of which nothing is used
+/// then. A refusal is a fault of the splice, so the log says what the gate found (never the
+/// content of a cell).
+pub fn edit_styles_bytes(input: &[u8], ops: &[Op]) -> Result<Styled, Why> {
+    edit_styles_with(input, ops, |_| {})
+}
+
+/// [`edit_styles_bytes`] with a hook that changes the spliced result before its gate.
+pub(crate) fn edit_styles_with(
+    input: &[u8],
+    ops: &[Op],
+    tamper: impl FnOnce(&mut FastStyled),
+) -> Result<Styled, Why> {
+    let mut out = edit_styles_fast(input, ops)?;
+    tamper(&mut out);
+    let p = &out.patch;
+    let mut gate = crate::gate_styles::verify_style_patch(
+        input,
+        &out.bytes,
+        &p.part,
+        &p.orig_xml,
+        &p.xml,
+        ops,
+    );
+    if !gate.ok {
+        tracing::debug!(
+            problems = %gate.problems.join("; "),
+            "a spliced format edit was refused; the engine makes the edit"
+        );
+        return Err(STYLES_REFUSED);
+    }
+    // The ops may write the sheet's name in another case than the workbook.
+    for c in &mut gate.changed_cells {
+        c.sheet.clone_from(&p.sheet);
+    }
+    Ok(Styled {
+        edited: Edited {
+            bytes: out.bytes,
+            scope: out.scope,
+            applied: out.applied,
+            recalc: RecalcStats::default(),
+        },
+        gate,
+        patch: out.patch,
+        merges_changed: out.merges_changed,
+    })
+}
+
 /// The result of an edit saved back into a `.xls`.
 #[cfg(feature = "legacy")]
+#[non_exhaustive]
 pub struct EditedXls {
     /// The saved `.xls` bytes, verified by both gates.
     pub bytes: Vec<u8>,
@@ -208,6 +280,7 @@ pub fn edit_xls_with(
 }
 
 /// The result of an edit saved back into a `.ods`.
+#[non_exhaustive]
 pub struct EditedOds {
     /// The saved `.ods` bytes, verified by both gates.
     pub bytes: Vec<u8>,

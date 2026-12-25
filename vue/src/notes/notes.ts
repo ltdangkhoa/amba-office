@@ -34,7 +34,17 @@ export interface NotePopover<N extends NoteThread = NoteThread> {
 /** An action on the popover's note (for example "show this cell's history"), run with the note. */
 export type NoteAction<N extends NoteThread = NoteThread> = HostAction<N>;
 
-/** What the note or link box edits: a note (its text, and the saved thread when it exists) or a link's address. */
+/** What is typed in the box's fields: the note's text, a reply that is not sent, a link's address. */
+export interface NoteTyped {
+  text?: string;
+  reply?: string;
+  address?: string;
+}
+
+/**
+ * What the note or link box edits: a note (its text, and the saved thread when it exists) or a link's
+ * address. `typed` waits to be saved and is shown in place of the file's own text.
+ */
 export type NoteDialogState<N extends NoteThread = NoteThread> =
-  | { kind: "comment"; text: string; exists: boolean; note: N | null }
-  | { kind: "link"; address: string; exists: boolean };
+  | { kind: "comment"; text: string; exists: boolean; note: N | null; typed?: NoteTyped }
+  | { kind: "link"; address: string; exists: boolean; typed?: NoteTyped };

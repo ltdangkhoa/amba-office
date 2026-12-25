@@ -1,0 +1,320 @@
+// @vitest-environment jsdom
+// The real Word editor in its pane, over a Rust side that is not there. It stands outside `src`
+// for the package's test kit, which the package does not deliver.
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import type { DisplayList } from "amba-office-render";
+import { WordEditor, wordMessages } from "amba-office-vue/word";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defineComponent, h } from "vue";
+import { CHAR_W, fakeContext, fakeDocument } from "../../../vue/src/word/word.testkit";
+import { linedPages } from "../../../vue/src/word/wordLines.testkit";
+import { activeId, closeFile, error, file, files, notice, saveCopy, t, tauri, wait } from "../src/host/shellPort.testkit";
+
+const lists = vi.hoisted(() => new Map<number, unknown>());
+vi.mock("amba-office-render", async (orig) => ({
+  ...(await orig<typeof import("amba-office-render")>()),
+  decodeDisplayList: (bytes: Uint8Array) => lists.get(bytes[0]),
+}));
+const { isDocument, paneOf } = await import("../src/host/panes");
+const { author } = await import("../src/host/author");
+
+const NAME = "Plan.docx";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Args = Record<string, any>;
+
+/** A document in memory: one version for each write, one copy for each undo. */
+function rust(paragraphs = ["First line", "Second line"]) {
+  const state = {
+    text: [...paragraphs],
+    version: 1,
+    edits: [] as Args[],
+    write: async () => {},
+    layout: async () => {},
+  };
+  const before = new Map<string, string[]>();
+  const name = () => `v${state.version}`;
+  const draw = () => {
+    const doc = fakeDocument(state.text.map((text) => ({ text })), name());
+    lists.clear();
+    doc.lists.forEach((l, i) => lists.set(i, l));
+    return doc.layout;
+  };
+  const ipc = { layout: vi.fn(async () => (await state.layout(), draw())), page: vi.fn(async (_p: string, _f: string, page: number) => new Uint8Array([page])) };
+  const api = linedPages(ipc, (b) => lists.get(b[0]) as DisplayList | undefined, {}) as Args;
+  const written = async (args: Args, change: () => object) => {
+    await state.write();
+    if (args.base !== name() && !String(args.base).includes(`<${name()}>`)) throw { ...error("conflict", "conflict"), currentVersion: name() };
+    const copy = [...state.text];
+    const done = change();
+    const revisionId = `r${++state.version}`;
+    before.set(revisionId, copy);
+    return { fileVersion: name(), revisionId, ...done };
+  };
+  const edit = (args: Args) =>
+    written(args, () => {
+      const e = args.edit;
+      state.edits.push(e);
+      if (e.kind === "type") {
+        const previous = state.text[e.paragraph];
+        if (e.expected !== previous) throw error("conflict", "conflict");
+        state.text[e.paragraph] = e.text;
+        return { paragraph: e.paragraph, previous, text: e.text };
+      }
+      if (e.kind === "split") {
+        const text = Array.from(e.text ?? e.at.expected);
+        const parts = [text.slice(0, e.at.offset).join(""), text.slice(e.at.offset).join("")];
+        state.text.splice(e.at.paragraph, 1, ...parts);
+        return { paragraph: e.at.paragraph, first: parts[0], second: parts[1] };
+      }
+      return { text: "" };
+    });
+  tauri.invoke.mockImplementation(async (command: string, a: Args) => {
+    if (command === "studio_word_layout") return api.fetchDocxPageLayout("p", "f", a.markup, a.lines);
+    if (command === "studio_word_layout_update") return { kind: "full", layout: await api.fetchDocxPageLayout("p", "f", a.markup, a.lines) };
+    if (command === "studio_word_page") return api.fetchDocxPage("p", "f", a.page, a.version, a.markup, a.lines);
+    if (command === "studio_word_step") return api.stepDocx("p", "f", a.seen, a.step);
+    if (command === "studio_word_typed_lines") return api.fetchDocxTypedLines("p", "f", a.version, a.typed, a.markup, a.target);
+    if (command === "studio_word_format") return { align: "left", styles: [], list: "none", listLevel: null, bold: false };
+    if (command === "studio_word_check_paragraph") return { fileVersion: a.base, paragraph: a.paragraph, links: [] };
+    if (command === "studio_word_edit") return edit(a);
+    if (command === "studio_undo")
+      return written(a, () => {
+        state.text = [...before.get(a.revision)!];
+        return {};
+      });
+    if (command === "studio_save_copy") return { id: "f2", name: "Copy.docx", folder: "Work", format: "docx", readOnly: null };
+    return undefined;
+  });
+  return state;
+}
+
+let w: VueWrapper | null = null;
+async function settle() {
+  for (let i = 0; i < 8; i++) {
+    await flushPromises();
+    await wait(0);
+  }
+}
+/** The file in its pane, which goes with it, as in the window. */
+async function open(over: Parameters<typeof file>[0] = {}) {
+  files.push(file({ name: NAME, format: "docx", ...over }));
+  const shown = files[files.length - 1];
+  activeId.value = shown.id;
+  w = mount(defineComponent({ setup: () => () => files.map((f) => h(paneOf(f), { key: f.id, file: f, shown: f.id === activeId.value })) }), { attachTo: document.body });
+  await settle();
+  return shown;
+}
+const by = (id: string) => w!.find(`[data-testid='${id}']`);
+const input = () => by("word-type-input").element as HTMLTextAreaElement;
+/** Clicks behind character `index` of a line of the first page. */
+async function click(line: number, index: number) {
+  const page = w!.find(".wpv-page[data-page='0']").element as HTMLElement;
+  const { scale } = w!.findComponent(WordEditor).vm;
+  const at = { clientX: (72 + index * CHAR_W + 1) * scale, clientY: (72 + 18 * line + 9) * scale };
+  page.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, ...at }));
+  window.dispatchEvent(new MouseEvent("pointerup"));
+  await settle();
+}
+async function type(text: string) {
+  for (const data of Array.from(text)) input().dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data, bubbles: true, cancelable: true }));
+  await settle();
+}
+async function key(key: string, more: KeyboardEventInit = {}) {
+  input().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
+  await settle();
+}
+const until = (done: () => void) => vi.waitFor(done, { timeout: 5000, interval: 20 });
+
+beforeEach(() => {
+  const { ctx } = fakeContext();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ctx as never);
+  vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => (fn(0), 1));
+});
+afterEach(() => {
+  w?.unmount();
+  w = null;
+  author.value = "";
+  vi.restoreAllMocks();
+});
+
+describe("a document in the studio", () => {
+  it("opens in the Word editor, a workbook in the sheet editor", () => {
+    expect([isDocument({ format: "docx" }), isDocument({ format: "xlsx" }), isDocument({ format: "constructor" })]).toEqual([true, false, false]);
+    expect(paneOf({ format: "docx" })).not.toBe(paneOf({ format: "xlsx" }));
+  });
+
+  it("is shown, typed in and saved after a pause, and the typing is undone and redone", async () => {
+    const state = rust();
+    const shown = await open();
+    expect(by("word-pages-indicator").text()).toContain("1");
+    await click(0, 5);
+    await type(" new");
+    await until(() => expect(state.text).toEqual(["First new line", "Second line"]));
+    expect(state.edits[0]).toMatchObject({ kind: "type", paragraph: 0, expected: "First line", text: "First new line" });
+    await settle();
+    expect(shown.unsaved).toBe(false);
+    await key("z", { metaKey: true });
+    await until(() => expect(state.text[0]).toBe("First line"));
+    await key("z", { metaKey: true, shiftKey: true });
+    await until(() => expect(state.text[0]).toBe("First new line"));
+  });
+
+  it("starts a paragraph with Enter, and formats", async () => {
+    const state = rust();
+    await open();
+    await click(0, 5);
+    await key("Enter");
+    await until(() => expect(state.text).toEqual(["First", " line", "Second line"]));
+    await key("a", { metaKey: true });
+    await key("b", { metaKey: true });
+    await until(() => expect(state.edits.some((e) => e.kind === "format")).toBe(true));
+    expect(state.edits.find((e) => e.kind === "format")).toMatchObject({ range: { from: 0, fromOffset: 0, to: 2 }, change: { bold: true } });
+  });
+
+  it("writes the last words before it closes", async () => {
+    const state = rust();
+    await open();
+    await click(1, 11);
+    await type("!");
+    await closeFile("f1");
+    expect([state.text[1], files.length]).toEqual(["Second line!", 0]);
+    expect(tauri.invoke).toHaveBeenCalledWith("studio_close", { id: "f1" });
+  });
+
+  it("stays open with a text the file refuses, which stays in its place until it is saved or discarded", async () => {
+    const state = rust();
+    await open();
+    await click(1, 11);
+    await type("!");
+    state.write = async () => {
+      throw error("write");
+    };
+    for (let i = 0; i < 2; i++) {
+      await closeFile("f1");
+      expect([files.length, notice.value?.text]).toEqual([1, t("stays_open", { name: NAME })]);
+      await settle();
+      expect(by("word-held-text").text()).toBe("Second line!");
+    }
+    // The reason is in the person's words, not in those of the Rust side.
+    expect(w!.text()).toContain(t("error_write"));
+    await by("word-held-discard").trigger("click");
+    await settle();
+    await closeFile("f1");
+    expect([files.length, state.text[1]]).toEqual([0, "Second line"]);
+  });
+
+  it("does not say that all is saved while a refused text stands in its bar, also after a later write", async () => {
+    const state = rust();
+    author.value = "Ada";
+    const shown = await open();
+    await click(1, 11);
+    await type("!");
+    state.write = async () => {
+      throw error("write");
+    };
+    await closeFile("f1");
+    await settle();
+    expect([by("word-held-text").text(), shown.unsaved]).toEqual(["Second line!", true]);
+    state.write = async () => {};
+    // Accepting tracked changes writes beside the text that waits.
+    await w!.findComponent(WordEditor).vm.review.accept("all");
+    await settle();
+    expect(state.edits.map((e) => e.kind)).toEqual(["review"]);
+    expect([by("word-held-text").exists(), shown.unsaved]).toEqual([true, true]);
+    await by("word-held-discard").trigger("click");
+    await settle();
+    expect(shown.unsaved).toBe(false);
+  });
+
+  it("stays open while the file is held, with the text in its place", async () => {
+    const state = rust();
+    await open();
+    await click(1, 11);
+    await type("!");
+    state.write = async () => {
+      throw error("busy", "busy");
+    };
+    await closeFile("f1");
+    await settle();
+    expect([files.length, state.text[1], by("word-held-text").text()]).toEqual([1, "Second line", "Second line!"]);
+  });
+
+  it("saves a copy with the last words in it", async () => {
+    const state = rust();
+    await open();
+    await click(0, 0);
+    await type("My ");
+    let had = "";
+    const answer = tauri.invoke.getMockImplementation()!;
+    tauri.invoke.mockImplementation(async (c: string, a: Args) => {
+      if (c === "studio_save_copy") had = state.text[0];
+      return answer(c, a);
+    });
+    await saveCopy("f1");
+    expect([had, activeId.value]).toEqual(["My First line", "f2"]);
+  });
+
+  it("does not close over a comment that is not sent", async () => {
+    const state = rust();
+    author.value = "Ada";
+    await open();
+    await click(0, 0);
+    await key("a", { metaKey: true });
+    await key("m", { ctrlKey: true, altKey: true, code: "KeyM" });
+    await by("word-comment-draft-input").setValue("Why?");
+    await closeFile("f1");
+    expect([files.length, notice.value?.text]).toEqual([1, t("comment_waits", { name: NAME, value: "Why?" })]);
+    await by("word-comment-submit").trigger("click");
+    await until(() => expect(state.edits).toContainEqual(expect.objectContaining({ kind: "addComment", text: "Why?", author: "Ada" })));
+    await settle();
+    await closeFile("f1");
+    expect(files).toEqual([]);
+  });
+
+  it("says that a change cannot be made without speaking of a sheet", async () => {
+    const state = rust();
+    await open();
+    await click(1, 11);
+    state.write = async () => {
+      throw error("edit");
+    };
+    await type("!");
+    await until(() => expect(w!.text()).toContain(t("error_invalid")));
+    expect(w!.text()).not.toContain(t("error_edit"));
+  });
+
+  it("is only shown when it is read-only, and says why it cannot be shown at all", async () => {
+    const state = rust();
+    await open({ readOnly: "disk" });
+    await click(0, 5);
+    if (by("word-type-input").exists()) await type("x");
+    await wait(50);
+    expect(state.edits).toEqual([]);
+    w!.unmount();
+    files.splice(0);
+
+    state.layout = async () => {
+      throw error("unreadable");
+    };
+    const shown = await open();
+    expect(w!.find("[role='alert']").text()).toBe(t("error_unreadable"));
+    expect(shown.unread).toBe(true);
+    // Another program repaired it.
+    state.layout = async () => {};
+    shown.outside = "v9";
+    await settle();
+    expect(shown.unread).toBe(false);
+    expect(w!.find("[role='alert']").exists()).toBe(false);
+    expect(by("word-pages-viewer").exists()).toBe(true);
+  });
+
+  it("has its words and its zoom", async () => {
+    rust();
+    await open();
+    expect(w!.html()).toContain(wordMessages.word_pages_sidebar);
+    const zoom = () => parseInt(by("word-pages-zoom").text(), 10);
+    const before = zoom();
+    await by("word-pages-zoom-in").trigger("click");
+    expect(zoom()).toBeGreaterThan(before);
+  });
+});

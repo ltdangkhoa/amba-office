@@ -72,7 +72,7 @@ pub struct StyleSpec {
 }
 
 impl StyleSpec {
-    pub(super) fn change(&self) -> StyleChange {
+    pub(crate) fn change(&self) -> StyleChange {
         StyleChange {
             bold: self.bold,
             italic: self.italic,
@@ -96,7 +96,10 @@ impl StyleSpec {
 
 /// One cell of a `set_cells` op. `formula`, `date` and `value` are tried in that order; a
 /// cell with none of them is an error.
+///
+/// Start from [`CellSpec::new`] and set the fields it needs: more may come.
 #[derive(Debug, Clone, Deserialize)]
+#[non_exhaustive]
 pub struct CellSpec {
     /// A1 address of the cell (JSON `ref`, alias `cell`); `$` and case are ignored.
     #[serde(rename = "ref", alias = "cell")]
@@ -121,6 +124,43 @@ pub struct CellSpec {
     /// pasted from another app): it is not refused as a misplaced formula.
     #[serde(default)]
     pub text: bool,
+    /// `value` is an error value (`#N/A`) and not its text.
+    #[serde(default)]
+    pub error: bool,
+    /// The string of the file whose formats inside the text `value` keeps.
+    #[serde(default)]
+    pub runs: Option<super::kept_runs::KeptRuns>,
+    /// `formula` is not typed but a copy of one stored plain (filled, pasted, put back by an undo):
+    /// it stays plain, and a range where one value is needed is the cell of its own row or column.
+    /// Without it a formula that needs an array is stored as one, as when it is typed.
+    ///
+    /// A `value` given with it is the saved value the formula had, an error with `error`. It is written
+    /// only where the formula has no certain value here, and marked as one that may be out of date.
+    #[serde(default)]
+    pub plain: bool,
+    /// `formula` is not typed but a copy of one stored as an array formula (put back by an undo). It is
+    /// stored as when it is typed; a `value` given with it is the saved value it had, as with `plain`.
+    /// Beside a typed formula a `value` is ignored.
+    #[serde(default)]
+    pub array: bool,
+}
+
+impl CellSpec {
+    /// The cell at `cell` (A1) with nothing to write yet: set `value`, `formula` or `date`.
+    pub fn new(cell: impl Into<String>) -> Self {
+        Self {
+            cell: cell.into(),
+            value: None,
+            formula: None,
+            date: None,
+            style_from: None,
+            text: false,
+            error: false,
+            runs: None,
+            plain: false,
+            array: false,
+        }
+    }
 }
 
 /// One cell of a `set_cell_xf` op.
@@ -1034,6 +1074,7 @@ fn column_kind() -> String {
 
 /// One invalid op of a batch: its index, its (normalized) name and serde's complaint.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct OpIssue {
     /// 0-based position of the op in the batch.
     pub index: usize,
@@ -1041,6 +1082,16 @@ pub struct OpIssue {
     pub op: String,
     /// Why the op is invalid.
     pub message: String,
+}
+
+/// Leaves the characters a file cannot hold out of the names an op gives, before anything reads
+/// them: a later op, or a new workbook, may take its sheet from this one.
+pub(super) fn clean_names(op: &mut Value) {
+    for key in ["sheet", "name", "from", "to"] {
+        if let Some(Value::String(s)) = op.get_mut(key) {
+            *s = crate::xml_chars::cleaned(std::mem::take(s));
+        }
+    }
 }
 
 /// Parses every op, collecting all invalid ones. `Err(Err(msg))` is a batch-level problem
@@ -1056,7 +1107,8 @@ pub fn parse_all(v: &Value) -> Result<Vec<Op>, Result<Vec<OpIssue>, String>> {
     let mut ops = Vec::with_capacity(arr.len());
     let mut issues = Vec::new();
     for (i, raw) in arr.iter().enumerate() {
-        let o = normalize(raw);
+        let mut o = normalize(raw);
+        clean_names(&mut o);
         let name = o
             .get("op")
             .and_then(|x| x.as_str())

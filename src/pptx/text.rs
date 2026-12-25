@@ -189,9 +189,9 @@ fn apply_style(rpr: &mut El, spec: &RunSpec) {
     }
 }
 
-/// Runs for `text`: line breaks become `a:br` carrying the same properties.
+/// Runs for `text`: line breaks (`\n`, U+000B, U+000C) become `a:br` carrying the same properties.
 fn runs_for(text: &str, rpr: Option<&El>, out: &mut Vec<Node>) {
-    for (i, line) in text.split('\n').enumerate() {
+    for (i, line) in text.split(['\n', '\u{b}', '\u{c}']).enumerate() {
         if i > 0 {
             let mut br = El::new("a:br");
             if let Some(r) = rpr {

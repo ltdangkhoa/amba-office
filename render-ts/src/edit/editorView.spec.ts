@@ -16,6 +16,7 @@ import {
   editorMeasurer,
   editorNaturalStyle,
   editorRectOf,
+  editorStandbyStyle,
   editorWrappedStyle,
   holdsEditorScroll,
   isSecondaryPress,
@@ -234,6 +235,45 @@ describe("editorLayoutOf", () => {
     expect(l.cell.box.left + l.cell.box.width).toBeGreaterThan(580);
     expect([l.hidden, l.clipped]).toEqual([false, true]);
     expect(l.style.clipPath).toBe("none");
+  });
+});
+
+describe("editorStandbyStyle", () => {
+  const VIEW: ViewState = { scrollLeft: 0, scrollTop: 0, width: 400, height: 200 };
+  const at = (row: number, col: number, view = VIEW, geo = grid()) => {
+    const s = editorStandbyStyle(editorCellOf(geo, view, { row, col }));
+    return [s.left, s.top, s.width, s.height].map(parseFloat);
+  };
+
+  it("lies unseen on the cell or its merge", () => {
+    expect(at(2, 1)).toEqual([120, 60, 80, 20]);
+    const merged = grid({ merges: [{ firstRow: 2, lastRow: 3, firstCol: 1, lastCol: 2 }] });
+    expect(at(3, 2, VIEW, merged)).toEqual([120, 60, 160, 40]);
+    expect(editorStandbyStyle(editorCellOf(grid(), VIEW, { row: 2, col: 1 }))).toMatchObject({ opacity: "0", pointerEvents: "none" });
+  });
+
+  it("stays wholly inside the cell's pane, wherever the cell is", () => {
+    expect(at(2, 4)).toEqual([320, 60, 80, 20]); // cut off at the right edge
+    expect(at(500, 50)).toEqual([320, 180, 80, 20]);
+    const scrolled = { ...VIEW, scrollLeft: 1000, scrollTop: 1000 };
+    expect(at(0, 0, scrolled)).toEqual([40, 20, 80, 20]);
+    expect(at(5, 5, scrolled, grid({ frozenRows: 1, frozenCols: 1 }))).toEqual([120, 40, 80, 20]);
+    const huge = grid({ merges: [{ firstRow: 0, lastRow: 99, firstCol: 0, lastCol: 99 }] });
+    expect(at(0, 0, VIEW, huge)).toEqual([40, 20, 360, 180]);
+  });
+
+  it("its line fits the field at every height, so it never scrolls inside itself", () => {
+    for (const px of [1, 8, 15, 20, 25, 180]) {
+      const s = editorStandbyStyle({ ...editorCellOf(grid(), VIEW, { row: 2, col: 1 })!, box: { left: 120, top: 20, width: 80, height: px } });
+      const [height, line, font] = [s.height, s.lineHeight, s.fontSize].map(parseFloat);
+      expect(height).toBe(px);
+      expect(line).toBe(Math.min(px, 20));
+      expect(font).toBeLessThan(line * 0.7);
+    }
+  });
+
+  it("without a cell it has a size all the same, to hold the focus", () => {
+    expect(editorStandbyStyle(null)).toMatchObject({ left: "0px", top: "0px", width: "1px", height: "1px" });
   });
 });
 

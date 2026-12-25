@@ -20,7 +20,7 @@ pub(super) fn esc(s: &str) -> String {
             '>' => o.push_str("&gt;"),
             '"' => o.push_str("&quot;"),
             '\t' => o.push(c),
-            c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => {}
+            c if (c as u32) < 0x20 || !crate::xml_chars::allowed(c) => {}
             c => o.push(c),
         }
     }

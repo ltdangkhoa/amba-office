@@ -118,7 +118,7 @@ export function freezeMenu(active: { row: number; col: number }, current: Frozen
 }
 
 /** The notice of a freeze kept in this view only (a warning). */
-export type FreezeNoticeKey = "canvas_freeze_view_only";
+export type FreezeNoticeKey = "canvas_freeze_view_only" | "canvas_edit_busy_notice";
 
 /** The view-only choices a freeze writes (a `FrozenView` fits). */
 export type FrozenViewPort = Pick<FrozenView, "frozenView" | "set" | "drop">;
@@ -190,7 +190,11 @@ export function createFreezePanes(o: FreezePanesOptions): FreezePanes {
 
   async function apply(rows: number, cols: number): Promise<boolean> {
     const sheet = o.sheetName();
-    if (!sheet || o.saving() || o.editing()) return false;
+    if (!sheet || o.editing()) return false;
+    if (o.saving()) {
+      o.notify("canvas_edit_busy_notice", true);
+      return false;
+    }
     const split = { rows, cols };
     const writable = o.editable() && !o.readOnly();
     if (writable && (await write(sheet, split))) {

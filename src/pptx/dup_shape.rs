@@ -5,7 +5,7 @@
 //! objects) are refused. [`copy_shape`] puts the copy on another slide of the deck (paste): the
 //! picture's image gets a relationship on the target slide, a chart its own part.
 
-use super::shapes::{self, next_id, placeholder, sp_tree, sp_tree_mut, Found};
+use super::shapes::{self, placeholder, sp_tree, sp_tree_mut, Found};
 use super::{xfrm, Deck, EResult, SlideInfo};
 use crate::opc::relative_target;
 use crate::verifier::xml::{El, Node};
@@ -59,8 +59,7 @@ pub fn copy_shape(
     if src.part != dst.part {
         carry_relationships(deck, src, dst, &mut copy)?;
     }
-    let dst_root = deck.doc(&dst.part)?.root.clone();
-    let mut next = next_id(&dst_root);
+    let mut next = deck.next_shape_id(&dst.part)?;
     copy.walk_mut(&mut |e| {
         if e.local() == "cNvPr" {
             e.set("id", &next.to_string());

@@ -1,0 +1,338 @@
+# Changelog
+
+All notable changes to `amba-office-vue` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this package
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version
+may break the API. Changes up to 0.2.0 are in the
+[changelog of the crate](https://github.com/ltdangkhoa/amba-office/blob/main/CHANGELOG.md).
+
+## [Unreleased]
+
+## [0.3.0] - 2026-12-31
+
+### Added
+
+- `WordEditor`, in an entry of its own, `amba-office-vue/word`: shows a `.docx`, `.docm` or `.doc` file as
+  pages and edits it in place, with typing, formatting, lists, tables, pictures, headers and footers, notes,
+  comments and tracked changes. The host gives one object, `WordPort`, with `provideWordPort`; its `host()`
+  returns the `WordHost`, the reads and writes of the file. `wordMessages` and `wordText` have the English
+  texts, `installWordFonts` takes a loader for fonts, and `dist/word.css` goes with it. Not in it: an engine,
+  new files, printing and export. A `.doc` takes fewer edits than a `.docx`; with `saveCopy` the editor offers
+  a copy instead. How to use it: [WORD.md](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/WORD.md).
+- `SlideEditor`, in an entry of its own, `amba-office-vue/slides`: shows a `.pptx`, `.pptm` or `.ppt` file and
+  edits it in place, with text and its format, shapes, tables, charts, pictures, speaker notes and the slides
+  themselves. The host gives one object, `SlidePort`, with `provideSlidePort`; its `host()` returns the
+  `SlideHost`, the reads and writes of the file. `slideMessages` and `slideText` have the English texts,
+  `installDocumentFonts` takes a loader for fonts, and `dist/slides.css` goes with it. Not in it: an engine,
+  new files, writing the PDF and a slide show. A `.ppt` takes fewer edits than a `.pptx`: nothing can be
+  inserted or duplicated in it. How to use it: [SLIDES.md](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/SLIDES.md).
+- `CHANGELOG.md` in both packages.
+- `SlideMark` and `BURST_PAUSE_MS` for hosts.
+- `SpreadsheetCellInput.plain`, `RawCell.plain`, `RawCell.error`, `previousPlain` of a written cell and
+  `EditStep.cells[].beforePlain`, all optional. A host sends `plain` and `error` on to the session as they
+  came, else a formula it undoes to is read as typed and an error as a text.
+- Finding a text in a document's text: `findAllText` for a find box, with `matchCase` and `wholeWord`, and
+  `findQuote` for a quoted text whose spaces, accents or capitals may differ. Both answer with places in the
+  text as it was given.
+- `WordPort.unsent`, optional: the host keeps the text of comments and replies that are typed and
+  not sent (`WordUnsent`, `WordCommentBox`), so that it can ask before a window closes. A new comment is
+  kept by its paragraph. `WordUnsent.sent`, `landed` and `author`, optional: a text whose write was
+  never answered goes from its box once the file has it for certain, signed by the user.
+- `CellActions.waiting`, `onWaiting` and `restore` (`CellWaiting`), and the same in
+  `useSheetCellActions`: the text that is typed in the boxes of cells and not saved, for a host that
+  keeps it when the view closes. Each entry says what it was typed for: the cell, the file's version
+  (`fileVersion`) and what stood there. Text for which one of them is another one now goes to `onLost`,
+  to be copied, and into no box; a note that is in the sheet exactly once is followed to its new cell.
+- A notice for notes and links that cannot be read (`canvas_notes_unread`): nothing is saved
+  over a note that the box did not show.
+- A sheet name whose sheet is gone or changed says so beside its box (`sheet_rename_lost`).
+- The box of a cell's note or link keeps what is typed for its own cell. `CellActions.typing`
+  takes the fields after every input (`typing` of `NoteDialog`), `dialog.typed` gives them back, and
+  `CellActions.forget` drops them when another file is shown.
+- A formula cell can say that the value it shows may be out of date
+  (`ViewSheet::is_outdated`, `DecodedTile::outdated`, `TileCell.amba.outdated`). The value stays; the
+  grid marks it with the amber triangle of `computedMarks`, and `useSheetComputedNote` explains it. New texts for a host: `canvas_amba_outdated`,
+  `canvas_amba_outdated_tip`. The tile format keeps its number: an older renderer shows the value
+  without a mark. In a workbook that asks to be calculated when it is opened (`fullCalcOnLoad`, set
+  by every edit), marked are the formulas the evaluator cannot calculate, the array formulas and data
+  tables it leaves as saved, with all cells they fill, the formulas stored for one value where it is not
+  certain what they take from a range, and those that read one of them, also through
+  other sheets and when their own value was computed because the file has none. A formula that reads a
+  sheet that cannot be read is marked too. Beyond 8 MB of other sheets cells stay without a mark.
+- Opening a sheet and scrolling do not wait for the marks that need other sheets.
+  After `ViewWorkbook::marks_later` a sheet is given out without them; `marks_open` says that some may be
+  missing, and `finish_marks` makes them, on a thread of the host. A session does this by itself: it
+  sends `SessionEvent::SheetReady` once more, for a sheet that was whole already, when cells have other
+  marks than before. `useSheetGrid` then loads the cells again and keeps the selection, the place and the
+  text that is being typed. The crate and `amba-office-vue` belong together here: an older page ignores
+  the second event and shows these marks only when it reads the sheet the next time.
+- The active cell's name for screen readers says when its value was computed, could not be, or
+  may be out of date.
+- List validation, spills and computed values for the sheet editor, in `amba-office-vue/sheet`:
+  `useSheetValidation` with `SheetValidationList`, `useSheetSpill` with `SheetSpillOutline`,
+  `useSheetComputedNote` with `ComputedValueChip`. A host answers `readValidationList`,
+  `listAccepts` and `readSpills` of `SheetEditTransport`, all optional.
+- The format bar, freeze panes, column and row sizes, and the stats of a selection for the sheet
+  editor, in `amba-office-vue/sheet`: `useSheetFormat` (with `sheetFormatControls`),
+  `useSheetFreeze` (with `useSheetFrozenView`), `useSheetResize` and `useSheetStats`. A host answers
+  `readCellFormat`, `previewNumberFormat`, `format`, `freeze`, `resize`, `resizeDefault` and
+  `readSelectionStats` of `SheetEditTransport`, all optional: a tool without its calls is not shown.
+  `SheetTextKey` and `sheetMessages` have their texts, so a full translation needs the new keys.
+- Sort, filter, replace, table design and the number check for the sheet editor, in
+  `amba-office-vue/sheet`: `useSheetSort`, `useSheetFilter` (with `sheetFilterRules`),
+  `useSheetSortFilter`, `useSheetReplace`, `useSheetTableDesign` (with `sheetTableItems`) and
+  `useSheetNumberCheck` with `SheetNumberCheckBar`. A host answers `planSort`, `sort`,
+  `readFilters`, `readFilterValues`, `filter`, `replaceFind`, `replace`, `numberCheck` and
+  `acceptRecalculated` of `SheetEditTransport`, all optional: a tool without its calls is not
+  shown. `SheetQuestions` lets a host ask with its own dialogs. `SheetTextKey` and `sheetMessages`
+  have the texts, so a full translation needs the new keys.
+- Drawings, charts, links, notes and pivot tables for the sheet editor, in
+  `amba-office-vue/sheet`: `useSheetDrawings` (with `useSheetChartTools`, `useSheetDrawingLinkEdit`
+  and `SheetDrawingLinkDialog`), `useSheetLinks`, `useSheetCellActions`, `useSheetPivot`,
+  `useSheetPivotCreate` and `useSheetPivotFields`. A host answers `moveDrawing`, `deleteDrawing`,
+  `setDrawingLink`, `editChart`, `readNotes`, `editNote`, `clearContents`, `listPivots`,
+  `refreshPivot`, `createPivot`, `pivotPanel` and `editPivot` of `SheetEditTransport`, all optional: a
+  tool without its calls is not shown. Web addresses are handed to the host, never opened.
+  `SheetTextKey` and `sheetMessages` have the texts, so a full translation needs the new keys.
+- Cleaning the file and the PDF dialog for the sheet editor, in `amba-office-vue/sheet`:
+  `useSheetTidy` with `SheetTidyDialog` and `SheetTidyProgress`, `useSheetPdfExport` with
+  `SheetPdfDialog`. A host answers `tidyInfo`, `tidy`, `printLayout`, `printPage`, `exportPdf` and
+  `savePageSetup` of `SheetEditTransport`, all optional: a tool without its calls is not shown.
+  `SheetTextKey` and `sheetMessages` have the texts, so a full translation needs the new keys.
+  `installDocumentFonts` is in this entry too, for the preview's fonts.
+- `PasswordPrompt`, which asks for the password of a protected file and hands it to the host alone.
+  Its texts are the `office_password_*` messages. New theme variable `--ao-dialog-shade`.
+- The loading icon of `PasswordPrompt` turns while the file is being opened; it stood still.
+- `createPivotFields` takes `fileMark`, and `useSheetPivotFields` gives it: a change
+  of the field panel that waited (its pause, or held changes) while someone else changed the file is
+  refused with `canvas_edit_conflict` and the panel is read again. Changes that were held stay in the
+  panel, as far as their fields still exist, for the next update (`keepFields`).
+- A change of the pivot field panel made while another tool's write was being saved
+  was refused as a conflict, which also ended the undo steps. It waits for that write now (option
+  `saving` of `createPivotFields`), and an undo pressed meanwhile waits for the change. A change
+  refused because the file is read-only for now says so.
+- ⌘-click (Ctrl-click) where a linked picture or shape lies over a cell with a link opens the
+  object's link, not the cell's under it. Over a cell without a link it selects the object, as before.
+- A sort that changes nothing in the file says so (`canvas_sort_in_order`) and adds no
+  undo step. A host answers such a sort with the file version it was sent. `SortNoticeKey`,
+  `SheetTextKey` and `sheetMessages` have the new key, so a full translation needs it.
+- `PromptQuestion.placeholder`, a hint in the empty text box of `askPrompt`.
+- `ConfirmDialog` and `askConfirm`, a question with one, two or three answers.
+- `PromptDialog` and `askPrompt`, a question answered with a text and, if wanted, a check box.
+  `ConfirmQuestion.destructive` starts the dialog of `askConfirm` on Cancel.
+  `ConfirmQuestion.start` names the answer it starts on: the question of a warning rule starts on No,
+  so Enter pressed twice after a value the rule warns about does not write it. Enter held down
+  answers no `ConfirmDialog`.
+- The canvas grid's controller, in an entry of its own, `amba-office-vue/sheet`:
+  `useSheetGrid` (layout, tiles, scroll, zoom, paint loop), `useSheetZoom`, `useSheetWheel` and
+  `delayedFlag`, behind the host ports `SheetGridPort` and `SheetZoomStore`. It needs
+  `amba-office-render`, now a peer dependency; the main entry does not import it. The parts it is
+  built on are new render-ts exports: `createTileClient`, `BudgetLru`, `estimateTileBytes`,
+  `prefetchPlan`, `TileMotion`, `warmOrder`, `ScrollAccumulator`, `normalizeWheel`,
+  `innerScrollTakes`, the zoom maths (`anchoredScroll`, `clientToView`, `viewToClient`,
+  `wheelZoom`, `stepPct`, `clampPct`, `ZOOM_PRESETS`) and the `GridPerfSink` types.
+- The parts of a spreadsheet editor in `amba-office-vue/sheet`: `useSheetSelection`,
+  `useSheetPointer`, `useSheetKeys`, `useSheetEditor`, `useSheetEditorView`,
+  `useSheetFormulaPoint`, `useSheetFormulaHints`, `useSheetFormulaState`, `useSheetPaste`,
+  `useSheetFillHandle`, `useSheetFind` (with `hostFindPages`), `useSheetTabs` (with
+  `sheetTabsPort`), `useSheetHostPorts`, `useSheetOverlayBoxes`, `useSheetNotice` and
+  `useSheetEditGuard`. The host supplies the writes (`SheetEditTransport`), the file's facts
+  (`SheetFileInfo`), the search (`SheetSearchPort`), the grid's own copy (`SheetOwnCopyPort`) and
+  the texts (`SheetTextKey`).
+- The assembled spreadsheet editor in `amba-office-vue/sheet`: `SheetEditor`, drawn from
+  `useSheetShell` over one host port, `SheetShellPort`. A host plugs its own tools in with
+  `attach(tools)` (`SheetTools`) and draws them in slots; without any, the grid opens, selects,
+  edits, undoes, finds and changes sheets.
+- English texts for every `SheetTextKey` in `amba-office-vue/sheet`: `sheetMessages`, and
+  `sheetText(key, params, messages)`, which fills the placeholders and falls back to them.
+- Context menus. `ContextMenuList` draws one level with its flyout submenus, `ContextMenu` a
+  whole menu at a point of the window, and `groupCellMenu` sorts a sheet's cell entries into
+  submenus (`cellMenuLabels` in `amba-office-vue/sheet` names them).
+- `useSheetStructure` in `amba-office-vue/sheet`: insert and delete rows, columns and cells,
+  with the menu entries, the keys, the notices and the port of `StructureDialog`.
+- Texts for clearing cells, and `clearContents` in `SheetEditTransport`, for a host that adds
+  `createCellActions` to its editor.
+- For a host whose grid goes away with texts typed in it (`createCellEditor`,
+  `useSheetEditor`): `leave(on)` keeps every text that is not written out of its cell and writes
+  nothing over a change another writer made since the cell was opened, `owed()` lists the texts the
+  file does not have, `forget()` gives them up. `createEditHistory` has `outsideChanges()` and the
+  option `closed`.
+- `Icon` knows the icons that the menus of the sheet and of its tabs name.
+- A write that lands on another sheet than the one shown, and its undo and redo, say
+  so at the end of their notice ("Undone · on sheet Jan"), or alone when there is none. The view
+  stays where it is. New: `canvas_on_sheet` in `SheetTextKey`, `noteSheet` and `noticeSheet` of
+  `useSheetNotice`, `onWritten` of `createEditHistory`, and `EditStep.wide` for a step that is about
+  the whole workbook.
+
+### Changed
+
+- **Breaking: `amba-office-render` is a peer dependency.** A host that has only the small controls
+  installs it too: before `npm install amba-office-vue`, after `npm install amba-office-vue amba-office-render`.
+
+### Fixed
+
+- Half an emoji in a comment, a reply or the notes of a slide was sent to the host of `WordEditor` and
+  `SlideEditor` as it was, and a host that parses its calls as strict JSON refused the whole call. The half is
+  left out now in every call to `WordHost` and `SlideHost`; whole texts and bytes are sent as they are.
+- The box of a cell's note showed the text typed for one cell on the cell it was opened on
+  next, and Save wrote it there; opened after the link box it was empty, and Save deleted the note.
+  Save, Reply and Resolve dropped what was typed in the box's other field.
+- Half an emoji (a lone surrogate, as a paste of cut-off text may bring it) in a typed or pasted
+  cell, a sheet name or the find box of `useSheetShell` was sent to the host as it was. A host that
+  parses its calls as strict JSON refuses the whole call for it, so nothing of the write was saved. The
+  half is left out now, in the check of a cell with a list too; whole emoji and all other characters
+  are sent as they are.
+- A new sheet name was gone when the file did not take it, as after a change by someone else. The
+  rename box closes only after a yes now: refused, the name stays and Enter sends it again, Esc gives
+  it up, and nothing is sent by itself. When someone else changed the file, or the sheet is gone, the
+  name belongs to no tab any more: the tab of that name may be another sheet. It can be copied, and a
+  double-click on a tab gives it to that sheet. `SheetTabsPort.rename` answers `false` for a refusal;
+  `holdName`, `fileKey` and `sheetsMark` (another value after someone else's change) are new and optional,
+  and `heldName` of `useSheetTabs` has the name for a host that closes the file.
+- A copy or cut of cells that the clipboard refused, or never answered, said nothing, and a paste
+  then wrote what the clipboard held before. The sheet pastes its own copy now, and a cut moves its
+  cells, until something newer is on the clipboard; that other programs did not get the copy is said.
+  When the window was left while the cells were still being read, a cut is a copy only, and a paste
+  pressed before they are read writes nothing; both are said.
+  More than 100,000 cells are not copied, and that is said with the limit.
+- A second copy or cut, or a change of sheet, while the cells of the first one were still being
+  read could mark the wrong cells or copy those of the other sheet. The last one pressed counts, and
+  a paste waits for it.
+- `useSheetHostPorts` takes `cut: { can, begin, end }` in place of `{ can, mark }`: the cells are
+  marked as cut once the sheet has its own copy of them, before the clipboard answers. A host's texts
+  need five more keys, `canvas_copy_too_big`, `canvas_copy_here_only`, `canvas_cut_copied_only`,
+  `canvas_paste_copy_unfinished` and `office_kept_copy_failed`.
+- A typed cell whose write is refused (another writer changed the file, it is busy, the
+  write failed, the kind of file cannot hold it) was dropped with a notice, or opened again under the
+  next keys. Its text waits in a bar under the grid, which leads back, copies or discards; no cell
+  opens by itself, and selection and focus stay. It goes back into its cell unasked only when it was
+  entered without a key that moves on, and the cell is still selected. Only Enter writes it, and not before a value another writer put into that cell was
+  shown. A text that an input rule sent back goes into its cell, and is still written on leaving it.
+  `SheetEditor` draws the bar by itself. A translation of `sheetMessages` needs ten new texts:
+  `canvas_kept_open`, `canvas_kept_changed`, `canvas_kept_emptied`, `canvas_kept_waiting`,
+  `canvas_kept_back`, `canvas_kept_copy`, `canvas_kept_discard`, `canvas_kept_moved`,
+  `canvas_kept_lost` and `canvas_kept_place`. A host with its own view reads `kept` of the cell
+  editor (`KeptText` has `id`, `original`, `waits` and `lost` now) and calls `bringBack`, `discard`
+  and `setAside`; its `mayReplace` holds Enter back.
+- Enter replaced another writer's value without a word when that had been read while
+  the cell was typed. The bar shows it first now. Compared is what is written in the cell, not its
+  result or format, and the session's own writes do not count. A typed or waiting text goes with its
+  cell when rows or columns are moved, as long as the rows (or the columns) directly beside it read as
+  before and are neither empty nor repeated. A line that ends before the cell does not count. Where
+  those say nothing, the cell is known to have stayed when its own row reads as before and like no
+  other, no row that can be told apart is elsewhere, and one such row stands above it and one below.
+  What the other writer put into the cell's own column of such a row does not count, unless cells of
+  that column may have moved.
+  When only one row stands above the cell, as a header does, or only one below, that row may have been
+  edited beside the column as long as it is still seen to be the same row.
+  A row that changed places with another one is no longer taken for the same one when both hold the
+  same in the typed column.
+  The same with one more than 40 rows away: a row that reads otherwise beside the cell has to have kept
+  something no other row holds, else the text asks.
+  Otherwise, when something near the cell changed, the text is offered and not written. A host with its own grid calls `sheetRead` of the cell editor with
+  the cells before and after each new version, and may answer `spillAnchor`; without them nothing
+  changes for it. New: `EditHistory.versionSure`, `onRead` of `useSheetGrid`, `sameInput`.
+- A text typed while another cell was being written was in the formula bar but not in
+  its cell until its turn came. It is shown at once, through the `preview` of `createCellEditor`, and
+  goes when it is refused. A formula shows its old value until it is written, as before. The text
+  being written stays with its cell when another program moves the rows, or goes while its cell is not
+  known; it stood in the old place until the answer. `EditHistory.write` takes the caller's preview.
+- The grid could show the cells of a newer file in the rows of an older layout, when the file
+  changed between the two reads. `SheetSource.tile` gets the layout's `fileVersion` as a fourth, optional
+  argument. When the file is another version by then, the host answers its cells marked
+  (`xlsx::tile_codec::mark_other_version`, `FLAG_OTHER_VERSION`; `TILE_FLAG_OTHER_VERSION` in the
+  renderer): the grid shows them, reads the layout again without a notice, and places no typed text
+  by them (`grounded`). A host that ignores the argument works as before.
+- A grid that closed while its sheet was read went on asking the host for the cells.
+- While a committed value was still being checked, the undo button took the step before
+  that value, arrows and commands (⌘B, ⌘C, Alt+↓) were dropped, and in the formula bar every other
+  key went into the value or was lost. They all belong to the next cell now, and undo is about the
+  value being checked. Other edits are refused with the busy notice until the check has answered:
+  `EditHistoryState.waiting` is true then. A second Enter or Tab counts as the next cell's key too,
+  as after a pause; one held down waits for the check. `goesOn` is false for Esc, a modifier alone
+  and a repeated Enter or Tab, and true for every other key. New: `EditHistory.asking`, the prop `checking` of `FormulaBar` (every key goes to
+  the host) and `onBarKey` of `useSheetShell`.
+- Alt+↓ pressed while the cell's list rule was still being read, right after the cell
+  was selected, moved the selection instead of opening the list. It waits for the rule now. An
+  open list stays open when a write of this session gives the file a new version. It closes when
+  another writer changed the file, when cells were moved, or when the marked item is gone. New
+  options of `createListValidation`: `fileMark` and `cellsMoved`, and `noList` (what Alt+↓ does when
+  the cell turns out to have no rule).
+- An undo pressed while a paste was reading the clipboard, or while a new column width
+  waited for another write, took the step before them. It waits for them now, and does nothing when
+  the paste wrote nothing. New: `EditHistory.hold`, and the optional `hold` of `EditWriter`.
+- A cut stayed when its own cells got other content: a value typed into them, a clear,
+  a fill, a replace, a merge, or the undo of one. The next paste then moved the old content and
+  emptied what was typed. The cut ends now, with its notice (`canvas_cut_dropped`); an edit elsewhere
+  or a format alone does not end it. New: `EditStep.changes`, which a host that records steps of its
+  own sets too, and the second argument of `cellsMoved`, the cells asked about. A replace of all
+  counts as a change of every cell it searched.
+- A table's header or total row turned on or off moves cells, and did not say so: a
+  cut, an open dialog or the format painter kept the old place. Tables that are created, resized,
+  filled, grown or turned into a range say which cells they changed (option `tables` of
+  `createTableEdit`).
+- A refusal because a write is under way was silent while a warning showed. It takes the place of
+  a warning now, not of an error (`showNotice` has a fourth argument for it). The format painter's
+  and the drawings' refusals are shown as warnings: their `notify` has the argument `warn`.
+- An edit chosen while a write was being saved was dropped without a word: a second
+  paste, a fill, the format painter, a sort, a row inserted, a sheet added and others. Each now says
+  so once (`canvas_edit_busy_notice`); a held key does not repeat it (optional `repeat` on the
+  keys). Typed cells and column widths still wait for their turn and are written.
+- A cut, an open sort dialog, a filter's popover and the armed format painter kept
+  pointing at the same place after rows, columns or cells were inserted, deleted, sorted or moved in
+  the same session, or such a step was undone: a paste could then empty the wrong cells. They let go
+  at that step, with a notice (`canvas_cut_dropped`, `canvas_cells_moved`). New: `EditStep.moves`,
+  `EditHistory.cellsMoved`, the option `cellsMoved`, and `cellsChanged` on `createPasteFlow`,
+  `createSortRange`, `createAutoFilter` and `createCellFormat`, which a host calls when cells moved
+  (the Vue parts do). A full translation needs the two new texts.
+- The notice that a write is under way (`canvas_edit_busy_notice`) is shown once while actions are
+  refused one after the other, and does not cover a warning or an error that is being read.
+  `useSheetNotice` takes that text as `busy`.
+- The format painter let go of the mouse outside the grid wrote formats on the cells still
+  selected, and stayed armed on another sheet with the first sheet's range. Only a press on the grid
+  paints, and another sheet or file lets it go.
+- Comments, links, paste, fill, sizes, moved drawings, tables that grow with what is
+  typed, table menus, new pivot tables and the tidy go to the sheet they were chosen on too. The
+  boxes for insert and delete cells and for a custom number format act on what is selected at their
+  OK, and close when another sheet is shown. An open comment or link box follows its sheet when that
+  is renamed (option `names`). A host that passes the file's state (`fileMark`, in the package's Vue
+  parts the editor's `outsideChanges`) also has these writes refused, with a notice, after someone
+  else changed the file; without it only the sheet is kept. `notify` of fill, sizes and charts and
+  `pinned` of `createChartEdit` are new. A table range typed with the name of another sheet is
+  refused.
+- A sort, a filter, a replace and the table commands that ask first write to the
+  sheet they were chosen on, also when another sheet is shown before the question or dialog is
+  answered. When another file is shown by then, or someone else changed the file, nothing is written
+  and the notice `canvas_edit_conflict` says so. `createSortRange`, `createAutoFilter`,
+  `createCellReplace` and `createTableEdit` take an optional `fileMark` for it.
+- Delete with several ranges selected emptied one cell when the last range was a
+  single cell. It now empties every range as one undo step, and is refused when any of them is part
+  of a spill (`createSpillGuard`'s `clear.selections`).
+- A text committed just before the sheet editor closes still grows the Excel table beside it,
+  and texts behind a conflict no longer wait for a reload that never comes.
+- An input method did not get the first letter typed on a selected cell, so a word
+  whose first letter it changes came out wrong ("dd" stayed "dd"). The focused grid was no text
+  field, and input methods work only in one. The cell editor's field now stays mounted, holds the
+  grid's focus and becomes the editor when text arrives. For hosts: `document.activeElement` is
+  that field, inside the scroller, instead of the scroller. New: `standbyKey`, `standbyIgnores`,
+  `editorStandbyStyle`.
+- Text typed while the value before it was still being checked (`validate`) was
+  lost. The next key, composition or press on another cell now leaves that check: the editor goes
+  to the next cell, and the checked text is written, in turn, once it is allowed. Refused, failed
+  or not answered within 30 seconds, it goes back into its cell. New on the cell editor:
+  `leaveCheck`, `checkOf`; `goesOn` tells which keys leave a check. New on the list validation:
+  `follow`; its alert is not shown over the next cell, and a rule that cannot be read in time
+  keeps the text in its cell with a notice instead of waiting for ever.
+- A value committed just before the grid closes, and still being checked or waiting for the
+  write before it, was dropped. It is now written, and a value the rule refuses still shows its
+  alert.
+- Keys pressed while a cell was being saved were dropped. The next cell now opens
+  at once and is written after the one before it, with its own undo step (Delete too). During a
+  write that can move cells the editor stays closed and says so (`canvas_edit_busy_notice`). A
+  text that waited and could not be written goes back into its cell. After a conflict no waiting
+  text is written: another program may have moved its cell, so all of them come back one by one.
+  New: `queueCommit`, `stopped`, `conflicts`, `layoutBehind`, `replaying`, `EditHistoryState.commits` and
+  `EditHistoryState.waiting` (typed cells wait: refuse other edits) in `createEditHistory`; `file`,
+  `select` and `notify` in `CellEditorOptions`; `reopenKept`, `dropKept` and
+  `CellEditorState.kept` in `createCellEditor`.

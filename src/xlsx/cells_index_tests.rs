@@ -76,6 +76,97 @@ fn an_unordered_or_unnumbered_sheet_takes_the_plain_walk() {
     same(empty, &[(3, 0), (0, 0), (3, 1), (1, 5)]);
 }
 
+/// The formats read for a batch are the ones read cell by cell, whatever the rows look like.
+#[test]
+fn formats_read_in_one_go_are_those_of_each_cell() {
+    let part = "xl/worksheets/sheet1.xml";
+    let row = |r: &str, cells: &str| format!("<row{r}>{cells}</row>");
+    let two = row(
+        r#" r="2""#,
+        r#"<c r="A2" s="1"/><c r="B2"/><c r="C2" s="2"><v>3</v></c>"#,
+    );
+    let five = row(r#" r="5""#, r#"<c r="B5" s="4"/>"#);
+    let seven = row(r#" r="7" s="9""#, r#"<c r="A7" s="x"/><c r="C7" s="5"/>"#);
+    // (what, rows, whether the index takes them, formats of A2, C2, B5 and C7)
+    let sheets = [
+        (
+            "in order",
+            [two.clone(), five.clone(), seven.clone()].concat(),
+            true,
+            [1, 2, 4, 5],
+        ),
+        (
+            "a row without a number",
+            [two.clone(), row("", r#"<c r="B5" s="4"/>"#), seven.clone()].concat(),
+            false,
+            [1, 2, 0, 5],
+        ),
+        (
+            "rows out of order",
+            [five.clone(), two.clone(), seven.clone()].concat(),
+            false,
+            [1, 2, 4, 5],
+        ),
+        (
+            "a row twice",
+            [
+                two.clone(),
+                five.clone(),
+                row(r#" r="5""#, r#"<c r="B5" s="8"/>"#),
+                seven.clone(),
+            ]
+            .concat(),
+            false,
+            [1, 2, 4, 5],
+        ),
+        (
+            "cells out of order",
+            [
+                row(r#" r="2""#, r#"<c r="C2" s="2"/><c r="A2" s="1"/>"#),
+                five,
+                seven,
+            ]
+            .concat(),
+            true,
+            [1, 2, 4, 5],
+        ),
+        (
+            "a cell twice",
+            row(r#" r="2""#, r#"<c r="A2" s="3"/><c r="A2" s="6"/>"#),
+            true,
+            [3, 0, 0, 0],
+        ),
+        ("an empty sheet", String::new(), true, [0; 4]),
+    ];
+    // Several cells of a row, going back and forth, repeats, cells and rows that are missing.
+    let mut cells: Vec<(u32, u32)> = vec![(1, 0), (1, 2), (4, 1), (6, 2)];
+    cells.extend([
+        (1, 1),
+        (6, 0),
+        (1, 0),
+        (0, 0),
+        (2, 1),
+        (4, 0),
+        (4, 9),
+        (30, 3),
+        (1, 2),
+    ]);
+    for (what, rows, indexed, expected) in sheets {
+        let sheet = format!("<worksheet><sheetData>{rows}</sheetData></worksheet>");
+        let doc = parse(sheet.as_bytes()).unwrap();
+        assert_eq!(RowIndex::of(&doc.root).is_some(), indexed, "{what}");
+        let mut wb = Workbook::open(crate::xlsx::test_support::small_book()).unwrap();
+        wb.put_parsed(part, doc);
+        let each: Vec<u32> = cells
+            .iter()
+            .map(|&(r, c)| wb.style_index(part, r, c).unwrap())
+            .collect();
+        assert_eq!(each[..4], expected, "{what}");
+        assert_eq!(wb.style_indexes(part, &cells).unwrap(), each, "{what}");
+        assert!(wb.style_indexes(part, &[]).unwrap().is_empty());
+    }
+}
+
 /// 20 000 cells, one per row, in one batch: the index keeps it linear.
 #[test]
 fn a_long_batch_stays_fast() {

@@ -154,18 +154,41 @@ impl Parser<'_> {
     }
 
     fn arr_multiplicative(&mut self) -> Option<Arr> {
-        let mut left = self.arr_unary()?;
-        while let Some(op @ (Token::Star | Token::Slash | Token::Caret)) = self.peek().cloned() {
+        let mut left = self.arr_exponent()?;
+        while let Some(op @ (Token::Star | Token::Slash)) = self.peek().cloned() {
             self.pos += 1;
-            let right = self.arr_unary()?;
+            let right = self.arr_exponent()?;
             left = self.zip(left, right, &mut |p, a, b| {
                 let (a, b) = (p.num(a.clone())?, p.num(b.clone())?);
                 match op {
                     Token::Star => Some(Val::Num(a * b)),
-                    Token::Caret => Some(Val::Num(a.powf(b))),
                     _ if b.abs() < 1e-12 => p.excel_error("division by zero"),
                     _ => Some(Val::Num(a / b)),
                 }
+            })?;
+        }
+        Some(left)
+    }
+
+    fn arr_exponent(&mut self) -> Option<Arr> {
+        let mut left = self.arr_percent()?;
+        while let Some(Token::Caret) = self.peek() {
+            self.pos += 1;
+            let right = self.arr_percent()?;
+            left = self.zip(left, right, &mut |p, a, b| {
+                let (a, b) = (p.num(a.clone())?, p.num(b.clone())?);
+                p.power(a, b).map(Val::Num)
+            })?;
+        }
+        Some(left)
+    }
+
+    fn arr_percent(&mut self) -> Option<Arr> {
+        let mut left = self.arr_unary()?;
+        while let Some(Token::Percent) = self.peek() {
+            self.pos += 1;
+            left = self.zip(left, Arr::One(Val::Num(100.0)), &mut |p, a, b| {
+                Some(Val::Num(p.num(a.clone())? / p.num(b.clone())?))
             })?;
         }
         Some(left)

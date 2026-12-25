@@ -72,6 +72,7 @@ impl SnapValue {
 /// One side of a changed cell.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct CellSnap {
     /// The typed value (a formula cell's cached result).
     pub value: SnapValue,
@@ -101,6 +102,7 @@ impl CellSnap {
 /// A cell that differs. `row` and `col` are 0-based; `sheet` is the name in `post`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct CellChange {
     /// Sheet name in `post`.
     pub sheet: String,

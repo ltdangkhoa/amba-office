@@ -1,0 +1,33 @@
+{
+  "name": "amba-office-studio",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A small desktop app that opens and edits spreadsheets, Word documents and slide decks with the amba-office packages.",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "scripts": {
+    "pack:office": "node scripts/pack.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "check:imports": "node scripts/check-imports.mjs"
+  },
+  "dependencies": {
+    "@iconify/vue": "^5.0.6",
+    "@tauri-apps/api": "^2",
+    "clsx": "^2.1.1",
+    "reka-ui": "^2.10.4",
+    "tailwind-merge": "^3.7.3",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.1",
+    "@vue/test-utils": "^2.6.0",
+    "jsdom": "30.0.1",
+    "typescript": "~5.6.2",
+    "vite": "^8.4.4",
+    "vitest": "^4.1.12",
+    "vue-tsc": "^3.4.3"
+  }
+}

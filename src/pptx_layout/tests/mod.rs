@@ -6,6 +6,7 @@ mod colors;
 mod effects;
 mod fixture;
 mod inherit;
+mod lines;
 mod native_charts;
 #[cfg(feature = "pdf")]
 mod pdf_export;

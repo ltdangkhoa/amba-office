@@ -9,13 +9,15 @@ use super::super::cells::CellValue;
 use super::super::scope::{EditScope, Obj};
 use super::super::{cell_name, EResult, Workbook};
 use super::data::{iso, read_records, shared_items, Table, Val};
-use super::def::{Item, PivotDef, Refusal};
+use super::def::{Item, PivotDef};
 use super::group::{Group, Rule};
 use super::layout::{compute, parse_lines, Captions, Cell, Items, Kind, Layout, Line};
+use super::refusal::{PivotRefusal, PivotWrite};
 use super::PivotParts;
 
 /// What one refresh changed.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Refreshed {
     /// Sheet holding the pivot.
     pub sheet: String,
@@ -78,8 +80,8 @@ fn role(def: &PivotDef, rows: &[Line], cols: &[Line], (r, c): (u32, u32)) -> Opt
     Some((rk, ck))
 }
 
-fn refuse(code: &'static str, what: &str) -> String {
-    Refusal::new(code, what).message()
+fn refuse(r: PivotRefusal) -> String {
+    r.message(PivotWrite::Refresh)
 }
 
 fn shared_lists(shared: &[(Option<Vec<Val>>, bool)]) -> Vec<Option<Vec<Val>>> {
@@ -229,16 +231,16 @@ impl Workbook {
     ) -> EResult<Refreshed> {
         let def = self.pivot_def(p)?;
         if let Some(r) = &def.refusal {
-            return Err(r.message());
+            return Err(r.message(PivotWrite::Refresh));
         }
         let source = def
             .source
             .clone()
-            .ok_or_else(|| refuse("external_source", "dữ liệu từ nguồn ngoài"))?;
+            .ok_or_else(|| refuse(PivotRefusal::ExternalSource))?;
         let mut cache = self.doc(&p.cache)?.root.clone();
         let mut pt = self.doc(&p.table)?.root.clone();
         let shared = shared_items(&cache);
-        let layout_refusal = || refuse("layout", "bố cục chưa hỗ trợ");
+        let layout_refusal = || refuse(PivotRefusal::Layout);
         let old_items =
             items_of(&def, &shared_lists(&shared), &def.groups).ok_or_else(layout_refusal)?;
         let old_rows = parse_lines(pt.child("rowItems"));
@@ -267,7 +269,7 @@ impl Workbook {
                 .zip(&def.cache_names)
                 .all(|(a, b)| a.eq_ignore_ascii_case(b));
         if !same_cols {
-            return Err(refuse("source_changed", "nguồn dữ liệu đã đổi cột"));
+            return Err(refuse(PivotRefusal::SourceChanged));
         }
         let mut def2 = def.clone();
         let mut new_shared = shared_lists(&shared);
@@ -300,7 +302,7 @@ impl Workbook {
             let base_shared = new_shared[g.base].as_deref().unwrap_or(&[]);
             let (g2, remap) = g
                 .refreshed(&vals, base_shared)
-                .ok_or_else(|| refuse("group_labels", "nhãn nhóm chưa viết lại được"))?;
+                .ok_or_else(|| refuse(PivotRefusal::GroupLabels))?;
             let base_index = key_index(base_shared);
             let used = vals
                 .iter()
@@ -323,14 +325,8 @@ impl Workbook {
         let in_old = |(r, c): (u32, u32)| r <= def.loc.2 - r0 && c <= def.loc.3 - c0;
         for (&pos, (v, _)) in &around {
             if !in_old(pos) && pos.0 < lay.size.0 && pos.1 < lay.size.1 && v.is_some() {
-                return Err(Refusal {
-                    code: "growth_blocked",
-                    notice: format!(
-                        "Pivot lớn hơn sẽ ghi đè lên ô {} có dữ liệu — hãy dọn chỗ rồi làm mới",
-                        cell_name(r0 + pos.0, c0 + pos.1)
-                    ),
-                }
-                .message());
+                let cell = cell_name(r0 + pos.0, c0 + pos.1);
+                return Err(refuse(PivotRefusal::GrowthBlocked { cell }));
             }
         }
         let mut styles: HashMap<(i64, i64), u32> = HashMap::new();

@@ -1,7 +1,8 @@
 //! Array formulas under a cut and paste (see [`super`]): an array (`<f t="array" ref>`,
 //! legacy or a dynamic spill anchor with `cm`) wholly inside the cut moves as it is: its
 //! cells are carried to the destination, the anchor's formula moved like a cell's. The paste
-//! skips those cells (`ViewWorkbook::array_ranges`). Like Excel ("You can't change part of an
+//! skips those cells (`ViewWorkbook::array_ranges`). The cells a dynamic array spilled into stay
+//! its results: they do not count as written, or they would block the spill. Like Excel ("You can't change part of an
 //! array"), a cut or a paste that covers part of an array is refused (`cut refused [array]`).
 
 use crate::verifier::refs::move_objects::{Move, Rect};
@@ -9,15 +10,23 @@ use crate::verifier::refs::{self, RefEdit};
 use crate::verifier::xml::{El, Node};
 
 use super::super::cells::cell_mut;
-use super::super::spill::clear_cell;
+use super::super::spill::{clear_cell, dynamic_range};
 use super::super::{cell_name, EResult, Workbook};
 
-/// Cells of the arrays a cut carries: old (row, col) and the cell to write (an anchor with
-/// its moved formula and range).
-pub(in crate::xlsx) type Carried = Vec<(u32, u32, El)>;
+/// A cell of an array a cut carries.
+pub(in crate::xlsx) struct CarriedCell {
+    /// Where it was.
+    row: u32,
+    col: u32,
+    /// The cell to write: an anchor has its moved formula and range.
+    cell: El,
+    /// A dynamic array spilled into it.
+    spilled: bool,
+}
+pub(in crate::xlsx) type Carried = Vec<CarriedCell>;
 
-/// The arrays of worksheet `part`: (anchor row, col, range).
-fn arrays(root: &El) -> Vec<(u32, u32, Rect)> {
+/// The arrays of worksheet `part`: (anchor row, col, range, dynamic).
+fn arrays(root: &El) -> Vec<(u32, u32, Rect, bool)> {
     let mut out = Vec::new();
     let Some(sd) = root.child("sheetData") else {
         return out;
@@ -33,7 +42,7 @@ fn arrays(root: &El) -> Vec<(u32, u32, Rect)> {
             ) else {
                 continue;
             };
-            out.push((at.r0, at.c0, r));
+            out.push((at.r0, at.c0, r, dynamic_range(c).is_some()));
         }
     }
     out
@@ -71,7 +80,8 @@ impl Workbook {
         let Some(sd) = d.root.child("sheetData") else {
             return Ok(out);
         };
-        let moving: Vec<&(u32, u32, Rect)> = src.iter().filter(|a| a.2.inside(&mv.src)).collect();
+        let moving: Vec<&(u32, u32, Rect, bool)> =
+            src.iter().filter(|a| a.2.inside(&mv.src)).collect();
         if moving.is_empty() {
             return Ok(out);
         }
@@ -84,14 +94,20 @@ impl Workbook {
                     continue;
                 };
                 let mut cell = c.clone();
-                if (at.r0, at.c0) == (a.0, a.1) {
+                let anchor = (at.r0, at.c0) == (a.0, a.1);
+                if anchor {
                     if let Some(f) = cell.child_mut("f") {
                         let t = f.text();
                         f.set_text(&refs::move_formula(&t, edit, mv.sheet, mv.to_sheet));
                         f.set("ref", &a.2.shift(mv.drow, mv.dcol).a1());
                     }
                 }
-                out.push((at.r0, at.c0, cell));
+                out.push(CarriedCell {
+                    row: at.r0,
+                    col: at.c0,
+                    cell,
+                    spilled: a.3 && !anchor,
+                });
             }
         }
         Ok(out)
@@ -109,16 +125,26 @@ impl Workbook {
             return Ok(Vec::new());
         }
         let d = self.doc(src_part)?;
-        for (r, c, _) in &cells {
-            if clear_cell(&mut d.root, *r, *c) {
-                cell_mut(&mut d.root, *r, *c, |_| None)?.remove("cm");
+        for x in &cells {
+            if clear_cell(&mut d.root, x.row, x.col) {
+                cell_mut(&mut d.root, x.row, x.col, |_| None)?.remove("cm");
             }
         }
         self.touch(src_part);
         let d = self.doc(dest_part)?;
+        let mut carried = Vec::new();
         let mut written = Vec::new();
-        for (r, c, cell) in cells {
-            let (nr, nc) = ((r as i64 + mv.drow) as u32, (c as i64 + mv.dcol) as u32);
+        for CarriedCell {
+            row,
+            col,
+            cell,
+            spilled,
+        } in cells
+        {
+            let (nr, nc) = (
+                (i64::from(row) + mv.drow) as u32,
+                (i64::from(col) + mv.dcol) as u32,
+            );
             let x = cell_mut(&mut d.root, nr, nc, |_| None)?;
             x.attrs = cell.attrs;
             x.set("r", &cell_name(nr, nc));
@@ -127,13 +153,16 @@ impl Workbook {
                 .into_iter()
                 .filter(|n| matches!(n, Node::El(_)))
                 .collect();
-            written.push((nr, nc));
+            carried.push((nr, nc));
+            if !spilled {
+                written.push((nr, nc));
+            }
         }
         self.touch(dest_part);
         self.formulas_changed = true;
-        for (r, c) in &written {
-            self.written.insert((dest_part.to_string(), *r, *c));
+        for (r, c) in written {
+            self.written.insert((dest_part.to_string(), r, c));
         }
-        Ok(written)
+        Ok(carried)
     }
 }

@@ -19,6 +19,7 @@ use super::def::{PivotDef, Source};
 use super::edit::PivotEdit;
 use super::group::{By, Group, Range};
 use super::layout::{cmp_labels, compute, Captions, Cell, Kind, Layout};
+use super::refusal::{PivotRefusal, PivotWrite};
 use super::write::{items_of, write_cache, write_records, write_table};
 
 const CT: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
@@ -190,9 +191,9 @@ pub struct Created {
     pub records: usize,
 }
 
-/// The error string of a refused create: `pivot_create_refused[code]: notice`.
-pub(super) fn refuse(code: &str, notice: impl AsRef<str>) -> String {
-    format!("pivot_create_refused[{code}]: {}", notice.as_ref())
+/// The error string of a refused create.
+fn refuse(r: PivotRefusal) -> String {
+    r.message(PivotWrite::Create)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -240,12 +241,7 @@ impl Workbook {
                     None => Source::Range { sheet, range },
                 }
             }
-            None if parse_range(src).is_ok() => {
-                return Err(refuse(
-                    "source",
-                    "Vùng nguồn cần ghi rõ sheet (Sheet!A1:D20) hoặc tên bảng",
-                ))
-            }
+            None if parse_range(src).is_ok() => return Err(refuse(PivotRefusal::Source)),
             None => Source::Name(src.to_string()),
         };
         let (sheet, range) = self.source_block(&source)?;
@@ -327,29 +323,19 @@ impl Workbook {
         let (source, src_sheet, src_range) = self.create_source(spec.source.trim())?;
         let (a, b) = parse_range(&src_range)?;
         if b.row <= a.row {
-            return Err(refuse(
-                "no_data",
-                "Vùng nguồn cần một dòng tiêu đề và ít nhất một dòng dữ liệu",
-            ));
+            return Err(refuse(PivotRefusal::NoData));
         }
         let dates = self.date_columns(&src_sheet, &src_range)?;
         let (header, table) = self.read_source(&source, &dates)?;
         let mut seen = HashSet::new();
         for (i, h) in header.iter().enumerate() {
             if h.trim().is_empty() {
-                return Err(refuse(
-                    "empty_header",
-                    format!(
-                        "Ô tiêu đề {} trống — mỗi cột nguồn cần một tên",
-                        cell_name(a.row, a.col + i as u32)
-                    ),
-                ));
+                return Err(refuse(PivotRefusal::EmptyHeader {
+                    cell: cell_name(a.row, a.col + i as u32),
+                }));
             }
             if !seen.insert(h.to_lowercase()) {
-                return Err(refuse(
-                    "duplicate_header",
-                    format!("Tiêu đề \"{h}\" bị trùng — mỗi cột nguồn cần một tên riêng"),
-                ));
+                return Err(refuse(PivotRefusal::DuplicateHeader { field: h.clone() }));
             }
         }
         let field = |name: &str| {
@@ -357,10 +343,9 @@ impl Workbook {
                 .iter()
                 .position(|h| h.to_lowercase() == name.trim().to_lowercase())
                 .ok_or_else(|| {
-                    refuse(
-                        "unknown_field",
-                        format!("Không có cột \"{name}\" trong vùng nguồn"),
-                    )
+                    refuse(PivotRefusal::UnknownField {
+                        name: name.to_string(),
+                    })
                 })
         };
         let rows = resolve_axis(&spec.rows, &field)?;
@@ -372,11 +357,11 @@ impl Workbook {
             .collect::<EResult<_>>()?;
         let used = used_once(&rows, &cols, &pages, &header)?;
         if rows.is_empty() {
-            return Err(refuse("no_rows", "Chọn ít nhất một cột cho Hàng"));
+            return Err(refuse(PivotRefusal::NoRows));
         }
         let values = value_fields(&spec.values, &header, &field)?;
         if values.is_empty() {
-            return Err(refuse("no_values", "Chọn ít nhất một cột cho Giá trị"));
+            return Err(refuse(PivotRefusal::NoValues));
         }
 
         // Groups, shared items and the items of every axis field.
@@ -450,7 +435,7 @@ impl Workbook {
         if let Some(r) = &def.refusal {
             return Err(format!(
                 "internal pivot shape not refreshable: {}",
-                r.notice
+                r.notice(PivotWrite::Refresh)
             ));
         }
         let items = items_of(&def, &shared, &groups).ok_or("pivot items")?;
@@ -483,10 +468,7 @@ impl Workbook {
         let width = lay.size.1.max(if pages.is_empty() { 0 } else { 2 });
         let end = (r0 + lay.size.0 - 1, c0 + width - 1);
         if end.0 >= MAX_ROWS || end.1 >= MAX_COLS {
-            return Err(refuse(
-                "too_big",
-                "Pivot vượt quá giới hạn của sheet (1.048.576 dòng × 16.384 cột)",
-            ));
+            return Err(refuse(PivotRefusal::TooBig));
         }
         if !new_sheet {
             self.check_target_free(&sheet, (top, left, end.0, end.1), None)?;
@@ -721,13 +703,10 @@ impl Workbook {
                 continue;
             };
             if x.row <= b.2 && y.row >= b.0 && x.col <= b.3 && y.col >= b.1 {
-                return Err(refuse(
-                    "target_overlap",
-                    format!(
-                        "Vùng đích chồng lên pivot {} ({}) — chọn chỗ trống khác",
-                        p.name, p.location
-                    ),
-                ));
+                return Err(refuse(PivotRefusal::OverlapPivot {
+                    pivot: p.name,
+                    range: p.location,
+                }));
             }
         }
         let part = self.sheet_part(sheet)?;
@@ -749,13 +728,9 @@ impl Workbook {
             let has =
                 c.child("f").is_some() || !super::super::inspect::cell_value(c, &sst).is_null();
             if has {
-                return Err(refuse(
-                    "target_overlap",
-                    format!(
-                        "Ô {} trong vùng đích đã có dữ liệu — chọn chỗ trống khác",
-                        cell_name(p.row, p.col)
-                    ),
-                ));
+                return Err(refuse(PivotRefusal::OverlapCell {
+                    cell: cell_name(p.row, p.col),
+                }));
             }
         }
         Ok(())
@@ -808,13 +783,9 @@ pub(super) fn used_once(
         .chain(pages.iter().copied())
     {
         if !used.insert(f) {
-            return Err(refuse(
-                "field_twice",
-                format!(
-                    "Cột \"{}\" chỉ đặt được ở một chỗ: Hàng, Cột hoặc Bộ lọc",
-                    header[f]
-                ),
-            ));
+            return Err(refuse(PivotRefusal::FieldTwice {
+                field: header[f].clone(),
+            }));
         }
     }
     Ok(used)
@@ -844,10 +815,9 @@ pub(super) fn value_fields(
             "min" => ("min", "Min"),
             "max" => ("max", "Max"),
             other => {
-                return Err(refuse(
-                    "aggregate",
-                    format!("Hàm tổng hợp \"{other}\" chưa hỗ trợ (sum, count, average, min, max)"),
-                ))
+                return Err(refuse(PivotRefusal::Aggregate {
+                    aggregate: other.to_string(),
+                }))
             }
         };
         let base = format!("{word} of {}", header[fld]);
@@ -887,23 +857,16 @@ pub(super) fn new_group(
     let hi = nums.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     match g {
         GroupSpec::Unit(u) => {
-            let by = match u.to_lowercase().as_str() {
-                "years" | "year" => By::Years,
-                "quarters" | "quarter" => By::Quarters,
-                "months" | "month" => By::Months,
-                other => {
-                    return Err(format!(
-                        "unknown pivot group '{other}' (years, quarters, months)"
-                    ))
-                }
-            };
+            let by = By::of_word(u).ok_or_else(|| {
+                format!(
+                    "unknown pivot group '{}' (years, quarters, months)",
+                    u.to_lowercase()
+                )
+            })?;
             if !date || nums.is_empty() {
-                return Err(refuse(
-                    "group_needs_dates",
-                    format!(
-                        "Nhóm theo năm/quý/tháng cần cột ngày — \"{name}\" không phải cột ngày"
-                    ),
-                ));
+                return Err(refuse(PivotRefusal::GroupNeedsDates {
+                    field: name.to_string(),
+                }));
             }
             Ok(Group::new_range(
                 f,
@@ -923,18 +886,14 @@ pub(super) fn new_group(
             interval,
         } => {
             if date || nums.is_empty() {
-                return Err(refuse(
-                    "group_needs_numbers",
-                    format!("Nhóm theo khoảng số cần cột số — \"{name}\" không phải cột số"),
-                ));
+                return Err(refuse(PivotRefusal::GroupNeedsNumbers {
+                    name: name.to_string(),
+                }));
             }
             let s = start.unwrap_or(lo.floor());
             let e = end.unwrap_or(hi);
             if *interval <= 0.0 || interval.fract() != 0.0 || s.fract() != 0.0 || e < s {
-                return Err(refuse(
-                    "group_range",
-                    "Khoảng nhóm cần điểm đầu và bước là số nguyên, bước lớn hơn 0",
-                ));
+                return Err(refuse(PivotRefusal::GroupRange));
             }
             Ok(Group::new_range(
                 f,

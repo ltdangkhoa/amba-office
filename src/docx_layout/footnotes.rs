@@ -3,7 +3,7 @@
 //! separator), and drawing the area with its separator line.
 
 use super::measure::{measure_para, FieldText, MPara};
-use super::paint::{draw_line, Images, StoryPlaced};
+use super::paint::{draw_line, Images, Pieces, StoryPlaced};
 use super::read::Block;
 use crate::color::Rgba;
 use crate::display::{DisplayListBuilder, LineCap, Path, Stroke};
@@ -101,7 +101,7 @@ pub(crate) fn draw_area(
     top: f32,
     images: &Images,
     page: u32,
-    sink: &mut Vec<StoryPlaced>,
+    sink: &mut Pieces<StoryPlaced>,
 ) {
     let w = if continued {
         width
@@ -131,7 +131,14 @@ pub(crate) fn draw_area(
 }
 
 /// One [`StoryPlaced`] per note paragraph with lines in slice `s`, the note's top at `y0`.
-fn place_slice(n: &MNote, s: &NoteSlice, x: f32, y0: f32, page: u32, sink: &mut Vec<StoryPlaced>) {
+fn place_slice(
+    n: &MNote,
+    s: &NoteSlice,
+    x: f32,
+    y0: f32,
+    page: u32,
+    sink: &mut Pieces<StoryPlaced>,
+) {
     let lines = &n.lines[s.from.min(n.lines.len())..s.to.min(n.lines.len())];
     let mut k = 0;
     while k < lines.len() {
@@ -145,6 +152,7 @@ fn place_slice(n: &MNote, s: &NoteSlice, x: f32, y0: f32, page: u32, sink: &mut 
             (m.sid, m.lines.get(lines[k].1), m.lines.get(lines[j].1))
         {
             let (top, bottom) = (lines[k].2, lines[j].3);
+            let recorded = sink.lines_of(m, lines[k].1, lines[j].1 + 1, x, y0 + top);
             sink.push(StoryPlaced {
                 sid,
                 page,
@@ -152,7 +160,9 @@ fn place_slice(n: &MNote, s: &NoteSlice, x: f32, y0: f32, page: u32, sink: &mut 
                 chars: (first.chars.0, last.chars.1),
                 align: m.fmt.align,
                 cell: None,
+                clip: None,
                 objects: super::paint::line_objects(m, lines[k].1, lines[j].1 + 1, x, y0 + top),
+                lines: recorded,
             });
         }
         k = j + 1;

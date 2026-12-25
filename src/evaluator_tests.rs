@@ -82,4 +82,21 @@ fn test_format_formula_result() {
     assert_eq!(format_formula_result(1234.5), "1234.5");
     assert_eq!(format_formula_result(0.4), "0.4");
     assert_eq!(format_formula_result(0.0), "0");
+    assert_eq!(format_formula_result(-0.0), "0");
+    assert_eq!(format_formula_result(0.1 + 0.2), "0.3");
+    assert_eq!(format_formula_result(1.0 / 3.0), "0.333333333333333");
+    assert_eq!(format_formula_result(-1_234_567.891), "-1234567.891");
+    assert_eq!(
+        format_formula_result(1.0 / 25_400.0),
+        "3.93700787401575E-05"
+    );
+    assert_eq!(format_formula_result(0.0001), "0.0001");
+    assert_eq!(format_formula_result(1e-8), "1E-08");
+    assert_eq!(format_formula_result(1e-120), "1E-120");
+    assert_eq!(
+        format_formula_result(123_456_789_012_345_680.0),
+        "123456789012345680"
+    );
+    assert_eq!(format_formula_result(1e20), "100000000000000000000");
+    assert_eq!(format_formula_result(6.02214076e23), "6.02214076E+23");
 }

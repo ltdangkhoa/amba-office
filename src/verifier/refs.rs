@@ -600,19 +600,7 @@ fn edit_formula_at(
         // Structured reference / external book index: copy bracket group verbatim
         if c == '[' {
             let start = i;
-            let mut depth = 0;
-            while i < chars.len() {
-                if chars[i] == '[' {
-                    depth += 1;
-                } else if chars[i] == ']' {
-                    depth -= 1;
-                    if depth == 0 {
-                        i += 1;
-                        break;
-                    }
-                }
-                i += 1;
-            }
+            i = after_brackets(&chars, i);
             out.extend(&chars[start..i]);
             continue;
         }
@@ -691,10 +679,33 @@ fn edit_formula_at(
     out
 }
 
+/// Behind the bracket group that starts at `i` (`[Qty]`, `[[#This Row],[Low '[]]`, `[1]`), or the end
+/// of the formula. In it an apostrophe stands before a bracket that belongs to a name.
+fn after_brackets(chars: &[char], mut i: usize) -> usize {
+    let mut depth = 0usize;
+    while i < chars.len() {
+        match chars[i] {
+            '\'' => i += 1,
+            '[' => depth += 1,
+            ']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return i + 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    chars.len()
+}
+
+/// What stands behind `Sheet!`: an area, or a name of that sheet (`VAT_RATE`).
 fn take_area(chars: &[char], mut i: usize) -> (String, usize) {
     let start = i;
     while i < chars.len()
-        && (chars[i].is_alphanumeric() || matches!(chars[i], '$' | ':' | '#' | '!'))
+        && (chars[i].is_alphanumeric()
+            || matches!(chars[i], '$' | ':' | '#' | '!' | '_' | '.' | '\\' | '?'))
     {
         i += 1;
     }
@@ -718,7 +729,12 @@ fn emit_qualified(out: &mut String, sheet: &str, area: &str, edit: &RefEdit) {
         | RefEdit::ShiftCells { sheet: s, .. } => (sheet.to_string(), s == sheet),
         _ => (sheet.to_string(), false),
     };
-    let edited = edit_area(area, edit, on);
+    // One word that is no cell is a name of the sheet, also when it reads like a column (`VAT`).
+    let edited = if area.contains(':') || parse_cell(area).is_some() {
+        edit_area(area, edit, on)
+    } else {
+        area.to_string()
+    };
     if edited == REF_ERR {
         out.push_str(REF_ERR);
         return;
@@ -744,8 +760,14 @@ pub fn formula_looks_valid(f: &str) -> Result<(), String> {
     let mut depth = 0i32;
     let mut in_str = false;
     let mut in_sheet = false;
-    for c in f.chars() {
-        match c {
+    let chars: Vec<char> = f.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '[' && !in_str && !in_sheet {
+            i = after_brackets(&chars, i);
+            continue;
+        }
+        match chars[i] {
             '"' if !in_sheet => in_str = !in_str,
             '\'' if !in_str => in_sheet = !in_sheet,
             '(' if !in_str && !in_sheet => depth += 1,
@@ -757,6 +779,7 @@ pub fn formula_looks_valid(f: &str) -> Result<(), String> {
             }
             _ => {}
         }
+        i += 1;
     }
     if depth != 0 || in_str || in_sheet {
         return Err("unbalanced parens or quotes".into());
@@ -773,6 +796,10 @@ pub fn referenced_sheets(formula: &str) -> Vec<String> {
     let chars: Vec<char> = formula.chars().collect();
     let mut i = 0;
     while i < chars.len() {
+        if chars[i] == '[' {
+            i = after_brackets(&chars, i);
+            continue;
+        }
         if chars[i] == '"' {
             i += 1;
             while i < chars.len() && chars[i] != '"' {
@@ -876,6 +903,60 @@ mod tests {
             "'Raw Data'!A1+Data2!A1"
         );
     }
+    /// `Inputs!VAT_RATE` is a name of the sheet, not column VAT.
+    #[test]
+    fn a_name_of_a_sheet_stays_when_columns_move() {
+        let formula = "Inputs!VAT_RATE*A1+'Inputs'!VAT+Inputs!A.B1+Inputs!A2+SUM(Inputs!B:C)";
+        assert_eq!(
+            edit_formula(formula, &ins_col("Inputs", "A"), Some("S")),
+            "Inputs!VAT_RATE*A1+Inputs!VAT+Inputs!A.B1+Inputs!B2+SUM(Inputs!C:D)"
+        );
+        let delete = RefEdit::Delete {
+            sheet: "Inputs".into(),
+            axis: Axis::Col,
+            at: 0,
+            n: 1,
+        };
+        assert_eq!(
+            edit_formula("Inputs!VAT_RATE+Inputs!B2", &delete, Some("S")),
+            "Inputs!VAT_RATE+Inputs!A2"
+        );
+        let gone = RefEdit::DeleteSheet {
+            name: "Inputs".into(),
+        };
+        assert_eq!(
+            edit_formula("Inputs!VAT_RATE*2", &gone, Some("S")),
+            "#REF!*2"
+        );
+    }
+
+    /// An apostrophe stands before a bracket that belongs to the name of a column.
+    #[test]
+    fn a_bracket_in_a_column_name_ends_no_group() {
+        let row = RefEdit::Insert {
+            sheet: "S".into(),
+            axis: Axis::Row,
+            at: 0,
+            n: 1,
+        };
+        for (before, after) in [
+            ("SUM(Sales[Low '[])+B5", "SUM(Sales[Low '[])+B6"),
+            ("SUM(Sales[x'] A5])+B5", "SUM(Sales[x'] A5])+B6"),
+            (
+                "SUM(Sales[[#Data],[a'[ A5 ']]])+B5",
+                "SUM(Sales[[#Data],[a'[ A5 ']]])+B6",
+            ),
+            ("SUM(Sales[It''s])+B5", "SUM(Sales[It''s])+B6"),
+        ] {
+            assert_eq!(edit_formula(before, &row, Some("S")), after);
+            assert_eq!(formula_looks_valid(before), Ok(()), "{before}");
+        }
+        assert_eq!(
+            referenced_sheets("SUM(Sales[Low '[])+Inputs!B5"),
+            ["Inputs"]
+        );
+    }
+
     #[test]
     fn translate_relative() {
         let e = RefEdit::Translate { drow: 2, dcol: 1 };

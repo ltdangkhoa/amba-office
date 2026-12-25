@@ -310,10 +310,7 @@ impl Ctx<'_> {
                 let Worker { buf, edits, .. } = w;
                 let key = (c.style, n.to_bits());
                 if !edits.contains_key(&key) {
-                    let text = s
-                        .table
-                        .edit_text(c.style, n)
-                        .unwrap_or_else(|| format!("{n}"));
+                    let text = s.table.find_text(c.style, n);
                     if edits.len() >= NUM_CACHE {
                         edits.clear();
                     }

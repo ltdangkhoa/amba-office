@@ -28,6 +28,8 @@ export interface SpreadsheetCellInput {
   value: string;
   /** A number format to set with it (undoing a typed date sets `General` back). */
   format?: string;
+  /** `value` is a formula that was stored plain, put back by an undo: not typed, it stays plain. */
+  plain?: boolean;
 }
 
 /** What a cell write did. */
@@ -35,8 +37,9 @@ export interface SpreadsheetCellEditResult {
   fileVersion: string;
   /** The write's revision: reverting it puts the file back exactly as it was. */
   revisionId: string | null;
-  /** Each written cell with its input before the edit (writing it back undoes the edit). */
-  cells: Array<SpreadsheetCellInput & { previous: string; previousFormat?: string }>;
+  /** Each written cell with its input before the edit (writing it back undoes the edit).
+   * `previousPlain`: that was a formula stored plain. */
+  cells: Array<SpreadsheetCellInput & { previous: string; previousFormat?: string; previousPlain?: boolean }>;
   recalculated: number;
   /** A line break turned wrapping on or grew a row: undo reverts `revisionId`. */
   wrapped?: boolean;
@@ -67,9 +70,14 @@ export interface SheetRange {
 export interface RawCell {
   row: number;
   col: number;
+  /** Beside a plain formula its saved value, which stays where it cannot be calculated. */
   value: number | string | boolean | null;
   formula?: string;
   style: number;
+  /** `formula` is stored plain, and is written so again; a host sends it back as it came. */
+  plain?: boolean;
+  /** `value` is an error such as `#N/A`, not a text that reads like one. */
+  error?: boolean;
 }
 
 /** What a paste wrote. */
@@ -313,7 +321,7 @@ export interface SpreadsheetValidationList {
   items: string[];
   /** What picking an item writes, parallel to `items`: the underlying value (a date's serial number). */
   values?: string[];
-  /** The source held more than the 1000 values offered (`listAccepts` checks the whole source). */
+  /** The source held more than the 10,000 values offered (`listAccepts` checks the whole source). */
   truncated: boolean;
   allowBlank: boolean;
   /** `showErrorMessage`: a value outside the list is checked at all. */
@@ -545,6 +553,9 @@ export interface PivotInfo {
   refreshable: boolean;
   /** Why it cannot be refreshed, for the owner (the host's own text). */
   notice: string | null;
+  /** The reason as a code of `PIVOT_REFUSALS`, and the values its text names. */
+  code?: string | null;
+  params?: Record<string, string> | null;
 }
 
 /** The pivots of a file, at the version they were read from. */
@@ -608,6 +619,9 @@ export interface PivotPanel {
   totals: boolean;
   /** Why this pivot cannot be changed, for the owner (the host's own text). */
   notice: string | null;
+  /** The reason as a code of `PIVOT_REFUSALS`, and the values its text names. */
+  code?: string | null;
+  params?: Record<string, string> | null;
 }
 
 /** A pivot's panel, at the version it was read from. */

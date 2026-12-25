@@ -101,7 +101,7 @@ fn shape(bytes: &[u8]) -> (Vec<i64>, Vec<Vec<CellShape>>) {
                     let t: Vec<String> = c
                         .els()
                         .filter(|p| p.local() == "p")
-                        .map(para_text)
+                        .map(crate::docx::text::para_text)
                         .collect();
                     (span_of(c), vm_of(c), width_of(c), t.join("|"))
                 })
@@ -676,4 +676,66 @@ fn the_edit_json_is_tagged_and_camel_case() {
     )
     .unwrap();
     assert!(matches!(c, TableEdit::SetCellShading { color: None, .. }));
+}
+
+/// A cell without text may still hold something: a merge keeps it. A blank one is dropped.
+#[test]
+fn merging_keeps_what_a_cell_without_text_holds() {
+    let held = [
+        (
+            "tracked deletion",
+            r#"<w:del w:id="9" w:author="A"><w:r><w:delText>gone</w:delText></w:r></w:del>"#,
+            "<w:delText",
+        ),
+        (
+            "comment",
+            r#"<w:r><w:commentReference w:id="0"/></w:r>"#,
+            "<w:commentReference",
+        ),
+        (
+            "note",
+            r#"<w:r><w:footnoteReference w:id="2"/></w:r>"#,
+            "<w:footnoteReference",
+        ),
+        (
+            "picture",
+            r#"<w:r><w:drawing><wp:inline><wp:extent cx="9525" cy="9525"/></wp:inline></w:drawing></w:r>"#,
+            "<w:drawing",
+        ),
+        (
+            "formula",
+            r#"<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>"#,
+            "<m:oMath",
+        ),
+        (
+            "empty form field",
+            r#"<w:sdt><w:sdtPr><w:tag w:val="f"/></w:sdtPr><w:sdtContent/></w:sdt>"#,
+            "<w:sdt>",
+        ),
+        (
+            "blank",
+            r#"<w:bookmarkStart w:id="1" w:name="b"/><w:r><w:rPr><w:b/></w:rPr><w:t></w:t></w:r><w:bookmarkEnd w:id="1"/>"#,
+            "<w:bookmarkStart",
+        ),
+    ];
+    for (what, inside, mark) in held {
+        let c = crate::verifier::xml::parse(
+            format!("<w:p><w:pPr><w:rPr><w:b/></w:rPr></w:pPr>{inside}</w:p>").as_bytes(),
+        )
+        .expect("xml")
+        .root;
+        assert_eq!(
+            crate::docx::text::holds_something(&c),
+            what != "blank",
+            "{what}"
+        );
+        let xml = table(&[["a1", "HERE", "c1"], ["a2", "b2", "c2"]])
+            .replace(r#"<w:r><w:rPr><w:b/></w:rPr><w:t>HERE</w:t></w:r>"#, inside);
+        let input = doc(&xml);
+        let done = edit_table(&input, &merge(rect(0, 0, 1, 2)))
+            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        let out = part_text(&done.edited.bytes, "word/document.xml");
+        assert_eq!(out.contains(mark), what != "blank", "{what}: {out}");
+        assert!(out.contains("a1"), "{what}: {out}");
+    }
 }

@@ -10,11 +10,14 @@
 //! A cell of a calculated column later edited to another formula is an exception: the column
 //! keeps its formula and only that cell differs (a plain `set_cells`, nothing to do here).
 
+use crate::evaluator::is_other_as_array;
 use crate::verifier::refs::{self, RefEdit};
 use crate::verifier::xml::{El, Node};
 
-use super::cells::{find_cell, CellValue};
+use super::cells::{find_cell, has_array_form, CellValue};
+use super::names::Names;
 use super::scope::{EditScope, Obj};
+use super::structured_eval::resolve;
 use super::table_rows::{has_content, TableAt};
 use super::{cell_name, parse_range, EResult, Workbook};
 
@@ -43,12 +46,13 @@ impl TableAt {
 
 impl Workbook {
     /// Sets (or, with `None`, removes) the `calculatedColumnFormula` of the `index`-th column
-    /// (0-based) of table `name`.
+    /// (0-based) of table `name`; `array`: its cells hold array formulas.
     pub(super) fn set_calculated_formula(
         &mut self,
         name: &str,
         index: usize,
         formula: Option<&str>,
+        array: bool,
     ) -> EResult<()> {
         let (_, tpart) = self.find_table(name)?;
         let d = self.doc(&tpart)?;
@@ -65,6 +69,9 @@ impl Workbook {
             .retain(|n| !matches!(n, Node::El(e) if e.local() == "calculatedColumnFormula"));
         if let Some(f) = formula {
             let mut e = El::new("calculatedColumnFormula");
+            if array {
+                e.set("array", "1");
+            }
             e.children.push(Node::Text(f.to_string()));
             // First child, as the schema orders it (before totalsRowFormula, xmlColumnPr).
             col.children.insert(0, Node::El(e));
@@ -91,8 +98,13 @@ impl Workbook {
         {
             return Err(format!("{cell} is not a data cell of table '{name}'"));
         }
-        let (typed, others) = {
+        let (typed, others, form, array) = {
             let d = self.doc(&t.part)?;
+            let cell = find_cell(&d.root, row, col);
+            let form = cell.is_some_and(has_array_form);
+            let array = cell
+                .and_then(|c| c.child("f"))
+                .is_some_and(|f| f.get("t") == Some("array"));
             let typed = find_cell(&d.root, row, col)
                 .and_then(|c| c.child("f"))
                 .map(|f| f.text().trim().trim_start_matches('=').to_string())
@@ -100,7 +112,7 @@ impl Workbook {
             let others = (t.first_data_row()..=t.last_data_row())
                 .filter(|&r| r != row && has_content(&d.root, r, col))
                 .count();
-            (typed, others)
+            (typed, others, form, array)
         };
         let Some(typed) = typed else {
             return Err(format!(
@@ -113,6 +125,15 @@ impl Workbook {
                  `overwrite: true` (Excel's \"Overwrite all cells in this column\")"
             ));
         }
+        // Typed in this batch, it is stored as an array if it needs one.
+        let array = array
+            || form && {
+                let sheets = self.sheets()?;
+                let tables = super::recalc::table_refs(self, &sheets)?;
+                let names = Names::of_workbook_with(&self.doc(super::WORKBOOK)?.root, &tables);
+                let cells = resolve(&typed, &t.sheet, row, col, &tables);
+                is_other_as_array(&names.resolve(&cells, &t.sheet))
+            };
         let index = (col - t.first_col) as usize;
         let base = formula_at_row(&typed, row, t.first_data_row());
         let cells: Vec<(u32, u32, CellValue, Option<u32>)> = (t.first_data_row()
@@ -125,8 +146,12 @@ impl Workbook {
             .collect();
         if !cells.is_empty() {
             self.write_cells(&t.part, &cells)?;
+            if !form {
+                let copies: Vec<_> = cells.iter().map(|(r, c, ..)| (*r, *c)).collect();
+                self.keep_plain(&t.part, &copies)?;
+            }
         }
-        self.set_calculated_formula(name, index, Some(&base))?;
+        self.set_calculated_formula(name, index, Some(&base), array)?;
         for r in t.first_data_row()..=t.last_data_row() {
             scope.cell(&t.sheet, r, col);
         }

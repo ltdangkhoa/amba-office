@@ -30,7 +30,7 @@ fn col_name(c: u32) -> String {
 /// row, a wrapping text J5, a large font K6, booleans and errors, a row with a row style
 /// (12), a lone value far right (Z2), a merge, and wide columns L–N with a column style.
 /// Every cached value is current.
-fn patch_book(rows: u32) -> Vec<u8> {
+pub(super) fn patch_book(rows: u32) -> Vec<u8> {
     let codes = 20u32;
     let mut sst = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="{MAIN}" count="{n}" uniqueCount="{n}"><si><t>Code</t></si>"#,
@@ -150,10 +150,10 @@ fn with_part(bytes: &[u8], name: &str, body: &[u8]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-struct Dir(PathBuf);
+pub(super) struct Dir(PathBuf);
 
 impl Dir {
-    fn new(tag: &str) -> Dir {
+    pub(super) fn new(tag: &str) -> Dir {
         let d = std::env::temp_dir().join(format!(
             "amba-cells-patch-{tag}-{}-{:?}",
             std::process::id(),
@@ -163,7 +163,7 @@ impl Dir {
         Dir(d)
     }
 
-    fn file(&self) -> PathBuf {
+    pub(super) fn file(&self) -> PathBuf {
         self.0.join("book.xlsx")
     }
 }
@@ -198,7 +198,7 @@ fn fast_edit(input: &[u8], cells: Value, style: Option<Value>) -> FastEdited {
 }
 
 /// Everything a reader of the sheet sees, cell by cell.
-fn assert_same(got: &ViewSheet, want: &ViewSheet, what: &str) {
+pub(super) fn assert_same(got: &ViewSheet, want: &ViewSheet, what: &str) {
     let cells = |s: &ViewSheet| -> Vec<String> {
         s.cells_in(0..u32::MAX, 0..u32::MAX)
             .map(|c| {

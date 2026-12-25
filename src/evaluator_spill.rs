@@ -12,7 +12,7 @@
 //! `evaluator_spill_lift.rs`), and a comparison's elements are logicals that aggregates skip
 //! (`SUM(A1:A3>1)` is 0, see [`Arr`]).
 
-use super::super::{compare, text_of, CellEntry, Parser, SheetGrid, Token, Val};
+use super::super::{compare, text_of, unread, CellEntry, Parser, SheetGrid, Token, Val};
 use super::spill_lift::{lifts, ELEMENTWISE, IS_FNS};
 use super::Rect;
 use crate::a1::split_sheet_prefix;
@@ -137,7 +137,7 @@ impl SheetGrid {
                 }
                 let (r, c) = at(i, j);
                 match arr.cell(i, j) {
-                    Err(e) => self.set_error(r, c, e),
+                    Err(e) => self.set_unsure_error(r, c, e),
                     Ok(Val::Text(t)) => self.set_text(r, c, t),
                     Ok(Val::Num(n)) => self.set_number(r, c, n),
                     Ok(Val::Bool(b)) => self.set_bool(r, c, b),
@@ -203,7 +203,7 @@ impl Parser<'_> {
         &mut self,
         f: impl FnOnce(&mut Self) -> Option<T>,
     ) -> Option<Result<T, &'static str>> {
-        let saved = (self.error_value, self.error_kind);
+        let saved = (self.error_value, self.error_kind, self.sure, self.gap);
         self.error_value = false;
         self.error_kind = None;
         let out = match f(self) {
@@ -211,7 +211,7 @@ impl Parser<'_> {
             None if self.error_value => Some(Err(self.error_kind.unwrap_or("#VALUE!"))),
             None => None,
         };
-        (self.error_value, self.error_kind) = saved;
+        (self.error_value, self.error_kind, self.sure, self.gap) = saved;
         out
     }
 
@@ -284,13 +284,24 @@ impl Parser<'_> {
     }
 
     fn a_pow(&mut self) -> Option<Arr> {
-        let mut left = self.a_unary()?;
+        let mut left = self.a_percent()?;
         while let Some(Token::Caret) = self.peek() {
             self.pos += 1;
-            let right = self.a_unary()?;
+            let right = self.a_percent()?;
             left = self.broadcast(&left, &right, |p, a, b| {
                 let (x, y) = (p.num(a.clone())?, p.num(b.clone())?);
-                Some(Val::Num(x.powf(y)))
+                p.power(x, y).map(Val::Num)
+            })?;
+        }
+        Some(left)
+    }
+
+    fn a_percent(&mut self) -> Option<Arr> {
+        let mut left = self.a_unary()?;
+        while let Some(Token::Percent) = self.peek() {
+            self.pos += 1;
+            left = self.broadcast(&left, &Arr::scalar(Val::Num(100.0)), |p, a, b| {
+                Some(Val::Num(p.num(a.clone())? / p.num(b.clone())?))
             })?;
         }
         Some(left)
@@ -388,6 +399,10 @@ impl Parser<'_> {
                 _ if name == "TRUE" || name == "FALSE" => Some(Arr::logical(name == "TRUE")),
                 _ => self.cell_value(&name).map(Arr::scalar),
             },
+            Token::Unread(sign) => {
+                self.note(unread(sign));
+                None
+            }
             other => {
                 self.note(format!("unexpected {other:?}"));
                 None
@@ -480,7 +495,7 @@ impl Parser<'_> {
         logicals: bool,
     ) -> Option<Vec<f64>> {
         if let (Some(e), false) = (arr.first_err(), skip_errors) {
-            return self.excel_error_as(e, "an element of the array is an error");
+            return self.element_error(e, "an element of the array is an error");
         }
         Some(
             (0..arr.rows)

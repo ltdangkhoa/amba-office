@@ -100,7 +100,16 @@ impl Parser<'_> {
     pub(super) fn is_function(&mut self, name: &str) -> Option<Val> {
         let start = self.pos;
         let issue = self.issue.take();
-        let tested = self.catch(|p| p.parse_expression());
+        let mut gap = false;
+        let tested = self.catch(|p| {
+            let v = p.parse_expression();
+            gap = v.is_none() && p.error_value && p.gap;
+            v
+        });
+        if gap {
+            // Whether a spreadsheet has an error there is not known.
+            return None;
+        }
         let caught = matches!(tested, Some(Err(_)));
         // A caught error is not why the formula has no value.
         if caught {

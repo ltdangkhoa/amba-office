@@ -1,0 +1,303 @@
+/* The studio's own look, on the colours of amba-office-vue. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+/* Not only #app: menus and tips are drawn beside it. */
+body {
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: var(--ao-color-foreground);
+  background: var(--ao-color-background);
+}
+
+/* The parts of amba-office-vue bring no reset: they expect plain form controls. */
+button,
+input,
+select,
+textarea {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.grow {
+  flex: 1;
+}
+
+.button {
+  height: 28px;
+  padding: 0 10px;
+  white-space: nowrap;
+  border: 1px solid var(--ao-color-border);
+  border-radius: 6px;
+  background: var(--ao-color-card);
+}
+
+.author {
+  width: 130px;
+}
+
+.button:disabled {
+  opacity: 0.5;
+}
+
+.button[aria-pressed="true"] {
+  color: var(--ao-color-primary);
+  border-color: var(--ao-color-primary);
+}
+
+.button.primary {
+  color: var(--ao-color-primary-foreground);
+  border-color: var(--ao-color-primary);
+  background: var(--ao-color-primary);
+}
+
+:is(button, select, .author):focus-visible {
+  outline: 2px solid var(--ao-color-ring);
+  outline-offset: -2px;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ao-color-muted-foreground);
+}
+
+.state.warn {
+  color: var(--ao-color-warning-strong);
+}
+
+.file-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 0 12px;
+  overflow-x: auto;
+}
+
+.file-tab {
+  display: flex;
+  align-items: center;
+  max-width: 240px;
+  border: 1px solid var(--ao-color-border);
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: var(--ao-color-muted);
+}
+
+.file-tab.active {
+  background: var(--ao-color-card);
+}
+
+.file-tab.gone .file-name {
+  text-decoration: line-through;
+}
+
+.file-name {
+  padding: 6px 4px 6px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-close {
+  display: flex;
+  padding: 6px;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  white-space: pre-line;
+  border-top: 1px solid var(--ao-color-border);
+  background: var(--ao-color-card);
+}
+
+.notice.warn {
+  background: linear-gradient(var(--ao-color-warning-soft), var(--ao-color-warning-soft)), var(--ao-color-card);
+}
+
+.panes {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: clip;
+  border-top: 1px solid var(--ao-color-border);
+}
+
+.pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ao-color-card);
+}
+
+/* Off the screen, not hidden: a hidden grid has no size and would lose its scroll. */
+.pane.away {
+  transform: translateX(-200%);
+}
+
+.pane-editor {
+  flex: 1;
+  min-height: 0;
+}
+
+.pane-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+  border-bottom: 1px solid var(--ao-color-border);
+}
+
+/* The corner of a cell whose saved result differs from a fresh calculation. */
+.number-mark {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: var(--ao-color-warning);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  pointer-events: auto;
+}
+
+/* It gives way to the buttons beside it, and puts what does not fit into its menu. */
+.pane-bar .office-format-bar {
+  flex: 1;
+  border-bottom: 0;
+}
+
+.button.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 24px;
+  padding: 0 5px;
+}
+
+.pane-state {
+  position: absolute;
+  top: 40px;
+  left: 50%;
+  z-index: 16;
+  max-width: 80%;
+  margin: 0;
+  padding: 6px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--ao-color-border);
+  border-radius: 6px;
+  background: var(--ao-color-card);
+}
+
+/* The prompt has a frame of its own. */
+.pane-password {
+  padding: 0;
+  border: 0;
+}
+
+/* The notice itself lets clicks through to the cells. */
+.pane-editor [data-testid="canvas-notice"] button {
+  pointer-events: auto;
+}
+
+/* A kept text's notice has two lines: the reason, and what to do. */
+.pane-editor [data-testid="canvas-notice"] {
+  white-space: pre-line;
+}
+
+/* The dialogs of the document editor: they bring their width, padding and colours. */
+.dialog-back {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgb(0 0 0 / 40%);
+}
+
+.dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 101;
+  display: grid;
+  max-height: 90vh;
+  overflow-y: auto;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--ao-color-border);
+  border-radius: 10px;
+}
+
+.zoom-percent {
+  min-width: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+}
+
+.empty p {
+  margin: 0;
+}
+
+.about {
+  width: min(640px, 90vw);
+  max-height: 80vh;
+  color: var(--ao-color-popover-foreground);
+  border: 1px solid var(--ao-color-border);
+  border-radius: 10px;
+  background: var(--ao-color-popover);
+}
+
+.about h2 {
+  font-size: 13px;
+}
+
+.about pre {
+  white-space: pre-wrap;
+}
+
+.about form {
+  margin-top: 12px;
+  text-align: right;
+}

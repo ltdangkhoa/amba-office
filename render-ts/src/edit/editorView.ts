@@ -206,6 +206,43 @@ export function editorLayoutOf(cell: EditorCell, look: EditorLook, rect: EditorR
   return { rect, style, hidden, clipped };
 }
 
+/** The style of the editor's element while no cell is edited. */
+export interface EditorStandbyStyle {
+  left: string;
+  top: string;
+  width: string;
+  height: string;
+  lineHeight: string;
+  fontSize: string;
+  opacity: "0";
+  pointerEvents: "none";
+}
+
+/** The tallest line of the waiting field, in px. */
+const STANDBY_LINE = 20;
+
+/**
+ * The place of the empty, unseen field that waits for text while no cell is edited: on the
+ * active cell, where an input method then opens its window, and always wholly inside the cell's
+ * pane, so the browser never scrolls the grid to show its caret. Without a cell: the corner.
+ * Its one line is never taller than the field, so the field cannot scroll inside itself either:
+ * a page that closes its menus on scrolling would take that for its own.
+ */
+export function editorStandbyStyle(cell: EditorCell | null): EditorStandbyStyle {
+  const unseen = (height: number) => {
+    const line = Math.min(height, STANDBY_LINE);
+    // A font this small stays inside its line, whatever the font is.
+    return { height: `${height}px`, lineHeight: `${line}px`, fontSize: `${line * 0.6}px`, opacity: "0", pointerEvents: "none" } as const;
+  };
+  if (!cell) return { left: "0px", top: "0px", width: "1px", ...unseen(1) };
+  const { box, pane } = cell;
+  const width = Math.max(1, Math.min(box.width, cell.maxRight - pane.left));
+  const height = Math.max(1, Math.min(box.height, cell.maxBottom - pane.top));
+  const left = Math.max(pane.left, Math.min(box.left, cell.maxRight - width));
+  const top = Math.max(pane.top, Math.min(box.top, cell.maxBottom - height));
+  return { left: `${left}px`, top: `${top}px`, width: `${width}px`, ...unseen(height) };
+}
+
 /** The style the textarea gets for one measurement (CSS property names, CSS values). */
 export interface EditorMeasureStyle {
   overflow: string;

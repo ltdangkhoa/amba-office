@@ -48,6 +48,7 @@ pub enum RevisionKind {
 /// One tracked change of the body, where it is in the layout's paragraphs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Revision {
     /// The revision element's `w:id`: what accept and reject address.
     pub id: String,
@@ -66,6 +67,10 @@ pub struct Revision {
     pub start: u32,
     /// One past the last character.
     pub end: u32,
+    /// The same characters as the text lines count them, whole characters of the composed text
+    /// ([`super::LayoutOptions::lines`] only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_range: Option<(u32, u32)>,
     /// The changed text, shortened.
     pub text: String,
     /// Index of the author's colour in [`AUTHOR_COLORS`].
@@ -128,7 +133,7 @@ pub(crate) fn decorate(f: &mut RunFmt, open: &[Open]) {
 }
 
 /// The author list of a document, for stable colours.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Authors(Vec<String>);
 
 impl Authors {
@@ -217,12 +222,13 @@ impl Reader<'_> {
         &mut self,
         e: &El,
         kind: RevisionKind,
-        (start, end): (u32, u32),
+        (start, end): (Spot, Spot),
         text: String,
     ) -> Open {
         let (id, author, date) = meta(e);
         let color = self.authors.color(&author);
         if let Some(paragraph) = self.next_id {
+            self.revision_spots.push((start, end));
             self.revisions.push(Revision {
                 id,
                 kind,
@@ -230,8 +236,9 @@ impl Reader<'_> {
                 date,
                 paragraph,
                 last_paragraph: paragraph,
-                start,
-                end,
+                start: start.chars,
+                end: end.chars,
+                text_range: None,
                 text,
                 color,
             });
@@ -266,7 +273,7 @@ impl Reader<'_> {
             _ => RevisionKind::MoveFrom,
         };
         let inserted = matches!(kind, RevisionKind::Insert | RevisionKind::MoveTo);
-        let a = text_len(out);
+        let a = Spot::after(out);
         if self.markup || inserted {
             let (_, author, _) = meta(e);
             let color = self.authors.color(&author);
@@ -279,7 +286,7 @@ impl Reader<'_> {
             self.inlines(e, base, out, depth + 1);
             self.open.pop();
         }
-        let b = text_len(out);
+        let b = Spot::after(out);
         self.record(e, kind, (a, b), text_of(e));
     }
 
@@ -292,11 +299,11 @@ impl Reader<'_> {
         label: &mut Option<(String, RunFmt, Suffix)>,
     ) -> bool {
         let mut bar_all = self.markup && !self.open.is_empty();
-        let len = text_len(inlines);
+        let end = Spot::after(inlines);
         if let Some((e, kind)) = mark_revision(p) {
-            let open = self.record(e, kind, (len, len), String::new());
+            let open = self.record(e, kind, (end, end), String::new());
             if self.markup {
-                self.bars.push((len, len));
+                self.bars.push((end.chars, end.chars));
                 if kind == RevisionKind::ParagraphInsert {
                     if let Some(l) = label {
                         decorate(&mut l.1, &[open]);
@@ -306,23 +313,37 @@ impl Reader<'_> {
         }
         if let Some(e) = p.child("pPr").and_then(|x| x.child("pPrChange")) {
             let text = short(&inline_text(inlines));
-            self.record(e, RevisionKind::ParagraphFormat, (0, len), text);
+            let whole = (Spot::default(), end);
+            self.record(e, RevisionKind::ParagraphFormat, whole, text);
             bar_all |= self.markup;
         }
         bar_all
     }
 }
 
-/// Characters of the paragraph text read so far (as [`DocModel::texts`] counts them).
-pub(crate) fn text_len(inlines: &[Inline]) -> u32 {
-    inlines
-        .iter()
-        .map(|i| match i {
-            Inline::Text(t, _) | Inline::Field(_, _, t) => t.chars().count() as u32,
-            Inline::Image { .. } => 1,
-            _ => 0,
-        })
-        .sum()
+/// A place in the paragraph being read. The numbers of its note references are not known yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Spot {
+    /// Characters of the paragraph's text before it, without note numbers.
+    pub chars: u32,
+    /// Note references before it.
+    pub notes: u32,
+}
+
+impl Spot {
+    /// The end of what is read so far.
+    pub(crate) fn after(inlines: &[Inline]) -> Spot {
+        let mut at = Spot::default();
+        for i in inlines {
+            match i {
+                Inline::Text(t, _) | Inline::Field(_, _, t) => at.chars += t.chars().count() as u32,
+                Inline::Image { .. } => at.chars += 1,
+                Inline::NoteRef { .. } => at.notes += 1,
+                _ => {}
+            }
+        }
+        at
+    }
 }
 
 fn inline_text(inlines: &[Inline]) -> String {

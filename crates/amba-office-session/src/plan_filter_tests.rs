@@ -1,0 +1,246 @@
+//! Filters turned on, set and off again, the checklist of a column, the dates that count from the
+//! given day, and what is refused.
+
+use amba_office::xlsx::filter_criteria::{CustomCond, CustomOp};
+use rust_xlsxwriter::{ExcelDateTime, Format, Table, Workbook};
+
+use super::*;
+use crate::test_store::{refusal, Desk};
+
+const TODAY: Day = Day {
+    year: 2026,
+    month: 11,
+    day: 18,
+};
+
+/// `Data` and `Table`: A1:C5 (Name, Qty, Day); a table named Sales on the second.
+fn book() -> Vec<u8> {
+    let mut wb = Workbook::new();
+    let date = Format::new().set_num_format("dd/mm/yyyy");
+    for name in ["Data", "Table"] {
+        let s = wb.add_worksheet().set_name(name).unwrap();
+        for (c, h) in ["Name", "Qty", "Day"].iter().enumerate() {
+            s.write_string(0, c as u16, *h).unwrap();
+        }
+        let rows = [
+            ("Tea", 500.0, (2026, 11, 18)),
+            ("tea ", 1500.0, (2026, 10, 5)),
+            ("Rice", 2500.0, (2025, 3, 1)),
+            ("", 1000.0, (2026, 11, 2)),
+        ];
+        for (i, (n, q, (y, m, d))) in rows.iter().enumerate() {
+            let r = i as u32 + 1;
+            s.write_string(r, 0, *n).unwrap();
+            s.write_number(r, 1, *q).unwrap();
+            let day = ExcelDateTime::from_ymd(*y, *m, *d).unwrap();
+            s.write_datetime_with_format(r, 2, day, &date).unwrap();
+        }
+        if name == "Table" {
+            let t = Table::new().set_name("Sales").set_autofilter(false);
+            s.add_table(0, 0, 4, 2, &t).unwrap();
+        }
+    }
+    wb.save_to_buffer().unwrap()
+}
+
+fn on(row: u32, col: u32) -> FilterAction {
+    FilterAction::On {
+        selection: Rect::cell(row, col),
+        row,
+        col,
+    }
+}
+
+fn set(col: u32, values: &[&str], blank: bool) -> FilterAction {
+    FilterAction::Set {
+        col,
+        values: values.iter().map(|v| v.to_string()).collect(),
+        blank,
+    }
+}
+
+fn rule(col: u32, custom: Option<CustomFilters>, bucket: Option<&str>) -> FilterAction {
+    let dynamic = bucket.map(|kind| DynamicFilter {
+        kind: kind.into(),
+        val: None,
+        max_val: None,
+    });
+    FilterAction::Rule {
+        col,
+        custom,
+        top10: None,
+        dynamic,
+    }
+}
+
+fn over(val: &str) -> CustomFilters {
+    CustomFilters {
+        and: false,
+        conds: vec![CustomCond {
+            op: CustomOp::GreaterThan,
+            val: val.into(),
+        }],
+    }
+}
+
+fn plan(
+    wb: &ViewWorkbook,
+    sheet: &str,
+    table: Option<&str>,
+    action: &FilterAction,
+) -> Result<Op, SessionError> {
+    filter_op(wb, sheet, table, action, Locale::ViVn, TODAY)
+}
+
+/// The book with the filter of `sheet` turned on and `actions` applied, each undone as it goes.
+fn after(sheet: &str, table: Option<&str>, actions: &[FilterAction]) -> ViewWorkbook {
+    let mut bytes = book();
+    for a in [on(1, 1)].iter().chain(actions) {
+        let d = Desk::new("a.xlsx", bytes);
+        let op = plan(&d.view(), sheet, table, a).unwrap();
+        d.apply_and_undo(std::slice::from_ref(&op));
+        bytes = amba_office::edit::edit_xlsx_bytes(&d.bytes(), &[op])
+            .unwrap()
+            .bytes;
+    }
+    ViewWorkbook::from_bytes(bytes).unwrap()
+}
+
+fn hidden(wb: &ViewWorkbook, sheet: &str) -> Vec<u32> {
+    let s = wb.sheet(sheet).unwrap();
+    (0..6).filter(|&r| s.row_hidden(r)).collect()
+}
+
+fn values(wb: &ViewWorkbook, sheet: &str, table: Option<&str>, col: u32) -> FilterValues {
+    filter_values(wb, sheet, table, col, Locale::ViVn, TODAY).unwrap()
+}
+
+#[test]
+fn a_rule_hides_rows_and_narrows_the_other_checklists() {
+    let wb = after("Data", None, &[]);
+    let f = sheet_filters(&wb, "Data").unwrap();
+    assert!(f.tables.is_empty() && f.sheet.unwrap().columns.is_empty());
+    let names = values(&wb, "Data", None, 0);
+    assert_eq!(names.items, ["Rice", "Tea"], "one entry for tea");
+    assert!(names.blank && !names.truncated);
+    let kinds = [0, 1, 2].map(|c| values(&wb, "Data", None, c).kind);
+    assert_eq!(
+        kinds,
+        [ColumnKind::Text, ColumnKind::Number, ColumnKind::Date]
+    );
+
+    let many = rule(1, Some(over("1000")), None);
+    let wb = after("Data", None, std::slice::from_ref(&many));
+    assert_eq!(hidden(&wb, "Data"), [1, 4]);
+    let names = values(&wb, "Data", None, 0);
+    assert_eq!((names.items.len(), names.blank), (2, false));
+    assert_eq!(values(&wb, "Data", None, 1).items.len(), 4, "its own list");
+
+    let wb = after("Data", None, &[many.clone(), set(0, &["TEA"], false)]);
+    assert_eq!(hidden(&wb, "Data"), [1, 3, 4]);
+    let wb = after("Data", None, &[many, FilterAction::Off]);
+    assert!(hidden(&wb, "Data").is_empty());
+    assert!(sheet_filters(&wb, "Data").unwrap().sheet.is_none());
+}
+
+#[test]
+fn a_table_has_its_own_filter() {
+    let named = Some("sales");
+    let wb = after("Table", None, &[]);
+    let f = sheet_filters(&wb, "Table").unwrap();
+    assert!(f.sheet.is_none() && f.tables[0].filter.is_some());
+    assert_eq!(values(&wb, "Table", named, 0).items, ["Rice", "Tea"]);
+
+    let wb = after("Table", named, &[set(0, &[], true)]);
+    assert_eq!(hidden(&wb, "Table"), [1, 2, 3]);
+    // Turned on again, the filter goes off.
+    let wb = after("Table", named, &[set(0, &[], true), on(1, 1)]);
+    assert!(hidden(&wb, "Table").is_empty());
+    let f = sheet_filters(&wb, "Table").unwrap();
+    assert!(f.tables[0].filter.is_none());
+}
+
+#[test]
+fn dates_count_from_the_given_day() {
+    let wb = after("Data", None, &[]);
+    let hide = |bucket: &str, today: Day| {
+        let action = rule(2, None, Some(bucket));
+        match filter_op(&wb, "Data", None, &action, Locale::ViVn, today).unwrap() {
+            Op::SetAutoFilter { hide, .. } => hide,
+            o => panic!("{o:?}"),
+        }
+    };
+    assert_eq!(hide("today", TODAY), [3, 4, 5]);
+    assert_eq!(hide("thisMonth", TODAY), [3, 4]);
+    let october = Day { month: 10, ..TODAY };
+    assert_eq!(hide("thisMonth", october), [2, 4, 5]);
+}
+
+#[test]
+fn refusals_have_their_code_and_text() {
+    let plain = ViewWorkbook::from_bytes(book()).unwrap();
+    let filtered = after("Data", None, &[]);
+    let table = after("Table", None, &[]);
+    let no_filter = ("no_filter", "the sheet has no filter");
+    let outside = ("outside_filter", "the column is outside the filter");
+    let empty = ("empty_rule", "the filter rule is empty");
+    let no_table = ("no_table", "no table named 'T9' on this sheet");
+    for (wb, sheet, table, action, want) in [
+        (&plain, "Data", None, FilterAction::Off, no_filter),
+        (&plain, "Data", None, set(0, &["a"], false), no_filter),
+        (&plain, "Table", Some("Sales"), FilterAction::Off, no_filter),
+        (
+            &plain,
+            "Data",
+            None,
+            on(30, 30),
+            (
+                "no_data",
+                "filter refused [empty]: select a cell in a block of data",
+            ),
+        ),
+        (
+            &filtered,
+            "Data",
+            None,
+            on(1, 1),
+            ("has_filter", "the sheet already has a filter"),
+        ),
+        (
+            &filtered,
+            "Data",
+            None,
+            FilterAction::Clear { col: 3 },
+            outside,
+        ),
+        (
+            &table,
+            "Table",
+            Some("Sales"),
+            FilterAction::Clear { col: 3 },
+            outside,
+        ),
+        (&filtered, "Data", None, rule(0, None, None), empty),
+        (&table, "Table", Some("Sales"), rule(0, None, None), empty),
+        (&plain, "Data", Some("T9"), FilterAction::Off, no_table),
+        (
+            &plain,
+            "None",
+            None,
+            FilterAction::Off,
+            ("no_sheet", "no sheet named 'None'"),
+        ),
+    ] {
+        let (code, text) = refusal(plan(wb, sheet, table, &action));
+        assert_eq!((code.as_str(), text.as_str()), want);
+    }
+    for (wb, col, want) in [(&plain, 0, no_filter), (&filtered, 3, outside)] {
+        let got = filter_values(wb, "Data", None, col, Locale::ViVn, TODAY);
+        let (code, text) = refusal(got);
+        assert_eq!((code.as_str(), text.as_str()), want);
+    }
+    let never = Day { month: 13, ..TODAY };
+    let got = filter_values(&filtered, "Data", None, 0, Locale::ViVn, never);
+    let want = ("bad_date".to_string(), "2026-13-18 is not a day".into());
+    assert_eq!(refusal(got), want);
+}

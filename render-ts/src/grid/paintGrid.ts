@@ -3,7 +3,7 @@
  */
 /**
  * One frame of the canvas grid: the four cell regions (main, frozen top, frozen
- * left, frozen corner), find marks and the selection over them, the frozen-pane lines, then the row and column headers, which stay
+ * left, frozen corner), find marks, drawings and the selection over them, the frozen-pane lines, then the row and column headers, which stay
  * put while the cells scroll. The context is scaled to `devicePixelRatio` here, so callers
  * and the region painter work in CSS pixels. Where columns (rows) are hidden, the header shows
  * Excel's double divider, the place to drag or double-click to show them again.
@@ -14,7 +14,7 @@ import { paintRegion, type Ctx2D, type Palette, type PaintStats } from "./paintC
 import type { CellSource } from "./cellSource.js";
 import { paintFindMarks, paintSelection, type FindMarks, type SelectionMarks } from "./paintMarks.js";
 import type { MeasureCache } from "./textLayout.js";
-import { paintCharts, type GridChart } from "./sheetDrawings.js";
+import { paintCharts, paintSelectedDrawing, type GridChart } from "./sheetDrawings.js";
 
 export interface FrameInput {
   geo: SheetGeometry;
@@ -23,6 +23,15 @@ export interface FrameInput {
   source: CellSource;
   measure: MeasureCache;
   palette: Palette;
+  /** Formula view: cells with a formula show it, left-aligned, instead of their value. Default: false. */
+  showFormulas?: boolean;
+  /**
+   * Mark the cells whose value the crate computed because the file stored none
+   * (`TileCell.amba`): a small corner triangle, blue when computed, amber when it could not be or the
+   * saved value may be out of date.
+   * Only the triangle is drawn; a host that explains it brings its own text. Default: false.
+   */
+  computedMarks?: boolean;
   /** Rows and columns highlighted in the headers (the selection). */
   selection?: CellRect | null;
   /** The selection painted over the cells (package addition). */
@@ -31,6 +40,8 @@ export interface FrameInput {
   find?: FindMarks | null;
   /** Charts, pictures and shapes anchored on the sheet, painted over the cells. */
   charts?: GridChart[];
+  /** The selected drawing: its outline and eight handles over the drawings, in `palette.headerActiveText`. */
+  drawing?: GridChart | null;
 }
 
 const HEADER_FONT = `12px system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif`;
@@ -62,11 +73,12 @@ export function paintFrame(ctx: Ctx2D, f: FrameInput): PaintStats {
   ctx.fillStyle = palette.paper;
   ctx.fillRect(0, 0, view.width, view.height);
   const stats: PaintStats = { cells: 0, texts: 0, placeholders: 0 };
-  const opts = { geo, source: f.source, measure: f.measure, palette, state: { font: "" } };
+  const opts = { geo, source: f.source, measure: f.measure, palette, showFormulas: f.showFormulas, computedMarks: f.computedMarks, state: { font: "" } };
   const regions = geo.regions(view);
   for (const reg of regions) paintRegion(ctx, reg, opts, stats);
   if (f.find) paintFindMarks(ctx, geo, regions, f.find, palette);
   if (f.charts?.length) stats.charts = paintCharts(ctx, geo, regions, f.charts, f.dpr);
+  if (f.drawing) paintSelectedDrawing(ctx, geo, regions, f.drawing, palette.headerActiveText);
   if (f.marks) paintSelection(ctx, geo, regions, f.marks, palette);
 
   // Frozen pane edges.

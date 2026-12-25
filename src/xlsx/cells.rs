@@ -2,19 +2,26 @@
 //! formats are referenced by `cellXfs` index: existing formats are reused, a derived format
 //! is appended only when no identical one exists (existing entries are never modified).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::verifier::refs;
 use crate::verifier::xml::{Doc, El, Node};
 
+use super::kept_runs::keeps_space;
 use super::styles::key;
 pub use super::styles::{argb, StyleChange};
 use super::{cell_name, el_index, fmt_num, insert_ordered, parse_range, shared, EResult, Workbook};
 
-const SST: &str = "xl/sharedStrings.xml";
+pub(super) const SST: &str = "xl/sharedStrings.xml";
+
+/// The error values a cell can hold without a formula.
+pub const ERROR_VALUES: [&str; 7] = [
+    "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A",
+];
 
 /// The content written into one cell.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum CellValue {
     /// A number (dates are serial numbers, see [`iso_date_serial`]).
     Number(f64),
@@ -22,6 +29,8 @@ pub enum CellValue {
     Text(String),
     /// A boolean.
     Bool(bool),
+    /// An error value, one of [`ERROR_VALUES`].
+    Error(String),
     /// A formula (a leading `=` is dropped), written without a cached value.
     Formula(String),
     /// Contents removed, format kept.
@@ -254,8 +263,103 @@ pub fn find_cell(root: &El, row: u32, col: u32) -> Option<&El> {
     r.els().find(|c| c.get("r") == Some(name.as_str()))
 }
 
+/// On the `<f>` of a formula an operation wrote as a new one, until the recalculation: only such a
+/// formula may become an array. It is on the element so that it goes where the cell goes when rows are
+/// inserted or sorted later in the batch. Never saved: see [`Workbook::take_typed`].
+const TYPED: &str = "amba-typed";
+
+/// Whether a cell holds an array formula, or one of this batch that is stored as one if it needs it.
+pub(super) fn has_array_form(cell: &El) -> bool {
+    cell.child("f")
+        .is_some_and(|f| f.get("t") == Some("array") || f.get(TYPED).is_some())
+}
+
 impl Workbook {
+    /// The formulas written as new ones by the operations, by sheet part, 0-based; their marks are taken
+    /// away.
+    pub(super) fn take_typed(&mut self) -> EResult<HashMap<String, HashSet<(u32, u32)>>> {
+        let mut out: HashMap<String, HashSet<(u32, u32)>> = HashMap::new();
+        let mut sheets = std::mem::take(&mut self.typed);
+        if sheets.is_empty() {
+            return Ok(out);
+        }
+        // A sheet copied since then has the marks too.
+        let dirty = self.dirty.iter();
+        sheets.extend(dirty.filter(|p| p.starts_with("xl/worksheets/")).cloned());
+        for part in sheets.into_iter().filter(|p| p.ends_with(".xml")) {
+            // The sheet may have been deleted since then.
+            if !self.has_part(&part) {
+                continue;
+            }
+            let mut here = HashSet::new();
+            let Some(sd) = self.doc(&part)?.root.child_mut("sheetData") else {
+                continue;
+            };
+            for row in sd.els_mut() {
+                for c in row.els_mut() {
+                    let at = c.get("r").and_then(refs::parse_cell);
+                    let Some(f) = c.child_mut("f") else { continue };
+                    if f.get(TYPED).is_none() {
+                        continue;
+                    }
+                    f.remove(TYPED);
+                    here.extend(at.map(|p| (p.row, p.col)));
+                }
+            }
+            out.insert(part, here);
+        }
+        Ok(out)
+    }
+
+    /// The formulas of `cells`, just written, are copies of plain ones: they stay plain.
+    pub(super) fn keep_plain(&mut self, part: &str, cells: &[(u32, u32)]) -> EResult<()> {
+        if cells.is_empty() {
+            return Ok(());
+        }
+        let d = self.doc(part)?;
+        let mut index = RowIndex::of(&d.root);
+        for &(r, c) in cells {
+            let cell = cell_mut_indexed(&mut d.root, &mut index, r, c, |_| None)?;
+            if let Some(f) = cell.child_mut("f") {
+                f.remove(TYPED);
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives formulas just written the values they had. The recalculation takes them as saved ones: a
+    /// certain value replaces them, and without one they stay and are marked.
+    pub(super) fn save_values(
+        &mut self,
+        part: &str,
+        cells: &[((u32, u32), CellValue)],
+    ) -> EResult<()> {
+        if cells.is_empty() {
+            return Ok(());
+        }
+        let d = self.doc(part)?;
+        let mut index = RowIndex::of(&d.root);
+        for ((r, c), value) in cells {
+            let (t, text) = match value {
+                CellValue::Number(n) => (None, fmt_num(*n)),
+                CellValue::Bool(b) => (Some("b"), u8::from(*b).to_string()),
+                CellValue::Text(s) => (Some("str"), crate::xml_chars::sheet_text(s).into_owned()),
+                CellValue::Error(e) => (Some("e"), e.clone()),
+                CellValue::Formula(_) | CellValue::Blank => continue,
+            };
+            let cell = cell_mut_indexed(&mut d.root, &mut index, *r, *c, |_| None)?;
+            if let Some(t) = t {
+                cell.set("t", t);
+            }
+            cell.children.push(Node::El(El::new("v").with_text(&text)));
+            sort_cell_attrs(cell);
+        }
+        Ok(())
+    }
+
+    /// The index of `text` in the shared strings, added when they do not have it.
     fn shared_string(&mut self, text: &str) -> EResult<usize> {
+        let text: &str = &crate::xml_chars::sheet_text(text);
         if !self.has_part(SST) {
             self.put_new(
                 SST,
@@ -285,16 +389,22 @@ impl Workbook {
         if let Some(i) = self.sst_index.as_ref().and_then(|m| m.get(text)) {
             return Ok(*i);
         }
-        let d = self.doc(SST)?;
         let mut t = El::new("t");
-        if text.starts_with(char::is_whitespace)
-            || text.ends_with(char::is_whitespace)
-            || text.contains('\n')
-        {
+        if keeps_space(text) {
             t.set("xml:space", "preserve");
         }
         t.children.push(Node::Text(text.to_string()));
-        d.root.children.push(Node::El(El::new("si").with_child(t)));
+        let at = self.push_string(El::new("si").with_child(t))?;
+        if let Some(m) = self.sst_index.as_mut() {
+            m.insert(text.to_string(), at);
+        }
+        Ok(at)
+    }
+
+    /// Adds `si` to the shared strings table, which is there; its index.
+    pub(super) fn push_string(&mut self, si: El) -> EResult<usize> {
+        let d = self.doc(SST)?;
+        d.root.children.push(Node::El(si));
         let n = d.root.els().count();
         d.root.set("uniqueCount", &n.to_string());
         let count: usize = d
@@ -305,9 +415,6 @@ impl Workbook {
             + 1;
         d.root.set("count", &count.to_string());
         self.touch(SST);
-        if let Some(m) = self.sst_index.as_mut() {
-            m.insert(text.to_string(), n - 1);
-        }
         Ok(n - 1)
     }
 
@@ -318,10 +425,21 @@ impl Workbook {
         part: &str,
         items: &[(u32, u32, CellValue, Option<u32>)],
     ) -> EResult<()> {
+        self.write_cells_kept(part, items, &[])
+    }
+
+    /// [`Workbook::write_cells`] where the text of item `i` is the shared string `kept[i]`, if any.
+    pub(super) fn write_cells_kept(
+        &mut self,
+        part: &str,
+        items: &[(u32, u32, CellValue, Option<u32>)],
+        kept: &[Option<usize>],
+    ) -> EResult<()> {
+        let kept = |i: usize| kept.get(i).copied().flatten();
         let mut texts = HashMap::new();
-        for (_, _, v, _) in items {
+        for (i, (_, _, v, _)) in items.iter().enumerate() {
             if let CellValue::Text(t) = v {
-                if !texts.contains_key(t) {
+                if kept(i).is_none() && !texts.contains_key(t) {
                     texts.insert(t.clone(), self.shared_string(t)?);
                 }
             }
@@ -350,8 +468,9 @@ impl Workbook {
         let d = self.doc(part)?;
         let col_styles = column_styles(&d.root);
         let mut formulas = false;
+        let mut typed = false;
         let mut index = RowIndex::of(&d.root);
-        for (row, col, value, style) in items {
+        for (i, (row, col, value, style)) in items.iter().enumerate() {
             let c = cell_mut_indexed(&mut d.root, &mut index, *row, *col, |r| {
                 default_style(r, &col_styles, *col)
             })?;
@@ -375,10 +494,15 @@ impl Workbook {
                     c.children
                         .push(Node::El(El::new("v").with_text(if *b { "1" } else { "0" })));
                 }
+                CellValue::Error(e) => {
+                    c.set("t", "e");
+                    c.children.push(Node::El(El::new("v").with_text(e)));
+                }
                 CellValue::Text(t) => {
                     c.set("t", "s");
+                    let at = kept(i).unwrap_or_else(|| texts[t]);
                     c.children
-                        .push(Node::El(El::new("v").with_text(&texts[t].to_string())));
+                        .push(Node::El(El::new("v").with_text(&at.to_string())));
                 }
                 // Excel needs `_xlfn.` on newer functions (`XLOOKUP`), or it shows #NAME?.
                 CellValue::Formula(f) => {
@@ -387,16 +511,22 @@ impl Workbook {
                         .find(|t| t.contains(*row, *col))
                         .and_then(|t| t.names.first());
                     let f = super::structured_text::this_row_file(
-                        f.trim().trim_start_matches('='),
+                        &crate::xml_chars::clean(f.trim().trim_start_matches('=')),
                         here.map(String::as_str),
                     );
+                    typed = true;
                     c.children.push(Node::El(
-                        El::new("f").with_text(&super::future_fns::with_future_prefixes(&f)),
+                        El::new("f")
+                            .with_attr(TYPED, "1")
+                            .with_text(&super::future_fns::with_future_prefixes(&f)),
                     ))
                 }
                 CellValue::Blank => {}
             }
             sort_cell_attrs(c);
+        }
+        if typed {
+            self.typed.insert(part.to_string());
         }
         if formulas {
             self.formulas_changed = true;
@@ -415,6 +545,33 @@ impl Workbook {
             .and_then(|c| c.get("s"))
             .and_then(|s| s.parse().ok())
             .unwrap_or(0))
+    }
+
+    /// [`Workbook::style_index`] of each of `cells`, finding the rows through one index.
+    pub(super) fn style_indexes(&mut self, part: &str, cells: &[(u32, u32)]) -> EResult<Vec<u32>> {
+        let root = &self.doc(part)?.root;
+        let index = RowIndex::of(root);
+        let rows = root.child("sheetData").map(|sd| &sd.children);
+        let find = |row: u32, col: u32| -> Option<&El> {
+            let (Some(RowIndex(at)), Some(rows)) = (&index, rows) else {
+                return find_cell(root, row, col);
+            };
+            let i = at.binary_search_by_key(&(row + 1), |x| x.0).ok()?;
+            let Node::El(r) = rows.get(at[i].1)? else {
+                return None;
+            };
+            let name = cell_name(row, col);
+            r.els().find(|c| c.get("r") == Some(name.as_str()))
+        };
+        Ok(cells
+            .iter()
+            .map(|&(r, c)| {
+                find(r, c)
+                    .and_then(|c| c.get("s"))
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0)
+            })
+            .collect())
     }
 
     /// Set the format of existing or new cells without touching their values.
@@ -438,15 +595,13 @@ impl Workbook {
         let (fa, fb) = parse_range(from)?;
         let (ta, tb) = parse_range(to)?;
         let (h, w) = (fb.row - fa.row + 1, fb.col - fa.col + 1);
-        let mut out = vec![];
-        for r in ta.row..=tb.row {
-            for c in ta.col..=tb.col {
-                let s =
-                    self.style_index(part, fa.row + (r - ta.row) % h, fa.col + (c - ta.col) % w)?;
-                out.push((r, c, s));
-            }
-        }
-        check_cell_count(out.len())?;
+        let cells = || (ta.row..=tb.row).flat_map(|r| (ta.col..=tb.col).map(move |c| (r, c)));
+        check_cell_count((tb.row - ta.row + 1) as usize * (tb.col - ta.col + 1) as usize)?;
+        let sources: Vec<(u32, u32)> = cells()
+            .map(|(r, c)| (fa.row + (r - ta.row) % h, fa.col + (c - ta.col) % w))
+            .collect();
+        let styles = self.style_indexes(part, &sources)?;
+        let out: Vec<(u32, u32, u32)> = cells().zip(styles).map(|((r, c), s)| (r, c, s)).collect();
         self.set_styles(part, &out)?;
         let d = self.doc(part)?;
         let last_row = d

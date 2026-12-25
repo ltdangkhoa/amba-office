@@ -8,22 +8,30 @@
 //! summary on an untouched sheet follows its detail sheet. Formulas without any cached
 //! value are computed wherever they are. A value is written only when the evaluator
 //! produces one (number or text), so unsupported functions keep their previous cache;
-//! sheets without a changed value stay byte-identical.
+//! sheets without a changed value stay byte-identical. A sheet whose formulas read a defined
+//! name that was changed or deleted counts as changed ([`super::names`]).
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::verifier::refs;
 use crate::verifier::xml::{El, Node};
 
+use super::deps::is_volatile;
+use super::names::{in_table, uses_any, Names};
 use super::spill::{self, Span};
 use super::structured_eval;
-use super::{fmt_num, shared, sheet_key, EResult, Workbook};
-use crate::evaluator::{evaluate_workbook, SheetGrid, Val};
+use super::{cell_name, fmt_num, parse_range, shared, sheet_key, EResult, Workbook};
+use crate::evaluator::{
+    evaluate_workbook, is_other_as_array, stored_form, SheetGrid, StoredForm, Val,
+};
 
 /// Beyond this many cells the evaluation is skipped (`fullCalcOnLoad` still applies).
 const MAX_CELLS: usize = 2_000_000;
 /// Cells named in [`RecalcStats::unresolved`].
 const MAX_UNRESOLVED: usize = 5;
+/// Cells named when formulas are refused.
+const MAX_REFUSED: usize = 20;
 /// Cells listed in [`RecalcStats::unresolved_cells`] (whole-package recalc only).
 pub const MAX_UNRESOLVED_CELLS: usize = 200;
 
@@ -34,8 +42,8 @@ pub struct RecalcStats {
     pub evaluated: usize,
     /// Formula cells whose cached `<v>` was rewritten with a new value.
     pub updated: usize,
-    /// `true` when the workbook was too large (over 2,000,000 cells) and nothing was
-    /// evaluated; Excel still recalculates on open.
+    /// `true` when the workbook was too large (over 2,000,000 cells), or its evaluation ran out of time
+    /// over an array that has no value here, and nothing was written; Excel still recalculates on open.
     pub skipped: bool,
     /// Formulas the batch wrote that got no local value, with why (`Sheet!B5 (unsupported
     /// function LOOKUP)`, at most 5).
@@ -115,8 +123,15 @@ struct SheetCells {
     texts: Vec<((u32, u32), String)>,
     /// `t="b"` constants.
     bools: Vec<((u32, u32), bool)>,
+    /// `t="e"` constants.
+    errors: Vec<((u32, u32), String)>,
+    /// Cells with a value this crate does not read: a picture or a record, which is stored as an error
+    /// with `vm`, or a date (`t="d"`) in another form.
+    unread: Vec<(u32, u32)>,
     /// Formulas whose cached value is a logical (`t="b"`).
     formula_bools: HashSet<(u32, u32)>,
+    /// Formulas that are stored plain, with a value or without.
+    plain: HashSet<(u32, u32)>,
     /// Hidden rows (0-based), for `SUBTOTAL(109,…)`.
     hidden: Vec<u32>,
     /// The data rows (0-based, inclusive) of each filter with a filtered column (the sheet's
@@ -156,13 +171,17 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
         numbers: vec![],
         texts: vec![],
         bools: vec![],
+        errors: vec![],
+        unread: vec![],
         formula_bools: HashSet::new(),
+        plain: HashSet::new(),
         hidden: vec![],
         filtered: vec![],
     };
     let Some(sd) = d.root.child("sheetData") else {
         return Ok(out);
     };
+    let mut dates = vec![];
     for row in sd.els() {
         if matches!(row.get("hidden"), Some("1" | "true")) {
             if let Some(r) = row.get("r").and_then(|r| r.parse::<u32>().ok()) {
@@ -183,18 +202,16 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
                 if c.get("t") == Some("b") && number.is_some() {
                     out.formula_bools.insert(at);
                 }
+                let (array, range) = (is_array(c), spill::dynamic_range(c));
+                if !array && range.is_none() {
+                    out.plain.insert(at);
+                }
                 let text = match c.get("t") {
                     Some("str") => Some(v.unwrap_or_default()),
                     _ => None,
                 };
-                out.formulas.push((
-                    at,
-                    f.clone(),
-                    number,
-                    text,
-                    is_array(c),
-                    spill::dynamic_range(c),
-                ));
+                out.formulas
+                    .push((at, f.clone(), number, text, array, range));
                 continue;
             }
             match c.get("t") {
@@ -214,7 +231,9 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
                         c.find_all("t").iter().map(|x| x.text()).collect::<String>(),
                     ));
                 }
-                Some("e") => {}
+                Some("e") if c.get("vm").is_some() => out.unread.push(at),
+                Some("d") => dates.push((at, v)),
+                Some("e") => out.errors.push((at, v.unwrap_or_default())),
                 Some("b") => {
                     if let Some(n) = number {
                         out.bools.push((at, n != 0.0));
@@ -228,7 +247,28 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
             }
         }
     }
+    for (at, v) in dates {
+        match date_value(wb, v.as_deref())? {
+            Some(n) => out.numbers.push((at, n)),
+            None => out.unread.push(at),
+        }
+    }
     Ok(out)
+}
+
+/// The number of a cell stored as an ISO date (`t="d"`); `None` when it is not read, and in a workbook
+/// that counts its days from 1904.
+pub(super) fn date_value(wb: &mut Workbook, v: Option<&str>) -> EResult<Option<f64>> {
+    let Some(n) = v.and_then(|v| super::cells::iso_date_serial(v).ok()) else {
+        return Ok(None);
+    };
+    let of_1904 = wb
+        .doc("xl/workbook.xml")?
+        .root
+        .child("workbookPr")
+        .is_some_and(|p| matches!(p.get("date1904"), Some("1" | "true")));
+    // Days before March 1900 have other numbers in a spreadsheet.
+    Ok(Some(n).filter(|n| !of_1904 && *n >= 61.0))
 }
 
 /// Indices of the sheets to re-evaluate: the dirty ones and, transitively, every sheet
@@ -261,7 +301,8 @@ fn affected(names: &[String], dirty: &[bool], cells: &[SheetCells]) -> Vec<bool>
 }
 
 /// Recomputes cached formula values of the sheets the edit changed and the sheets that
-/// depend on them (see the module docs). Does nothing when no worksheet part is dirty.
+/// depend on them (see the module docs). Does nothing when no worksheet part is dirty and no
+/// defined name was changed.
 pub fn recalc(wb: &mut Workbook) -> EResult<RecalcStats> {
     recalc_with(wb, false)
 }
@@ -269,12 +310,14 @@ pub fn recalc(wb: &mut Workbook) -> EResult<RecalcStats> {
 /// `whole`: every sheet counts as changed, and every formula left without a value is
 /// reported (not only those the batch wrote).
 fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
+    // Only these may become arrays. Any other formula is what the file says, moved or filled as well.
+    let mut typed_of = wb.take_typed()?;
     let sheets: Vec<_> = wb
         .sheets()?
         .into_iter()
         .filter(|s| !s.part.is_empty() && wb.has_part(&s.part))
         .collect();
-    let dirty: Vec<bool> = sheets
+    let mut dirty: Vec<bool> = sheets
         .iter()
         .map(|s| whole || wb.is_dirty(&s.part))
         .collect();
@@ -285,7 +328,12 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             Some((name, r, c))
         })
         .collect();
-    if !dirty.iter().any(|d| *d) {
+    let changed_names = std::mem::take(&mut wb.names_changed);
+    // A formula may reach a name where it is not seen here: through another name, `LET`, `INDIRECT`.
+    if !changed_names.is_empty() {
+        wb.set_full_calc_on_load()?;
+    }
+    if changed_names.is_empty() && !dirty.iter().any(|d| *d) {
         return Ok(RecalcStats {
             spilled: cleared,
             ..Default::default()
@@ -314,6 +362,21 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         .iter()
         .map(|c| c.formulas.len() + c.numbers.len() + c.texts.len() + c.bools.len())
         .sum();
+    // A formula with a changed name may have another value now.
+    for (c, dirty) in cells.iter().zip(&mut dirty) {
+        if c.formulas
+            .iter()
+            .any(|(_, f, ..)| uses_any(f, &changed_names))
+        {
+            *dirty = true;
+        }
+    }
+    if !dirty.iter().any(|d| *d) {
+        return Ok(RecalcStats {
+            spilled: cleared,
+            ..Default::default()
+        });
+    }
     if total > MAX_CELLS {
         return Ok(RecalcStats {
             skipped: true,
@@ -323,12 +386,22 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     }
     let names: Vec<String> = sheets.iter().map(|s| s.name.clone()).collect();
     // Structured references the evaluator does not read become cell references (calculated
-    // columns, sums of a table column); only when a formula has a bracket.
-    if cells
-        .iter()
-        .any(|c| c.formulas.iter().any(|(_, f, ..)| f.contains('[')))
+    // columns, sums of a table column); only when a formula or a defined name has a bracket.
+    let named_part = wb
+        .doc(super::WORKBOOK)?
+        .root
+        .child("definedNames")
+        .is_some_and(|d| d.els().any(|e| in_table(&e.text())));
+    let tables = if named_part
+        || cells
+            .iter()
+            .any(|c| c.formulas.iter().any(|(_, f, ..)| f.contains('[')))
     {
-        let tables = table_refs(wb, &sheets)?;
+        table_refs(wb, &sheets)?
+    } else {
+        vec![]
+    };
+    if !tables.is_empty() {
         for (i, c) in cells.iter_mut().enumerate() {
             for ((r, col), f, ..) in c.formulas.iter_mut() {
                 if f.contains('[') {
@@ -337,15 +410,29 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             }
         }
     }
+    // Defined names become what they stand for, as they are after the edit.
+    let defined = Names::of_workbook_with(&wb.doc(super::WORKBOOK)?.root, &tables);
+    for (i, c) in cells.iter_mut().enumerate() {
+        for (_, f, ..) in c.formulas.iter_mut() {
+            let resolved = match defined.resolve(f, &names[i]) {
+                Cow::Owned(text) => Some(text),
+                Cow::Borrowed(_) => None,
+            };
+            if let Some(text) = resolved {
+                *f = text;
+            }
+        }
+    }
     let recompute = affected(&names, &dirty, &cells);
 
-    let mut grids = Vec::with_capacity(sheets.len());
-    let mut targets: Vec<Vec<(u32, u32)>> = Vec::with_capacity(sheets.len());
     // Per sheet: the cells the owner wrote in this batch, and the dynamic-array anchors
     // evaluated again with the range they filled before.
     let mut written_of: Vec<HashSet<(u32, u32)>> = Vec::with_capacity(sheets.len());
     let mut old_spills: Vec<Vec<((u32, u32), Span)>> = Vec::with_capacity(sheets.len());
     let mut ghosts: Vec<HashSet<(u32, u32)>> = Vec::with_capacity(sheets.len());
+    // The anchors with a saved value, which only a value or a sure error replaces. One that holds
+    // `#REF!` itself has that error.
+    let mut valued: Vec<HashSet<(u32, u32)>> = Vec::with_capacity(sheets.len());
     for (i, s) in cells.iter().enumerate() {
         let written: HashSet<(u32, u32)> = wb
             .written
@@ -361,65 +448,128 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             })
             .filter_map(|(at, .., range)| range.map(|r| (*at, r)))
             .collect();
+        let keeps = s.formulas.iter().filter(|(_, f, n, t, _, range)| {
+            range.is_some()
+                && (n.is_some() || t.is_some())
+                && !f.to_ascii_uppercase().contains(REF_ERROR)
+        });
+        valued.push(keeps.map(|(at, ..)| *at).collect());
         // What an anchor spilled before is its result, not an input that could block it.
         ghosts.push(spill::ghosts(&anchors, &written));
         old_spills.push(anchors);
         written_of.push(written);
     }
-    for (i, s) in cells.iter().enumerate() {
-        let mut g = SheetGrid::named(&names[i]);
-        g.hidden_rows
-            .extend(s.hidden.iter().map(|r| *r as usize + 1));
-        for &(first, last) in &s.filtered {
-            g.filter_rows(first as usize + 1, last as usize + 1);
+    // Cells an anchor without a value here filled before, with that anchor: they have no value either,
+    // and nor has a formula that reads them. Which anchors those are shows only after an evaluation.
+    let mut unknown: Vec<HashMap<(u32, u32), (u32, u32)>> = vec![HashMap::new(); sheets.len()];
+    let (grids, targets) = loop {
+        let mut grids = Vec::with_capacity(sheets.len());
+        let mut targets: Vec<Vec<(u32, u32)>> = Vec::with_capacity(sheets.len());
+        for (i, s) in cells.iter().enumerate() {
+            let mut g = SheetGrid::named(&names[i]);
+            g.hidden_rows
+                .extend(s.hidden.iter().map(|r| *r as usize + 1));
+            for &(first, last) in &s.filtered {
+                g.filter_rows(first as usize + 1, last as usize + 1);
+            }
+            for (&(r, c), &(r0, c0)) in &unknown[i] {
+                let anchor = format!("={}", super::cell_name(r0, c0));
+                g.set_formula(r as usize + 1, c as usize + 1, anchor, None);
+            }
+            let mut t = vec![];
+            for &((r, c), n) in &s.numbers {
+                if !ghosts[i].contains(&(r, c)) {
+                    g.set_number(r as usize + 1, c as usize + 1, n);
+                }
+            }
+            for ((r, c), text) in &s.texts {
+                if !ghosts[i].contains(&(*r, *c)) {
+                    g.set_text(*r as usize + 1, *c as usize + 1, text.clone());
+                }
+            }
+            for &((r, c), b) in &s.bools {
+                if !ghosts[i].contains(&(r, c)) {
+                    g.set_bool(r as usize + 1, c as usize + 1, b);
+                }
+            }
+            for ((r, c), error) in &s.errors {
+                if !ghosts[i].contains(&(*r, *c)) {
+                    g.set_error(*r as usize + 1, *c as usize + 1, error);
+                }
+            }
+            for &(r, c) in &s.unread {
+                if !ghosts[i].contains(&(r, c)) {
+                    g.set_unsure_error(r as usize + 1, c as usize + 1, "#VALUE!");
+                }
+            }
+            for ((r, c), f, number, text, array, range) in &s.formulas {
+                let (r1, c1) = (*r as usize + 1, *c as usize + 1);
+                let uncached = number.is_none() && text.is_none();
+                // An anchor kept as the file has it still spills over its range: `A1#` reads it.
+                if let (Some((r0, c0, r2, c2)), false) = (range, recompute[i] || uncached) {
+                    g.spills
+                        .insert((r1, c1), ((r2 - r0 + 1) as usize, (c2 - c0 + 1) as usize));
+                }
+                if !array && (recompute[i] || uncached) {
+                    // Stored plain, a range where one value is needed is its cell in the own row or
+                    // column. A formula typed in this edit is stored as what it is calculated as.
+                    let typed = typed_of
+                        .get(&sheets[i].part)
+                        .is_some_and(|t| t.contains(&(*r, *c)));
+                    if s.plain.contains(&(*r, *c)) && !typed {
+                        g.set_plain_formula(r1, c1, format!("={f}"));
+                    } else {
+                        g.set_formula(r1, c1, format!("={f}"), None);
+                    }
+                    t.push((*r, *c));
+                } else if let Some(text) = text {
+                    g.set_formula_text(r1, c1, format!("={f}"), text.clone());
+                } else if let (Some(n), true) = (number, s.formula_bools.contains(&(*r, *c))) {
+                    g.set_formula_bool(r1, c1, format!("={f}"), *n != 0.0);
+                } else {
+                    g.set_formula(r1, c1, format!("={f}"), *number);
+                }
+            }
+            grids.push(g);
+            targets.push(t);
         }
-        let mut t = vec![];
-        for &((r, c), n) in &s.numbers {
-            if !ghosts[i].contains(&(r, c)) {
-                g.set_number(r as usize + 1, c as usize + 1, n);
+        evaluate_workbook(&mut grids);
+        let mut more = false;
+        for (i, anchors) in old_spills.iter().enumerate() {
+            for a in anchors
+                .iter()
+                .filter(|a| no_result(&grids[i], a.0, valued[i].contains(&a.0)))
+            {
+                for cell in spill::ghosts(&[*a], &written_of[i]) {
+                    more |= unknown[i].insert(cell, a.0).is_none();
+                }
             }
         }
-        for ((r, c), text) in &s.texts {
-            if !ghosts[i].contains(&(*r, *c)) {
-                g.set_text(*r as usize + 1, *c as usize + 1, text.clone());
-            }
+        if !more {
+            break (grids, targets);
         }
-        for &((r, c), b) in &s.bools {
-            if !ghosts[i].contains(&(r, c)) {
-                g.set_bool(r as usize + 1, c as usize + 1, b);
-            }
+        // Out of time: formulas over the cells just found have read them as empty, and another round
+        // would end like this one.
+        if grids.iter().any(SheetGrid::out_of_time) {
+            return Ok(RecalcStats {
+                skipped: true,
+                spilled: cleared,
+                ..Default::default()
+            });
         }
-        for ((r, c), f, number, text, array, range) in &s.formulas {
-            let (r1, c1) = (*r as usize + 1, *c as usize + 1);
-            let uncached = number.is_none() && text.is_none();
-            // An anchor kept as the file has it still spills over its range: `A1#` reads it.
-            if let (Some((r0, c0, r2, c2)), false) = (range, recompute[i] || uncached) {
-                g.spills
-                    .insert((r1, c1), ((r2 - r0 + 1) as usize, (c2 - c0 + 1) as usize));
-            }
-            if !array && (recompute[i] || uncached) {
-                g.set_formula(r1, c1, format!("={f}"), None);
-                t.push((*r, *c));
-            } else if let Some(text) = text {
-                g.set_formula_text(r1, c1, format!("={f}"), text.clone());
-            } else if let (Some(n), true) = (number, s.formula_bools.contains(&(*r, *c))) {
-                g.set_formula_bool(r1, c1, format!("={f}"), *n != 0.0);
-            } else {
-                g.set_formula(r1, c1, format!("={f}"), *number);
-            }
-        }
-        grids.push(g);
-        targets.push(t);
-    }
-    evaluate_workbook(&mut grids);
+    };
 
     let mut stats = RecalcStats::default();
     let mut unsupported = BTreeSet::new();
+    let mut in_merges: Vec<String> = Vec::new();
+    // No error is sure when a sheet has a circular reference: another one may have taken it from there.
+    let circular = grids.iter().any(|g| g.circular);
     for (i, s) in sheets.iter().enumerate() {
         if targets[i].is_empty() {
             continue;
         }
         let written = std::mem::take(&mut written_of[i]);
+        let typed = typed_of.remove(&s.part).unwrap_or_default();
         let mut results: HashMap<(u32, u32), Val> = HashMap::new();
         // A formula holding `#REF!` (a deleted reference) that evaluates to it shows it.
         let ref_errors: HashSet<(u32, u32)> = cells[i]
@@ -428,8 +578,30 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             .filter(|(_, f, ..)| f.to_ascii_uppercase().contains(REF_ERROR))
             .map(|(at, ..)| *at)
             .collect();
-        let mut errors: HashSet<(u32, u32)> = HashSet::new();
+        // Formulas calculated over arrays that a spreadsheet reads otherwise when they are stored plain.
+        let arrays: HashSet<(u32, u32)> = cells[i]
+            .formulas
+            .iter()
+            .filter(|(at, f, ..)| {
+                typed.contains(at) && cells[i].plain.contains(at) && is_other_as_array(f)
+            })
+            .map(|(at, ..)| *at)
+            .collect();
+        // Those of this edit that need an array whether they have a value here or not.
+        let open_arrays: HashSet<(u32, u32)> = cells[i]
+            .formulas
+            .iter()
+            .filter(|(at, f, ..)| {
+                typed.contains(at)
+                    && cells[i].plain.contains(at)
+                    && stored_form(f) == StoredForm::Array
+            })
+            .map(|(at, ..)| *at)
+            .collect();
+        let mut errors: HashMap<(u32, u32), &'static str> = HashMap::new();
         let mut plans: Vec<spill::Plan> = vec![];
+        // Formulas that keep the value the file has.
+        let mut kept: HashSet<(u32, u32)> = HashSet::new();
         for &(r, c) in &targets[i] {
             stats.evaluated += 1;
             let (r1, c1) = (r as usize + 1, c as usize + 1);
@@ -439,25 +611,33 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                 .map(|x| x.1);
             // A dynamic formula with a one-cell result is marked as one (`<f t="array"
             // ref="A1">` + `cm`) when typed now or already an anchor, as Excel 365 stores
-            // it; formulas of older files are left as they are.
+            // it, and so is `SUM(A1:A3*2)`; formulas of older files are left as they are.
             let spilled = grids[i]
                 .spills
                 .get(&(r1, c1))
                 .copied()
-                .filter(|d| *d != (1, 1) || old.is_some() || written.contains(&(r, c)));
+                .filter(|d| *d != (1, 1) || old.is_some() || typed.contains(&(r, c)));
             let blocked = grids[i].formula_error(r1, c1) == Some("#SPILL!");
+            let known = grids[i].formula_value(r1, c1).is_some()
+                || (!circular && grids[i].sure_error(r1, c1).is_some());
+            let one_cell = arrays.contains(&(r, c)) && spilled.is_none() && !blocked && known;
             // An anchor the evaluator could not compute (an unsupported function such as
             // TAKE) keeps the spill and the values the file has: shrinking it to the anchor
             // would drop the spilled values on any edit of the workbook.
-            let unknown = spilled.is_none()
-                && grids[i].formula_value(r1, c1).is_none()
-                && grids[i].formula_error(r1, c1).is_none();
-            if (spilled.is_some() || blocked || old.is_some()) && !unknown {
+            let unknown = no_result(&grids[i], (r, c), valued[i].contains(&(r, c)));
+            // One typed now that surely needs an array is one without a value too
+            // (`MEDIAN(IF(A1:A9>2,B1:B9))`): stored plain, a spreadsheet takes one row of it.
+            let open = open_arrays.contains(&(r, c))
+                && !(spilled.is_some() || blocked || old.is_some() || known);
+            let planned =
+                ((spilled.is_some() || blocked || old.is_some() || one_cell) && !unknown) || open;
+            if planned {
                 plans.push(spill::Plan {
                     anchor: (r, c),
-                    range: spilled,
+                    range: spilled.or((one_cell || open).then_some((1, 1))),
                     blocked,
                     old,
+                    open,
                 });
             }
             if let Some(v) = grids[i].formula_value(r1, c1) {
@@ -468,8 +648,14 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                 continue;
             }
             if ref_errors.contains(&(r, c)) && grids[i].formula_error(r1, c1) == Some(REF_ERROR) {
-                errors.insert((r, c));
+                errors.insert((r, c), REF_ERROR);
                 continue;
+            }
+            // Written, and named below all the same: it has no number to work with.
+            if let Some(e) = grids[i].sure_error(r1, c1).filter(|_| !circular) {
+                errors.insert((r, c), e);
+            } else if (!planned || open) && !whole {
+                kept.insert((r, c));
             }
             if whole || written.contains(&(r, c)) {
                 stats.unresolved_total += 1;
@@ -503,19 +689,51 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                 }
             }
         }
+        // New arrays in merged cells; one that the file has already stays.
+        let new = |p: &&spill::Plan| p.old.is_none() && typed.contains(&p.anchor);
+        if plans.iter().any(|p| new(&p)) {
+            let merges = merges(wb, &s.part)?;
+            for (r, c) in plans.iter().filter(new).map(|p| p.anchor) {
+                let merged = |m: &Span| (m.0..=m.2).contains(&r) && (m.1..=m.3).contains(&c);
+                let array = |(at, f, ..): &FormulaCell| {
+                    *at == (r, c) && stored_form(f) == StoredForm::Array
+                };
+                if merges.iter().any(merged) && cells[i].formulas.iter().any(array) {
+                    in_merges.push(format!("{}!{}", s.name, cell_name(r, c)));
+                }
+            }
+        }
         unsupported.extend(grids[i].unsupported.iter().cloned());
-        let mut updated = write_results(wb, &s.part, &results, &written)?;
-        updated += write_ref_errors(wb, &s.part, &errors)?;
+        let mut updated = write_results(wb, &s.part, &results)?;
+        updated += write_errors(wb, &s.part, &errors)?;
         let moved = spill::apply(wb, &s.part, &plans, &grids[i], &written)?;
         updated += moved.len();
         stats
             .spilled
             .extend(moved.into_iter().map(|(r, c)| (s.name.clone(), r, c)));
         stats.updated += updated;
+        if !whole || updated > 0 {
+            let volatile: HashSet<(u32, u32)> = cells[i]
+                .formulas
+                .iter()
+                .filter(|(_, f, ..)| is_volatile(f))
+                .map(|(at, ..)| *at)
+                .collect();
+            kept.retain(|at| !volatile.contains(at));
+            let filled = plans.iter().filter(|p| p.range.is_some() && !p.open);
+            let filled: HashSet<(u32, u32)> = filled.map(|p| p.anchor).collect();
+            let done = |at: &(u32, u32)| {
+                let new =
+                    results.contains_key(at) || errors.contains_key(at) || filled.contains(at);
+                new && !volatile.contains(at)
+            };
+            mark_kept(wb, &s.part, &kept, done)?;
+        }
         if whole && updated > 0 {
             stats.changed_sheets.push(s.name.clone());
         }
     }
+    refuse_merged(&in_merges)?;
     if stats.unresolved_total > 0 {
         stats.unsupported = unsupported.into_iter().collect();
     }
@@ -523,10 +741,52 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     Ok(stats)
 }
 
+/// The merged ranges of a sheet: first and last cell, 0-based.
+fn merges(wb: &mut Workbook, part: &str) -> EResult<Vec<Span>> {
+    let doc = wb.doc(part)?;
+    let refs = doc
+        .root
+        .child("mergeCells")
+        .into_iter()
+        .flat_map(|m| m.els());
+    Ok(refs
+        .filter_map(|m| parse_range(m.get("ref")?).ok())
+        .map(|(a, b)| (a.row, a.col, b.row, b.col))
+        .collect())
+}
+
+/// The refusal of new array formulas in merged cells: a spreadsheet takes none there when it is typed,
+/// and stored plain they would have another value.
+fn refuse_merged(cells: &[String]) -> EResult<()> {
+    if cells.is_empty() {
+        return Ok(());
+    }
+    let named = cells[..cells.len().min(MAX_REFUSED)].join(", ");
+    let more = match cells.len().saturating_sub(MAX_REFUSED) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    Err(format!("{named}{more}: an array formula, such as SUM(B2:B9*C2:C9) or FILTER, cannot be in merged cells. Put it in a cell that is not merged, or use SUMPRODUCT, which needs no array. Nothing was changed"))
+}
+
+/// Whether the evaluation left a formula cell (0-based) without a value, an error and a spill. An
+/// error that may be a value in a spreadsheet is none, and so is any that is not sure for a cell with
+/// a saved value (`valued`), as for a formula that is no array.
+fn no_result(grid: &SheetGrid, (r, c): (u32, u32), valued: bool) -> bool {
+    let (r, c) = (r as usize + 1, c as usize + 1);
+    let error = match grid.formula_error(r, c) {
+        None => false,
+        Some("#SPILL!") => true,
+        Some(_) if valued => grid.sure_error(r, c).is_some(),
+        Some(_) => !grid.gap_errors.contains(&(r, c)),
+    };
+    !grid.spills.contains_key(&(r, c)) && grid.formula_value(r, c).is_none() && !error
+}
+
 pub(super) const REF_ERROR: &str = "#REF!";
 
 /// The tables of every sheet, for [`structured_eval::resolve`].
-fn table_refs(
+pub(super) fn table_refs(
     wb: &mut Workbook,
     sheets: &[super::SheetInfo],
 ) -> EResult<Vec<structured_eval::TableRefs>> {
@@ -547,12 +807,12 @@ fn table_refs(
     Ok(out)
 }
 
-/// Writes `#REF!` (`t="e"`) into the cells of `errors`; marks the part changed when one
+/// Writes the error values (`t="e"`) of `errors` into their cells; marks the part changed when one
 /// changed.
-pub(super) fn write_ref_errors(
+pub(super) fn write_errors(
     wb: &mut Workbook,
     part: &str,
-    errors: &HashSet<(u32, u32)>,
+    errors: &HashMap<(u32, u32), &'static str>,
 ) -> EResult<usize> {
     if errors.is_empty() {
         return Ok(0);
@@ -568,18 +828,20 @@ pub(super) fn write_ref_errors(
                 let Some(p) = c.get("r").and_then(refs::parse_cell) else {
                     continue;
                 };
-                if !errors.contains(&(p.row, p.col)) {
+                let Some(error) = errors.get(&(p.row, p.col)) else {
                     continue;
-                }
+                };
                 if c.get("t") == Some("e")
-                    && c.child("v").map(|x| x.text()).as_deref() == Some(REF_ERROR)
+                    && c.child("v").map(|x| x.text()).as_deref() == Some(*error)
                 {
                     continue;
                 }
                 c.set("t", "e");
+                // The picture or record the cell showed before.
+                c.remove("vm");
                 c.children
                     .retain(|n| !matches!(n, Node::El(e) if e.local() == "v"));
-                c.children.push(Node::El(El::new("v").with_text(REF_ERROR)));
+                c.children.push(Node::El(El::new("v").with_text(error)));
                 updated += 1;
             }
         }
@@ -591,14 +853,11 @@ pub(super) fn write_ref_errors(
 }
 
 /// Writes the computed values into the cells' `<v>`; marks the part changed only when a
-/// value changed. A logical result is `t="b"`; a number computed for a cell the
-/// file caches as a logical, outside the edit, is left alone (a function the evaluator may
-/// not see as logical).
+/// value changed. A logical result is `t="b"`.
 pub(super) fn write_results(
     wb: &mut Workbook,
     part: &str,
     results: &HashMap<(u32, u32), Val>,
-    written: &HashSet<(u32, u32)>,
 ) -> EResult<usize> {
     let mut updated = 0;
     {
@@ -614,12 +873,6 @@ pub(super) fn write_results(
                 let Some(v) = results.get(&(p.row, p.col)) else {
                     continue;
                 };
-                if c.get("t") == Some("b")
-                    && !written.contains(&(p.row, p.col))
-                    && !matches!(v, Val::Bool(_))
-                {
-                    continue;
-                }
                 let (t, nv) = match v {
                     Val::Num(n) => (None, fmt_num(*n)),
                     Val::Bool(b) => (Some("b"), u8::from(*b).to_string()),
@@ -637,6 +890,7 @@ pub(super) fn write_results(
                     Some(k) => c.set("t", k),
                     None => c.remove("t"),
                 }
+                c.remove("vm");
                 c.children
                     .retain(|n| !matches!(n, Node::El(e) if e.local() == "v"));
                 c.children.push(Node::El(El::new("v").with_text(&nv)));
@@ -648,6 +902,41 @@ pub(super) fn write_results(
         wb.touch(part);
     }
     Ok(updated)
+}
+
+/// Marks the formulas of `kept`, whose saved value stays although it may be out of date, with `ca="1"`:
+/// "needs to be calculated the next time". Takes the mark from those that are `done`. In a shared formula
+/// it is on the `<f>` of the cell itself, which stays a member. Marks the part changed when one changed.
+pub(super) fn mark_kept(
+    wb: &mut Workbook,
+    part: &str,
+    kept: &HashSet<(u32, u32)>,
+    done: impl Fn(&(u32, u32)) -> bool,
+) -> EResult<()> {
+    let mut changed = false;
+    if let Some(sd) = wb.doc(part)?.root.child_mut("sheetData") {
+        for c in sd.els_mut().flat_map(El::els_mut) {
+            let Some(p) = c.get("r").and_then(refs::parse_cell) else {
+                continue;
+            };
+            let at = (p.row, p.col);
+            let text = c.get("t") == Some("str");
+            let valued = c.child("v").is_some_and(|v| text || !v.text().is_empty());
+            let Some(f) = c.child_mut("f") else { continue };
+            let marked = matches!(f.get("ca"), Some("1" | "true"));
+            if !marked && valued && kept.contains(&at) {
+                f.set("ca", "1");
+                changed = true;
+            } else if marked && done(&at) {
+                f.remove("ca");
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        wb.touch(part);
+    }
+    Ok(())
 }
 
 /// Recompute cached values of every worksheet of a package (engine C outputs, ADR-067 §3).
@@ -663,6 +952,18 @@ pub fn recalc_package(bytes: Vec<u8>) -> EResult<(Vec<u8>, RecalcStats)> {
 #[cfg(test)]
 #[path = "recalc_package_tests.rs"]
 mod package_tests;
+
+#[cfg(test)]
+#[path = "recalc_errors_tests.rs"]
+mod errors_tests;
+
+#[cfg(test)]
+#[path = "recalc_plain_tests.rs"]
+mod plain_tests;
+
+#[cfg(test)]
+#[path = "recalc_kept_tests.rs"]
+mod kept_tests;
 
 #[cfg(test)]
 #[path = "recalc_xlookup_tests.rs"]

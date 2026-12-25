@@ -51,7 +51,8 @@ fn bad(m: impl Into<String>) -> ParaError {
     ParaError::Failed(m.into())
 }
 
-fn checked_text(text: &str) -> Result<&str, ParaError> {
+fn checked_text(text: &str) -> Result<String, ParaError> {
+    let text = crate::xml_chars::lines(text);
     let t = text.trim_end();
     if t.trim().is_empty() {
         return Err(bad("a comment needs text"));
@@ -61,7 +62,7 @@ fn checked_text(text: &str) -> Result<&str, ParaError> {
             "a comment holds at most {MAX_COMMENT_CHARS} characters"
         )));
     }
-    Ok(t)
+    Ok(t.to_string())
 }
 
 /// Adds a comment of `text` on `span` (a selection, or a caret) of the body.
@@ -71,7 +72,7 @@ pub fn add_comment(
     text: &str,
     by: &Byline,
 ) -> Result<CommentWritten, ParaError> {
-    let text = checked_text(text)?;
+    let text = &checked_text(text)?;
     if (span.to, span.to_offset) < (span.from, span.from_offset) {
         return Err(bad("the selection ends before it starts"));
     }
@@ -120,7 +121,7 @@ pub fn reply_comment(
     text: &str,
     by: &Byline,
 ) -> Result<CommentWritten, ParaError> {
-    let text = checked_text(text)?;
+    let text = &checked_text(text)?;
     let mut doc = Document::open(input.to_vec())?;
     let blocks_before = doc.report_blocks()?;
     let mut parts = CommentParts::open(&mut doc)?;

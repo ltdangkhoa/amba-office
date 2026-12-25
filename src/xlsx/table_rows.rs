@@ -21,7 +21,7 @@
 
 use crate::verifier::xml::El;
 
-use super::cells::{find_cell, CellValue};
+use super::cells::{find_cell, has_array_form, CellValue};
 use super::scope::{EditScope, Obj};
 use super::shift_cells::CellShift;
 use super::{cell_name, parse_range, EResult, Workbook};
@@ -41,6 +41,8 @@ pub(super) struct TableAt {
     pub totals_rows: u32,
     /// Each column's `calculatedColumnFormula`, left to right.
     pub calculated: Vec<Option<String>>,
+    /// Whether that is an array formula (`array="1"`), left to right.
+    pub arrays: Vec<bool>,
 }
 
 impl TableAt {
@@ -66,6 +68,15 @@ impl Workbook {
         let count = |k: &str, def: u32| t.get(k).and_then(|v| v.parse().ok()).unwrap_or(def);
         let header_rows = count("headerRowCount", 1).min(1);
         let totals_rows = count("totalsRowCount", 0).min(1);
+        let arrays = t.child("tableColumns").map_or_else(Vec::new, |c| {
+            c.els()
+                .filter(|e| e.local() == "tableColumn")
+                .map(|e| {
+                    let f = e.child("calculatedColumnFormula");
+                    f.is_some_and(|f| matches!(f.get("array"), Some("1" | "true")))
+                })
+                .collect()
+        });
         let calculated = t
             .child("tableColumns")
             .map(|c| {
@@ -95,6 +106,7 @@ impl Workbook {
             header_rows,
             totals_rows,
             calculated,
+            arrays,
         })
     }
 
@@ -144,7 +156,18 @@ impl Workbook {
             })
             .collect();
         if !formulas.is_empty() {
+            // A row has the form of the column: an array where the table says so, or the cell beside is one.
+            let root = &self.doc(&t.part)?.root;
+            let plain: Vec<(u32, u32)> = formulas
+                .iter()
+                .map(|(r, c, ..)| (*r, *c))
+                .filter(|(_, c)| {
+                    let array = t.arrays.get((c - t.first_col) as usize) == Some(&true);
+                    !array && !find_cell(root, like, *c).is_some_and(has_array_form)
+                })
+                .collect();
             self.write_cells(&t.part, &formulas)?;
+            self.keep_plain(&t.part, &plain)?;
         }
         for c in empty {
             scope.cell(&t.sheet, row, c);

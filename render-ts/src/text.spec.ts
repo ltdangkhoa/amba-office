@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DisplayList, GlyphRunItem, Item } from "./ambd.js";
-import { buildPageText, caretAt, cellAt, cellText, graphemePens, lineRange, nearestCell, TextCache, wordRange } from "./text.js";
+import { buildPageText, caretAt, cellAt, cellText, lineRange, nearestCell, TextCache, wordRange } from "./text.js";
+import { graphemePlaces } from "./glyphRun.js";
 
 /** A run of `text` at (x, y), size 20, one glyph per character every `adv` points. */
 function run(text: string, x: number, y: number, adv = 10, size = 20): GlyphRunItem {
@@ -81,12 +82,43 @@ describe("buildPageText", () => {
 
   it("spreads graphemes evenly when they do not map one to one onto glyphs", () => {
     const lig: GlyphRunItem = { ...run("ffi", 0, 100), glyphs: [{ id: 9, x: 0, y: 0 }] };
-    expect(graphemePens(lig, 3).map((v) => Math.round(v * 100) / 100)).toEqual([0, 3.33, 6.67, 10]);
-    expect(graphemePens({ glyphs: [], size: 20, letterSpacing: 0 }, 2)).toEqual([0, 10, 20]);
+    expect(graphemePlaces(lig, ["a", "b", "c"]).map((v) => Math.round(v * 100) / 100)).toEqual([0, 3.33, 6.67, 10]);
+    expect(graphemePlaces({ glyphs: [], size: 20, letterSpacing: 0 }, ["a", "b"])).toEqual([0, 10, 20]);
     const t = buildPageText(list([lig, { ...run("", 0, 200) }]));
     expect(cellText(t)).toBe("ffi");
     // Combining marks stay in their grapheme.
     expect(buildPageText(list([run("ét", 0, 100)])).cells.map((c) => c.text)).toEqual(["é", "t"]);
+  });
+});
+
+describe("right-to-left text", () => {
+  // Its glyphs stand where they are drawn: the first letter at the right. Widths 8, 6, 3 and 7.
+  const he = (x: number): GlyphRunItem => ({ ...run("שלום", x, 100), glyphs: [16, 10, 7, 0].map((at) => ({ id: 1, x: at, y: 0 })) });
+
+  it("has its places in the order of the text, from left to right", () => {
+    // The advance of the rightmost letter is the run's mean, 16 / 3.
+    const pens = graphemePlaces(he(0), [..."שלום"]).map((v) => Math.round(v * 100) / 100);
+    expect(pens).toEqual([0, 5.33, 11.33, 14.33, 21.33]);
+  });
+
+  it("has a place for every letter, whatever width the canvas has", () => {
+    const xs = he(0);
+    const letters = [..."שלום"];
+    for (const width of [null, 5, 16, 16.5, 24]) {
+      const pens = graphemePlaces(xs, letters, width);
+      expect(Math.min(...pens.slice(1).map((x, i) => x - pens[i])), `width ${width}`).toBeGreaterThan(2);
+    }
+    // Three glyphs for three letters, but one of them is a sign and two letters share one.
+    const joined = { ...xs, glyphs: [6, 0, 0].map((x) => ({ id: 1, x, y: 0 })) };
+    expect(graphemePlaces(joined, ["س", "لَ", "ا"], 12)).toEqual([0, 4, 8, 12]);
+  });
+
+  it("is hit where it stands, and adds no space to its neighbours", () => {
+    const t = buildPageText(list([run("a ", 0, 100), he(20), run(" b", 44, 100)]));
+    expect(cellText(t)).toBe("a שלום b");
+    const at = Array.from({ length: 4 }, (_, i) => t.cells[2 + i].box!);
+    expect(at.map((b) => caretAt(t, b.x0 + 1, 95))).toEqual([2, 3, 4, 5]);
+    expect(at.map((b) => caretAt(t, b.x1 - 1, 95))).toEqual([3, 4, 5, 6]);
   });
 });
 

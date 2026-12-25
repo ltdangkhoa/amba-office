@@ -1,17 +1,17 @@
-# CI for the standalone amba-office repository (github.com/ltdangkhoa/amba-office).
+# CI of the amba-office repository. Run the same checks by hand with the commands in
+# CONTRIBUTING.md, "Continuous integration".
 #
-# This file travels with the crate. While the crate lives inside the AMBA repository it sits in
-# a nested `.github/` directory, so GitHub never runs it there; AMBA runs the local equivalent
-# (`pnpm run office:ci`, scripts/office-ci.mjs) instead. Run the same checks by hand with the
-# commands in CONTRIBUTING.md, "Continuous integration".
+# The root is a workspace: `amba-office` itself and the crates in `crates/`. `--workspace` is on the
+# runs with default or all features only. The crates beside the root turn its default features on,
+# so in a run of the whole workspace `--no-default-features` would test nothing smaller. The studio
+# (`crates/amba-office-studio`) is a workspace of its own with its own lock file and job.
 #
 # Action pinning: every action is pinned to a full commit SHA, with its release tag in a
 # trailing comment (resolved 2026-12-04). Dependabot or Renovate should keep the SHAs current.
 name: CI
 
-# Cost: the repository is private, so Windows minutes bill 2x and macOS 10x. Docs-only changes
-# skip CI, macOS and Windows test default features only, and the weekly run is limited to
-# cargo-deny advisories and fuzzing.
+# Docs-only changes skip CI, macOS and Windows test default features only, and the weekly run is
+# limited to cargo-deny advisories and fuzzing.
 on:
   push:
     branches: [main]
@@ -58,12 +58,12 @@ jobs:
       fail-fast: false
       matrix:
         features:
-          - { name: default, flags: "" }
+          - { name: default, flags: "--workspace" }
           - { name: no-default-features, flags: "--no-default-features" }
           # The preview build of a small file browser: OOXML only, PDF, host fonts.
           - { name: pdf, flags: "--no-default-features --features pdf" }
           - { name: legacy, flags: "--no-default-features --features legacy" }
-          - { name: all-features, flags: "--all-features" }
+          - { name: all-features, flags: "--workspace --all-features" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
@@ -81,7 +81,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         features:
-          - { name: default, flags: "" }
+          - { name: default, flags: "--workspace" }
           # Everything but the metric-twin fonts (text falls back to Noto Sans). Smaller
           # feature sets are compiled by the clippy job; their tests need a face to draw with.
           - { name: no-bundled-fonts, flags: "--no-default-features --features fallback-fonts,pdf,legacy" }
@@ -98,14 +98,16 @@ jobs:
         with:
           key: test-${{ matrix.features.name }}
       # Unit, integration (including tests/fuzz_seeds.rs, which runs the fuzz harnesses over
-      # the seed corpus on stable) and doc tests.
-      - run: cargo test --locked ${{ matrix.features.flags }}
+      # the seed corpus on stable) and doc tests, of amba-office-session and amba-office-view too.
+      # All of them, also after a red one: file locks and replacing a file differ between systems.
+      # A test that is red on one system shows a fault there. It is mended, not left out.
+      - run: cargo test --locked --no-fail-fast ${{ matrix.features.flags }}
 
   doc:
     name: rustdoc
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # The crate passes `#![deny(missing_docs)]`. Advisory until `cargo doc`
+    # The crates pass `#![deny(missing_docs)]`. Advisory until `cargo doc`
     # is warning-free on every toolchain CI uses.
     continue-on-error: true
     env:
@@ -114,7 +116,49 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo doc --locked --no-deps --all-features
+      - run: cargo doc --locked --workspace --no-deps --all-features
+
+  wasm:
+    name: wasm32 (amba-office-view)
+    # The caret model also runs in a page. It has no dependencies, so a check is enough to see that
+    # nothing of a desktop system has come in.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo check --locked -p amba-office-view --target wasm32-unknown-unknown
+
+  studio:
+    name: studio (amba-office-studio)
+    # The example app: its page on the packages as npm would deliver them, with the specs of the
+    # page, and its Rust side. Nothing is started. Linux only; the files it writes go through
+    # amba-office-session, which the test job runs on three systems.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: crates/amba-office-studio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/amba-office-studio/src-tauri
+      - name: Install what a window needs on Linux
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev
+      - run: node scripts/pack.mjs
+      - run: npm run check:imports
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -p amba-office-studio --check
+      - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
   render-ts:
     name: render-ts (amba-office-render)
@@ -173,7 +217,7 @@ jobs:
           key: msrv-${{ steps.msrv.outputs.version }}
       # The committed Cargo.lock must build on the MSRV: a dependency update that raises the
       # floor fails here and is either held back or recorded as an MSRV bump (docs/POLICY.md).
-      - run: cargo +${{ steps.msrv.outputs.version }} check --locked --all-features --lib --tests --examples
+      - run: cargo +${{ steps.msrv.outputs.version }} check --locked --workspace --all-features --lib --tests --examples
       - run: cargo +${{ steps.msrv.outputs.version }} check --locked --no-default-features --lib
 
   deny:
@@ -205,6 +249,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
         with:
+          # A crate joins with its second release: the first has nothing to be compared with.
           package: amba-office
           feature-group: all-features
 

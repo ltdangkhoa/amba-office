@@ -639,6 +639,12 @@ impl StyleTable {
         self.num_format(xf).edit_text(n, &self.format_options())
     }
 
+    /// The text a search finds the number `n` by in a cell with style index `xf`
+    /// ([`NumFormat::find_text`]).
+    pub fn find_text(&self, xf: u32, n: f64) -> String {
+        self.num_format(xf).find_text(n, &self.format_options())
+    }
+
     /// The text of a value in a cell with style index `xf` and the conditional formats
     /// `dxf_ids` applied (in priority order, as returned by
     /// [`crate::xlsx::cond_format::matching_dxfs`]), with the resulting style.

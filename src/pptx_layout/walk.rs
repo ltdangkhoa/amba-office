@@ -17,6 +17,7 @@ use super::fill::{
     fill_el, paint_arrow, paint_fill, read_fill, src_rect, style_fill, Fill, LineSpec,
 };
 use super::geom::geometry;
+use super::lines::{is_level, LineCollector};
 use super::package::Package;
 use super::smartart::choice_has_drawing;
 use super::stand_in::{chart_title, paint_stand_in, StandIn};
@@ -160,6 +161,8 @@ pub(crate) struct Walker<'p, 'c> {
     pub index: u32,
     pub regions: bool,
     pub texts: Vec<SlideText>,
+    /// `None`: nobody asked for them.
+    pub lines: Option<LineCollector>,
     pub shapes: Vec<SlideShape>,
     pub fallbacks: &'p mut BTreeMap<String, u32>,
     /// UI language of stand-in labels ([`super::SlideOptions::locale`]).
@@ -207,6 +210,7 @@ impl<'p, 'c> Walker<'p, 'c> {
             index,
             regions: true,
             texts: Vec::new(),
+            lines: None,
             shapes: Vec::new(),
             fallbacks,
             locale: String::new(),
@@ -646,6 +650,7 @@ impl<'p, 'c> Walker<'p, 'c> {
                 fonts: self.fonts,
                 colors: &colors,
                 slide_number: self.index + 1,
+                lines: self.lines.is_some(),
             };
             let texts = paint_table(
                 &mut self.b,
@@ -656,8 +661,9 @@ impl<'p, 'c> Walker<'p, 'c> {
                 &self.src.table_styles,
             )?;
             let frame_id = shape_id(e).filter(|_| self.slide_layer && !self.top_id.is_empty());
-            for (cell, t) in &texts {
-                self.collect(t, frame_id.map(|id| (id, Some(*cell))));
+            for (cell, rect, t) in &texts {
+                let at = frame_id.map(|id| (id, Some(*cell)));
+                self.collect(t, at, Some(*rect));
             }
             return Ok(());
         }
@@ -720,7 +726,6 @@ impl<'p, 'c> Walker<'p, 'c> {
         chart_title(&*chart_root(self.pkg, &part, data)?)
     }
 
-    /// Records a text body's lines in page coordinates.
     /// The address of hyperlink relationship `rid` of the current part, when it is external.
     fn external_target(&mut self, rid: &str) -> Option<String> {
         let part = self.part.clone();
@@ -731,12 +736,26 @@ impl<'p, 'c> Walker<'p, 'c> {
             .map(|r| r.target.clone())
     }
 
-    pub(super) fn collect(&mut self, laid: &LaidText, at: EditAt) {
+    /// Records a text body's lines in page coordinates. `cell`: the box of the table cell it is in.
+    pub(super) fn collect(&mut self, laid: &LaidText, at: EditAt, cell: Option<Rect>) {
         let t = match laid.transform {
             Some(inner) => self.ctm.then_after(inner),
             None => self.ctm,
         };
-        let axis = t.b.abs() < 1e-5 && t.c.abs() < 1e-5 && t.a > 0.0;
+        let axis = is_level(&t);
+        // A shape without any text is an empty placeholder or a drawing, not a text to enter.
+        let some = cell.is_some() || laid.lines.iter().any(|l| !l.is_blank());
+        let blank = at.is_some() && some;
+        if let Some(lines) = self.lines.as_mut() {
+            let first = self.paragraphs;
+            if axis {
+                let boxes = (cell, laid.clip);
+                lines.body(&laid.bodies, (first, blank), boxes, &t);
+            } else if let Some(cell) = cell.filter(|_| is_level(&self.ctm)) {
+                let own = first..first + laid.paragraphs.len() as u32;
+                lines.turned_cell(own, aabb(&self.ctm, cell));
+            }
+        }
         if axis {
             for (rect, rid) in &laid.links {
                 if let Some(url) = self.external_target(rid) {
@@ -744,8 +763,8 @@ impl<'p, 'c> Walker<'p, 'c> {
                 }
             }
         }
-        for l in &laid.lines {
-            self.texts.push(SlideText {
+        for l in laid.lines.iter().filter(|l| blank || !l.is_blank()) {
+            let text = SlideText {
                 shape: self.top_id.clone(),
                 paragraph: self.paragraphs + l.paragraph as u32,
                 shape_para: at.map(|_| l.paragraph as u32),
@@ -761,7 +780,12 @@ impl<'p, 'c> Walker<'p, 'c> {
                 } else {
                     Vec::new()
                 },
-            });
+                runs: l.runs.clone(),
+            };
+            match self.lines.as_mut().filter(|_| l.is_blank()) {
+                Some(lines) => lines.blank(text),
+                None => self.texts.push(text),
+            }
         }
         self.paragraphs += laid.paragraphs.len() as u32;
     }

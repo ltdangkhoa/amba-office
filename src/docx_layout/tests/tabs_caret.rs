@@ -108,3 +108,85 @@ fn a_paragraph_tells_the_gap_an_enter_leaves() {
     assert_eq!(f(2).split_gap, 0.0);
     assert!(gap(2).abs() < 0.01, "gap {}", gap(2));
 }
+
+#[test]
+fn a_paragraph_tells_what_it_is_kept_together_with() {
+    let style = r#"<w:style w:type="paragraph" w:styleId="Kept"><w:name w:val="Kept"/><w:pPr><w:keepNext/><w:keepLines/></w:pPr></w:style>"#;
+    let off = r#"<w:keepNext w:val="0"/><w:keepLines w:val="0"/>"#;
+    let cell = format!(
+        r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr/>{}</w:tc></w:tr></w:tbl>"#,
+        p(None, "<w:keepNext/>", "Ô")
+    );
+    let fx = Fx {
+        styles: style.into(),
+        body: [
+            p(None, "", "Đoạn thường"),
+            p(None, "<w:keepLines/>", "Giữ dòng"),
+            p(None, "<w:keepNext/>", "Giữ với đoạn sau"),
+            p(Some("Kept"), "", "Theo kiểu"),
+            p(Some("Kept"), off, "Bỏ của kiểu"),
+            cell,
+            p(None, "", "Cuối"),
+        ]
+        .concat(),
+        sect: A4.into(),
+        ..Fx::default()
+    };
+    let doc = layout(&fx.build());
+    let mut kept: Vec<_> = doc
+        .fragments
+        .iter()
+        .map(|f| (f.paragraph, f.keep_lines, f.keep_next))
+        .collect();
+    kept.sort();
+    assert_eq!(
+        kept,
+        [
+            (0, false, false),
+            (1, true, false),
+            (2, false, true),
+            (3, true, true),
+            (4, false, false),
+            (5, false, true),
+            (6, false, false),
+        ]
+    );
+}
+
+#[test]
+fn a_paragraph_tells_when_its_lines_may_stand_alone() {
+    let style = r#"<w:style w:type="paragraph" w:styleId="Lone"><w:name w:val="Lone"/><w:pPr><w:widowControl w:val="0"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="Below"><w:name w:val="Below"/><w:basedOn w:val="Lone"/></w:style>"#;
+    let off = r#"<w:widowControl w:val="0"/>"#;
+    let fx = Fx {
+        styles: style.into(),
+        body: [
+            p(None, "", "Không nói gì"),
+            p(None, off, "Tắt"),
+            p(None, "<w:widowControl/>", "Bật"),
+            p(Some("Lone"), "", "Theo kiểu"),
+            p(Some("Below"), "", "Theo kiểu của kiểu"),
+            p(Some("Lone"), "<w:widowControl/>", "Bật lại"),
+        ]
+        .concat(),
+        sect: A4.into(),
+        ..Fx::default()
+    };
+    let doc = layout(&fx.build());
+    let mut alone: Vec<_> = doc
+        .fragments
+        .iter()
+        .map(|f| (f.paragraph, f.lone_lines))
+        .collect();
+    alone.sort();
+    assert_eq!(
+        alone,
+        [
+            (0, false),
+            (1, true),
+            (2, false),
+            (3, true),
+            (4, true),
+            (5, false),
+        ]
+    );
+}

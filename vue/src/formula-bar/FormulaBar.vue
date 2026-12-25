@@ -4,7 +4,7 @@
  * default. With `editable` it is Excel's formula bar: a focus in the box asks the host to start
  * the active cell's edit session (`begin`); while `editing`, the box is a second view of the
  * host's draft (`input`), Enter/Tab/F4/Esc (and ↑/↓ while a function list is open) go to the
- * host (`key`), ✓/✗ commit or cancel, a blur is reported for the host to judge. The chevron
+ * host (`key`), as does every key while the committed text is `checking`; ✓/✗ commit or cancel, a blur is reported for the host to judge. The chevron
  * grows it to five lines; its bottom edge drags to any height. `navigable`: the Name box takes a
  * typed address (`goto`, 0-based).
  */
@@ -25,17 +25,19 @@ const props = withDefaults(
     runs?: readonly FormulaRun[] | null;
     /** A function list is open: ↑/↓ go to the host too. */
     listOpen?: boolean;
+    /** The committed text is still being checked: every key goes to the host, it may be the next cell's. */
+    checking?: boolean;
     /** The text is the anchor formula of a spill, not this cell's own (shown greyed, as in Excel). */
     dimmed?: boolean;
   }>(),
-  { editable: false, editing: false, navigable: false, runs: null, listOpen: false, dimmed: false },
+  { editable: false, editing: false, navigable: false, runs: null, listOpen: false, checking: false, dimmed: false },
 );
 const emit = defineEmits<{
   /** A focus in the box of an editable cell: start the edit session. */
   (e: "begin"): void;
   /** The box's text while editing. */
   (e: "input", value: string): void;
-  /** Enter, Tab, F4, Esc, or ↑/↓ with the list open: the host decides. */
+  /** Enter, Tab, F4, Esc, or ↑/↓ with the list open, and every key while `checking`: the host decides. */
   (e: "key", ev: KeyboardEvent): void;
   /** A pointer down in the box while editing (the caret moves). */
   (e: "pointer"): void;
@@ -94,7 +96,7 @@ function onInput(e: Event) {
 
 function onKeyDown(e: KeyboardEvent) {
   const list = props.editing && props.listOpen && (e.key === "ArrowUp" || e.key === "ArrowDown");
-  if (e.key === "Escape" || list || (props.editing && (e.key === "Enter" || e.key === "Tab" || e.key === "F4"))) emit("key", e);
+  if (props.checking || e.key === "Escape" || list || (props.editing && (e.key === "Enter" || e.key === "Tab" || e.key === "F4"))) emit("key", e);
 }
 
 // The coloured text is a mirror under the box, which scrolls with it.

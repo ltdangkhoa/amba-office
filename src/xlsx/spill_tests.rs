@@ -4,7 +4,7 @@
 
 use serde_json::json;
 
-use crate::xlsx::test_support::{part_text, run};
+use crate::xlsx::test_support::{part_text, run, try_run};
 use crate::xlsx::view::{CellValue, ViewWorkbook};
 
 fn blank() -> Vec<u8> {
@@ -305,8 +305,12 @@ fn array_arithmetic_writes_error_elements_and_aggregates_read_it() {
         "{xml}"
     );
     assert!(xml.contains(r#"ref="G1:G4""#), "{xml}");
-    // Aggregates are plain formulas, not arrays.
-    assert!(xml.contains("<f>SUM(D1:D4*2)</f><v>28</v>"), "{xml}");
+    // Aggregates over what is calculated from a range are arrays of one cell. Stored plain, a
+    // spreadsheet reads the cell of their own row.
+    assert!(
+        xml.contains(r#"cm="1"><f t="array" ref="H1">SUM(D1:D4*2)</f><v>28</v>"#),
+        "{xml}"
+    );
 }
 
 /// A typed `IFERROR(XLOOKUP(…))` with a one-cell result is stored as a dynamic
@@ -353,4 +357,140 @@ fn a_spill_the_evaluator_cannot_compute_keeps_its_range_and_values() {
     let xml = part_text(&out, "xl/worksheets/sheet1.xml");
     assert!(xml.contains(r#"ref="A1:A3""#), "{xml}");
     assert_eq!(column(&out, 0, 3), ["5", "5", "3"]);
+}
+
+/// The cells such a spill filled have no value here either: a formula that reads them keeps the one
+/// the file has. It was calculated as if they were empty.
+#[test]
+fn a_formula_over_a_spill_that_is_not_computed_keeps_its_value() {
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    let ws = wb.add_worksheet().set_name("S").unwrap();
+    for (r, v) in [5.0, 1.0, 5.0, 3.0].iter().enumerate() {
+        ws.write_number(r as u32, 3, *v).unwrap();
+    }
+    let formula = |f: &str, v: &str| rust_xlsxwriter::Formula::new(f).set_result(v);
+    let take = formula("=TAKE(D1:D4,3)", "5");
+    ws.write_dynamic_array_formula(0, 0, 2, 0, take).unwrap();
+    ws.write_number(1, 0, 1.0).unwrap();
+    ws.write_number(2, 0, 5.0).unwrap();
+    for (r, (f, v)) in [
+        ("=SUM(A2:A3)", "6"),
+        ("=A3*2", "10"),
+        ("=COUNTA(A2:A3)", "2"),
+        ("=F1+1", "7"),
+        ("=SUM(D1:D4)", "14"),
+        ("=SUM(A4:A9)", "0"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        ws.write_formula(r as u32, 5, formula(f, v)).unwrap();
+    }
+    let other = wb.add_worksheet().set_name("T").unwrap();
+    other
+        .write_formula(0, 0, formula("=SUM(S!A2:A3)", "6"))
+        .unwrap();
+    let input = wb.save_to_buffer().unwrap();
+    let out = set(&input, json!([{ "ref": "D2", "value": 2 }]));
+    assert_eq!(column(&out, 5, 6), ["6", "10", "2", "7", "15", "0"]);
+    assert_eq!(column(&out, 0, 3), ["5", "1", "5"]);
+    let xml = part_text(&out, "xl/worksheets/sheet2.xml");
+    assert!(xml.contains("<v>6</v>"), "{xml}");
+}
+
+/// Merged cells take no array formula: the edit is refused, with all such cells.
+#[test]
+fn a_typed_array_formula_in_merged_cells_is_refused() {
+    let merge = |range: &str| json!({ "op": "merge_cells", "sheet": "S", "range": range });
+    let input = edit(&blank(), json!([merge("A1:B1"), merge("A3:B4")]));
+    let typed = |cells: serde_json::Value| {
+        try_run(
+            &input,
+            json!([{ "op": "set_cells", "sheet": "S", "cells": cells }]),
+        )
+    };
+    let refused = typed(json!([
+        { "ref": "A1", "formula": "=SUM(D1:D4*2)" },
+        { "ref": "A2", "formula": "=SUM(D1:D4*3)" },
+        { "ref": "A3", "formula": "=SUM(D1:D4*4)" },
+    ]));
+    let e = refused.err().expect("refused");
+    assert!(e.starts_with("S!A1, S!A3: "), "{e}");
+    assert!(e.contains("not merged") && e.contains("SUMPRODUCT"), "{e}");
+    let many: Vec<_> = (1..=23)
+        .map(|r| json!({ "op": "merge_cells", "sheet": "S", "range": format!("F{r}:G{r}") }))
+        .chain([json!({ "op": "set_cells", "sheet": "S", "cells": (1..=23)
+            .map(|r| json!({ "ref": format!("F{r}"), "formula": "=SUM(D1:D4*2)" }))
+            .collect::<Vec<_>>() })])
+        .collect();
+    let e = try_run(&input, json!(many)).err().expect("refused");
+    assert!(e.contains("S!F20 and 3 more: "), "{e}");
+
+    // What needs no array is written there as before.
+    let out = typed(json!([
+        { "ref": "A1", "formula": "=SUMPRODUCT(D1:D4*2)" },
+        { "ref": "A3", "formula": "=IFERROR(XLOOKUP(1,D1:D4,D1:D4),0)" },
+    ]))
+    .unwrap()
+    .bytes;
+    assert_eq!([value(&out, 0, 0), value(&out, 2, 0)], ["28", "1"]);
+}
+
+/// Stored plain, a spreadsheet would take one row of the ranges: a typed formula that needs an array
+/// is one although it has no value here, and the next edit keeps it.
+#[test]
+fn a_typed_array_formula_that_is_not_calculated_is_stored_as_one() {
+    let formulas = [
+        "MEDIAN(IF(D1:D4>2,D1:D4))",
+        "LARGE(D1:D4*2,1)",
+        "UNIQUE(TAKE(D1:D4,2))",
+        // `#N/A`, but not for certain: no error is saved.
+        "INDEX(D1:D4,MATCH(1,(D1:D4=9)*1,0))",
+    ];
+    let cells: Vec<_> = (1..)
+        .zip(formulas)
+        .map(|(r, f)| json!({ "ref": format!("F{r}"), "formula": format!("={f}") }))
+        .chain([
+            json!({ "ref": "F5", "formula": "=MEDIAN(D1:D4)" }),
+            json!({ "ref": "F6", "formula": "=RANK(SUM(D1:D4*2),D1:D4)" }),
+        ])
+        .collect();
+    let ops = json!([{ "op": "set_cells", "sheet": "S", "cells": cells }]);
+    let edited = run(&blank(), ops).0;
+    assert_eq!(edited.recalc.unresolved_total, 6, "{:?}", edited.recalc);
+    let again = set(&edited.bytes, json!([{ "ref": "D2", "value": 4 }]));
+    for bytes in [&edited.bytes, &again] {
+        let xml = part_text(bytes, "xl/worksheets/sheet1.xml");
+        let cell = |at: &str| {
+            let from = xml.find(&format!(r#"<c r="{at}""#)).unwrap();
+            xml[from..from + xml[from..].find("</c>").unwrap()].to_string()
+        };
+        for (r, f) in (1..).zip(formulas) {
+            let f = f
+                .replace('>', "&gt;")
+                .replace("UNIQUE(TAKE", "_xlfn.UNIQUE(_xlfn.TAKE");
+            let at = format!("F{r}");
+            let seen = cell(&at);
+            let array = format!(r#" cm="1"><f t="array" ref="{at}">{f}</f>"#);
+            assert!(seen.contains(&array), "{seen}");
+            // An array the file has already gets its error, as before.
+            if r < 4 || std::ptr::eq(bytes, &edited.bytes) {
+                assert!(
+                    seen.ends_with(&array) && !seen.contains("t=\"e\""),
+                    "{seen}"
+                );
+            }
+        }
+        for at in ["F5", "F6"] {
+            let seen = cell(at);
+            assert!(seen.contains("<f>") && !seen.contains("cm="), "{seen}");
+        }
+    }
+    // In merged cells it is refused like any other.
+    let ops = json!([
+        { "op": "merge_cells", "sheet": "S", "range": "F1:G1" },
+        { "op": "set_cells", "sheet": "S", "cells": [{ "ref": "F1", "formula": "=MEDIAN(IF(D1:D4>2,D1:D4))" }] },
+    ]);
+    let e = try_run(&blank(), ops).err().expect("refused");
+    assert!(e.starts_with("S!F1: "), "{e}");
 }

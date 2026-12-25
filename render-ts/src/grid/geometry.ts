@@ -106,6 +106,8 @@ export class SheetGeometry {
   readonly looseRows: number;
   readonly looseCols: number;
   private readonly buckets = new Map<number, Merge[]>();
+  /** The last bucket holding a merge (-1: none): a whole-column range reads no further. */
+  private lastBucket = -1;
 
   constructor(o: {
     rows: Axis;
@@ -144,6 +146,7 @@ export class SheetGeometry {
         const list = this.buckets.get(b);
         if (list) list.push(m);
         else this.buckets.set(b, [m]);
+        if (b > this.lastBucket) this.lastBucket = b;
       }
     }
   }
@@ -233,7 +236,7 @@ export class SheetGeometry {
   /** Merges intersecting the rectangle. */
   mergesIn(r0: number, r1: number, c0: number, c1: number): Merge[] {
     const seen = new Set<Merge>();
-    for (let b = Math.floor(r0 / BUCKET); b <= Math.floor(r1 / BUCKET); b++) {
+    for (let b = Math.floor(r0 / BUCKET), end = Math.min(Math.floor(r1 / BUCKET), this.lastBucket); b <= end; b++) {
       for (const m of this.buckets.get(b) ?? []) {
         if (m.lastRow >= r0 && m.firstRow <= r1 && m.lastCol >= c0 && m.firstCol <= c1) seen.add(m);
       }

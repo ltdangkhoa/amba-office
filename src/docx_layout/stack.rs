@@ -6,14 +6,14 @@ use std::collections::BTreeMap;
 
 use super::floats::{draw_float, float_rect, Behind};
 use super::measure::{measure_para, para_gap, FieldText, MPara};
-use super::paint::{draw_line, draw_para_decor, Images, StoryPlaced};
+use super::paint::{draw_line, draw_para_decor, place, Images, Pieces, Placed, StoryPlaced};
 use super::read::{Block, Section};
 use super::table::{measure_table, MTable, RowFrag};
 use crate::display::{DisplayListBuilder, Rect};
 use crate::text::{FontLibrary, TextError};
 
 /// Deepest nesting of text boxes drawn inside text boxes.
-const MAX_BOX_DEPTH: usize = 4;
+pub(crate) const MAX_BOX_DEPTH: usize = 4;
 
 /// A measured item of a story, with its top from the story's top.
 pub(crate) enum StackItem {
@@ -66,7 +66,10 @@ pub(crate) struct StackCtx<'a> {
     pub page: u32,
     pub depth: usize,
     /// Where the pieces of addressable paragraphs (header, footer, text box) are recorded.
-    pub sink: &'a RefCell<Vec<StoryPlaced>>,
+    pub sink: &'a RefCell<Pieces<StoryPlaced>>,
+    /// Where the pieces of the body's own paragraphs are recorded: those of a frame and of a
+    /// positioned table's cells.
+    pub body: &'a RefCell<Pieces<Placed>>,
 }
 
 /// Draws stacked items with the story's top-left corner at (`x`, `y`); floating objects of
@@ -79,7 +82,6 @@ pub(crate) fn draw_stack(
     y: f32,
     behind: &mut Behind,
 ) {
-    let mut sink = Vec::new();
     let mut cursors = BTreeMap::new();
     for it in items {
         match it {
@@ -91,23 +93,38 @@ pub(crate) fn draw_stack(
                 for j in 0..n {
                     draw_line(b, m, j, x, y + dy + m.lines[j].top, ctx.images);
                 }
+                if let Some(first) = m.lines.first().filter(|_| m.id.is_some()) {
+                    let (top, bottom) = (y + dy, y + dy + m.height());
+                    let out = &mut ctx.body.borrow_mut();
+                    place(
+                        out,
+                        ctx.page,
+                        m,
+                        0,
+                        n,
+                        x,
+                        top,
+                        bottom,
+                        top + first.top,
+                        None,
+                    );
+                }
                 if let (Some(sid), Some(first), Some(last)) =
                     (m.sid, m.lines.first(), m.lines.last())
                 {
-                    ctx.sink.borrow_mut().push(StoryPlaced {
+                    let line_top = y + dy + first.top;
+                    let mut out = ctx.sink.borrow_mut();
+                    let lines = out.lines_of(m, 0, n, x, line_top);
+                    out.push(StoryPlaced {
                         sid,
                         page: ctx.page,
                         rect: Rect::new(x, y + dy, m.width, m.height()),
                         chars: (first.chars.0, last.chars.1),
                         align: m.fmt.align,
                         cell: None,
-                        objects: super::paint::line_objects(
-                            m,
-                            0,
-                            m.lines.len(),
-                            x,
-                            y + dy + m.lines.first().map_or(0.0, |l| l.top),
-                        ),
+                        clip: None,
+                        objects: super::paint::line_objects(m, 0, n, x, line_top),
+                        lines,
                     });
                 }
                 if ctx.depth < MAX_BOX_DEPTH {
@@ -136,17 +153,14 @@ pub(crate) fn draw_stack(
                         f
                     })
                     .collect();
-                t.draw(
-                    b,
-                    &frags,
-                    x + t.x,
-                    ctx.images,
-                    &mut cursors,
-                    ctx.page,
-                    &mut sink,
-                );
-                // Paragraphs of a header or footer table's cells.
-                for p in sink.drain(..).filter(|p| p.id >= super::STORY_BASE) {
+                let mut placed = ctx.body.borrow().like();
+                t.draw(b, &frags, x + t.x, ctx, &mut cursors, &mut placed, behind);
+                for p in placed.drain(..) {
+                    // The rest are paragraphs of a header or footer table's cells.
+                    if p.id < super::STORY_BASE {
+                        ctx.body.borrow_mut().push(p);
+                        continue;
+                    }
                     ctx.sink.borrow_mut().push(StoryPlaced {
                         sid: p.id - super::STORY_BASE,
                         page: p.page,
@@ -154,7 +168,9 @@ pub(crate) fn draw_stack(
                         chars: p.chars,
                         align: p.align,
                         cell: p.cell,
+                        clip: None,
                         objects: p.objects,
+                        lines: p.lines,
                     });
                 }
             }

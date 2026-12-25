@@ -1,5 +1,6 @@
 //! Layout tests on synthetic documents built in memory.
 
+mod cell_objects;
 mod columns;
 mod fidelity;
 mod fixture;
@@ -10,6 +11,12 @@ mod frames;
 mod hf_slots;
 mod hot_parts;
 mod incremental;
+mod lines;
+mod lines_codec;
+pub(crate) mod lines_docs;
+mod lines_exact;
+mod lines_odd;
+mod lines_recorded;
 mod links;
 mod notes_edit;
 mod notes_text;
@@ -24,6 +31,7 @@ mod tables_map;
 mod tabs_caret;
 mod thuyet_minh;
 mod tracked;
+mod typed;
 mod verify_gate;
 
 use super::{layout_docx, LayoutOptions, PagedDocument};

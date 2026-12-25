@@ -34,6 +34,7 @@ pub enum LinkTarget {
 /// A note of the sheet, 0-based.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct CellComment {
     /// Row, 0-based.
     pub row: u32,
@@ -48,6 +49,7 @@ pub struct CellComment {
 /// A hyperlink of the sheet, 0-based; a range link covers `row..=last_row`, `col..=last_col`.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct CellLink {
     /// Row, 0-based.
     pub row: u32,
@@ -184,6 +186,7 @@ impl Workbook {
         text: &str,
         author: &str,
     ) -> EResult<()> {
+        let text = &*crate::xml_chars::lines(text);
         if self.has_thread(part, row, col)? && !text.trim().is_empty() {
             return self.set_thread_top(part, row, col, text, author);
         }
@@ -376,7 +379,7 @@ impl Workbook {
         tooltip: Option<&str>,
     ) -> EResult<()> {
         match target {
-            LinkTarget::Url(u) if u.trim().is_empty() => {
+            LinkTarget::Url(u) if crate::xml_chars::address(u).trim().is_empty() => {
                 return Err("the link address is empty".into())
             }
             LinkTarget::Location(l) if l.trim().is_empty() => {
@@ -389,6 +392,7 @@ impl Workbook {
         let mut link = El::new("hyperlink").with_attr("ref", &reff);
         match target {
             LinkTarget::Url(u) => {
+                let u = crate::xml_chars::address(u);
                 let rid = self.add_external_rel(part, "hyperlink", u.trim())?;
                 let rp = self.r_prefix(part)?;
                 link.set(&format!("{rp}:id"), &rid);

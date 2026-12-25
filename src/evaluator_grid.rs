@@ -43,6 +43,7 @@ impl SheetGrid {
         self.max_col = self.max_col.max(col);
         self.text_results.remove(&(row, col));
         self.bool_results.remove(&(row, col));
+        self.plain.remove(&(row, col));
         self.cells.insert(
             (row, col),
             CellEntry::Formula {
@@ -50,6 +51,14 @@ impl SheetGrid {
                 cached_result: precomputed,
             },
         );
+    }
+
+    /// [`Self::set_formula`] for a formula that is stored plain (`<f>` without `t="array"`), to be
+    /// evaluated: where one value is needed it takes from a range the cell of its own row or column.
+    /// It has no value where it is not certain which cell that is, and it fills no other cell.
+    pub fn set_plain_formula(&mut self, row: usize, col: usize, raw: String) {
+        self.set_formula(row, col, raw, None);
+        self.plain.insert((row, col));
     }
 
     /// A formula whose known value is a text (a cached `t="str"` result).
@@ -93,12 +102,39 @@ impl SheetGrid {
     /// that error, as in Excel. Unknown literals read as `#VALUE!`.
     pub fn set_error(&mut self, row: usize, col: usize, literal: &str) {
         self.set_formula(row, col, String::new(), None);
-        self.errors.insert((row, col), error_literal(literal));
+        let error = error_literal(literal);
+        self.errors.insert((row, col), error);
+        if error.eq_ignore_ascii_case(literal.trim()) {
+            self.sure_errors.insert((row, col));
+        }
+    }
+
+    /// A cell with an error whose cause is not known. No formula over it is surely that error, and over a
+    /// `#VALUE!` or `#NUM!`, which may be a value in a spreadsheet, `IFERROR` has no value either.
+    pub(crate) fn set_unsure_error(&mut self, row: usize, col: usize, literal: &str) {
+        self.set_error(row, col, literal);
+        self.sure_errors.remove(&(row, col));
+        if super::parser::may_be_gap(literal) {
+            self.gap_errors.insert((row, col));
+        }
+    }
+
+    /// Whether an evaluation ended before every formula had its turn.
+    pub(crate) fn out_of_time(&self) -> bool {
+        self.budget.exhausted
     }
 
     /// The Excel error of a formula cell after evaluation (`#N/A`), if it has one.
     pub fn formula_error(&self, row: usize, col: usize) -> Option<&'static str> {
         self.errors.get(&(row, col)).copied()
+    }
+
+    /// The error of a formula cell when a spreadsheet surely shows the same: one that a cell of the
+    /// file has or a division by zero, taken over by operators and by the functions of a short list.
+    /// `None` for any other error, and on a sheet with a circular reference.
+    pub fn sure_error(&self, row: usize, col: usize) -> Option<&'static str> {
+        let sure = !self.circular && self.sure_errors.contains(&(row, col));
+        self.formula_error(row, col).filter(|_| sure)
     }
 
     /// An empty grid for the sheet called `name` (needed by [`super::evaluate_workbook`]).
@@ -138,9 +174,6 @@ impl SheetGrid {
                     ext.bools.insert(coord, *b);
                 }
                 CellEntry::Text(t) => {
-                    if let Some(n) = numeric_text(t) {
-                        ext.values.insert(coord, n);
-                    }
                     ext.texts.insert(coord, t.clone());
                 }
                 CellEntry::Formula {
@@ -163,6 +196,12 @@ impl SheetGrid {
                     None => {
                         if let Some(e) = self.errors.get(&coord) {
                             ext.errors.insert(coord, e);
+                            if self.sure_errors.contains(&coord) {
+                                ext.sure_errors.insert(coord);
+                            }
+                            if self.gap_errors.contains(&coord) {
+                                ext.gap_errors.insert(coord);
+                            }
                         }
                         ext.pending.insert(coord);
                     }
@@ -283,6 +322,7 @@ impl SheetGrid {
             return None;
         }
         if !visited.insert((row, col)) {
+            self.circular = true;
             self.issues
                 .entry((row, col))
                 .or_insert_with(|| "circular reference".into());
@@ -302,19 +342,26 @@ impl SheetGrid {
                 None if self.errors.contains_key(&(row, col)) => None,
                 None => {
                     let raw = raw.clone();
+                    let plain = Some((row, col)).filter(|at| self.plain.contains(at));
                     let (mut value, mut issue, mut error, array) =
-                        evaluate_formula_internal(&raw, self, visited);
+                        evaluate_formula_internal(&raw, plain, self, visited);
                     // An anchor showing an error still spills the rest (`=1/A1:A3`).
                     if let Some(arr) = array {
                         if !self.place_spill(row, col, &arr) {
                             value = None;
-                            error = Some("#SPILL!");
+                            error = Some(("#SPILL!", false, false));
                             issue = Some("spill range is not empty".into());
                         }
                     }
                     if value.is_none() {
-                        if let Some(e) = error {
+                        if let Some((e, sure, gap)) = error {
                             self.errors.insert((row, col), e);
+                            if sure {
+                                self.sure_errors.insert((row, col));
+                            }
+                            if gap {
+                                self.gap_errors.insert((row, col));
+                            }
                         }
                     }
                     self.store(row, col, value, issue)
@@ -357,6 +404,8 @@ impl SheetGrid {
         if value.is_some() {
             self.issues.remove(&(row, col));
             self.errors.remove(&(row, col));
+            self.sure_errors.remove(&(row, col));
+            self.gap_errors.remove(&(row, col));
         } else if !self.budget.exhausted {
             self.issues.insert(
                 (row, col),

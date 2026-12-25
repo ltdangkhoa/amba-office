@@ -121,8 +121,8 @@ bd62a0672d0b9b6710b01df434c80ad54fa5f0835207eb7b17b7a761463067bb  LiberationMono
 - Caladea has no Reserved Font Name. This build's `name` table still carries the original
   2012 Apache 2.0 notice, while the project later moved to the OFL and the copy used here ships
   with the OFL text. Both licences allow unmodified redistribution; both texts are included.
-- The app serves the same files to its WebView as `@font-face` under their own family names
-  (`src/components/spreadsheet/bundledFonts.css`), which is not a renaming of the fonts.
+- An app may serve the same files to its page as `@font-face` under their own family names. That
+  is not a renaming of the fonts.
 
 ## Coverage
 

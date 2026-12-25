@@ -1,0 +1,47 @@
+[package]
+name = "amba-office-studio"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "A small desktop app that opens, edits and saves spreadsheets with amba-office. No account, no network."
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "amba_office_studio"
+
+[[bin]]
+name = "amba-office-studio"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+amba-office = { version = "0.10.0", path = "../../.." }
+amba-office-session = { version = "0.1.0", path = "../../amba-office-session" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+# Only its function that hands an address to the system; the page cannot call it.
+tauri-plugin-opener = "2"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+uuid = { version = "1", features = ["v4"] }
+# The tab colours, read from the package.
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+amba-office = { version = "0.10.0", path = "../../..", features = ["test-support"] }
+# Workbooks for the tests.
+rust_xlsxwriter = { version = "0.105", default-features = false }
+
+[workspace]
+
+# As in the root of the repository: laying out pages is slow without it.
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.dev.package.amba-office]
+opt-level = 2

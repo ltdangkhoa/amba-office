@@ -746,6 +746,41 @@ pub fn format_span(
     Ok(Formatted { edited })
 }
 
+/// Gives characters `[from, to)` of body paragraph `index`, read as `text`, the run format
+/// `change`, as [`format_span`] does. `sheet` are the document's styles.
+pub(super) fn format_runs_in(
+    doc: &mut Document,
+    sheet: &mut StyleSheet,
+    index: u32,
+    text: &str,
+    (from, to): (usize, usize),
+    change: &FormatChange,
+) -> Result<(), ParaError> {
+    if change.has_para() || !change.has_run() || from >= to || to > text.chars().count() {
+        return Err(bad("typed text takes a run format only"));
+    }
+    let rc = run_change(change)?;
+    let path = paragraph_path(doc, index)?;
+    let block = doc.block_mut(path[0])?;
+    let p = at_mut(block, &path[1..])?;
+    let span = Span {
+        from: index,
+        from_text: text.to_string(),
+        from_offset: from,
+        to: index,
+        to_text: text.to_string(),
+        to_offset: to,
+    };
+    let span = super::para_tracked::final_span(&span, p, p)?;
+    inspect_in(p, &span.from_text, Mode::Tracked)?;
+    let (a, b, mark) = super::para_notes::span_part(p, &span, index);
+    let (s, e) = LayoutText::of(p).bounds(a, b);
+    super::para_tracked::check_format(p, (s, e), true, mark, false)?;
+    let (_, base) = para_fmt(sheet, p);
+    format_part(p, s, e, mark, &rc, Some((&*sheet, &base)));
+    Ok(())
+}
+
 #[path = "format_readout.rs"]
 mod readout;
 pub use readout::{read_format, FormatReadout, StyleChoice};

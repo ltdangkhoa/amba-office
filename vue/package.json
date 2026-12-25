@@ -1,7 +1,7 @@
 {
   "name": "amba-office-vue",
-  "version": "0.2.0",
-  "description": "Vue 3 UI primitives for amba-office viewers and editors: offline icons, help tips, tooltips, switches, the office format bar, sheet tabs, the find and replace bars, the sort and filter views, the formula bar, small grid controls, the pivot views, cell notes and place history, styled with prefixed Tailwind utilities and themeable CSS variables.",
+  "version": "0.3.0",
+  "description": "Vue 3 editors for Office files over the amba-office engine: a whole spreadsheet editor, a Word editor and a slide editor, each behind one host port, and their parts to use alone (format bar, formula bar, sheet tabs, find and replace, sort and filter, pivot tables, notes, icons), styled with themeable CSS variables.",
   "keywords": [
     "vue",
     "vue3",
@@ -32,13 +32,20 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./dist/amba-office-vue.css": "./dist/amba-office-vue.css"
+    "./sheet": "./src/sheet/index.ts",
+    "./word": "./src/word/index.ts",
+    "./slides": "./src/slides/index.ts",
+    "./dist/amba-office-vue.css": "./dist/amba-office-vue.css",
+    "./dist/word.css": "./dist/word.css",
+    "./dist/slides.css": "./dist/slides.css"
   },
   "files": [
     "dist",
     "src",
     "!src/**/*.spec.ts",
+    "!src/**/*.testkit.ts",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE-MIT",
     "LICENSE-APACHE"
   ],
@@ -49,6 +56,7 @@
     "test": "vitest run"
   },
   "peerDependencies": {
+    "amba-office-render": ">=0.4.0 <0.5.0",
     "reka-ui": "^2.10",
     "vue": "^3.5"
   },
@@ -62,6 +70,7 @@
     "@types/node": "^24.19.5",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/test-utils": "^2.6.0",
+    "amba-office-render": "file:../render-ts",
     "jsdom": "^30.0.1",
     "reka-ui": "^2.10.4",
     "tailwindcss": "^4.3.5",

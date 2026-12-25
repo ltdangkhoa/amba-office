@@ -2,9 +2,12 @@
 //! Block ops (insert, delete, sections, body, styles) live in `apply_blocks`, page setup in
 //! `page`, formatting of existing content and page breaks in `format`.
 
+use std::cell::RefCell;
+
 use crate::verifier::xml::{El, Node};
 
 use super::build::{BlockSpec, Ctx, ParaSpec};
+use super::new_lists::{drop_unused, Lists};
 use super::ops::{DocScope, Limit, Op};
 use super::replace::{replace_children, replace_in};
 use super::select::{self, at_loc, Loc, ParaSel};
@@ -76,30 +79,34 @@ pub(crate) fn list_nums(doc: &mut Document) -> EResult<(Option<String>, Option<S
     ))
 }
 
-/// Builds the content context: styles, peer paragraphs, list definitions, text width.
+/// Builds the content context: styles, peer paragraphs, lists, text width. Lists the content
+/// adds are written and declared.
 pub(crate) fn with_ctx<T>(
     doc: &mut Document,
     peers: Vec<El>,
     default_style: Option<String>,
+    lists: Option<Lists>,
+    scope: &mut DocScope,
     f: impl FnOnce(&Ctx) -> EResult<T>,
 ) -> EResult<T> {
     let styles = doc.styles()?.clone();
-    let (bullet, number) = list_nums(doc)?;
     let sect = match doc.final_sect()? {
         Some(i) => Some(doc.block(i)?.clone()),
         None => None,
     };
     let media = doc.media.clone();
     let ctx = Ctx {
-        styles: &styles,
         peers,
-        bullet,
-        number,
-        width: super::build::text_width(sect.as_ref()),
+        lists: RefCell::new(lists),
         default_style,
         media: &media,
+        ..Ctx::new(&styles, super::build::text_width(sect.as_ref()))
     };
-    f(&ctx)
+    let out = f(&ctx)?;
+    if let Some(lists) = ctx.lists.into_inner() {
+        lists.write(doc, scope)?;
+    }
+    Ok(out)
 }
 
 impl Run<'_> {
@@ -409,7 +416,9 @@ impl Run<'_> {
         let want = if kind == "header" { "Header" } else { "Footer" };
         let default_style = self.doc.styles()?.resolve(want, "paragraph").ok();
         let mut needs = false;
-        let content = with_ctx(self.doc, peers, default_style, |ctx| {
+        let lists = Lists::of_story(self.doc, &specs, &self.scope.lists)?;
+        let scope = &mut self.scope;
+        let content = with_ctx(self.doc, peers, default_style, lists, scope, |ctx| {
             specs
                 .iter()
                 .map(|s| {
@@ -639,7 +648,7 @@ fn check_limit(scope: &DocScope, limit: &Limit) -> EResult<()> {
         }
     }
     if limit.headers_footers == Some(false)
-        && (!scope.stories.is_empty() || !scope.new_parts.is_empty())
+        && (!scope.stories.is_empty() || scope.new_parts.iter().any(|p| *p != scope.lists.part))
     {
         return Err(
             "the ops change headers/footers, outside the declared scope (scope.headers_footers)"
@@ -679,6 +688,7 @@ pub fn apply_ops(
         applied.push(msg);
     }
     let mut scope = run.scope;
+    drop_unused(run.doc, &mut scope)?;
     run.doc.resolve_pending(&mut scope)?;
     scope.body_map = run.doc.origin.clone();
     scope.changed = run.doc.changed.clone();

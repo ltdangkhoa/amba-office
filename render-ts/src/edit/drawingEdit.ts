@@ -16,11 +16,13 @@
  * Framework-free: the selection is plain state announced through `onChange` (only on a change);
  * the host forwards its pointer positions in view px and its keys, and paints.
  */
+import { busyNow } from "./busyNow.js";
 import type { ViewState } from "../grid/geometry.js";
-import type { DrawingTransport, SpreadsheetStructureResult } from "./editTransport.js";
-import type { EditWriter } from "./pasteFlow.js";
+import type { DrawingPlacement, DrawingTransport, SpreadsheetStructureResult } from "./editTransport.js";
+import type { EndHold, EditWriter } from "./pasteFlow.js";
 import type { SheetDrawingLink } from "../grid/sheetDrawings.js";
 import { dragBox, drawingAt, drawingLinkAt, handleAt, placedAt, placementOf, sheetBox, type DrawingGeometry, type DrawingObject, type Handle, type SheetBox } from "./drawingMove.js";
+import { placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 
 /** A pointer travel shorter than this is a click, not a move (px). */
 export const DRAWING_DRAG_PX = 3;
@@ -34,6 +36,8 @@ const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 export interface DrawingKey {
   key: string;
   shiftKey: boolean;
+  /** The key is held: a refused action says so once, not at every repeat. */
+  repeat?: boolean;
 }
 
 /** What a key does to the selected drawing: remove it, nudge it by (dx, dy), let it go; null for another key. */
@@ -64,7 +68,7 @@ export interface DrawingEditState<C extends DrawingObject> {
 }
 
 /** The notice of a deleted drawing (`{ what }`: its name or kind). */
-export type DrawingNoticeKey = "canvas_deleted";
+export type DrawingNoticeKey = "canvas_deleted" | "canvas_edit_conflict" | "canvas_edit_busy_notice";
 
 export interface DrawingEditOptions<C extends DrawingObject> {
   transport: DrawingTransport;
@@ -75,6 +79,8 @@ export interface DrawingEditOptions<C extends DrawingObject> {
   /** The shown sheet's drawings, in paint order (the last one is on top). */
   charts: () => readonly C[];
   sheetName: () => string | undefined;
+  /** What the file is now (`WritePlaceOptions.fileMark`): a change refuses a write that waited. */
+  fileMark?: () => string;
   /** Whether the file may be edited at all. */
   editable: () => boolean;
   /** Read-only for now (another writer at work, a refused write's pause). */
@@ -82,7 +88,7 @@ export interface DrawingEditOptions<C extends DrawingObject> {
   /** A cell editor is open. */
   editing: () => boolean;
   saving: () => boolean;
-  notify: (key: DrawingNoticeKey, params: { what: string }) => void;
+  notify: (key: DrawingNoticeKey, params: { what: string }, warn?: boolean) => void;
   /** Timers (default: `setTimeout`, `clearTimeout`). */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -128,12 +134,17 @@ export interface DrawingEdit<C extends DrawingObject> {
 }
 
 interface Gesture<C> {
+  /** Pressed while the file was being written: a drag is refused. */
+  busy: boolean;
   chart: C;
   handle: Handle | null;
   start: SheetBox;
   x: number;
   y: number;
   box: SheetBox | null;
+  at: WritePlace;
+  /** The place of `box`, by the sizes of its own sheet. */
+  to: DrawingPlacement | null;
 }
 
 export function createDrawingEdit<C extends DrawingObject>(o: DrawingEditOptions<C>): DrawingEdit<C> {
@@ -148,13 +159,13 @@ export function createDrawingEdit<C extends DrawingObject>(o: DrawingEditOptions
     for (const fn of listeners) fn(s);
   }
   let gesture: Gesture<C> | null = null;
-  let nudge: { chart: C; box: SheetBox; timer: unknown } | null = null;
+  let nudge: { chart: C; box: SheetBox; to: DrawingPlacement; at: WritePlace; timer: unknown; end?: EndHold } | null = null;
 
   const canEdit = () => o.editable() && !o.readOnly() && !o.editing() && !o.saving();
 
   /** Runs `call` as one owner edit with an undo step; true when it was written. */
-  async function commit(call: (sheet: string, base: string) => Promise<SpreadsheetStructureResult>): Promise<boolean> {
-    const sheet = o.sheetName();
+  async function commit(call: (sheet: string, base: string) => Promise<SpreadsheetStructureResult>, at?: WritePlace): Promise<boolean> {
+    const sheet = at ? at.sheet : o.sheetName();
     if (!sheet) return false;
     const send = () => o.writer.send((base) => call(sheet, base));
     const res = await send();
@@ -178,11 +189,27 @@ export function createDrawingEdit<C extends DrawingObject>(o: DrawingEditOptions
     return true;
   }
 
+  /** A move or delete that cannot run: a busy file says so. */
+  function refused(c: C) {
+    if (busyNow(o)) o.notify("canvas_edit_busy_notice", { what: drawingLabel(c) }, true);
+  }
+
   async function place(c: C, box: SheetBox): Promise<boolean> {
     const geo = o.geometry();
-    if (!geo || !o.sheetName() || !canEdit()) return false;
-    const to = placementOf(geo, box);
-    const ok = await commit((sheet, base) => o.transport.moveDrawing(sheet, c.anchor, to, base));
+    if (!geo || !o.sheetName()) return false;
+    return moveTo(c, placementOf(geo, box));
+  }
+
+  /** `at`: where a drag or a burst of nudges began. */
+  async function moveTo(c: C, to: DrawingPlacement, at?: WritePlace): Promise<boolean> {
+    const held = !at || placeHolds(o, at);
+    if (!held || !canEdit()) {
+      if (!held) o.notify("canvas_edit_conflict", { what: drawingLabel(c) }, true);
+      else refused(c);
+      set({ ghost: null });
+      return false;
+    }
+    const ok = await commit((sheet, base) => o.transport.moveDrawing(sheet, c.anchor, to, base), at);
     if (!ok) set({ ghost: null });
     return ok;
   }
@@ -196,32 +223,71 @@ export function createDrawingEdit<C extends DrawingObject>(o: DrawingEditOptions
     const hit = handle ? current : drawingAt(geo, view, o.charts(), x, y);
     set({ selected: hit, ghost: null });
     if (!hit) return false;
-    if (canEdit() && hit.anchor >= 0) gesture = { chart: hit, handle, start: sheetBox(geo, hit), x, y, box: null };
+    if ((canEdit() || busyNow(o)) && hit.anchor >= 0) gesture = { busy: !canEdit(), chart: hit, handle, start: sheetBox(geo, hit), x, y, box: null, at: writePlace(o), to: null };
     return true;
+  }
+
+  /** Whether the arrow keys' move that waits is one of `c`. */
+  const nudges = (c: C) => nudge?.chart.anchor === c.anchor && nudge.at.sheet === o.sheetName();
+  /** Writes that move, after its pause or without it; an undo pressed since the first key takes it. */
+  async function moveNow() {
+    const n = nudge;
+    if (!n) return;
+    clearTimer(n.timer);
+    nudge = null;
+    let ok = false;
+    try {
+      ok = await moveTo(n.chart, n.to, n.at);
+    } finally {
+      n.end?.(!ok);
+    }
+  }
+  /** Drops that move: nothing is written. */
+  function dropMove() {
+    if (!nudge) return;
+    clearTimer(nudge.timer);
+    const { end } = nudge;
+    nudge = null;
+    end?.(true);
   }
 
   function nudgeBy(dx: number, dy: number) {
     const c = s.selected;
     const geo = o.geometry();
-    if (!c || !geo || !canEdit() || c.anchor < 0) return;
-    const from = nudge && nudge.chart === c ? nudge.box : sheetBox(geo, c);
+    if (!c || !geo || c.anchor < 0) return;
+    if (!canEdit()) return refused(c);
+    // The keys moved another drawing: that is written now, not dropped.
+    if (nudge && !nudges(c)) void moveNow();
+    const from = nudge ? nudge.box : sheetBox(geo, c);
     if (nudge) clearTimer(nudge.timer);
     const box = dragBox(geo, from, null, dx, dy);
     set({ ghost: placedAt(geo, c, box) });
-    nudge = {
-      chart: c,
-      box,
-      timer: setTimer(() => {
-        nudge = null;
-        void place(c, box);
-      }, DRAWING_NUDGE_MS),
-    };
+    const to = placementOf(geo, box);
+    const at = nudge ? nudge.at : writePlace(o);
+    // Held anew at every key, before the last one's ends: a held key may take longer than the limit.
+    const end = o.writer.hold?.();
+    nudge?.end?.();
+    nudge = { chart: c, box, to, at, end, timer: setTimer(() => void moveNow(), DRAWING_NUDGE_MS) };
   }
 
   async function remove(): Promise<boolean> {
     const c = s.selected;
-    if (!c || !o.sheetName() || !canEdit()) return false;
-    const ok = await commit((sheet, base) => o.transport.deleteDrawing(sheet, c.anchor, base));
+    if (!c || !o.sheetName()) return false;
+    if (!canEdit()) {
+      refused(c);
+      return false;
+    }
+    const at = writePlace(o);
+    if (nudge && nudges(c)) dropMove();
+    else if (nudge) {
+      // Another drawing's move is written first, while its index still names it.
+      await moveNow();
+      if (!placeHolds(o, at) || !canEdit()) {
+        refused(c);
+        return false;
+      }
+    }
+    const ok = await commit((sheet, base) => o.transport.deleteDrawing(sheet, c.anchor, base), at);
     if (!ok) return false;
     set({ selected: null });
     o.notify("canvas_deleted", { what: drawingLabel(c) });
@@ -253,19 +319,26 @@ export function createDrawingEdit<C extends DrawingObject>(o: DrawingEditOptions
     move(at, keys = {}) {
       const g = gesture;
       const geo = o.geometry();
-      if (!g || !geo) return;
+      // The sizes of another sheet say nothing about the object's place.
+      if (!g || !geo || g.at.sheet !== o.sheetName()) return;
       const dx = at.x - g.x;
       const dy = at.y - g.y;
       if (!g.box && !isDrawingDrag(dx, dy)) return;
+      // The press only selected: the object is not moved during a write.
+      if (g.busy) {
+        gesture = null;
+        return refused(g.chart);
+      }
       g.box = dragBox(geo, g.start, g.handle, dx, dy, keys);
+      g.to = placementOf(geo, g.box);
       set({ ghost: placedAt(geo, g.chart, g.box) });
     },
     up() {
       const g = gesture;
       gesture = null;
-      if (g?.box) void place(g.chart, g.box);
+      if (g?.to) void moveTo(g.chart, g.to, g.at);
     },
-    dragging: () => gesture !== null,
+    dragging: () => !!gesture && !gesture.busy,
     nudgeBy,
     place,
     remove,
@@ -273,14 +346,13 @@ export function createDrawingEdit<C extends DrawingObject>(o: DrawingEditOptions
       if (!s.selected) return false;
       const a = drawingKeyAction(e);
       if (!a) return false;
+      if (e.repeat && a.kind !== "release" && busyNow(o)) return true;
       if (a.kind === "remove") void remove();
       else if (a.kind === "nudge") nudgeBy(a.dx, a.dy);
       else set({ selected: null, ghost: null });
       return true;
     },
     clear: () => set({ selected: null, ghost: null }),
-    dispose() {
-      if (nudge) clearTimer(nudge.timer);
-    },
+    dispose: dropMove,
   };
 }

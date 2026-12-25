@@ -5,16 +5,19 @@
  * saves a note, Esc cancels; Delete / Remove appear for an existing note or link. An existing note
  * shows its thread (an agent's entries carry the host's badge) and a reply field. Resolve / Reopen
  * mark the note done; a resolved note shows a "Resolved" chip with its thread collapsed and no
- * reply field. Mount it while the host's box is open.
+ * reply field, except for a typed reply, which can be sent once the note is reopened. Mount it while
+ * the host's box is open. `typing` tells the fields after every input, and another `dialog` object
+ * starts them anew, with its `typed`: so the host keeps what is typed for one cell while the box
+ * shows another.
  */
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { HelpTip } from "../help-tip";
 import { useOfficeI18n } from "../i18n";
-import type { NoteDialogState, NoteThread } from "./notes";
+import type { NoteDialogState, NoteThread, NoteTyped } from "./notes";
 
 const props = defineProps<{
   dialog: NoteDialogState<N>;
-  /** The cell's name in the title, e.g. "B2". */
+  /** The name of the box's cell for the title, e.g. "B2": where it writes, not the cell selected meanwhile. */
   cell: string;
   /** The chip on an agent's entries, e.g. the agent's product name; defaults to "Agent". */
   agentBadge?: string;
@@ -27,11 +30,16 @@ const emit = defineEmits<{
   (e: "save-link", address: string): void;
   (e: "remove-link"): void;
   (e: "cancel"): void;
+  (e: "typing", typed: NoteTyped): void;
 }>();
 const { t } = useOfficeI18n();
-const text = ref(props.dialog.kind === "comment" ? props.dialog.text : "");
-const address = ref(props.dialog.kind === "link" ? props.dialog.address : "");
-const reply = ref("");
+/** The fields of `d`: what waits for it, else what the file has. */
+const fieldsOf = (d: NoteDialogState<N>): Required<NoteTyped> => ({
+  text: d.typed?.text ?? (d.kind === "comment" ? d.text : ""),
+  reply: d.typed?.reply ?? "",
+  address: d.typed?.address ?? (d.kind === "link" ? d.address : ""),
+});
+const typed = ref(fieldsOf(props.dialog));
 const done = computed(() => props.dialog.kind === "comment" && !!props.dialog.note?.done);
 const expanded = ref(false);
 const fullThread = () => (props.dialog.kind === "comment" && props.dialog.note ? [props.dialog.note, ...props.dialog.note.replies] : []);
@@ -40,7 +48,26 @@ const thread = () => (done.value && !expanded.value ? fullThread().slice(0, 1) :
 const title = computed(() => t(props.dialog.kind === "comment" ? "note_title" : "link_title", { cell: props.cell }));
 const field = ref<HTMLTextAreaElement | HTMLInputElement | null>(null);
 
-onMounted(() => nextTick(() => field.value?.focus()));
+const focus = () => void nextTick(() => field.value?.focus());
+onMounted(focus);
+
+watch(typed, (now) => emit("typing", { ...now }), { deep: true, flush: "sync" });
+/** The cell of the dialog shown. */
+let cell = props.cell;
+watch(
+  () => props.dialog,
+  (now, was) => {
+    typed.value = fieldsOf(now);
+    // After a write of one of its fields it is still the same box.
+    if (now.kind === was.kind && cell === props.cell) return;
+    cell = props.cell;
+    expanded.value = false;
+    focus();
+  },
+);
+
+/** A resolved note takes no reply until it is reopened. */
+const sendable = computed(() => !done.value && !!typed.value.reply.trim());
 
 function onKey(e: KeyboardEvent) {
   e.stopPropagation();
@@ -49,11 +76,12 @@ function onKey(e: KeyboardEvent) {
     emit("cancel");
   } else if (e.key === "Enter" && props.dialog.kind === "link" && !e.isComposing) {
     e.preventDefault();
-    emit("save-link", address.value);
+    emit("save-link", typed.value.address);
   } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && props.dialog.kind === "comment") {
     e.preventDefault();
-    if ((e.target as HTMLElement | null)?.dataset?.testid === "canvas-note-reply") emit("reply", reply.value);
-    else emit("save-comment", text.value);
+    if ((e.target as HTMLElement | null)?.dataset?.testid === "canvas-note-reply") {
+      if (sendable.value) emit("reply", typed.value.reply);
+    } else emit("save-comment", typed.value.text);
   }
 }
 
@@ -95,11 +123,11 @@ const PLAIN = [BTN, "ao:border-border"];
         <div class="ao:whitespace-pre-wrap">{{ e.text }}</div>
       </div>
     </div>
-    <textarea v-if="dialog.kind === 'comment'" ref="field" v-model="text" rows="4" :class="FIELD" data-testid="canvas-note-text" :placeholder="t('note_placeholder')"></textarea>
-    <input v-else ref="field" v-model="address" type="text" :class="FIELD" data-testid="canvas-link-address" spellcheck="false" autocomplete="off" :placeholder="t('link_placeholder')" />
-    <div v-if="dialog.kind === 'comment' && dialog.exists && !done" class="ao:flex ao:items-start ao:gap-2">
-      <textarea v-model="reply" rows="2" :class="FIELD" data-testid="canvas-note-reply" :placeholder="t('note_reply_placeholder')"></textarea>
-      <button type="button" :class="PLAIN" data-testid="canvas-note-reply-send" :disabled="!reply.trim()" @click="emit('reply', reply)">{{ t("note_reply_send") }}</button>
+    <textarea v-if="dialog.kind === 'comment'" ref="field" v-model="typed.text" rows="4" :class="FIELD" data-testid="canvas-note-text" :placeholder="t('note_placeholder')"></textarea>
+    <input v-else ref="field" v-model="typed.address" type="text" :class="FIELD" data-testid="canvas-link-address" spellcheck="false" autocomplete="off" :placeholder="t('link_placeholder')" />
+    <div v-if="dialog.kind === 'comment' && dialog.exists && (!done || typed.reply)" class="ao:flex ao:items-start ao:gap-2">
+      <textarea v-model="typed.reply" rows="2" :class="FIELD" data-testid="canvas-note-reply" :placeholder="t('note_reply_placeholder')"></textarea>
+      <button type="button" :class="PLAIN" data-testid="canvas-note-reply-send" :disabled="!sendable" @click="emit('reply', typed.reply)">{{ t("note_reply_send") }}</button>
     </div>
     <div class="ao:flex ao:items-center ao:justify-end ao:gap-2 ao:pt-1">
       <button v-if="dialog.kind === 'comment' && dialog.exists" type="button" :class="[PLAIN, 'ao:me-auto']" data-testid="canvas-note-delete" @click="emit('delete-comment')">{{ t("note_delete") }}</button>
@@ -111,7 +139,7 @@ const PLAIN = [BTN, "ao:border-border"];
       </span>
       <button v-if="dialog.kind === 'link' && dialog.exists" type="button" :class="[PLAIN, 'ao:me-auto']" data-testid="canvas-link-remove" @click="emit('remove-link')">{{ t("link_remove") }}</button>
       <button type="button" :class="PLAIN" @click="emit('cancel')">{{ t("dialog_cancel") }}</button>
-      <button type="button" :class="[BTN, 'primary ao:bg-primary ao:text-white ao:border-primary']" data-testid="canvas-note-save" @click="dialog.kind === 'comment' ? emit('save-comment', text) : emit('save-link', address)">{{ t("note_save") }}</button>
+      <button type="button" :class="[BTN, 'primary ao:bg-primary ao:text-white ao:border-primary']" data-testid="canvas-note-save" @click="dialog.kind === 'comment' ? emit('save-comment', typed.text) : emit('save-link', typed.address)">{{ t("note_save") }}</button>
     </div>
   </div>
 </template>

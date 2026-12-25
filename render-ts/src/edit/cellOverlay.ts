@@ -24,7 +24,9 @@ export function optimisticCell(base: CellRef | null, row: number, col: number, i
   const t = input.trim();
   const cell: TileCell = { row, col, flags: 0, style: base?.cell.style ?? 0, value: { kind: "empty" }, text: null, formula: null, color: null, align: "left", fill: null };
   const style = base?.style ?? DEFAULT_STYLE;
-  if (input === "") return { cell, style };
+  // Over another write under way: the cell under that one.
+  const was = base?.was === undefined ? base : base.was;
+  if (input === "") return { cell, style, was };
   if (NUMBER.test(t)) {
     cell.value = { kind: "number", value: Number(t) };
     cell.align = "right";
@@ -37,9 +39,9 @@ export function optimisticCell(base: CellRef | null, row: number, col: number, i
     cell.value = { kind: "text", value: input };
     cell.text = input;
     // A line break turns wrapping on, as the write does: its lines show at once.
-    if (input.includes("\n") && !style.wrap) return { cell, style: { ...style, wrap: true } };
+    if (input.includes("\n") && !style.wrap) return { cell, style: { ...style, wrap: true }, was };
   }
-  return { cell, style };
+  return { cell, style, was };
 }
 
 /** The pending values of a grid's writes. */

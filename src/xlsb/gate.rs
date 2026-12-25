@@ -41,6 +41,7 @@ use std::io::Cursor;
 use calamine::{Data, DataType as _, Reader, Xlsb};
 
 use crate::verifier::refs::{self, RefEdit};
+use crate::verifier::wellformed;
 
 use super::links_out;
 use super::notes_out;
@@ -195,6 +196,12 @@ fn package(
     let object_edits = object_edits(original, scope, &edits);
     let after: BTreeMap<&str, &[u8]> = b.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
     let before: BTreeMap<&str, &[u8]> = a.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    for (name, new) in b.iter().filter(|e| wellformed::is_xml_part(&e.0)) {
+        let old = before.get(name.as_str()).copied();
+        if let Err(e) = wellformed::no_new_characters(new, old) {
+            r.fail(format!("package: {name}: {e}"));
+        }
+    }
     // A structural save adds new sheets and removes deleted ones (with their rels).
     for (name, _) in b.iter().filter(|e| !before.contains_key(e.0.as_str())) {
         if noted.contains(name) {

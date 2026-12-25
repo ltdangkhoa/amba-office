@@ -3,18 +3,26 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::verifier::package::rels_path;
-use crate::verifier::refs::RefEdit;
+use crate::verifier::refs::{referenced_sheets, RefEdit};
 use crate::verifier::xml::{self, El, Node};
 
-use super::{EResult, Workbook, NS_MAIN, NS_REL, WORKBOOK};
+use super::{sheet_key, EResult, Workbook, NS_MAIN, NS_REL, WORKBOOK};
 
 const CT_WORKSHEET: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
 const APP_XML: &str = "docProps/app.xml";
 
+/// `name` without the characters a file cannot hold (control characters; U+000B and U+000C become a
+/// space). A new name is cleaned before anything uses it, so that every part that names the sheet
+/// says the same; the operations do it themselves.
+pub fn clean_sheet_name(name: &str) -> String {
+    crate::xml_chars::clean(name).into_owned()
+}
+
 /// Checks Excel's sheet-name rules: 1–31 characters, none of `[ ] : * ? / \`, no leading
-/// or trailing `'`, and not `History`.
+/// or trailing `'`, and not `History`. It checks the name as [`clean_sheet_name`] makes it.
 pub fn validate_sheet_name(name: &str) -> EResult<()> {
+    let name = &clean_sheet_name(name);
     if name.trim().is_empty() || name.chars().count() > 31 {
         return Err(format!("sheet name '{name}' must be 1–31 characters"));
     }
@@ -76,6 +84,7 @@ impl Workbook {
 
     /// Appends an empty worksheet; returns its part name.
     pub fn add_sheet(&mut self, name: &str) -> EResult<String> {
+        let name = &clean_sheet_name(name);
         self.ensure_new_name(name)?;
         let (i, part) = self.next_part("xl/worksheets/sheet", ".xml");
         let ws = El::new("worksheet")
@@ -108,6 +117,8 @@ impl Workbook {
     /// reference to it. Errors when `to` is invalid or already taken.
     pub fn rename_sheet(&mut self, from: &str, to: &str) -> EResult<()> {
         let from = self.sheet(from)?.name;
+        let to = clean_sheet_name(to);
+        let to = to.as_str();
         if from == to {
             return Ok(());
         }
@@ -202,6 +213,8 @@ impl Workbook {
         };
         // Remove the sheet entry first so the rewrite and the census skip it.
         let d = self.doc(WORKBOOK)?;
+        // The defined names that are local to the sheet or stand for cells on it.
+        let mut lost = Vec::new();
         if let Some(sh) = d.root.child_mut("sheets") {
             sh.children
                 .retain(|n| !matches!(n, Node::El(e) if e.get("name") == Some(info.name.as_str())));
@@ -209,7 +222,12 @@ impl Workbook {
         if let Some(dn) = d.root.child_mut("definedNames") {
             dn.children.retain_mut(|n| {
                 let Node::El(e) = n else { return true };
-                match e.get("localSheetId").and_then(|v| v.parse::<usize>().ok()) {
+                let local = e.get("localSheetId").and_then(|v| v.parse::<usize>().ok());
+                let of_sheet = |s: &String| sheet_key(s) == sheet_key(&info.name);
+                if local == Some(index) || referenced_sheets(&e.text()).iter().any(of_sheet) {
+                    lost.extend(e.get("name").map(String::from));
+                }
+                match local {
                     Some(i) if i == index => false,
                     Some(i) if i > index => {
                         e.set("localSheetId", &(i - 1).to_string());
@@ -236,6 +254,9 @@ impl Workbook {
             }
         });
         self.touch(WORKBOOK);
+        for name in lost {
+            self.name_changed(&name);
+        }
         self.rewrite_references(&RefEdit::DeleteSheet {
             name: info.name.clone(),
         })?;
@@ -342,6 +363,7 @@ impl Workbook {
     /// drawings with charts and pictures, comments) to a new sheet at the end. Charts of
     /// the copy point at the copy. Sheets with Excel tables or pivot tables are refused.
     pub fn copy_sheet(&mut self, from: &str, new_name: &str) -> EResult<String> {
+        let new_name = &clean_sheet_name(new_name);
         let src = self.sheet(from)?;
         let src_part = self.sheet_part(&src.name)?;
         self.ensure_new_name(new_name)?;

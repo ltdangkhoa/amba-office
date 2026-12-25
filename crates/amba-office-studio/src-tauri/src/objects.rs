@@ -1,0 +1,100 @@
+//! Changes to what lies over the cells: pictures, shapes and charts.
+
+use amba_office::xlsx::drawing_edit::Placement;
+use amba_office::xlsx::view::DrawingLink;
+use amba_office_session::plan_objects::{chart_op, DrawingChange};
+use amba_office_session::{Actor, Version, WriteMeta};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::changes::{apply, Saved};
+use crate::edits::{writing, TOOL};
+use crate::{blocking, App, Result, Studio};
+
+/// One change of a picture, shape, group or chart, as the page asks for it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ObjectChange {
+    /// It moves to this box, or gets its size.
+    Move {
+        to: Placement,
+    },
+    Delete,
+    /// It gets this link; `null` takes the one it has away.
+    Link {
+        link: Option<DrawingLink>,
+    },
+}
+
+impl ObjectChange {
+    fn as_drawing(&self) -> DrawingChange<'_> {
+        match self {
+            Self::Move { to } => DrawingChange::Move(to),
+            Self::Delete => DrawingChange::Delete,
+            Self::Link { link } => DrawingChange::Link(link.as_ref()),
+        }
+    }
+}
+
+/// Changes the object at `anchor`, its place among the objects of `sheet`.
+pub fn change_object(
+    s: &Studio,
+    id: &str,
+    sheet: &str,
+    anchor: u32,
+    c: &ObjectChange,
+    base: &str,
+) -> Result<Saved> {
+    let t = s.files.writable(id)?;
+    let (base, c) = (Version::from(base), c.as_drawing());
+    let out = writing(s, &t, &base, || {
+        let meta = WriteMeta::new(&Actor::Owner, TOOL);
+        s.session
+            .change_drawing(&t, sheet, anchor, &c, &base, &meta)
+    })?;
+    Ok(Saved::from(&out))
+}
+
+/// Changes what a chart shows. `edit` is one of the session's `CHART_OPS` with its fields.
+pub fn edit_chart(
+    s: &Studio,
+    id: &str,
+    sheet: &str,
+    anchor: u32,
+    edit: &Value,
+    base: &str,
+) -> Result<Saved> {
+    let op = chart_op(sheet, anchor, edit)?;
+    Ok(Saved::from(&apply(s, id, &[op], base)?))
+}
+
+/// Moves, resizes, deletes or links a picture, shape, group or chart.
+#[tauri::command(async)]
+pub async fn studio_change_object(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    anchor: u32,
+    change: ObjectChange,
+    base: String,
+) -> Result<Saved> {
+    blocking(app, move |s| {
+        change_object(s, &id, &sheet, anchor, &change, &base)
+    })
+    .await
+}
+
+#[tauri::command(async)]
+pub async fn studio_edit_chart(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    anchor: u32,
+    edit: Value,
+    base: String,
+) -> Result<Saved> {
+    blocking(app, move |s| {
+        edit_chart(s, &id, &sheet, anchor, &edit, &base)
+    })
+    .await
+}

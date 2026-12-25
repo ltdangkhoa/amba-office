@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "amba-office"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "allsorts-azul",
  "calamine",
@@ -79,6 +79,7 @@ dependencies = [
  "md-5 0.10.6",
  "pulldown-cmark",
  "quick-xml",
+ "roxmltree",
  "rust_xlsxwriter",
  "rustybuzz",
  "serde",
@@ -93,6 +94,27 @@ dependencies = [
  "unicode-segmentation",
  "zip",
 ]
+
+[[package]]
+name = "amba-office-session"
+version = "0.1.0"
+dependencies = [
+ "amba-office",
+ "amba-office-view",
+ "base64",
+ "encoding_rs",
+ "rust_xlsxwriter",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "unicode-normalization",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "amba-office-view"
+version = "0.1.0"
 
 [[package]]
 name = "android_system_properties"
@@ -130,6 +152,12 @@ name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+
+[[package]]
+name = "base64"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
 name = "bitflags"
@@ -1487,6 +1515,7 @@ version = "1.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf3923a6f5c4c6382e0b653c4117f48d631ea17f38ed86e2a828e6f7412f5239"
 dependencies = [
+ "getrandom",
  "js-sys",
  "wasm-bindgen",
 ]

@@ -96,6 +96,34 @@ fn the_first_note_of_a_deck_without_notes_gets_a_notes_master() {
 }
 
 #[test]
+fn a_letter_typed_into_notes_keeps_their_formats() {
+    let runs = json!([{ "runs": ["Nói ", { "text": "chậm", "bold": true }, " ở đây"] }]);
+    let formatted = run(
+        &sample(false),
+        json!([{ "op": "set_notes", "slide": 1, "text": runs }]),
+    )
+    .unwrap();
+    let typed = run(
+        &formatted.bytes,
+        json!([{ "op": "set_notes", "slide": 1, "text": "Nói chậm ở đây nhé" }]),
+    )
+    .unwrap();
+    let s = slides(&typed.bytes);
+    assert_eq!(notes_text(&s[0]), vec!["Nói chậm ở đây nhé".to_string()]);
+    let bold: String = s[0]
+        .notes
+        .iter()
+        .flatten()
+        .filter_map(|shape| shape.text.as_ref())
+        .flatten()
+        .flat_map(|p| &p.runs)
+        .filter(|r| r.bold == Some(true))
+        .map(|r| r.text.as_str())
+        .collect();
+    assert_eq!(bold, "chậm");
+}
+
+#[test]
 fn the_binary_gate_rejects_a_new_note_not_linked_to_its_slide() {
     let input = sample_without_notes();
     let base = super::convert(&input).unwrap();

@@ -33,10 +33,18 @@ mod spill_lift;
 #[path = "evaluator_subtotal.rs"]
 mod subtotal;
 
+#[path = "evaluator_own_row.rs"]
+pub(crate) mod own_row;
+
+use super::dates::iso_text;
+use super::number_text::may_be_number;
 use super::{
-    parse_cell_ref, parse_col_ref, split_sheet_prefix, CellEntry, Parser, Token, Val,
+    parse_cell_ref, parse_col_ref, split_sheet_prefix, text_of, CellEntry, Parser, Token, Val,
     MAX_RANGE_CELLS,
 };
+
+/// Characters of a text a cell can hold.
+const MAX_TEXT: usize = 32_767;
 
 /// A rectangular block on this sheet (`None`) or another (`Some(key)`), 1-based.
 #[derive(Debug, Clone)]
@@ -65,9 +73,22 @@ enum Op {
     Ge,
 }
 
+/// How a criterion reads as a number.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Reading {
+    /// Digits, a percentage, or no number at all.
+    Plain,
+    /// A date that begins with its year (`2025-01-31`): it compares with cells that have a number, and
+    /// with texts that are such a date.
+    Date,
+    /// `1/2/2025`, `$5`: which number it is, if any, depends on the region.
+    Regional,
+}
+
 struct Criterion {
     op: Op,
     num: Option<f64>,
+    reading: Reading,
     text: String,
     /// The criterion is TRUE or FALSE (typed, or after the operator: `">FALSE"`): it compares
     /// with logicals only, as in Excel.
@@ -81,6 +102,7 @@ impl Criterion {
                 return Self {
                     op: Op::Eq,
                     num: Some(*n),
+                    reading: Reading::Plain,
                     text: String::new(),
                     logical: None,
                 }
@@ -100,7 +122,15 @@ impl Criterion {
         .iter()
         .find_map(|(p, op)| raw.strip_prefix(p).map(|r| (*op, r)))
         .unwrap_or((Op::Eq, raw));
-        let num = number_of(&rest.trim().replace(',', ""));
+        let digits = grouped(rest.trim()).and_then(|n| number_of(&n));
+        let (num, reading) = match digits.or_else(|| percent_of(rest)) {
+            Some(n) => (Some(n), Reading::Plain),
+            None => match iso_text(rest) {
+                Some(day) => (Some(day as f64), Reading::Date),
+                None if may_be_number(rest) => (None, Reading::Regional),
+                None => (None, Reading::Plain),
+            },
+        };
         let logical = match rest.trim().to_ascii_uppercase().as_str() {
             "TRUE" => Some(true),
             "FALSE" => Some(false),
@@ -109,8 +139,26 @@ impl Criterion {
         Self {
             op,
             num,
+            reading,
             text: rest.to_lowercase(),
             logical,
+        }
+    }
+
+    /// Whether an error value meets the criterion: it is the one that is named, or "is not" another.
+    fn matches_error(&self, error: &str) -> bool {
+        match self.op {
+            Op::Eq => self.text.eq_ignore_ascii_case(error),
+            Op::Ne => !self.text.eq_ignore_ascii_case(error),
+            _ => false,
+        }
+    }
+
+    /// Whether a cell meets the criterion; `None` when that depends on the region.
+    fn meets(&self, v: &Val) -> Option<bool> {
+        match (v, self.reading) {
+            (Val::Num(_), Reading::Regional) => None,
+            _ => Some(self.matches(v)),
         }
     }
 
@@ -143,6 +191,9 @@ impl Criterion {
             (Val::Bool(_), _) => self.op == Op::Ne,
             (Val::Num(n), Some(want)) => ord(*n, want),
             (Val::Num(_), None) => self.op == Op::Ne,
+            (Val::Text(t), Some(want)) if self.reading == Reading::Date => {
+                iso_text(t).map_or(self.op == Op::Ne, |day| ord(day as f64, want))
+            }
             // Equality with a number criterion also holds for numeric text (`"111"` = 111),
             // as in Excel; the order operators compare numbers only and skip such text.
             (Val::Text(t), Some(want)) => match self.op {
@@ -181,6 +232,29 @@ fn number_of(s: &str) -> Option<f64> {
     s.parse::<f64>()
         .ok()
         .filter(|n| n.is_finite() && s.bytes().any(|b| b.is_ascii_digit()))
+}
+
+/// `s` without the commas that part its thousands (`1,234,567.8`). `None` when a comma stands elsewhere
+/// (`1,5`): then it is a decimal one in some regions.
+fn grouped(s: &str) -> Option<String> {
+    let (whole, _) = s.split_once('.').unwrap_or((s, ""));
+    let mut groups = whole.split(',').map(str::len);
+    let first = groups.next().unwrap_or(0) - usize::from(whole.starts_with(['-', '+']));
+    let commas = s.matches(',').count();
+    let parted =
+        (1..=3).contains(&first) && whole.matches(',').count() == commas && groups.all(|n| n == 3);
+    (commas == 0 || parted).then(|| s.replace(',', ""))
+}
+
+/// `50%`, `-12.5 %`. A comma in it is a decimal one or parts thousands, by region: not read.
+fn percent_of(s: &str) -> Option<f64> {
+    let digits = s.trim().strip_suffix('%')?.trim_end();
+    let plain = |b: u8| b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'+');
+    // The hundredth of the number as written: 12.3 divided by 100 is not always 0.123.
+    match digits.bytes().all(plain) {
+        true => number_of(&format!("{digits}e-2")),
+        false => None,
+    }
 }
 
 /// Excel wildcards: `*` any run, `?` one character, `~` escapes.
@@ -243,6 +317,13 @@ impl Parser<'_> {
                 )
             }
             "ROWS" | "COLUMNS" => Some(self.rows_cols(name)),
+            "CONCAT" => {
+                let Some(args) = self.criteria_args() else {
+                    self.note("CONCAT: arguments not understood");
+                    return Some(None);
+                };
+                Some(self.concat(&args))
+            }
             "SUBTOTAL" => match self.criteria_args() {
                 Some(args) => Some(self.subtotal(&args)),
                 None => {
@@ -256,8 +337,33 @@ impl Parser<'_> {
         Some(result.flatten())
     }
 
+    /// `CONCAT`: its arguments as one text, a range row by row. An empty cell adds nothing.
+    fn concat(&mut self, args: &[Arg]) -> Option<Val> {
+        let mut out = String::new();
+        for a in args {
+            match a {
+                Arg::Scalar(v) => out.push_str(&text_of(v)),
+                Arg::Omitted => {}
+                Arg::Range(rect) => {
+                    for r in 0..self.live_rows(rect) {
+                        for c in 0..rect.cols {
+                            let v = self.cell_at(rect, r, c).ok()?;
+                            out.push_str(&text_of(&v));
+                        }
+                    }
+                }
+            }
+            if out.chars().count() > MAX_TEXT {
+                self.note("CONCAT: a text longer than a cell holds");
+                return None;
+            }
+        }
+        Some(Val::Text(out))
+    }
+
     /// `IFERROR(value, fallback)`: the fallback when the value is an error the evaluator
-    /// can tell (a division by zero); unknown when the value is merely not computable here.
+    /// can tell (a division by zero); unknown when the value is merely not computable here, also
+    /// behind an error that stands for a gap of this evaluator ([`Parser::gap`]).
     /// `IFNA` (`only_na`) catches `#N/A` only; any other error travels on.
     fn iferror(&mut self, only_na: bool) -> Option<Option<Val>> {
         let start = self.pos;
@@ -267,7 +373,8 @@ impl Parser<'_> {
         let first = self.parse_expression();
         let errored = self.error_value;
         let kind = self.error_kind;
-        let caught = errored && (!only_na || kind == Some("#N/A"));
+        let gap = errored && self.gap;
+        let caught = errored && !gap && (!only_na || kind == Some("#N/A"));
         self.error_value = false;
         self.error_kind = None;
         if caught {
@@ -294,6 +401,7 @@ impl Parser<'_> {
                 if errored {
                     self.error_value = true;
                     self.error_kind = kind;
+                    self.gap = gap;
                 }
                 None
             }
@@ -365,6 +473,7 @@ impl Parser<'_> {
         let (s2, b) = split_sheet_prefix(b);
         let sheet = match (s1, s2) {
             (Some(x), Some(y)) if super::sheet_key(&x) != super::sheet_key(&y) => return None,
+            (None, Some(_)) => return None,
             (x, y) => x.or(y),
         };
         let target = self.target_sheet(sheet).ok()?;
@@ -400,6 +509,7 @@ impl Parser<'_> {
         match &rect.target {
             None => {
                 if self.visited.contains(&(r, c)) {
+                    self.grid.circular = true;
                     return Ok(Val::Empty);
                 }
                 match self.grid.get(r, c).cloned() {
@@ -412,7 +522,9 @@ impl Parser<'_> {
                             Some(v) => Ok(v),
                             None => {
                                 let error = self.grid.errors.get(&(r, c)).copied();
-                                self.takes_error(error);
+                                let sure = self.grid.sure_errors.contains(&(r, c));
+                                self.takes_error(error, sure);
+                                self.gap = self.grid.gap_errors.contains(&(r, c));
                                 let at = format!("{}{r}", crate::a1::col_idx_to_letters(c));
                                 let why = self.grid.issues.get(&(r, c)).cloned();
                                 self.note(match why {
@@ -429,7 +541,10 @@ impl Parser<'_> {
             Some(key) => {
                 let ext = self.grid.external.get(key).ok_or(())?;
                 if let Some(e) = ext.errors.get(&(r, c)).copied() {
-                    self.takes_error(Some(e));
+                    let sure = ext.sure_errors.contains(&(r, c));
+                    let gap = ext.gap_errors.contains(&(r, c));
+                    self.takes_error(Some(e), sure);
+                    self.gap = gap;
                     return Err(());
                 }
                 if ext.pending.contains(&(r, c)) {
@@ -449,6 +564,43 @@ impl Parser<'_> {
                 })
             }
         }
+    }
+
+    /// The cell at an offset of a block, or the error value it surely has, which is then not the
+    /// formula's error; `None` while it waits for a value.
+    fn cell_or_error(
+        &mut self,
+        rect: &Rect,
+        dr: usize,
+        dc: usize,
+    ) -> Option<Result<Val, &'static str>> {
+        let saved = (
+            self.error_value,
+            self.error_kind,
+            self.sure,
+            self.gap,
+            self.issue.clone(),
+        );
+        if let Ok(v) = self.cell_at(rect, dr, dc) {
+            return Some(Ok(v));
+        }
+        let at = (rect.r1 + dr, rect.c1 + dc);
+        let (errors, sure) = match &rect.target {
+            None => (&self.grid.errors, &self.grid.sure_errors),
+            Some(k) => {
+                let ext = self.grid.external.get(k)?;
+                (&ext.errors, &ext.sure_errors)
+            }
+        };
+        let error = errors.get(&at).copied().filter(|_| sure.contains(&at))?;
+        (
+            self.error_value,
+            self.error_kind,
+            self.sure,
+            self.gap,
+            self.issue,
+        ) = saved;
+        Some(Err(error))
     }
 
     /// Rows of a block that can hold anything (whole columns stop at the used range).
@@ -523,9 +675,23 @@ impl Parser<'_> {
             for dc in 0..shape.cols {
                 let mut hit = true;
                 for (r, c) in &pairs {
-                    if !c.matches(&self.cell_at(r, dr, dc).ok()?) {
-                        hit = false;
-                        break;
+                    let met = match self.cell_or_error(r, dr, dc)? {
+                        Ok(v) => c.meets(&v),
+                        Err(e) => Some(c.matches_error(e)),
+                    };
+                    match met {
+                        Some(true) => {}
+                        Some(false) => {
+                            hit = false;
+                            break;
+                        }
+                        None => {
+                            self.note(format!(
+                                "{name}: the criterion {} is read by region",
+                                c.text.trim()
+                            ));
+                            return None;
+                        }
                     }
                 }
                 if !hit {
@@ -572,8 +738,8 @@ impl Parser<'_> {
                     }
                     for dr in 0..rows {
                         for dc in 0..rect.cols {
-                            match self.cell_at(rect, dr, dc).ok()? {
-                                Val::Empty => blank += 1,
+                            match self.cell_or_error(rect, dr, dc)? {
+                                Ok(Val::Empty) => blank += 1,
                                 _ => filled += 1,
                             }
                         }

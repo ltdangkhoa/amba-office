@@ -22,8 +22,9 @@ export const LINE_HEIGHT = 1.25;
 /** Columns a text may overflow into, and columns scanned beside the visible ones. */
 export const OVERFLOW_LIMIT = 24;
 
-// Noto Sans, Segoe UI, Helvetica Neue and Arial all carry Vietnamese.
-const FALLBACK = `"Noto Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
+// Fonts of the system: Segoe UI, Helvetica Neue and Arial all carry Vietnamese. No face a host may load: the
+// widths of cells in a font that is not installed would change with it.
+const FALLBACK = `"Segoe UI", "Helvetica Neue", Arial, sans-serif`;
 const fontCache = new Map<string, string>();
 
 /** Office families (lower case) and their metric-compatible stand-ins. */

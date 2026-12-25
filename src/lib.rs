@@ -97,6 +97,7 @@ pub mod activity;
 pub mod cfb;
 pub mod chart;
 pub mod color;
+mod compose;
 pub mod core_props;
 pub mod delimited;
 pub mod display;
@@ -129,6 +130,7 @@ pub mod gate_filter;
 mod gate_held;
 pub mod gate_pptx;
 pub mod gate_sizes;
+pub mod gate_styles;
 pub mod hot_parts;
 pub mod ident;
 // TODO: document `layout` once the page layout work lands.
@@ -151,6 +153,7 @@ pub mod pptx;
 pub mod pptx_layout;
 pub mod preview;
 pub mod text;
+mod text_changes;
 // The OOXML verifier the gates use (part diff, effective-style models, package checks). Its
 // item docs are not complete yet.
 #[allow(missing_docs)]
@@ -161,6 +164,7 @@ pub mod xls;
 pub mod xlsb;
 pub mod xlsx;
 mod xlsx_pack;
+mod xml_chars;
 mod xml_ref;
 pub mod zip_limits;
 mod zip_write;

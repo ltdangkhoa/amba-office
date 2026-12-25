@@ -100,6 +100,22 @@ describe("NoteDialog", () => {
     expect(w!.emitted("save-comment")).toEqual([["Check"]]);
   });
 
+  it("tells every input; another dialog starts the fields anew, with what waits for it", async () => {
+    open(comment(false, false));
+    await w!.get(tid("canvas-note-text")).setValue("For B2");
+    expect(w!.emitted("typing")!.at(-1)).toEqual([{ text: "For B2", reply: "", address: "" }]);
+    // Another prop is no new box.
+    await w!.setProps({ agentBadge: "Helper" });
+    expect((w!.get(tid("canvas-note-text")).element as HTMLTextAreaElement).value).toBe("For B2");
+    await w!.setProps({ dialog: { ...comment(true), typed: { reply: "Later" } }, cell: "B5" });
+    expect((w!.get(tid("canvas-note-text")).element as HTMLTextAreaElement).value).toBe("Check");
+    // A resolved note keeps a typed reply, which is sent once it is reopened.
+    expect((w!.get(tid("canvas-note-reply")).element as HTMLTextAreaElement).value).toBe("Later");
+    expect((w!.get(tid("canvas-note-reply-send")).element as HTMLButtonElement).disabled).toBe(true);
+    await w!.get(tid("canvas-note-reply")).trigger("keydown", { key: "Enter", ctrlKey: true });
+    expect(w!.emitted("reply")).toBeUndefined();
+  });
+
   it("a link saves with Enter (not while composing) and an existing one can be removed", async () => {
     open({ kind: "link", address: "https://example.com", exists: true });
     const field = w!.get(tid("canvas-link-address"));

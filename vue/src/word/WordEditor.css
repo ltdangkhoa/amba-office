@@ -1,0 +1,66 @@
+.word-pages-viewer {
+  background: var(--ao-color-muted);
+  color: var(--ao-color-foreground);
+  outline: none;
+  overflow: hidden;
+}
+
+.wpv-body {
+  position: relative;
+  overflow: auto;
+  min-width: 0;
+  background: var(--ao-color-muted);
+}
+
+.wpv-loading {
+  text-align: center;
+  padding: 20px;
+  color: var(--ao-color-muted-foreground);
+}
+
+.wpv-spacer {
+  position: relative;
+}
+
+.wpv-page {
+  position: absolute;
+  user-select: none;
+  cursor: text;
+}
+
+/* The body while a header or footer is edited: faded, as in Word, and out of the pointer's way. */
+.wpv-dim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: rgba(255, 255, 255, 0.62);
+  pointer-events: none;
+}
+
+/* The line that follows a dragged column border; the release writes the width. */
+.wpv-col-guide {
+  position: absolute;
+  width: 0;
+  border-left: 1px dashed var(--ao-color-primary);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* The hidden input at the caret that takes typed text and IME input. */
+.wpv-input {
+  position: absolute;
+  z-index: 1;
+  width: 2px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  opacity: 0;
+  color: transparent;
+  background: transparent;
+  caret-color: transparent;
+  font-size: 12px;
+  pointer-events: none;
+}

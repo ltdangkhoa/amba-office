@@ -1,6 +1,6 @@
-//! Parity fixtures for the host app's TypeScript `AMBD` decoder: the golden files
+//! Parity fixtures for the TypeScript `AMBD` decoder of `amba-office-render`: the golden files
 //! decoded here and dumped as JSON in the shape of the TypeScript model
-//! (`src/components/office/display/ambd.ts`), plus a table of `DisplayList::hit` cases. The
+//! (`render-ts/src/ambd.ts`), plus a table of `DisplayList::hit` cases. The
 //! TypeScript specs decode the same `.bin` files and deep-compare against these dumps.
 //!
 //! Numbers are written as the exact `f64` value of each `f32`, which is what a `DataView`

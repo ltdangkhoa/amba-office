@@ -84,3 +84,26 @@ fn the_header_row_overlaps_and_data_rows_are_checked() {
     assert!(refused("D1:E4").contains("must overlap it"));
     assert!(refused("A1:B1").contains("at least one data row"));
 }
+
+/// The formulas over the table have the numbers of its new rows, on this sheet and on another.
+#[test]
+fn formulas_over_a_resized_table_are_calculated() {
+    let mut wb = Writer::new();
+    let s = wb.add_worksheet().set_name("Data").unwrap();
+    for r in 1..=4u32 {
+        s.write_number(r, 1, f64::from(r)).unwrap();
+    }
+    let cols = ["Item", "Qty"].map(|h| TableColumn::new().set_header(h));
+    let table = Table::new().set_name("Sales").set_columns(&cols);
+    s.add_table(0, 0, 3, 1, &table).unwrap();
+    let sum = || rust_xlsxwriter::Formula::new("=SUM(Sales[Qty])").set_result("6");
+    s.write_formula(0, 3, sum()).unwrap();
+    let t = wb.add_worksheet().set_name("Report").unwrap();
+    t.write_formula(0, 0, sum()).unwrap();
+    let out = run(&wb.save_to_buffer().unwrap(), resize("A1:B5")).0.bytes;
+    for (sheet, cell) in [("sheet1", "D1"), ("sheet2", "A1")] {
+        let part = format!("xl/worksheets/{sheet}.xml");
+        assert_eq!(saved_value(&out, &part, cell), "10", "{sheet}");
+    }
+    assert!(part_text(&out, "xl/workbook.xml").contains(r#"fullCalcOnLoad="1""#));
+}

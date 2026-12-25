@@ -114,6 +114,173 @@ describe("SheetTabBar", () => {
     expect(w.find("[data-testid='sheet-rename-input']").exists()).toBe(false);
   });
 
+  describe("a new name the file does not take", () => {
+    const BOX = "[data-testid='sheet-rename-input']";
+    const box = (w: VueWrapper) => w.get(BOX).element as HTMLInputElement;
+    /** A bar whose renames are answered by hand; `held` is the text the host has to keep. */
+    function refusing(over: Partial<SheetTabsPort> = {}) {
+      const answers: ((ok: boolean) => void)[] = [];
+      const file = ref("a");
+      const mark = ref("1");
+      const held = vi.fn();
+      const p = port([tab("Sheet1"), tab("Sheet2")], { fileKey: () => file.value, sheetsMark: () => mark.value, holdName: held, ...over });
+      const rename = vi.fn((..._: unknown[]) => new Promise<boolean>((r) => answers.push(r)));
+      p.m.rename = rename;
+      return { ...p, rename, file, mark, held, answer: async (ok: boolean) => (answers.shift()!(ok), flushPromises()) };
+    }
+    async function type(w: VueWrapper, sheet: string, text: string) {
+      await tabOf(w, sheet).trigger("dblclick");
+      await w.get(BOX).setValue(text);
+      await w.get(BOX).trigger("keydown", { key: "Enter" });
+    }
+
+    it("stays in its box, which closes only after a yes, and is sent again with Enter", async () => {
+      const p = refusing();
+      const w = mountBar(p.m);
+      await type(w, "Sheet1", "Sales");
+      // The keys go on to the grid at once, as before; the box waits for the answer.
+      expect(w.emitted("focusGrid")).toHaveLength(1);
+      expect([box(w).value, box(w).readOnly]).toEqual(["Sales", true]);
+      await w.get(BOX).trigger("keydown", { key: "Enter" });
+      await w.get(BOX).trigger("blur");
+      expect(p.rename).toHaveBeenCalledTimes(1);
+      await p.answer(false);
+      expect([box(w).value, box(w).readOnly]).toEqual(["Sales", false]);
+      expect(p.held).toHaveBeenLastCalledWith({ sheet: "Sheet1", name: "Sales" });
+      // Leaving it sends nothing by itself.
+      await w.get(BOX).trigger("blur");
+      expect(p.rename).toHaveBeenCalledTimes(1);
+      await w.get(BOX).trigger("keydown", { key: "Enter" });
+      expect(p.rename.mock.calls).toEqual([["Sheet1", "Sales"], ["Sheet1", "Sales"]]);
+      await p.answer(true);
+      expect(w.find(BOX).exists()).toBe(false);
+      expect(p.held).toHaveBeenLastCalledWith(null);
+    });
+
+    it("does not stop work on other sheets, and another rename leads back to it", async () => {
+      const p = refusing();
+      const w = mountBar(p.m);
+      await type(w, "Sheet1", "Sales");
+      await p.answer(false);
+      box(w).blur();
+      await tabOf(w, "Sheet2").trigger("click");
+      expect(p.calls).toContainEqual(["select", "Sheet2"]);
+      await tabOf(w, "Sheet2").trigger("dblclick");
+      await flushPromises();
+      expect([w.findAll(BOX).length, box(w).value, document.activeElement === box(w)]).toEqual([1, "Sales", true]);
+      await w.get(BOX).trigger("keydown", { key: "Escape" });
+      expect(w.find(BOX).exists()).toBe(false);
+      expect(p.held).toHaveBeenLastCalledWith(null);
+    });
+
+    it("can still be read and copied when its sheet is gone, and is sent nowhere", async () => {
+      const p = refusing();
+      const w = mountBar(p.m);
+      await type(w, "Sheet1", "Sales");
+      p.tabs.value = [tab("Theirs"), tab("Sheet2")];
+      await p.answer(false);
+      expect([box(w).value, box(w).readOnly]).toEqual(["Sales", true]);
+      expect(w.get("[data-testid='sheet-rename-lost']").text()).toContain("Not renamed");
+      await w.get(BOX).trigger("keydown", { key: "Enter" });
+      expect(p.rename).toHaveBeenCalledTimes(1);
+      expect(box(w).value).toBe("Sales");
+      await w.get(BOX).trigger("keydown", { key: "Escape" });
+      expect(w.find(BOX).exists()).toBe(false);
+    });
+
+    // Someone else's change: the tabs they left, and what stands under the name the box was opened for.
+    it.each<[string, SheetTabItem[]]>([
+      ["reordered", [tab("Sheet2"), tab("Sheet1")]],
+      ["renamed, and the old name given to another sheet", [tab("Sheet1"), tab("Theirs")]],
+      ["renamed", [tab("Theirs"), tab("Sheet2")]],
+      ["deleted", [tab("Sheet2")]],
+      ["deleted, with a new one of the same name in its place", [tab("Sheet1"), tab("Sheet2")]],
+    ])("goes to no sheet by itself when the sheets were %s elsewhere", async (_what, after) => {
+      const p = refusing();
+      const w = mountBar(p.m);
+      await type(w, "Sheet1", "Sales");
+      await p.answer(false);
+      p.tabs.value = after;
+      p.mark.value = "2";
+      await nextTick();
+      expect([w.findAll(BOX).length, box(w).value, box(w).readOnly]).toEqual([1, "Sales", true]);
+      expect(w.find(`[data-testid='sheet-tab'] ${BOX}`).exists()).toBe(false);
+      await w.get(BOX).trigger("keydown", { key: "Enter" });
+      await w.get(BOX).trigger("blur");
+      expect(p.rename).toHaveBeenCalledTimes(1);
+      expect(p.held).toHaveBeenLastCalledWith({ sheet: "Sheet1", name: "Sales" });
+      // The tab the user picks gets it, and only Enter sends it.
+      const picked = after[after.length - 1].name;
+      await tabOf(w, picked).trigger("dblclick");
+      expect([tabOf(w, picked).find(BOX).exists(), box(w).value, box(w).readOnly]).toEqual([true, "Sales", false]);
+      await w.get(BOX).trigger("blur");
+      expect(p.rename).toHaveBeenCalledTimes(1);
+      await w.get(BOX).trigger("keydown", { key: "Enter" });
+      expect(p.rename).toHaveBeenLastCalledWith(picked, "Sales");
+    });
+
+    it("is not sent to a sheet that took the place while it was typed or on its way", async () => {
+      const p = refusing();
+      const w = mountBar(p.m);
+      await tabOf(w, "Sheet1").trigger("dblclick");
+      await w.get(BOX).setValue("Sales");
+      p.mark.value = "2";
+      await w.get(BOX).trigger("keydown", { key: "Enter" });
+      expect([p.rename.mock.calls.length, box(w).value, box(w).readOnly]).toEqual([0, "Sales", true]);
+      await tabOf(w, "Sheet1").trigger("dblclick");
+      await flushPromises();
+      await w.get(BOX).trigger("keydown", { key: "Enter" });
+      p.mark.value = "3";
+      await p.answer(false);
+      await w.get(BOX).trigger("keydown", { key: "Enter" });
+      expect([p.rename.mock.calls.length, box(w).value]).toEqual([1, "Sales"]);
+    });
+
+    it("does not come back to a tab of the same name that was away for a moment", async () => {
+      const p = refusing();
+      const w = mountBar(p.m);
+      await type(w, "Sheet1", "Sales");
+      await p.answer(false);
+      p.tabs.value = [tab("Sheet2")];
+      await nextTick();
+      p.tabs.value = [tab("Sheet1"), tab("Sheet2")];
+      await nextTick();
+      await w.get(BOX).trigger("keydown", { key: "Enter" });
+      expect([p.rename.mock.calls.length, tabOf(w, "Sheet1").find(BOX).exists()]).toEqual([1, false]);
+    });
+
+    it("is sent by nobody when the bar goes away, and is let go when its write still ends well", async () => {
+      const p = refusing();
+      const w = mountBar(p.m);
+      await tabOf(w, "Sheet1").trigger("dblclick");
+      await w.get(BOX).setValue("Sales");
+      const el = box(w);
+      el.focus();
+      w.unmount();
+      el.dispatchEvent(new FocusEvent("blur"));
+      expect(p.rename).not.toHaveBeenCalled();
+      expect(p.held).toHaveBeenLastCalledWith({ sheet: "Sheet1", name: "Sales" });
+      const v = mountBar(p.m);
+      await type(v, "Sheet1", "Later");
+      v.unmount();
+      await p.answer(true);
+      expect(p.held).toHaveBeenLastCalledWith(null);
+    });
+
+    it("never goes into another file, and a write that fails with an error keeps it too", async () => {
+      const p = refusing();
+      const w = mountBar(p.m);
+      await type(w, "Sheet1", "Sales");
+      p.file.value = "b";
+      await nextTick();
+      expect(w.find(BOX).exists()).toBe(false);
+      p.held.mockClear();
+      await p.answer(false);
+      expect(w.find(BOX).exists()).toBe(false);
+      expect(p.held).not.toHaveBeenCalled();
+    });
+  });
+
   it("asks the host for the menu on right-click; its items run on the model", async () => {
     const p = port([tab("Sheet1"), tab("Sheet2"), tab("Hid", { state: "hidden" })]);
     const w = mountBar(p.m);

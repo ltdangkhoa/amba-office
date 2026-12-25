@@ -8,7 +8,8 @@ use super::model::{
 use super::output::{
     CaretStop, Decoration, DecorationKind, Glyph, GlyphSpan, LaidParagraph, Line, LineEnd, SpanKind,
 };
-use super::shape::{prepare, shape_glyphs, AtomKind, Brk, Prepared};
+use super::shape::{prepare, shape_glyphs, Atom, AtomKind, Brk, Prepared};
+use super::turn::turned;
 use super::{FontLibrary, TextError};
 
 /// Tolerance for "fits" comparisons, points.
@@ -452,6 +453,9 @@ impl Ctx<'_, '_> {
                 SpanKind::Tab => "\t".to_string(),
                 SpanKind::Leader => std::mem::take(&mut sp.text),
             };
+            if sp.kind == SpanKind::Text {
+                turn(sp, atoms, &xs, &ws);
+            }
             self.decorate(sp, content_x);
         }
 
@@ -575,6 +579,50 @@ impl Ctx<'_, '_> {
                 thickness: m.strike_size,
                 color: style.color,
             });
+        }
+    }
+}
+
+/// Moves the glyphs of the right-to-left text in `sp` so that it reads from the right end of the
+/// room its atoms have. `xs` and `ws` are the places and widths of the line's `atoms`.
+fn turn(sp: &mut GlyphSpan, atoms: &[Atom], xs: &[f32], ws: &[f32]) {
+    for part in turned(&sp.text) {
+        let numbers = part.numbers;
+        let start = sp.range.start + part.range.start;
+        let end = sp.range.start + part.range.end;
+        let first = atoms.partition_point(|a| a.range.start < start);
+        let after = atoms.partition_point(|a| a.range.start < end);
+        if first == after {
+            continue;
+        }
+        // Which number an atom is in: the atoms of one number stay in order.
+        let of = |k: usize| {
+            let at = atoms[k].range.start - sp.range.start;
+            let i = numbers.partition_point(|r| r.end <= at);
+            numbers.get(i).filter(|r| r.contains(&at)).map(|_| i)
+        };
+        // The glyphs stand in the order of their atoms.
+        let mut g = sp.glyphs.partition_point(|g| g.cluster < start);
+        let mut right = xs[after - 1] + ws[after - 1];
+        let mut k = first;
+        while k < after {
+            let mut to = k + 1;
+            while to < after && of(k).is_some() && of(to) == of(k) {
+                to += 1;
+            }
+            right -= ws[k..to].iter().sum::<f32>();
+            let mut x = right;
+            for i in k..to {
+                while let Some(own) = sp.glyphs.get_mut(g) {
+                    if own.cluster >= atoms[i].range.end {
+                        break;
+                    }
+                    own.x += x - xs[i];
+                    g += 1;
+                }
+                x += ws[i];
+            }
+            k = to;
         }
     }
 }

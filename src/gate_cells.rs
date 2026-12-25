@@ -17,7 +17,8 @@
 //!   or row holds only written cells;
 //! - **written cells**: each holds what the ops ask (number, logical, text through the
 //!   shared strings, formula, empty) with a format index the styles have;
-//! - **recalculated cells**: only their cached value (`<v>`) and its type (`t`) changed.
+//! - **recalculated cells**: only their cached value (`<v>`), its type (`t`) and the mark of a value
+//!   that is kept (`ca="1"` on `<f>`) changed.
 //!
 //! The declared cells whose value or formula changed are reported in
 //! [`GateReport::changed_cells`], as the full gate reports them.
@@ -31,10 +32,12 @@ use zip::ZipArchive;
 use crate::gate::{ChangedCell, GateReport};
 use crate::verifier::model_xlsx::norm_formula;
 use crate::verifier::refs::{self, RefEdit};
+use crate::verifier::wellformed::no_new_characters;
 use crate::verifier::xml::{self, El, Node};
 use crate::xlsx::cell_scan::{self, CellLoc, RowLoc};
 use crate::xlsx::ops::Op;
 use crate::xlsx::size_patch::{find, find_tag, tag_end};
+use crate::xml_chars::{clean, sheet_text};
 
 const MAX_PROBLEMS: usize = 20;
 const MAX_CHANGED_CELLS: usize = 2_000;
@@ -51,11 +54,13 @@ enum Expect {
     Number(f64),
     Bool(bool),
     Text(String),
+    Error(String),
     Formula(String),
     Blank,
 }
 
-/// The last value each op batch writes per cell; `Err` for a batch the splice never takes.
+/// The last value each op batch writes per cell, as the file holds it; `Err` for a batch the
+/// splice never takes.
 fn expected(ops: &[Op]) -> Result<(String, Wanted), String> {
     let mut sheet = None;
     let mut out = BTreeMap::new();
@@ -73,7 +78,7 @@ fn expected(ops: &[Op]) -> Result<(String, Wanted), String> {
             let p = refs::parse_cell(&c.cell.trim().replace('$', "").to_ascii_uppercase())
                 .ok_or_else(|| format!("bad cell reference '{}'", c.cell))?;
             let e = if let Some(f) = &c.formula {
-                Expect::Formula(f.trim().trim_start_matches('=').to_string())
+                Expect::Formula(clean(f.trim().trim_start_matches('=')).into_owned())
             } else if let Some(d) = &c.date {
                 Expect::Number(crate::xlsx::cells::iso_date_serial(d)?)
             } else {
@@ -81,7 +86,8 @@ fn expected(ops: &[Op]) -> Result<(String, Wanted), String> {
                     Some(Value::Null) | None => Expect::Blank,
                     Some(Value::Bool(b)) => Expect::Bool(*b),
                     Some(Value::Number(n)) => Expect::Number(n.as_f64().ok_or("bad number")?),
-                    Some(Value::String(s)) => Expect::Text(s.clone()),
+                    Some(Value::String(s)) if c.error => Expect::Error(s.clone()),
+                    Some(Value::String(s)) => Expect::Text(sheet_text(s).into_owned()),
                     Some(other) => return Err(format!("unsupported value {other}")),
                 }
             };
@@ -115,7 +121,7 @@ pub fn verify_cell_patch(
                 held.join()
                     .unwrap_or_else(|_| Err("the sheet check panicked".into()))
             });
-            if let Err(e) = held {
+            if let Err(e) = held.and_then(|()| no_new_characters(out_xml, Some(orig_xml))) {
                 r.problems.push(format!("package: {e}"));
             }
             if r.problems.is_empty() {
@@ -167,7 +173,7 @@ pub fn verify_cell_patch(
 
 /// Parts of the output the cell checks read: shared strings and the number of formats.
 #[derive(Default)]
-struct Ctx {
+pub(crate) struct Ctx {
     sst_old: Option<Vec<u8>>,
     sst_new: Option<Vec<u8>>,
     styles_new: Option<Vec<u8>>,
@@ -293,7 +299,13 @@ impl Ctx {
         }
     }
 
-    fn xf_count(&mut self) -> usize {
+    /// The styles part of the output.
+    pub(crate) fn styles(&self) -> Option<&Vec<u8>> {
+        self.styles_new.as_ref()
+    }
+
+    /// The number of cell formats (`cellXfs`) of the output.
+    pub(crate) fn xf_count(&mut self) -> usize {
         if self.xfs.is_none() {
             let n = self
                 .styles_new
@@ -326,13 +338,13 @@ fn raw_entry(
     Ok((name, v, meta))
 }
 
-fn parse(bytes: &[u8], what: &str) -> Result<El, String> {
+pub(crate) fn parse(bytes: &[u8], what: &str) -> Result<El, String> {
     xml::parse(bytes)
         .map(|d| d.root)
         .map_err(|e| format!("{what} is not well-formed: {e}"))
 }
 
-fn ser(e: &El) -> String {
+pub(crate) fn ser(e: &El) -> String {
     let mut s = String::new();
     xml::write_el(e, &mut s);
     s
@@ -396,7 +408,7 @@ fn without(root: &El, drop: impl Fn(&El) -> bool) -> El {
 }
 
 /// The sheet entry of `out` inflates to `xml`.
-fn holds_sheet(out: &[u8], part: &str, xml: &[u8]) -> Result<(), String> {
+pub(crate) fn holds_sheet(out: &[u8], part: &str, xml: &[u8]) -> Result<(), String> {
     let mut z = ZipArchive::new(Cursor::new(out)).map_err(|e| e.to_string())?;
     let i = z
         .index_for_name(part)
@@ -408,7 +420,8 @@ fn holds_sheet(out: &[u8], part: &str, xml: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn check_package(
+/// The package check of the module docs; the sheet's own content is [`holds_sheet`]'s part.
+pub(crate) fn check_package(
     orig: &[u8],
     out: &[u8],
     part: &str,
@@ -480,13 +493,15 @@ fn check_package(
         r.parts_changed.push(name.clone());
         if is_sst {
             if let (Some(o), Some(n)) = (&ctx.sst_old, &ctx.sst_new) {
+                no_new_characters(n, Some(o)).map_err(|e| format!("{name}: {e}"))?;
                 if sst_appended_bytes(o, n) {
                     continue;
                 }
             }
         }
-        let old = parse(&read_entry(&mut a, i)?, name)?;
-        let new = parse(&read_entry(&mut b, j)?, name)?;
+        let (old, new) = (read_entry(&mut a, i)?, read_entry(&mut b, j)?);
+        no_new_characters(&new, Some(&old)).map_err(|e| format!("{name}: {e}"))?;
+        let (old, new) = (parse(&old, name)?, parse(&new, name)?);
         let ok = match name.as_str() {
             _ if is_sst => appended(&old, &new),
             "xl/styles.xml" => styles_added(&old, &new),
@@ -813,7 +828,8 @@ impl SheetCheck<'_> {
         Ok(())
     }
 
-    /// A recalculated formula: only `t` and `<v>` differ.
+    /// A recalculated formula: only `t` and `<v>` differ, and `ca="1"` of the formula, the mark of a
+    /// value that is kept.
     fn recalculated(a: &[u8], b: &[u8]) -> Result<(), String> {
         let a = parse(a, "the original cell")?;
         let b = parse(b, "the recalculated cell")?;
@@ -822,6 +838,10 @@ impl SheetCheck<'_> {
             e.attrs.retain(|(k, _)| k != "t");
             e.children
                 .retain(|n| !matches!(n, Node::El(x) if x.local() == "v"));
+            if let Some(f) = e.child_mut("f") {
+                f.attrs
+                    .retain(|(k, v)| k != "ca" || (v != "1" && v != "true"));
+            }
             ser(&e)
         };
         if a.child("f").is_none() || strip(&a) != strip(&b) {
@@ -904,6 +924,9 @@ impl SheetCheck<'_> {
                 raw.f.is_none()
                     && raw.t == Some(b"b")
                     && v.as_deref() == Some(if *b { "1" } else { "0" })
+            }
+            Expect::Error(e) => {
+                raw.f.is_none() && raw.t == Some(b"e") && v.as_deref() == Some(e.as_str())
             }
             Expect::Text(t) => {
                 raw.f.is_none()

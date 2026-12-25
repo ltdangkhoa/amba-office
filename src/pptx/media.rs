@@ -248,11 +248,14 @@ pub fn place_fitted(shape: &mut El, g: (i64, i64, i64, i64)) {
 }
 
 /// Every relationship id an element refers to (attributes in the relationships
-/// namespace bound to `r_prefix`: `r:id`, `r:embed`, `r:link`, …).
+/// namespace bound to `r_prefix`: `r:id`, `r:embed`, `r:link`, …). A link that only has an action,
+/// such as playing a film or showing the next slide, has an empty `r:id` and refers to nothing;
+/// anywhere else an empty id is a broken reference and is among them.
 pub fn referenced_rids(e: &El, r_prefix: &str, out: &mut Vec<String>) {
     let want = format!("{r_prefix}:");
+    let link = matches!(e.local(), "hlinkClick" | "hlinkHover" | "hlinkMouseOver");
     for (k, v) in &e.attrs {
-        if k.starts_with(&want) {
+        if k.starts_with(&want) && !(link && v.is_empty() && k[want.len()..] == *"id") {
             out.push(v.clone());
         }
     }

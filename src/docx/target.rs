@@ -57,8 +57,13 @@ pub fn within<T>(scope: &ParaScope, f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// The scope [`within`] set on this thread; the body when there is none.
+pub fn current() -> ParaScope {
+    AMBIENT.with(|a| a.borrow().clone().unwrap_or(ParaScope::Body))
+}
+
 /// Gives a freshly opened document the ambient scope.
-pub(super) fn apply_ambient(mut doc: Document) -> EResult<Document> {
+pub(crate) fn apply_ambient(mut doc: Document) -> EResult<Document> {
     match AMBIENT.with(|a| a.borrow().clone()) {
         Some(ParaScope::Part(p)) => doc.focus(&p)?,
         Some(ParaScope::Note { part, id }) => doc.focus_note(&part, &id)?,

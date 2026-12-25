@@ -59,7 +59,7 @@ describe("partOfSpill", () => {
   });
 });
 
-function setup(o: { ranges?: SpreadsheetSpillRange[]; selection?: SpillRect; editable?: boolean; readable?: boolean; sheet?: string } = {}) {
+function setup(o: { ranges?: SpreadsheetSpillRange[]; selection?: SpillRect; selections?: SpillRect[]; editable?: boolean; readable?: boolean; sheet?: string } = {}) {
   const readSpills = vi.fn(async (_sheet: string) => o.ranges ?? [col]);
   const refuse = vi.fn();
   let sheet = o.sheet ?? "Grid";
@@ -67,7 +67,7 @@ function setup(o: { ranges?: SpreadsheetSpillRange[]; selection?: SpillRect; edi
     transport: { readSpills },
     readable: () => o.readable ?? true,
     sheetName: () => sheet,
-    clear: { selection: () => o.selection ?? at(3, 4), editable: () => o.editable ?? true, refuse },
+    clear: { selection: () => o.selection ?? at(3, 4), selections: o.selections && (() => o.selections!), editable: () => o.editable ?? true, refuse },
   });
   return { guard, readSpills, refuse, setSheet: (s: string) => (sheet = s) };
 }
@@ -156,6 +156,19 @@ describe("Delete on a spilled cell", () => {
     expect(guard.handleKey(e)).toBe(true);
     expect(e.prevented).toBe(true);
     expect(refuse).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses when any of several ranges is part of a spill", async () => {
+    const first = setup({ selection: at(8, 0), selections: [at(2, 4, 3, 4), at(8, 0)] });
+    await first.guard.load(false);
+    const e = key();
+    expect(first.guard.handleKey(e)).toBe(true);
+    expect(e.prevented).toBe(true);
+    expect(first.refuse).toHaveBeenCalledTimes(1);
+    const none = setup({ selection: at(8, 0), selections: [at(1, 4, 3, 4), at(8, 0)] });
+    await none.guard.load(false);
+    expect(none.guard.handleKey(key())).toBe(false);
+    expect(none.refuse).not.toHaveBeenCalled();
   });
 
   it("leaves the anchor, other keys, modified keys and a read-only grid to the usual handlers", async () => {

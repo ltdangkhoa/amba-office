@@ -3,7 +3,7 @@
 
 use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
-use super::MarkdownOptions;
+use super::{emphasis, numbers, rows, MarkdownOptions};
 use crate::numfmt::Locale;
 
 /// Text width of the page (A4, 20 mm margins), twips.
@@ -48,16 +48,25 @@ struct Para {
     runs: String,
     /// Opens with the label of the innermost list item (its first paragraph).
     labelled: bool,
+    /// Its label is a number written as text.
+    typed: bool,
     align: Option<&'static str>,
 }
 
 struct ListCtx {
     num: u32,
+    ordered: bool,
+    /// Opens on the line of a number that is text (`3.` in `15. 3. 2026`): no level of its own.
+    inline: bool,
+    /// The number of the last item, `None` behind one that is text.
+    last: Option<u64>,
 }
 
 struct ItemCtx {
     labelled: bool,
     task: bool,
+    /// Its number is written as text.
+    typed: bool,
 }
 
 struct Cell {
@@ -99,6 +108,8 @@ struct Writer<'o> {
     heading: Option<String>,
     slugs: super::slug::Slugs,
     next_bookmark: u32,
+    /// Where the number just written as text ends in the source, until something follows it.
+    typed: Option<usize>,
 }
 
 /// Converts `source` (Markdown, or plain text by the options) to body XML.
@@ -130,6 +141,7 @@ pub(super) fn convert(source: &str, opts: &MarkdownOptions) -> Body {
         heading: None,
         slugs: super::slug::Slugs::default(),
         next_bookmark: 1,
+        typed: None,
     };
     if opts.plain_text {
         w.plain(source);
@@ -138,8 +150,32 @@ pub(super) fn convert(source: &str, opts: &MarkdownOptions) -> Body {
             | Options::ENABLE_STRIKETHROUGH
             | Options::ENABLE_TASKLISTS
             | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
-        for event in Parser::new_ext(source, options) {
+        // Where the last cell the parser gave ends.
+        let mut cell_end = 0;
+        let mut signs = emphasis::Signs::default();
+        for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
+            match event {
+                Event::End(TagEnd::TableCell) => cell_end = range.end,
+                Event::End(TagEnd::TableRow) => {
+                    let rest = source.get(cell_end..range.end).unwrap_or("");
+                    w.extra_cells(rest, options);
+                }
+                _ => {}
+            }
+            let line = matches!(event, Event::Rule);
+            let event = signs.read(source, event, &range);
+            w.behind_number(source, &event, range.start);
+            let item = matches!(event, Event::Start(Tag::Item));
+            if line {
+                w.flush();
+            }
             w.event(event);
+            if line {
+                w.flush();
+            }
+            if item {
+                w.number(source, range.start);
+            }
         }
         w.flush();
     }
@@ -156,8 +192,7 @@ pub(super) fn esc(s: &str) -> String {
             '>' => o.push_str("&gt;"),
             '"' => o.push_str("&quot;"),
             '\t' | '\n' | '\r' => o.push(' '),
-            c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => {}
-            c => o.push(c),
+            c => o.extend(crate::xml_chars::held(c)),
         }
     }
     o
@@ -233,7 +268,68 @@ impl Writer<'_> {
 
     /// Left indent of the current context (quotes and list levels), twips.
     fn indent(&self) -> u32 {
-        self.quote * QUOTE_STEP_TW + self.lists.len() as u32 * LIST_STEP_TW
+        self.quote * QUOTE_STEP_TW + self.depth() as u32 * LIST_STEP_TW
+    }
+
+    /// The list levels of the current context.
+    fn depth(&self) -> usize {
+        self.lists.iter().filter(|l| !l.inline).count()
+    }
+
+    /// Forgets the number written as text unless `event`, at `at`, still belongs to its line: a
+    /// numbered list behind it, that list's first item, or the paragraph.
+    fn behind_number(&mut self, source: &str, event: &Event<'_>, at: usize) {
+        if matches!(event, Event::Start(Tag::List(Some(_)))) && self.bullet_of_date(source, at) {
+            self.ensure();
+            self.typed = Some(at);
+            return;
+        }
+        let Some(end) = self.typed else { return };
+        let goes_on = match event {
+            Event::Start(Tag::List(Some(_))) => {
+                source.get(end..at).is_some_and(|s| !s.contains('\n'))
+            }
+            Event::Start(Tag::Item | Tag::Paragraph) => true,
+            _ => false,
+        };
+        if !goes_on {
+            self.typed = None;
+        }
+    }
+
+    /// Whether the numbered list at `at` is a date that a bullet begins with: `- 15. 3. 2026`.
+    fn bullet_of_date(&self, source: &str, at: usize) -> bool {
+        self.lists.last().is_some_and(|l| !l.ordered)
+            && self.items.last().is_some_and(|i| !i.labelled)
+            && numbers::mark(source, at).is_some_and(|m| m.number.is_none())
+    }
+
+    /// Holds the numbered item that begins at `at` to its own number: as text when the line is no
+    /// item (a date), as the start of a new list when the list does not come to it by counting.
+    fn number(&mut self, source: &str, at: usize) {
+        let inline = self.typed.take().is_some();
+        let level = self.depth().saturating_sub(1).min(8);
+        let Some(list) = self.lists.last_mut().filter(|l| l.ordered) else {
+            return;
+        };
+        let Some(mark) = numbers::mark(source, at) else {
+            return;
+        };
+        let Some(n) = mark.number.filter(|_| !inline) else {
+            list.last = None;
+            if let Some(item) = self.items.last_mut() {
+                item.typed = true;
+            }
+            self.push_runs(&text_run("", &format!("{} ", mark.text)));
+            self.typed = Some(mark.end);
+            return;
+        };
+        if !numbers::goes_on(list.last, n) {
+            list.num = self.next_num;
+            self.next_num += 1;
+            self.out.ordered.push((list.num, n, level));
+        }
+        list.last = Some(n);
     }
 
     fn rpr(&self) -> String {
@@ -274,6 +370,7 @@ impl Writer<'_> {
             }
             _ => false,
         };
+        let typed = self.items.last().is_some_and(|i| i.typed);
         let align = self.table.as_ref().and_then(|t| match t.aligns.get(t.col) {
             Some(Alignment::Center) => Some("center"),
             Some(Alignment::Right) => Some("right"),
@@ -283,6 +380,7 @@ impl Writer<'_> {
             style,
             runs: String::new(),
             labelled,
+            typed,
             align,
         });
     }
@@ -327,12 +425,13 @@ impl Writer<'_> {
         }
         let mut ppr = format!("<w:pStyle w:val=\"{}\"/>", p.style);
         let in_table = self.table.is_some();
-        let task = self.items.last().is_some_and(|i| i.task);
+        let own_label = p.typed || self.items.last().is_some_and(|i| i.task);
         if !in_table && !self.lists.is_empty() {
             let left = self.indent();
-            if p.labelled && !task {
-                let lvl = (self.lists.len() - 1).min(8);
-                let num = self.lists.last().map(|l| l.num).unwrap_or(BULLET_NUM);
+            if p.labelled && !own_label {
+                let lvl = self.depth().saturating_sub(1).min(8);
+                let list = self.lists.iter().rfind(|l| !l.inline);
+                let num = list.map_or(BULLET_NUM, |l| l.num);
                 ppr.push_str(&format!(
                     "<w:numPr><w:ilvl w:val=\"{lvl}\"/><w:numId w:val=\"{num}\"/></w:numPr>\
                      <w:ind w:left=\"{left}\" w:hanging=\"{HANGING_TW}\"/>"
@@ -433,6 +532,8 @@ impl Writer<'_> {
 
     fn start(&mut self, tag: Tag<'_>) {
         match tag {
+            // The text behind a number that is text stands on its line.
+            Tag::Paragraph if self.typed.take().is_some() => {}
             Tag::Paragraph => {
                 let style = self.default_style();
                 self.open(style);
@@ -462,23 +563,35 @@ impl Writer<'_> {
                 self.html = Some(String::new());
             }
             Tag::List(start) => {
-                self.flush();
+                let inline = self.typed.is_some();
+                if !inline {
+                    self.flush();
+                }
                 let num = match start {
                     Some(start) => {
                         let id = self.next_num;
                         self.next_num += 1;
-                        self.out.ordered.push((id, start, self.lists.len().min(8)));
+                        self.out.ordered.push((id, start, self.depth().min(8)));
                         id
                     }
                     None => BULLET_NUM,
                 };
-                self.lists.push(ListCtx { num });
+                self.lists.push(ListCtx {
+                    num,
+                    ordered: start.is_some(),
+                    inline,
+                    last: start.map(|n| n.wrapping_sub(1)),
+                });
             }
             Tag::Item => {
-                self.flush();
+                let inline = self.typed.is_some();
+                if !inline {
+                    self.flush();
+                }
                 self.items.push(ItemCtx {
-                    labelled: false,
+                    labelled: inline,
                     task: false,
+                    typed: inline,
                 });
             }
             Tag::Table(aligns) => {
@@ -604,6 +717,20 @@ impl Writer<'_> {
                 self.push_runs("</w:hyperlink>");
             }
             _ => {}
+        }
+    }
+
+    /// Adds the cells of the row that stand beyond the header's columns (`rest` of its source).
+    fn extra_cells(&mut self, rest: &str, options: Options) {
+        let have = self
+            .table
+            .as_ref()
+            .and_then(|t| t.rows.last())
+            .map_or(0, |row| row.len());
+        for cell in rows::extra_cells(rest, have) {
+            for event in rows::cell_events(&cell, options) {
+                self.event(event);
+            }
         }
     }
 
@@ -795,12 +922,15 @@ fn table_xml(t: &TableBuild) -> String {
         x.push_str(&format!("<w:gridCol w:w=\"{w}\"/>"));
     }
     x.push_str("</w:tblGrid>");
+    let filled: usize = t.rows.iter().map(|r| cols - r.len()).sum();
+    let square = filled <= rows::MAX_FILLED;
     let row = |x: &mut String, cells: &[Cell], head: bool| {
         x.push_str("<w:tr>");
         if head {
             x.push_str("<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>");
         }
-        for (j, w) in widths.iter().enumerate() {
+        let shown = if head || square { cols } else { cells.len() };
+        for (j, w) in widths.iter().enumerate().take(shown) {
             x.push_str(&format!(
                 "<w:tc><w:tcPr><w:tcW w:w=\"{w}\" w:type=\"dxa\"/>"
             ));

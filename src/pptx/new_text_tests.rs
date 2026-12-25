@@ -168,8 +168,8 @@ fn empty_text_and_bad_input_create_nothing() {
         ParaRefusal::NotFound
     );
     assert_eq!(
-        refused(create_text_shape(&input, 1, &tb, "a\u{7}")),
-        ParaRefusal::BadText
+        refused(create_text_shape(&input, 1, &tb, "\u{7}")),
+        ParaRefusal::NoChange
     );
     let flat = NewTextShape::TextBox {
         x: 0,

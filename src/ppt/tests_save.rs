@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use super::test_writer::sample;
+use super::test_writer::{sample, sample_with_title_master};
 use super::twin::{self, Slide};
 use crate::edit_pptx::{edit_ppt_with, edit_with, EditedPpt};
 use crate::pptx::apply::Inputs;
@@ -210,5 +210,44 @@ fn formatting_one_run_leaves_the_bold_state_of_the_others() {
         after[1..],
         before[1..],
         "the other runs keep their bold state"
+    );
+}
+
+/// A title master is a second layout, so the layout of a slide can change. The save writes the
+/// new layout or refuses the edit with a code of its own; it never leaves the change out.
+#[test]
+fn a_changed_layout_is_saved_or_refused_never_dropped() {
+    let mut dropped = Vec::new();
+    for placeholders in [false, true] {
+        let input = sample_with_title_master(placeholders);
+        let before = slides(&input);
+        assert_eq!(before.len(), 3);
+        for slide in 1..=3 {
+            let what = format!("slide {slide}, title master with placeholders: {placeholders}");
+            let ops = json!([{ "op": "change_layout", "slide": slide, "layout": 2 }]);
+            let out = match run(&input, ops) {
+                Ok(out) => out,
+                Err(e) => {
+                    // `ppt_edit_failed` would mean that the op itself did not run.
+                    assert_ne!(e.code, "ppt_edit_failed", "{what}: {e}");
+                    assert!(!e.reason.is_empty(), "{what}");
+                    continue;
+                }
+            };
+            let k = slide - 1;
+            let want = twin::read(&out.twin).unwrap();
+            assert_ne!(
+                want[k].layout, before[k].layout,
+                "{what}: no change in the edit"
+            );
+            let got = slides(&out.bytes);
+            if (&got[k].layout, &got[k].shapes) != (&want[k].layout, &want[k].shapes) {
+                dropped.push(what);
+            }
+        }
+    }
+    assert!(
+        dropped.is_empty(),
+        "saved without the new layout: {dropped:#?}"
     );
 }

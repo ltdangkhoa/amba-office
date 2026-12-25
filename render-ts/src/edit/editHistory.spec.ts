@@ -52,6 +52,8 @@ function setup(over: Partial<EditHistoryOptions> = {}) {
     onEdited: (e) => edited.push(e),
     clock: () => now,
     setTimer: (fn, ms) => {
+      // The end of a write's turn comes by itself.
+      if (!ms) return setTimeout(fn, 0);
       const t = { at: now + ms, fn, live: true };
       timers.push(t);
       return t;
@@ -266,6 +268,9 @@ describe("refusals", () => {
     const refused = vi.fn((m: string) => m === "mine");
     await h.send(() => Promise.reject({ kind: "invalid", message: "mine" }), undefined, refused);
     expect(notices).toEqual([]);
+    const coded = { kind: "invalid", message: "mine", code: "no_rows", params: {} };
+    await h.send(() => Promise.reject(coded), undefined, refused);
+    expect(refused).toHaveBeenLastCalledWith("mine", coded);
     await h.send(() => Promise.reject({ kind: "invalid", message: "other" }), undefined, refused);
     expect(notices).toEqual([["canvas_edit_failed", { error: "other" }]]);
   });
@@ -358,20 +363,150 @@ describe("writes", () => {
 });
 
 describe("undo pressed during a save", () => {
-  it("undoes once the save lands, not dropped", async () => {
+  /** A write that answers when `land` is called and records its step, as every writer does. */
+  function slowWrite(h: ReturnType<typeof setup>["h"], name: string, undone: string[]) {
+    let land!: () => void;
+    const done = (async () => {
+      const res = await h.send(() => new Promise<{ fileVersion: string }>((r) => (land = () => r({ fileVersion: `v-${name}` }))));
+      if (res) h.record({ sheet: "S", cells: [], replay: async () => (undone.push(name), true) });
+    })();
+    return { land: () => land(), done };
+  }
+  const own = (name: string, undone: string[]): EditStep => ({ sheet: "S", cells: [], replay: async () => (undone.push(name), true) });
+
+  it("undoes that write once it lands, not the step before it", async () => {
     const { h } = setup();
-    const replay = vi.fn(async () => true);
-    h.record({ sheet: "S", cells: [], replay });
-    let land!: (v: { fileVersion: string }) => void;
-    const saving = h.send(() => new Promise<{ fileVersion: string }>((r) => (land = r)));
-    const undone = h.undo();
+    const undone: string[] = [];
+    h.record(own("before", undone));
+    const w = slowWrite(h, "own", undone);
+    const pressed = h.undo();
     await Promise.resolve();
-    expect(replay).not.toHaveBeenCalled();
-    land({ fileVersion: "v2" });
-    await saving;
-    await undone;
-    expect(replay).toHaveBeenCalledWith("before");
+    expect(undone).toEqual([]);
+    w.land();
+    await pressed;
+    expect(undone).toEqual(["own"]);
+    expect(h.state().undoStack).toHaveLength(1);
     expect(h.state().redoStack).toHaveLength(1);
+  });
+
+  it("a paste runs and typed cells wait: two presses undo the two cells, the last one first", async () => {
+    const { h, transport } = setup();
+    const undone: string[] = [];
+    const paste = slowWrite(h, "paste", undone);
+    const cell = (row: number) =>
+      h.queueCommit(async () => {
+        await h.write("S", [{ row, col: 0, value: "x" }]);
+        h.record(own(`cell ${row}`, undone));
+        return false;
+      });
+    void cell(1);
+    void cell(2);
+    const presses = [h.undo(), h.undo()];
+    await Promise.resolve();
+    expect(transport.calls).toHaveLength(0);
+    paste.land();
+    await Promise.all(presses);
+    expect(undone).toEqual(["cell 2", "cell 1"]);
+    expect(h.state().undoStack).toHaveLength(1);
+    await h.undo();
+    expect(undone).toEqual(["cell 2", "cell 1", "paste"]);
+  });
+
+  it("a write that records no step, because nothing changed: undo pressed meanwhile takes none before it", async () => {
+    for (const pressedAt of ["while it runs", "just answered"]) {
+      const { h } = setup();
+      const undone: string[] = [];
+      h.record(own("before", undone));
+      let land!: (v: { fileVersion: string }) => void;
+      const written = h.send(() => new Promise<{ fileVersion: string }>((r) => (land = r)));
+      let pressed = pressedAt === "while it runs" ? h.undo() : null;
+      land({ fileVersion: "v2" });
+      await written;
+      pressed ??= h.undo();
+      await pressed;
+      expect(undone, pressedAt).toEqual([]);
+      // Pressed afterwards it is about the step before.
+      await h.undo();
+      expect(undone, pressedAt).toEqual(["before"]);
+    }
+  });
+
+  it("a command that was saving and wrote nothing counts as one too; one that recorded its step does not", async () => {
+    const { h } = setup();
+    const undone: string[] = [];
+    h.record(own("before", undone));
+    h.setSaving(true);
+    let pressed = h.undo();
+    h.setSaving(false);
+    await pressed;
+    expect(undone).toEqual([]);
+    h.setSaving(true);
+    pressed = h.undo();
+    h.record(own("own", undone));
+    h.setSaving(false);
+    await pressed;
+    expect(undone).toEqual(["own"]);
+  });
+
+  it("nothing is undone once the grid is closed or shows another file", async () => {
+    for (const how of ["closed", "other file"]) {
+      let closed = false;
+      const { h } = setup({ closed: () => closed });
+      const undone: string[] = [];
+      h.record(own("before", undone));
+      const w = slowWrite(h, "own", undone);
+      const pressed = h.undo();
+      if (how === "closed") closed = true;
+      else h.clearHistory();
+      w.land();
+      await pressed;
+      expect(undone, how).toEqual([]);
+    }
+  });
+
+  it("a command that reads before it writes is waited for; when it writes nothing, nothing is undone", async () => {
+    const { h } = setup();
+    const undone: string[] = [];
+    h.record(own("before", undone));
+    const end = h.hold();
+    const first = h.undo();
+    h.record(own("own", undone));
+    end();
+    await first;
+    expect(undone).toEqual(["own"]);
+    const refused = h.hold();
+    const second = h.undo();
+    refused(true);
+    await second;
+    expect(undone).toEqual(["own"]);
+  });
+
+  const pause = () => new Promise((r) => setTimeout(r, 0));
+
+  it("a command that never ends stops holding undo after the wait limit, as one that wrote nothing", async () => {
+    const { h, advance } = setup();
+    const undone: string[] = [];
+    h.record(own("before", undone));
+    const end = h.hold();
+    advance(IDLE_WAIT_MS - 1);
+    const first = h.undo();
+    await pause();
+    expect(undone).toEqual([]);
+    advance(1);
+    await first;
+    expect([undone, h.replaying()]).toEqual([[], false]);
+    await h.undo();
+    expect(undone).toEqual(["before"]);
+    // Its late end changes nothing.
+    h.record(own("next", undone));
+    const later = h.hold();
+    end(true);
+    const second = h.undo();
+    await pause();
+    expect(undone).toEqual(["before"]);
+    later();
+    await second;
+    expect(undone).toEqual(["before", "next"]);
   });
 
   it("a host step marked as saving (a sort being planned) holds an undo until its write lands", async () => {
@@ -388,8 +523,64 @@ describe("undo pressed during a save", () => {
     expect(transport.calls).toHaveLength(0);
     land({ fileVersion: "v2" });
     await sorting;
+    h.record(cellStep(1, "b", "B"));
     await undone;
     expect(transport.calls.map((c) => c.base)).toEqual(["v2"]);
+  });
+
+  it("pressed twice in a row, it undoes the last two steps, each once", async () => {
+    const { h } = setup();
+    const undone: string[] = [];
+    for (const name of ["a", "b"]) {
+      h.record({
+        sheet: "S",
+        cells: [],
+        replay: async () => {
+          const res = await h.send(async () => (undone.push(name), { fileVersion: `v-${name}` }));
+          return !!res;
+        },
+      });
+    }
+    await Promise.all([h.undo(), h.undo()]);
+    expect(undone).toEqual(["b", "a"]);
+    expect(h.state().undoStack).toHaveLength(0);
+    expect(h.state().redoStack).toHaveLength(2);
+  });
+
+  it("36 presses, and as many to redo behind them: each runs, though nothing is saved for a moment between two", async () => {
+    const N = 36;
+    const { h, transport, relayout } = setup();
+    for (let i = 0; i < N; i++) h.record(cellStep(i, `before ${i}`, `after ${i}`));
+    /** Moments that look like the end while steps are still to come. */
+    let gaps = 0;
+    h.onChange((s) => {
+      if (!s.saving && s.commits === 0 && h.replaying() && s.undoStack.length > 0) gaps++;
+    });
+    transport.hold = new Promise((r) => setTimeout(r, 1));
+    const all = [...Array.from({ length: N }, () => h.undo()), ...Array.from({ length: N }, () => h.redo())];
+    /** The layout follows some of the writes, late. */
+    const timer = setInterval(() => relayout(transport.version()), 1);
+    await Promise.all(all);
+    clearInterval(timer);
+    expect(gaps).toBeGreaterThanOrEqual(N - 1);
+    const rows = Array.from({ length: N }, (_, i) => i);
+    const values = transport.calls.map((c) => c.cells![0].value);
+    expect(values).toEqual([...[...rows].reverse().map((i) => `before ${i}`), ...rows.map((i) => `after ${i}`)]);
+    expect([h.state().undoStack.length, h.state().redoStack.length]).toEqual([N, 0]);
+  });
+
+  it("a press that comes in such a moment waits behind those before it", async () => {
+    const { h, transport } = setup();
+    for (let i = 0; i < 6; i++) h.record(cellStep(i, `before ${i}`, `after ${i}`));
+    const later: Promise<void>[] = [];
+    h.onChange((s) => {
+      if (!s.saving && h.replaying() && s.undoStack.length === 3 && !later.length) later.push(h.redo(), h.redo());
+    });
+    await Promise.all(Array.from({ length: 6 }, () => h.undo()));
+    await Promise.all(later);
+    expect(later).toHaveLength(2);
+    expect(transport.calls.map((c) => c.cells![0].value)).toEqual([5, 4, 3, 2, 1, 0].map((i) => `before ${i}`).concat("after 0", "after 1"));
+    expect([h.state().undoStack.length, h.state().redoStack.length]).toEqual([2, 4]);
   });
 
   it("gives up after IDLE_WAIT_MS", async () => {
@@ -404,6 +595,125 @@ describe("undo pressed during a save", () => {
     await undone;
     expect(replay).not.toHaveBeenCalled();
     expect(h.state().undoStack).toHaveLength(1);
+  });
+});
+
+describe("quick writes", () => {
+  it("a reload that lands on an earlier write of ours changes neither the base version nor the undo steps", async () => {
+    const { h, relayout } = setup();
+    await h.send(async () => ({ fileVersion: "v2" }));
+    h.record(cellStep(0, "a", "A"));
+    let land!: (v: { fileVersion: string }) => void;
+    const second = h.send(() => new Promise<{ fileVersion: string }>((r) => (land = r)));
+    relayout("v2");
+    land({ fileVersion: "v3" });
+    await second;
+    h.record(cellStep(1, "b", "B"));
+    expect(h.baseVersion()).toBe("v3");
+    expect(h.layoutBehind()).toBe(true);
+    relayout("v3");
+    expect(h.layoutBehind()).toBe(false);
+    expect(h.state().undoStack).toHaveLength(2);
+  });
+
+  it("a version shown during a write is judged when the write answers", async () => {
+    for (const [seen, steps] of [["v2", 1], ["v9", 0]] as const) {
+      const { h, relayout } = setup();
+      h.record(cellStep(0, "a", "A"));
+      let land!: (v: { fileVersion: string }) => void;
+      const write = h.send(() => new Promise<{ fileVersion: string }>((r) => (land = r)));
+      relayout(seen);
+      expect(h.state().undoStack).toHaveLength(1);
+      land({ fileVersion: "v2" });
+      await write;
+      expect(h.state().undoStack).toHaveLength(steps);
+    }
+  });
+
+  it("a queued commit waits for the one before it and for a host step, an undo for all of them", async () => {
+    const { h, transport } = setup();
+    h.record(cellStep(0, "a", "A"));
+    const order: string[] = [];
+    let end!: () => void;
+    const first = h.queueCommit(async () => {
+      order.push("first");
+      await new Promise<void>((r) => (end = r));
+      return false;
+    });
+    const second = h.queueCommit(async () => (order.push("second"), false));
+    const undone = h.undo();
+    expect(order).toEqual(["first"]);
+    h.setSaving(true);
+    end();
+    expect(await first).toBe("ran");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(order).toEqual(["first"]);
+    expect(h.state().commits).toBe(1);
+    h.record(cellStep(1, "b", "B"));
+    h.setSaving(false);
+    expect(await second).toBe("ran");
+    expect(transport.calls).toHaveLength(0);
+    await undone;
+    expect(transport.calls).toHaveLength(1);
+    expect(h.state().commits).toBe(0);
+  });
+});
+
+describe("commits waiting for a reload", () => {
+  it("the state says so until the layout lands, and not while a commit runs", async () => {
+    const { h, relayout } = setup();
+    const during: boolean[] = [];
+    let second = false;
+    const first = h.queueCommit(async () => {
+      await h.send(async () => ({ fileVersion: "v2" }));
+      // Where a table write of this commit starts, with the next commit queued.
+      during.push(h.state().waiting);
+      return true;
+    });
+    const next = h.queueCommit(async () => {
+      second = true;
+      during.push(h.state().waiting);
+      return false;
+    });
+    expect(h.state().waiting).toBe(false);
+    await first;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(second).toBe(false);
+    expect(h.state()).toMatchObject({ saving: false, waiting: true, commits: 1 });
+    relayout("v2");
+    await next;
+    expect(during).toEqual([false, false]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.state()).toMatchObject({ waiting: false, commits: 0 });
+  });
+
+  it("a conflict stops them: given back after the reload, or when it does not land in time", async () => {
+    for (const lands of [true, false]) {
+      const { h, transport, advance, relayout } = setup();
+      const ran = vi.fn(async () => false);
+      transport.refuse = { kind: "conflict", message: "changed" };
+      const first = h.queueCommit(async () => (await h.write("S", [{ row: 0, col: 0, value: "a" }]), false));
+      const rest = [h.queueCommit(ran), h.queueCommit(ran)];
+      await first;
+      await new Promise((r) => setTimeout(r, 0));
+      expect(h.stopped()).toBe(true);
+      expect(h.state().waiting).toBe(true);
+      if (lands) relayout("v9");
+      else advance(IDLE_WAIT_MS);
+      expect(await Promise.all(rest)).toEqual(["conflict", "conflict"]);
+      expect(ran).not.toHaveBeenCalled();
+      expect(h.stopped()).toBe(false);
+      expect(h.state()).toMatchObject({ waiting: false, commits: 0 });
+      expect(await h.queueCommit(ran)).toBe("ran");
+    }
+  });
+
+  it("one that starts at once never waits", async () => {
+    const { h } = setup();
+    const seen: boolean[] = [];
+    h.onChange((s) => seen.push(s.waiting));
+    await h.queueCommit(async () => false);
+    expect(seen).not.toContain(true);
   });
 });
 

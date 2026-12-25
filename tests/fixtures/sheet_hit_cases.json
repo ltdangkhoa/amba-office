@@ -1,5 +1,5 @@
 {
-  "about": "Canvas grid hit testing, shared by the crate (xlsx::view::hit) and the app's TS geometry (src/components/spreadsheet/canvas/geometry.ts). Layouts are SheetLayout JSON; points are view CSS pixels (headers included) with the scroll offset; hits use the TS Hit shape.",
+  "about": "Canvas grid hit testing, shared by the crate (xlsx::view::hit) and amba-office-render's geometry (render-ts/src/grid/geometry.ts). Layouts are SheetLayout JSON; points are view CSS pixels (headers included) with the scroll offset; hits use the TS Hit shape.",
   "layouts": [
     {
       "name": "plain",

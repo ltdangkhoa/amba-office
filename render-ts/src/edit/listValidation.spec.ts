@@ -1,6 +1,7 @@
 // List validation, headless, over a fake transport: the active cell's rule, the list's keys,
 // picking, the check of typed values against `errorStyle`, the cache and the pure rules.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { IDLE_WAIT_MS } from "./editHistory.js";
 import type { ListValidationTransport, SpreadsheetValidationList } from "./editTransport.js";
 import {
   createListValidation,
@@ -310,6 +311,113 @@ describe("createListValidation", () => {
     expect(v.state().rule?.items).toEqual(["now"]);
   });
 
+  /** Reads that are answered by the spec, one after the other. */
+  function slowly(over: Partial<ListValidationOptions> = {}) {
+    const answers: Array<(r: SpreadsheetValidationList | null) => void> = [];
+    const passed: string[] = [];
+    const t = setup(() => new Promise((r) => answers.push(r)), { noList: (e) => passed.push(e.key), ...over });
+    const answer = async (r: SpreadsheetValidationList | null) => {
+      await flush();
+      answers.shift()!(r);
+      await flush();
+    };
+    return { ...t, answer, passed, down: () => t.key("ArrowDown", { altKey: true }) };
+  }
+
+  it("Alt+↓ while the rule is read waits for it: the list opens, nothing happens with its arrow hidden, and without a rule the host is told", async () => {
+    for (const [found, open, told] of [[rule(), true, 0], [rule({ arrowHidden: true }), false, 0], [null, false, 1]] as const) {
+      const t = slowly();
+      void t.v.refresh();
+      expect(t.down()).toBe(true);
+      t.key("Alt");
+      expect(t.v.state().open).toBe(false);
+      await t.answer(found);
+      expect([t.v.state().open, t.passed.length]).toEqual([open, told]);
+    }
+  });
+
+  it("Alt+↓ is forgotten by another key and on another cell", async () => {
+    const a = slowly();
+    void a.v.refresh();
+    a.down();
+    expect(a.key("ArrowRight")).toBe(false);
+    await a.answer(rule());
+    expect(a.v.state().open).toBe(false);
+    const b = slowly();
+    void b.v.refresh();
+    b.down();
+    b.f.active = { row: 5, col: 1 };
+    void b.v.refresh();
+    await b.answer(rule());
+    await b.answer(rule());
+    expect([b.v.state().open, b.passed]).toEqual([false, []]);
+  });
+
+  it("Alt+↓ is about the cell selected now, also before the host said that the selection moved", async () => {
+    const t = slowly();
+    void t.v.refresh();
+    await t.answer(rule({ items: ["old"] }));
+    t.f.active = { row: 3, col: 1 };
+    expect(t.down()).toBe(true);
+    expect(t.v.state().open).toBe(false);
+    void t.v.refresh();
+    await t.answer(rule({ items: ["new"] }));
+    expect([t.v.state().open, t.v.state().rule?.items]).toEqual([true, ["new"]]);
+  });
+
+  it("a new version of the file keeps the open list and its marked item; the list goes when the rule has gone", async () => {
+    const t = slowly();
+    void t.v.refresh();
+    await t.answer(rule());
+    t.v.show();
+    t.v.setIndex(2);
+    t.f.version = "v2";
+    void t.v.refresh();
+    expect([t.v.state().open, t.v.state().index]).toEqual([true, 2]);
+    await t.answer(rule({ items: ["Yellow", "Red"] }));
+    expect([t.v.state().open, t.v.state().index]).toEqual([true, 0]);
+    t.f.version = "v3";
+    void t.v.refresh();
+    await t.answer(null);
+    expect([t.v.state().open, t.v.state().rule]).toEqual([false, null]);
+  });
+
+  it("the marked item is gone in the new version: the list closes instead of marking another one", async () => {
+    const t = slowly();
+    void t.v.refresh();
+    await t.answer(rule());
+    t.v.show();
+    t.v.setIndex(1);
+    t.f.version = "v2";
+    void t.v.refresh();
+    await t.answer(rule({ items: ["Red", "Blue", "Yellow"] }));
+    expect(t.v.state().open).toBe(false);
+  });
+
+  it("closes when someone else changed the file or cells were moved, also before the host said so; nothing is written", async () => {
+    for (const change of ["outside", "moved"] as const) {
+      const n = { outside: 0, moved: 0 };
+      const t = slowly({ fileMark: () => String(n.outside), cellsMoved: () => n.moved });
+      void t.v.refresh();
+      await t.answer(rule());
+      t.v.show();
+      n[change]++;
+      await t.v.pick(1);
+      expect([t.written, t.v.state().open], change).toEqual([[], false]);
+      await flush();
+      t.v.show();
+      n[change]++;
+      expect(t.key("Enter"), change).toBe(false);
+      expect([t.written, t.v.state().open], change).toEqual([[], false]);
+      await flush();
+      t.v.show();
+      n[change]++;
+      t.f.version = `${change} 2`;
+      void t.v.refresh();
+      expect(t.v.state().open, change).toBe(false);
+    }
+  });
+
   it("reads nothing without a sheet, a version, an editable file or the file", async () => {
     const a = setup();
     a.f.sheet = undefined;
@@ -492,5 +600,91 @@ describe("createListValidation", () => {
     v.close();
     expect(seen).toEqual([true]);
     expect(changes.length).toBeGreaterThan(n);
+  });
+});
+
+describe("a check the user did not wait for", () => {
+  it("shows its alert only while the editor waits; a text that was left is refused without one", async () => {
+    let whose: "open" | "left" | "gone" = "open";
+    const asked: string[] = [];
+    const { v } = setup(rule({ errorStyle: "warning" }), { confirm: (a) => (asked.push(a.value), "yes") });
+    const about: unknown[] = [];
+    v.follow((...cell) => (about.push(cell), whose));
+    expect(await v.allows("S", 2, 1, "Purple")).toBe(true);
+    whose = "left";
+    expect(await v.allows("S", 2, 1, "Black")).toBe(false);
+    expect(await v.allows("S", 2, 1, "Red")).toBe(true);
+    whose = "gone";
+    expect(await v.allows("S", 2, 1, "White")).toBe("cancel");
+    expect(asked).toEqual(["Purple"]);
+    expect(about).toEqual([["S", 2, 1, "Purple"], ["S", 2, 1, "Black"], ["S", 2, 1, "White"]]);
+  });
+
+  it("a rule that never comes fails the check, so nothing is written, and is read again the next time", async () => {
+    vi.useFakeTimers();
+    try {
+      const answers: Array<Promise<SpreadsheetValidationList | null>> = [new Promise(() => {}), Promise.resolve(rule())];
+      const { v, reads } = setup(() => answers.shift()!);
+      const failed = expect(v.allows("S", 2, 1, "Red")).rejects.toThrow("in time");
+      await vi.advanceTimersByTimeAsync(IDLE_WAIT_MS + 1);
+      await failed;
+      expect(await v.allows("S", 2, 1, "Red")).toBe(true);
+      expect(reads).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an alert may stay open for any time", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (a: ListConfirmAnswer) => void;
+      const { v } = setup(rule({ errorStyle: "warning" }), { confirm: () => new Promise((r) => (answer = r)) });
+      const done = v.allows("S", 2, 1, "Purple");
+      await vi.advanceTimersByTimeAsync(IDLE_WAIT_MS * 3);
+      answer("yes");
+      expect(await done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("numbers in a list, in Vietnamese", () => {
+  // As the host answers for 12.345, 12.346, 24999.75 shown with one decimal, and a date.
+  const numbers = rule({ items: ["12,345", "12,346", "24.999,8", "05/01/2026", "Khác"], values: ["12.3450", "12.3460", "24999.75", "46027", "Khác"] });
+
+  it("a typed number is compared by its value", () => {
+    const ok = (value: string, locale = "vi") => listVerdict(numbers, value, locale).kind === "ok";
+    // As an edit is written, with a decimal comma, a price by its number and as shown, a date, a text.
+    for (const v of ["12.3450", "12.3460", "12,3460", "24999.75", "24.999,8", "05/01/2026", "46027", "khác"]) expect([v, ok(v)]).toEqual([v, true]);
+    // 12346, 12345 and others: not in the list, however the items look.
+    for (const v of ["12.346", "12,345", "12345", "12.3470", "24999.7", "46028"]) expect([v, ok(v)]).toEqual([v, false]);
+    expect([ok("12.346", "en"), ok("12.3460", "en")]).toEqual([true, true]);
+  });
+
+  it("in a text cell the digits are picked and checked as they stand", () => {
+    // As the host answers for a cell with the format `@`.
+    const digits = rule({ items: ["12,345", "1234"], values: ["12.345", "1234"] });
+    expect(["12.345", "12,345", "1234", "12.3450"].map((v) => listVerdict(digits, v, "vi").kind)).toEqual(["ok", "ok", "ok", "refuse"]);
+    expect(listVerdict(digits, "12345", "vi").kind).toBe("refuse");
+    expect(listIndexOf(digits, "12.345", "vi")).toBe(0);
+  });
+
+  it("the list opens on the cell's number", () => {
+    expect(["12.3460", "24999.75", "46027", "Khác", "7"].map((v) => listIndexOf(numbers, v, "vi"))).toEqual([1, 2, 3, 4, 0]);
+    // Texts that read as the same number.
+    expect(listIndexOf(rule({ items: ["1.1", "1.10"], values: ["1.1", "1.10"] }), "1.10", "vi")).toBe(1);
+    // A percentage cell shows the same number otherwise.
+    expect(listIndexOf(rule({ items: ["1", "12%"], values: ["1", "0.12"] }), "12%", "vi")).toBe(1);
+  });
+
+  it("an edit picks up its own list: the pick and the check agree", async () => {
+    const t = setup(numbers, { locale: () => "vi" });
+    await t.v.refresh();
+    await t.v.pick(0);
+    expect(t.written).toEqual(["12.3450"]);
+    expect(await t.v.allows("S", 2, 1, "12.3460")).toBe(true);
+    expect(await t.v.allows("S", 2, 1, "12.346")).toBe(false);
   });
 });

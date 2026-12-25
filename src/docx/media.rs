@@ -24,8 +24,10 @@ const EMU_CM: f64 = 360_000.0;
 const EMU_PX: i64 = 9_525;
 const EMU_TWIP: i64 = 635;
 
-/// Hyperlink targets allowed in documents: web and mail addresses only.
+/// Hyperlink targets allowed in documents: web and mail addresses only. Returns the address to
+/// write, without the characters a file cannot hold.
 pub fn check_url(url: &str) -> EResult<String> {
+    let url = crate::xml_chars::address(url);
     let u = url.trim();
     let low = u.to_ascii_lowercase();
     let ok_scheme = ["http://", "https://", "mailto:"]

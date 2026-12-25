@@ -232,3 +232,27 @@ fn template_becomes_a_document_and_styles_change() {
     assert_eq!(body(&e.bytes)[1].0, "Heading2");
     assert_eq!(inspect(&dotx)["template"], true);
 }
+
+#[test]
+#[allow(deprecated)]
+fn content_outside_an_edit_takes_the_lists_its_caller_names() {
+    use super::build::{Ctx, ParaSpec};
+    let mut doc = super::Document::open(fixture("report.docx")).unwrap();
+    let styles = doc.styles().unwrap();
+    let item = |kind: &str, start| ParaSpec {
+        text: Some("Mục".into()),
+        list: Some(json!(kind)),
+        start,
+        ..Default::default()
+    };
+    let mut ctx = Ctx::new(styles, 9000);
+    assert!(ctx.paragraph(&ParaSpec::default()).is_ok());
+    let none = ctx.paragraph(&item("number", None)).unwrap_err();
+    assert!(none.contains("no numbered list definition"), "{none}");
+    ctx.number = Some("77".into());
+    let (p, _) = ctx.paragraph(&item("number", None)).unwrap();
+    let num = p.child("pPr").and_then(|x| x.child("numPr")).unwrap();
+    assert_eq!(super::child_val(num, "numId").as_deref(), Some("77"));
+    let start = ctx.paragraph(&item("number", Some(3))).unwrap_err();
+    assert!(start.contains("insert_blocks"), "{start}");
+}

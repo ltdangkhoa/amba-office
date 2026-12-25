@@ -120,11 +120,11 @@ fn parts_for<'s>(
     out
 }
 
-/// A cell's laid-out text with its `(row, column)`.
-pub(crate) type CellText = ((u32, u32), LaidText);
+/// A cell's laid-out text with its `(row, column)` and its box.
+pub(crate) type CellText = ((u32, u32), Rect, LaidText);
 
 /// Lays out and paints a table in `frame` (the graphic frame's box). Returns each cell's text
-/// with its `(row, column)` (the `a:tr` / `a:tc` index).
+/// with its `(row, column)` (the `a:tr` / `a:tc` index) and its box.
 pub(crate) fn paint_table(
     b: &mut DisplayListBuilder,
     ctx: &TextCtx<'_, '_>,
@@ -289,7 +289,7 @@ pub(crate) fn paint_table(
             let r = rect_of(c);
             b.push_clip_rect(r);
             let laid = ctx.paint(b, tx, &cell_levels(c), &cell_body(c.tc), r)?;
-            texts.push(((c.row as u32, c.col as u32), laid));
+            texts.push(((c.row as u32, c.col as u32), r, laid));
             b.pop();
         }
     }

@@ -84,7 +84,9 @@ fn text_of(e: &El) -> String {
 /// Whether `e` or anything below it has an attribute in the `r:` (relationships) namespace.
 fn has_rels(e: &El) -> bool {
     let mut found = false;
-    e.walk(&mut |x| found |= x.attrs.iter().any(|(k, _)| k.starts_with("r:")));
+    // The empty id of a link that only has an action refers to nothing.
+    let refers = |(k, v): &(String, String)| k.starts_with("r:") && !v.is_empty();
+    e.walk(&mut |x| found |= x.attrs.iter().any(refers));
     found
 }
 

@@ -48,6 +48,21 @@ pub const MAX_EVAL_STEPS: usize = 20_000_000;
 pub const EVAL_TIME_BUDGET: Duration = Duration::from_secs(5);
 /// Maximum formula dependency depth (recursion guard; deeper chains stay uncomputed).
 pub const MAX_EVAL_DEPTH: usize = 256;
+/// Why a formula that is stored plain has no value where it is not certain which cells of a range it
+/// takes, as in `SUM(A1:A3*B1:B3)`; the reason of an
+/// [`UnresolvedCell`](crate::xlsx::recalc::UnresolvedCell). It says what to write instead.
+pub const UNSURE_RANGE: &str =
+    "a plain formula may take one cell of a range here, or all of them; \
+     SUMPRODUCT or an array formula takes them all";
+
+/// Why a part of a formula that is not read has no value.
+fn unread(sign: char) -> String {
+    match sign {
+        // Put there by [`own_row::one_value`]; a colon of the formula is a part of its own.
+        ':' => UNSURE_RANGE.into(),
+        _ => format!("{sign} is not computable here"),
+    }
+}
 
 /// A single cell entry in the evaluation grid.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,7 +110,7 @@ pub struct ExternalSheet {
     pub pending: HashSet<(usize, usize)>,
     /// Text cells and text results of formulas (`SUMIFS` over another sheet, `&`).
     pub texts: HashMap<(usize, usize), String>,
-    /// Text results of formulas (not counted by `SUM` even when they look numeric).
+    /// Those of `texts` that are results of formulas.
     pub formula_texts: HashSet<(usize, usize)>,
     /// Logical cells and logical results of formulas (not in `values`: ranges skip them).
     pub bools: HashMap<(usize, usize), bool>,
@@ -105,6 +120,10 @@ pub struct ExternalSheet {
     pub max_col: usize,
     /// Cells whose value is an Excel error (`#N/A`, `#DIV/0!`), by cell.
     pub errors: HashMap<(usize, usize), &'static str>,
+    /// Those of `errors` that a spreadsheet surely shows as well.
+    pub sure_errors: HashSet<(usize, usize)>,
+    /// Those of `errors` where a spreadsheet may well have a value.
+    pub gap_errors: HashSet<(usize, usize)>,
     /// Spill ranges of the sheet by anchor, for `Sheet2!A1#`.
     pub spills: HashMap<(usize, usize), (usize, usize)>,
 }
@@ -150,10 +169,21 @@ pub struct SheetGrid {
     /// or `#DIV/0!`, by cell. Such a cell has no number or text value; a formula
     /// that refers to it gets the same error, unless `IFERROR` catches it.
     pub errors: HashMap<(usize, usize), &'static str>,
+    /// Those of `errors` that a spreadsheet surely shows as well: the ones the file has, and what
+    /// [`SheetGrid::sure_error`] names. Any other may come from something this evaluator reads
+    /// differently or does not know.
+    pub sure_errors: HashSet<(usize, usize)>,
+    /// Those of `errors` where a spreadsheet may well have a value: `IFERROR` does not catch them.
+    pub gap_errors: HashSet<(usize, usize)>,
+    /// A formula was met while it was being evaluated: the sheet has a circular reference.
+    pub(crate) circular: bool,
     /// Dynamic-array results (F-spill): the anchor cell of each formula that spills, with the
     /// rows and columns of its range. The cells of the range other than the anchor hold the
     /// values as plain numbers and texts, so formulas that read them need nothing special.
     pub spills: HashMap<(usize, usize), (usize, usize)>,
+    /// Formulas that are stored plain, by cell: where one value is needed they take from a range the
+    /// cell of their own row or column, and they fill no other cell.
+    pub(crate) plain: HashSet<(usize, usize)>,
     /// Hidden rows (1-based) of this sheet, which `SUBTOTAL(101…111, …)` skips.
     pub hidden_rows: HashSet<usize>,
     /// Rows (1-based) a filter hides: hidden rows inside the data rows of a sheet AutoFilter
@@ -205,22 +235,114 @@ pub fn evaluate_workbook(sheets: &mut [SheetGrid]) {
     }
 }
 
-/// The value of a formula and, when it has none, why and which Excel error it is (if the
-/// evaluator can tell).
+/// Whether the operands of a formula have operators between them, and ranges are between two cells or
+/// columns: `A1:A3 A2:A4` and `A1:INDEX(A:A,3)` are not plain.
+fn is_plain(tokens: &[Token]) -> bool {
+    let corner = |t: Option<&Token>| {
+        let Some(Token::Ident(name)) = t else {
+            return false;
+        };
+        let at = split_sheet_prefix(name).1;
+        parse_cell_ref(at).is_some() || parse_col_ref(at).is_some()
+    };
+    // `ended`: an operand is complete, so that an operator or the end has to follow.
+    let (mut depth, mut ended) = (0usize, false);
+    for (i, t) in tokens.iter().enumerate() {
+        let after_name = i > 0 && matches!(tokens[i - 1], Token::Ident(_));
+        ended = match t {
+            Token::Ident(_) | Token::Number(_) | Token::StringLit(_) | Token::Error(_) if ended => {
+                return false
+            }
+            Token::Ident(_) | Token::Number(_) | Token::StringLit(_) | Token::Error(_) => true,
+            Token::LParen if ended && !after_name => return false,
+            Token::LParen => {
+                depth += 1;
+                false
+            }
+            Token::RParen if depth == 0 => return false,
+            Token::RParen => {
+                depth -= 1;
+                true
+            }
+            Token::Percent => ended,
+            Token::Hash | Token::Unread(_) => return false,
+            Token::Colon => {
+                let call = tokens.get(i + 2) == Some(&Token::LParen);
+                if !after_name || call || !corner(tokens.get(i - 1)) || !corner(tokens.get(i + 1)) {
+                    return false;
+                }
+                false
+            }
+            _ => false,
+        };
+    }
+    depth == 0
+}
+
+/// An Excel error, whether a spreadsheet surely shows it too, and whether it may well have a value
+/// there.
+type ErrorSeen = (&'static str, bool, bool);
+
+/// Whether a formula has another value stored as an array than stored plain, or may have: it has a
+/// range where one value is needed (`SUM(A1:A3*2)`).
+pub(crate) fn is_other_as_array(raw: &str) -> bool {
+    raw.contains([':', '#', '(']) && tokenize(raw).is_ok_and(|t| own_row::is_other_as_array(&t))
+}
+
+/// How a formula has to be stored in a new file: see [`stored_form`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StoredForm {
+    /// Plain: `SUM(A1:A3)`, `SUMPRODUCT(A1:A3*2)`.
+    Plain,
+    /// As a dynamic array (`t="array"` with its mark): stored plain, a spreadsheet takes one cell
+    /// of a range. The result is one value (`SUM(A1:A3*2)`), or what an array function gives
+    /// (`FILTER`), which a spreadsheet shows whole.
+    Array,
+    /// Neither: it calculates with a range and has several results, or it is not certain that it has
+    /// one (`A1:A3*2`, `VLOOKUP(A1:A3,D:E,2,0)`).
+    Several,
+}
+
+/// How a formula, with A1 references, has to be stored in a new file to have the value that
+/// [`SheetGrid::set_formula`] gives it. A formula with a function that is not known here is plain as
+/// long as the function gets its ranges as they are (`MEDIAN(A1:A9)`), and so is one that cannot be
+/// read. An array may have no value here: `MEDIAN(IF(A1:A9>2,B1:B9))` has one result for certain,
+/// which this crate does not calculate.
+pub fn stored_form(raw: &str) -> StoredForm {
+    if !raw.contains([':', '#', '(']) {
+        return StoredForm::Plain;
+    }
+    tokenize(raw).map_or(StoredForm::Plain, |t| own_row::stored_form(&t))
+}
+
+/// Whether it is certain what a formula that is stored plain in the cell `at` (row and column from 1)
+/// takes from its ranges ([`SheetGrid::plain`]). True for one that is not read at all.
+pub(crate) fn is_certain_plain(raw: &str, at: (usize, usize)) -> bool {
+    !raw.contains([':', '#', '(']) || tokenize(raw).map_or(true, |t| own_row::is_certain(t, at))
+}
+
+/// The value of a formula and, when it has none, why and which error it is, if the evaluator can
+/// tell. `plain`: the cell (row, column) of a formula that is stored plain, see [`SheetGrid::plain`].
 fn evaluate_formula_internal(
     raw: &str,
+    plain: Option<(usize, usize)>,
     grid: &mut SheetGrid,
     visited: &mut HashSet<(usize, usize)>,
 ) -> (
     Option<Val>,
     Option<String>,
-    Option<&'static str>,
+    Option<ErrorSeen>,
     Option<spill::Arr>,
 ) {
     let tokens = match tokenize(raw) {
         Ok(t) if !t.is_empty() => t,
         Ok(_) => return (None, Some("empty formula".into()), None, None),
         Err(e) => return (None, Some(e), None, None),
+    };
+    let tokens = match plain {
+        Some(at) => own_row::one_value(tokens, at),
+        None => tokens,
     };
     let mut parser = Parser {
         tokens: &tokens,
@@ -229,18 +351,27 @@ fn evaluate_formula_internal(
         visited,
         error_value: false,
         error_kind: None,
+        sure: false,
+        gap: false,
+        doubt: !is_plain(&tokens),
         issue: None,
         scratch: Vec::new(),
     };
     let mut array = None;
     let v = if spill::is_dynamic(&tokens) {
+        parser.doubt = true;
         match parser.parse_array_formula() {
+            Some(arr) if plain.is_some() && arr.rows * arr.cols > 1 => {
+                parser.note("several values in a formula that is stored for one");
+                None
+            }
             Some(arr) => {
                 let first = arr.cell(0, 0);
-                if arr.rows * arr.cols > 1 || spill::is_array_formula(&tokens) {
+                let several = arr.rows * arr.cols > 1;
+                if plain.is_none() && (several || spill::is_array_formula(&tokens)) {
                     array = Some(arr);
                 }
-                first.map_or_else(|e| parser.excel_error_as(e, "the result is an error"), Some)
+                first.map_or_else(|e| parser.element_error(e, "the result is an error"), Some)
             }
             None => None,
         }
@@ -257,7 +388,8 @@ fn evaluate_formula_internal(
         );
     }
     let error = if v.is_none() && parser.error_value {
-        parser.error_kind
+        let sure = parser.sure && !parser.doubt;
+        parser.error_kind.map(|kind| (kind, sure, parser.gap))
     } else {
         None
     };
@@ -300,7 +432,32 @@ pub fn evaluate_formula(formula: &str, grid: &mut SheetGrid) -> Option<f64> {
 pub fn evaluate_formula_value(formula: &str, grid: &mut SheetGrid) -> Option<Val> {
     grid.begin_budget(Instant::now() + EVAL_TIME_BUDGET);
     let mut visited = HashSet::new();
-    evaluate_formula_internal(formula, grid, &mut visited).0
+    evaluate_formula_internal(formula, None, grid, &mut visited).0
+}
+
+/// Whether every sign of `formula` is read here: false for an array in braces, a reference to
+/// several sheets, a whole row, two ranges side by side and the like. What stands in brackets is
+/// not judged.
+pub(crate) fn reads_signs(formula: &str) -> bool {
+    let Ok(tokens) = tokenize(formula) else {
+        return false;
+    };
+    let is_name = |t: Option<&Token>| matches!(t, Some(Token::Ident(_)));
+    !tokens.iter().enumerate().any(|(i, t)| match t {
+        Token::Unread(sign) => *sign != '[',
+        Token::Colon => {
+            let last = match tokens.get(i + 1) {
+                Some(Token::Ident(name)) => !name.contains('!'),
+                _ => false,
+            };
+            i == 0
+                || !is_name(tokens.get(i - 1))
+                || !last
+                || tokens.get(i + 2) == Some(&Token::LParen)
+        }
+        Token::Ident(_) | Token::RParen => is_name(tokens.get(i + 1)),
+        _ => false,
+    })
 }
 
 /// Like [`evaluate_formula_value`], with the Excel error (`#N/A`) when the formula has one.
@@ -310,20 +467,32 @@ pub fn evaluate_formula_result(
 ) -> Result<Val, Option<&'static str>> {
     grid.begin_budget(Instant::now() + EVAL_TIME_BUDGET);
     let mut visited = HashSet::new();
-    let (v, _, e, _) = evaluate_formula_internal(formula, grid, &mut visited);
-    v.ok_or(e)
+    let (v, _, e, _) = evaluate_formula_internal(formula, None, grid, &mut visited);
+    v.ok_or(e.map(|(kind, ..)| kind))
 }
 
-/// Cleanly formats a formula result for Excel caching:
-/// `1234.0` -> `"1234"`
-/// `1234.56` -> `"1234.56"`
+/// The text of a number with the 15 digits a spreadsheet keeps: `1234.0` is `1234` and `0.1+0.2`
+/// is `0.3`. An exponent stands where a spreadsheet writes one for a cell without a number format:
+/// below 0.0001 (`3.93700787401575E-05`) and from 1E+21 on. A whole number keeps all its digits.
 pub fn format_formula_result(val: f64) -> String {
-    if (val.fract()).abs() < 1e-9 {
-        format!("{:.0}", val)
+    let digits = if val.fract() == 0.0 {
+        val
     } else {
-        let s = format!("{:.6}", val);
-        s.trim_end_matches('0').trim_end_matches('.').to_string()
+        format!("{val:.14e}").parse().unwrap_or(val)
+    };
+    if digits == 0.0 {
+        return "0".into();
     }
+    if !digits.is_finite() || (1e-4..1e21).contains(&digits.abs()) {
+        return format!("{digits}");
+    }
+    let text = format!("{digits:e}");
+    let (number, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let (sign, exponent) = match exponent.strip_prefix('-') {
+        Some(e) => ('-', e),
+        None => ('+', exponent),
+    };
+    format!("{number}E{sign}{exponent:0>2}")
 }
 
 #[path = "evaluator_criteria.rs"]
@@ -335,6 +504,9 @@ mod functions;
 #[path = "evaluator_dates.rs"]
 mod dates;
 
+#[path = "evaluator_number_text.rs"]
+mod number_text;
+
 #[path = "evaluator_refs.rs"]
 mod refs;
 
@@ -344,8 +516,10 @@ mod grid;
 #[path = "evaluator_parser.rs"]
 mod parser;
 
-use criteria::spill;
-use parser::{compare, general, text_of, FnArg, Parser};
+use criteria::{own_row, spill};
+#[cfg(test)]
+use parser::general;
+use parser::{compare, text_of, FnArg, Parser};
 
 #[cfg(test)]
 #[path = "evaluator_tests.rs"]

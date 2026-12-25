@@ -46,6 +46,7 @@ export interface SheetTabsPort {
   add(): unknown;
   /** Inserts a new sheet after `name` (the tab menu's "Insert sheet"). */
   insertAfter(name: string): unknown;
+  /** Answers false when the file did not take the name: the box keeps it. */
   rename(sheet: string, to: string): unknown;
   remove(sheet: string): unknown;
   duplicate(sheet: string): unknown;
@@ -68,8 +69,23 @@ export interface SheetTabsPort {
   notice(kind: "deleteLast" | "hideLast"): void;
   /** A delete refusal the host shows itself (true: the panel closes); false shows it in the panel. */
   takeRefusal?(refused: string): boolean;
+  /** Which file the sheets belong to: a name typed for one never goes into the next. */
+  fileKey?(): string;
+  /**
+   * Another value once another writer changed the file: a tab of the same name may be another sheet
+   * then. A name typed before is not written any more until the user picks a tab for it.
+   */
+  sheetsMark?(): string;
+  /** The new name typed for a sheet that is not in the file (yet), null once it is or was given up:
+   * a host that closes the file asks for it or keeps it. */
+  holdName?(held: HeldSheetName | null): void;
   /** The longest name the rename box takes before its rule shows (default `SHEET_NAME_MAX`). */
   nameMax?: number;
+}
+
+export interface HeldSheetName {
+  sheet: string;
+  name: string;
 }
 
 /** The small panel the bar opens above itself. */

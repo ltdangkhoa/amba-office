@@ -1,0 +1,307 @@
+//! How the sheet looks: formats, merged cells, the sizes of rows and columns, frozen panes.
+
+use amba_office::numfmt::Locale;
+use amba_office::xlsx::format::{CellFormat, NumberPreview};
+use amba_office::xlsx::ops::Op;
+use amba_office::xlsx::view::{SpillRange, ViewWorkbook};
+use amba_office_session::plan_format::{
+    check_format, plan_format, preview_code, read_format, FormatAction,
+};
+use amba_office_session::plan_sizes::{
+    check_sizes, default_size_op, plan_default_size, shown_heights, ColSize, RowSize,
+};
+use amba_office_session::{Actor, CellArea, SessionError, Stage, Version, WriteMeta};
+use serde::{Deserialize, Serialize};
+
+use crate::changes::{change, Saved};
+use crate::edits::{writing, TOOL};
+use crate::error::{Kind, StudioError};
+use crate::views::Cell;
+use crate::{blocking, App, Result, Studio};
+
+// ─── Formats ───
+
+/// A format action that is on the disk.
+#[derive(Debug, Clone, Serialize)]
+pub struct Formatted {
+    #[serde(flatten)]
+    pub saved: Saved,
+    /// Values a merge dropped: all but the top left one of each area.
+    pub cleared: usize,
+}
+
+/// Refuses to merge the results of a formula: the formula would have no room for them.
+fn no_results(
+    wb: &ViewWorkbook,
+    sheet: &str,
+    areas: &[CellArea],
+) -> std::result::Result<(), SessionError> {
+    let meets = |r: &SpillRange, a: &CellArea| {
+        r.first_row <= a.last_row
+            && a.first_row <= r.last_row
+            && r.first_col <= a.last_col
+            && a.first_col <= r.last_col
+    };
+    // A sheet that is not there is refused by the plan.
+    if wb.sheet_index(sheet).is_none() {
+        return Ok(());
+    }
+    let unreadable = |e: String| SessionError::failed(Stage::Read, e);
+    let spills = wb.spill_ranges(sheet).map_err(unreadable)?;
+    // One cell is never merged, so it takes nothing away.
+    let merged = |a: &&CellArea| (a.first_row, a.first_col) != (a.last_row, a.last_col);
+    if areas
+        .iter()
+        .filter(merged)
+        .any(|a| spills.iter().any(|r| meets(r, a)))
+    {
+        return Err(SessionError::invalid(
+            "merge_spill",
+            "the results of a formula cannot be merged",
+        ));
+    }
+    Ok(())
+}
+
+/// Applies one action of the format bar to `areas`.
+pub fn format(
+    s: &Studio,
+    id: &str,
+    sheet: &str,
+    areas: &[CellArea],
+    action: &FormatAction,
+    base: &str,
+) -> Result<Formatted> {
+    // A selection that is too large is refused before the file is read.
+    check_format(areas)?;
+    let (saved, cleared) = change(s, id, base, |wb| {
+        if matches!(action, FormatAction::Merge) {
+            no_results(wb, sheet, areas)?;
+        }
+        let plan = plan_format(wb, sheet, areas, action)?;
+        Ok((plan.ops, plan.cleared))
+    })?;
+    Ok(Formatted { saved, cleared })
+}
+
+/// The format of a cell, for the format bar.
+pub fn cell_format(
+    s: &Studio,
+    id: &str,
+    sheet: &str,
+    at: Cell,
+    locale: Locale,
+) -> Result<CellFormat> {
+    let t = s.files.target(id)?;
+    let wb = s.session.workbook(&t)?;
+    Ok(read_format(&wb, sheet, at.row, at.col, locale)?)
+}
+
+/// A cell as the number format `code` would show it.
+pub fn number_preview(
+    s: &Studio,
+    id: &str,
+    sheet: &str,
+    at: Cell,
+    code: &str,
+    locale: Locale,
+) -> Result<NumberPreview> {
+    let t = s.files.target(id)?;
+    let wb = s.session.workbook(&t)?;
+    Ok(preview_code(&wb, sheet, at.row, at.col, code, locale)?)
+}
+
+/// Formats, merges or splits the selected cells.
+#[tauri::command(async)]
+pub async fn studio_format(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    areas: Vec<CellArea>,
+    action: FormatAction,
+    base: String,
+) -> Result<Formatted> {
+    blocking(app, move |s| format(s, &id, &sheet, &areas, &action, &base)).await
+}
+
+#[tauri::command(async)]
+pub async fn studio_cell_format(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    at: Cell,
+    locale: String,
+) -> Result<CellFormat> {
+    let locale = Locale::from_tag(&locale);
+    blocking(app, move |s| cell_format(s, &id, &sheet, at, locale)).await
+}
+
+#[tauri::command(async)]
+pub async fn studio_number_preview(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    at: Cell,
+    code: String,
+    locale: String,
+) -> Result<NumberPreview> {
+    let locale = Locale::from_tag(&locale);
+    blocking(app, move |s| {
+        number_preview(s, &id, &sheet, at, &code, locale)
+    })
+    .await
+}
+
+// ─── Rows and columns ───
+
+/// New widths and heights.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Sizes {
+    pub cols: Vec<ColSize>,
+    pub rows: Vec<RowSize>,
+}
+
+/// A column with its width before. Written back, that one undoes the resize.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ResizedCol {
+    #[serde(flatten)]
+    pub now: ColSize,
+    pub previous: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ResizedRow {
+    #[serde(flatten)]
+    pub now: RowSize,
+    pub previous: Option<f64>,
+    /// The height it is shown with, in points. The page cannot tell it of a row that fits its
+    /// content.
+    pub shown: f64,
+}
+
+/// A resize that is on the disk.
+#[derive(Debug, Clone, Serialize)]
+pub struct Resized {
+    #[serde(flatten)]
+    pub saved: Saved,
+    pub cols: Vec<ResizedCol>,
+    pub rows: Vec<ResizedRow>,
+}
+
+/// The size that rows or columns have when the sheet says nothing about them.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultSize {
+    /// In points.
+    pub row_height: Option<f64>,
+    /// In characters.
+    pub col_width: Option<f64>,
+}
+
+pub fn resize(s: &Studio, id: &str, sheet: &str, to: &Sizes, base: &str) -> Result<Resized> {
+    let (cols, rows) = (&to.cols, &to.rows);
+    check_sizes(cols, rows)?;
+    let t = s.files.writable(id)?;
+    let base = Version::from(base);
+    let done = writing(s, &t, &base, || {
+        let meta = WriteMeta::new(&Actor::Owner, TOOL);
+        s.session.resize(&t, sheet, cols, rows, &base, &meta)
+    })?;
+    // The change is written. A file that cannot be read now is one to read again, not a
+    // change that failed.
+    let shown = s.session.workbook(&t);
+    let shown = shown.and_then(|wb| shown_heights(&wb, sheet, rows));
+    let shown = shown.map_err(|e| StudioError {
+        kind: Kind::Conflict,
+        code: "conflict".into(),
+        ..e.into()
+    })?;
+    let cols = cols.iter().zip(done.previous_cols);
+    let rows = rows.iter().zip(done.previous_rows).zip(shown);
+    Ok(Resized {
+        saved: Saved::from(&done.write),
+        cols: cols
+            .map(|(now, previous)| ResizedCol {
+                now: *now,
+                previous,
+            })
+            .collect(),
+        rows: rows
+            .map(|((now, previous), shown)| ResizedRow {
+                now: *now,
+                previous,
+                shown,
+            })
+            .collect(),
+    })
+}
+
+pub fn default_size(
+    s: &Studio,
+    id: &str,
+    sheet: &str,
+    to: DefaultSize,
+    base: &str,
+) -> Result<Saved> {
+    default_size_op(sheet, to.row_height, to.col_width)?;
+    let done = change(s, id, base, |wb| {
+        Ok((
+            plan_default_size(wb, sheet, to.row_height, to.col_width)?,
+            (),
+        ))
+    })?;
+    Ok(done.0)
+}
+
+/// Sets widths and heights. 0 hides, and a row without a height fits its content.
+#[tauri::command(async)]
+pub async fn studio_resize(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    sizes: Sizes,
+    base: String,
+) -> Result<Resized> {
+    blocking(app, move |s| resize(s, &id, &sheet, &sizes, &base)).await
+}
+
+#[tauri::command(async)]
+pub async fn studio_default_size(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    size: DefaultSize,
+    base: String,
+) -> Result<Saved> {
+    blocking(app, move |s| default_size(s, &id, &sheet, size, &base)).await
+}
+
+// ─── Frozen panes ───
+
+/// Keeps the first `rows` rows and `cols` columns in view; 0 and 0 lets them scroll again.
+pub fn freeze(
+    s: &Studio,
+    id: &str,
+    sheet: &str,
+    rows: u32,
+    cols: u32,
+    base: &str,
+) -> Result<Saved> {
+    let done = change(s, id, base, |_| {
+        let sheet = sheet.to_string();
+        Ok((vec![Op::SetFreeze { sheet, rows, cols }], ()))
+    })?;
+    Ok(done.0)
+}
+
+#[tauri::command(async)]
+pub async fn studio_freeze(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    rows: u32,
+    cols: u32,
+    base: String,
+) -> Result<Saved> {
+    blocking(app, move |s| freeze(s, &id, &sheet, rows, cols, &base)).await
+}

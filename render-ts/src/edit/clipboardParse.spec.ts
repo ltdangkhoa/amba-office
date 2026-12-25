@@ -111,3 +111,20 @@ describe("clipboard TSV", () => {
     expect(msoNumberFormat('"\\@"', "en")).toBe("@");
   });
 });
+
+describe("numbers the HTML names", () => {
+  it("come as they are, whatever their text reads like", () => {
+    const sheets = (n: number) => `<td data-sheets-value='{"1":3,"3":${n}}'>x</td>`;
+    const html = `<table><tr><td x:num="12.345">12,345</td><td x:num="-999.125">-999,125</td>${sheets(12.345)}${sheets(0.12345)}<td>12.345</td><td x:num="">abc</td></tr></table>`;
+    expect(blockFromHtml(html, "vi")!.cells[0].map((c) => [c?.value, c?.raw])).toEqual([
+      ["12.345", 12.345],
+      ["-999.125", -999.125],
+      ["12.345", 12.345],
+      ["0.12345", 0.12345],
+      ["12.345", undefined],
+      ["abc", undefined],
+    ]);
+    // Plain text has no number of its own: it is read as typed.
+    expect(blockFromTsv("12.345", "vi")!.cells[0]).toEqual([{ value: "12.345" }]);
+  });
+});

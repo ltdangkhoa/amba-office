@@ -192,6 +192,39 @@ export function chartOrigin(geo: SheetGeometry, reg: Region, c: GridChart): { x:
   };
 }
 
+const HANDLE = 6;
+
+/**
+ * The outline and eight handles of the selected drawing `c`, in every region it crosses: what
+ * `paintFrame` draws for `FrameInput.drawing`, under the frozen-pane lines and the headers.
+ * For a drag's ghost and a style of its own, see `paintDrawingSelection`.
+ */
+export function paintSelectedDrawing(c2: Ctx2D, geo: SheetGeometry, regions: Region[], c: GridChart, color: string): void {
+  const ctx = c2 as CanvasRenderingContext2D;
+  for (const reg of regions) {
+    const o = chartOrigin(geo, reg, c);
+    if (o.x >= reg.x + reg.w || o.y >= reg.y + reg.h || o.x + c.width <= reg.x || o.y + c.height <= reg.y) continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(reg.x, reg.y, reg.w, reg.h);
+    ctx.clip();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(o.x + 0.5, o.y + 0.5, c.width - 1, c.height - 1);
+    ctx.fillStyle = "#fff";
+    for (const fx of [0, 0.5, 1]) {
+      for (const fy of [0, 0.5, 1]) {
+        if (fx === 0.5 && fy === 0.5) continue;
+        const hx = o.x + fx * c.width - HANDLE / 2;
+        const hy = o.y + fy * c.height - HANDLE / 2;
+        ctx.fillRect(hx, hy, HANDLE, HANDLE);
+        ctx.strokeRect(hx + 0.5, hy + 0.5, HANDLE - 1, HANDLE - 1);
+      }
+    }
+    ctx.restore();
+  }
+}
+
 export type ListPainter = (ctx: CanvasRenderingContext2D, list: DisplayList, opts: PaintOptions) => unknown;
 
 /** Paints `charts` into every region they cross, clipped to it; returns how many were drawn. */
