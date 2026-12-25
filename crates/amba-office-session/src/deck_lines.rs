@@ -13,6 +13,7 @@ use amba_office_view::{PageLinks, Piece, Story, TextModel};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 
+use crate::deck_cache::DeckLocale;
 use crate::deck_view::{DeckLayout, SlideTextInfo};
 use crate::text_page::{piece_of, turn_letters};
 use crate::{Session, SessionError, Target};
@@ -61,10 +62,10 @@ impl Session {
     /// [`runs`](crate::deck_view::SlideTextInfo::runs) only those drawn in capitals. An empty paragraph
     /// or a line of blanks in a text that can be edited is one of the texts, unless all of a shape
     /// is empty.
-    pub fn deck_layout_with_lines(
+    pub fn deck_layout_with_lines<'a>(
         &self,
         t: &Target,
-        locale: &str,
+        locale: impl Into<DeckLocale<'a>>,
     ) -> Result<DeckLayout, SessionError> {
         let drawn = self.drawn_deck(t, locale)?;
         let mut out = DeckLayout::of(&drawn);

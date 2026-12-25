@@ -7,7 +7,7 @@ use zip::ZipWriter;
 
 use super::writer::{esc, Body, BULLET_NUM};
 use super::MarkdownOptions;
-use crate::numfmt::Locale;
+use crate::numfmt::{Language, Locale};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -168,9 +168,9 @@ fn field(instr: &str) -> String {
 
 fn footer(locale: Locale) -> String {
     let t = |s: &str| format!("<w:r><w:t xml:space=\"preserve\">{s}</w:t></w:r>");
-    let (a, b) = match locale {
-        Locale::ViVn => ("Trang ", "/"),
-        Locale::EnUs => ("Page ", " of "),
+    let (a, b) = match locale.language() {
+        Language::ViVn => ("Trang ", "/"),
+        _ => ("Page ", " of "),
     };
     format!(
         "{HEAD}<w:ftr xmlns:w=\"{W}\" xmlns:r=\"{R}\"><w:p><w:pPr><w:pStyle w:val=\"Footer\"/></w:pPr>{}{}{}{}</w:p></w:ftr>",

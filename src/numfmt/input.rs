@@ -15,7 +15,7 @@ use chrono::{Datelike, NaiveDate};
 
 use super::currency::{split_mark, Currency};
 use super::parse::{DtPart, Kind, System, Tok};
-use super::{format, FormatOptions, Locale, NumFormat, Value, HASHES};
+use super::{format, DateOrder, FormatOptions, Locale, NumFormat, Value, HASHES};
 
 /// What a cell's number format does to typed input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +115,7 @@ impl NumFormat {
             secs = 0.0;
         }
         let loc = opts.locale.data();
+        let short_date = opts.locale.numbers().short_date();
         // The 1900 system has no day 0, which no date typed is read as: its time stands alone.
         let time_only = day == 0.0 && (!has_date || (!opts.date1904 && secs > 0.0));
         let code = match (time_only, secs == 0.0) {
@@ -122,8 +123,8 @@ impl NumFormat {
             (true, _) => loc.long_time.to_string(),
             // Serial 0 in a date format is "January 0, 1900": show the number.
             (false, true) if day == 0.0 => return None,
-            (false, true) => loc.short_date.to_string(),
-            (false, false) => format!("{} {}", loc.short_date, loc.long_time),
+            (false, true) => short_date.to_string(),
+            (false, false) => format!("{short_date} {}", loc.long_time),
         };
         let text = format(Value::Number(day + secs / 86_400.0), &code, opts).text;
         (text != HASHES).then_some(text)
@@ -196,7 +197,7 @@ pub fn parse_input(input: &str, opts: &FormatOptions) -> Option<TypedNumber> {
             format: format.into(),
         });
     }
-    let loc = opts.locale.data();
+    let short_date = opts.locale.numbers().short_date();
     if let Some((frac, fmt)) = parse_time(t, opts) {
         return Some(TypedNumber {
             value: frac,
@@ -211,13 +212,13 @@ pub fn parse_input(input: &str, opts: &FormatOptions) -> Option<TypedNumber> {
     match time {
         None => Some(TypedNumber {
             value: day,
-            format: loc.short_date.into(),
+            format: short_date.into(),
         }),
         Some(rest) => {
             let (frac, _) = parse_time(rest, opts)?;
             Some(TypedNumber {
                 value: day + frac,
-                format: format!("{} h:mm", loc.short_date),
+                format: format!("{short_date} h:mm"),
             })
         }
     }
@@ -378,7 +379,7 @@ fn parse_date(s: &str, opts: &FormatOptions) -> Option<f64> {
     let (y, m, d) = if parts[0].len() == 4 {
         (num(0)? as i32, num(1)?, num(2)?)
     } else {
-        let (m, d) = if opts.locale.data().short_date.starts_with('d') {
+        let (m, d) = if opts.locale.numbers().date_order() == DateOrder::Dmy {
             (num(1)?, num(0)?)
         } else {
             (num(0)?, num(1)?)

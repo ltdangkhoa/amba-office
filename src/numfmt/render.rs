@@ -1,8 +1,8 @@
 //! Rendering of number and text sections.
 
 use super::decimal::{general, Dec};
-use super::locale::LocaleData;
 use super::parse::{Ph, Section, Tok};
+use super::NumberLocale;
 
 /// Stands in for a blank `?` placeholder inside digit cells until [`Out::push_cell`] writes
 /// it as a space and records a digit-wide pad. Digit cells never hold user text.
@@ -68,7 +68,7 @@ pub(crate) fn render_text(sec: &Section, text: &str) -> Out {
 
 /// A number section. `v` is the value to show (already made positive for a negative
 /// section); `signed` puts a `-` in front of negative values.
-pub(crate) fn render_number(sec: &Section, v: f64, signed: bool, loc: &LocaleData) -> Out {
+pub(crate) fn render_number(sec: &Section, v: f64, signed: bool, loc: NumberLocale) -> Out {
     let mut o = Out::default();
     if signed && v < 0.0 {
         o.s.push('-');
@@ -208,7 +208,7 @@ fn commas(toks: &[Tok], int_end: usize) -> Commas {
     c
 }
 
-fn plain(toks: &[Tok], x: f64, loc: &LocaleData, o: &mut Out) {
+fn plain(toks: &[Tok], x: f64, loc: NumberLocale, o: &mut Out) {
     let point = toks.iter().position(|t| *t == Tok::Point);
     let int_end = point.unwrap_or(toks.len());
     let cm = commas(toks, int_end);
@@ -236,7 +236,7 @@ fn plain(toks: &[Tok], x: f64, loc: &LocaleData, o: &mut Out) {
     let scaled = x * 100f64.powi(pct) / 1000f64.powi(cm.scale);
     let d = Dec::new(scaled).round_frac(frac_ph.len());
     let int_digits = d.int_str();
-    let int_cells = fill_int(&int_ph, &int_digits, cm.thousands.then_some(loc.group));
+    let int_cells = fill_int(&int_ph, &int_digits, loc.group().filter(|_| cm.thousands));
     let frac_cells = fill_frac(&frac_ph, &d.frac_str(frac_ph.len()));
     let (mut ii, mut fi) = (0, 0);
     for (i, t) in toks.iter().enumerate() {
@@ -256,19 +256,19 @@ fn plain(toks: &[Tok], x: f64, loc: &LocaleData, o: &mut Out) {
                 if int_ph.is_empty() {
                     o.s.push_str(&int_digits);
                 }
-                o.s.push(loc.decimal);
+                o.s.push(loc.decimal());
             }
             Tok::Point => o.s.push('.'),
             Tok::Comma if cm.literal.contains(&i) => o.s.push(','),
             Tok::Percent => o.s.push('%'),
             Tok::Slash => o.s.push('/'),
-            Tok::General => o.s.push_str(&general(scaled, loc.decimal)),
+            Tok::General => o.s.push_str(&general(scaled, loc.decimal())),
             _ => {}
         }
     }
 }
 
-fn scientific(toks: &[Tok], e_at: usize, x: f64, loc: &LocaleData, o: &mut Out) {
+fn scientific(toks: &[Tok], e_at: usize, x: f64, loc: NumberLocale, o: &mut Out) {
     let point = toks[..e_at].iter().position(|t| *t == Tok::Point);
     let int_end = point.unwrap_or(e_at);
     let int_ph: Vec<Ph> = toks[..int_end]
@@ -352,7 +352,7 @@ fn scientific(toks: &[Tok], e_at: usize, x: f64, loc: &LocaleData, o: &mut Out) 
                 o.push_cell(&exp_cells[ei]);
                 ei += 1;
             }
-            Tok::Point if Some(i) == point => o.s.push(loc.decimal),
+            Tok::Point if Some(i) == point => o.s.push(loc.decimal()),
             Tok::Point => o.s.push('.'),
             Tok::Exp { plus, upper } => {
                 o.s.push(if *upper { 'E' } else { 'e' });
@@ -395,7 +395,7 @@ fn approximate(f: f64, max_d: u64) -> (u64, u64) {
     best
 }
 
-fn fraction(toks: &[Tok], slash: usize, x: f64, loc: &LocaleData, o: &mut Out) {
+fn fraction(toks: &[Tok], slash: usize, x: f64, loc: NumberLocale, o: &mut Out) {
     // Numerator: the run of placeholders right before the slash.
     let mut num_start = slash;
     while num_start > 0 && matches!(toks[num_start - 1], Tok::Digit(_)) {
@@ -554,7 +554,7 @@ fn fraction(toks: &[Tok], slash: usize, x: f64, loc: &LocaleData, o: &mut Out) {
             }
             Tok::Slash if i == slash => o.s.push(if blank { ' ' } else { '/' }),
             Tok::Slash => o.s.push('/'),
-            Tok::Point => o.s.push(loc.decimal),
+            Tok::Point => o.s.push(loc.decimal()),
             Tok::Percent => o.s.push('%'),
             Tok::Comma => o.s.push(','),
             _ => {}

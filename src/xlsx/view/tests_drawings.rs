@@ -123,7 +123,7 @@ fn draw(p: &mut ObjectPainter, body: &str, w: f32, h: f32) -> Option<DisplayList
         &anchor(body),
         w,
         h,
-        "en",
+        crate::numfmt::Locale::EnUs,
     )
     .unwrap()
 }

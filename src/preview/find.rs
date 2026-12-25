@@ -188,7 +188,7 @@ impl FindMemo {
         } else {
             opts.threads.min(find_scan::MAX_THREADS)
         };
-        let decimal = table.format_options().locale.data().decimal;
+        let decimal = table.format_options().locale.decimal();
         let matcher = Matcher::new(query, opts, decimal);
         let sst = view.shared_strings();
         // Matching every string pays off when the sheet has about as many cells.

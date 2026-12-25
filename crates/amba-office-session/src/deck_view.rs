@@ -9,7 +9,7 @@ use amba_office::pptx_layout::pdf::{slides_pdf, DeckPdfOptions};
 use amba_office::pptx_layout::{Slide, SlideText, SlideTextLook};
 use serde::Serialize;
 
-use crate::deck_cache::{check_drawable, DrawnDeck};
+use crate::deck_cache::{check_drawable, DeckLocale, DrawnDeck};
 use crate::page_layout::PtRect;
 use crate::session::version_of;
 use crate::{Session, SessionError, Target, Version};
@@ -334,8 +334,13 @@ impl Session {
     /// language of the labels of what is drawn as a stand-in, such as `en` or `vi`. Slides are
     /// then asked for one by one with [`deck_slide`](Session::deck_slide).
     ///
-    /// The drawn deck is kept, so another call for the same version and language does no work.
-    pub fn deck_layout(&self, t: &Target, locale: &str) -> Result<DeckLayout, SessionError> {
+    /// `locale` can carry the signs of the numbers in charts too ([`DeckLocale`]).
+    /// The drawn deck is kept, so another call for the same version and locale does no work.
+    pub fn deck_layout<'a>(
+        &self,
+        t: &Target,
+        locale: impl Into<DeckLocale<'a>>,
+    ) -> Result<DeckLayout, SessionError> {
         let drawn = self.drawn_deck(t, locale)?;
         Ok(DeckLayout::of(&drawn))
     }
@@ -343,12 +348,12 @@ impl Session {
     /// Slide `slide` (from 0) of the version `held`, as [`amba_office::display::decode`] reads
     /// it. A file that is no longer at that version is a [`Conflict`](SessionError::Conflict), so
     /// a viewer does not mix slides of two versions.
-    pub fn deck_slide(
+    pub fn deck_slide<'a>(
         &self,
         t: &Target,
         slide: u32,
         held: &Version,
-        locale: &str,
+        locale: impl Into<DeckLocale<'a>>,
     ) -> Result<Vec<u8>, SessionError> {
         let now = self.drawable_version(t)?;
         if now != *held {
@@ -371,7 +376,11 @@ impl Session {
     /// The deck as a PDF, a page for each slide or for its notes. The labels have the language
     /// [`DeckPdfOptions::locale`]; a deck a viewer shows in that language is not drawn again.
     pub fn deck_pdf(&self, t: &Target, o: &DeckPdfOptions) -> Result<Vec<u8>, SessionError> {
-        let drawn = self.drawn_deck(t, &o.locale)?;
+        let l = DeckLocale {
+            language: &o.locale,
+            numbers: o.numbers,
+        };
+        let drawn = self.drawn_deck(t, l)?;
         if drawn.deck.truncated {
             return Err(SessionError::invalid(
                 "too_many_slides",
@@ -383,7 +392,11 @@ impl Session {
     }
 
     /// The drawn deck itself, shared with its viewers.
-    pub fn drawn_deck(&self, t: &Target, locale: &str) -> Result<Arc<DrawnDeck>, SessionError> {
+    pub fn drawn_deck<'a>(
+        &self,
+        t: &Target,
+        locale: impl Into<DeckLocale<'a>>,
+    ) -> Result<Arc<DrawnDeck>, SessionError> {
         let version = self.drawable_version(t)?;
         self.decks().get(&t.path, &version, locale)
     }

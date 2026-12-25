@@ -171,7 +171,7 @@ pub use cell_input::{CellEdit, EditedCell};
 pub use cells::{CellBatch, CellEditOutcome};
 pub use charts::{SheetChart, SheetCharts};
 pub use deck::{check_deck_edit, DeckOptions, DeckOutcome, DeckReport, EditedDeck};
-pub use deck_cache::DrawnDeck;
+pub use deck_cache::{DeckLocale, DrawnDeck};
 pub use document::{
     check_document_edit, DocumentOptions, DocumentOutcome, DocumentReport, DOCUMENT_EXTENSIONS,
 };

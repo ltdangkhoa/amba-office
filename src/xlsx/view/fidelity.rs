@@ -448,7 +448,10 @@ fn gridlines(ws: &mut Worksheet) -> Result<(), XlsxError> {
 
 /// The whole corpus, in report order.
 pub fn fidelity_corpus() -> Vec<Case> {
-    use Locale::{EnUs, ViVn};
+    #[allow(non_upper_case_globals)]
+    const EnUs: Locale = Locale::EnUs;
+    #[allow(non_upper_case_globals)]
+    const ViVn: Locale = Locale::ViVn;
     vec![
         case(
             "numfmt-en",

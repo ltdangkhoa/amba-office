@@ -38,6 +38,7 @@ use crate::display::pdf::{render_pdf, PdfOptions};
 use crate::display::{
     Affine, DisplayError, DisplayList, DisplayListBuilder, Item, Path, Rect, Stroke,
 };
+use crate::numfmt::NumberLocale;
 use crate::text::{layout_paragraph, FontLibrary, LaidParagraph, Paragraph, RunStyle};
 
 use super::{layout_pptx, Slide, SlideDeck, SlideError, SlideOptions};
@@ -73,6 +74,8 @@ pub struct DeckPdfOptions {
     /// UI language of stand-in labels when [`deck_pdf`] lays the deck out (see
     /// [`SlideOptions::locale`]).
     pub locale: String,
+    /// The signs of numbers and dates in charts; `None` (the default): those of `locale`.
+    pub numbers: Option<NumberLocale>,
 }
 
 impl Default for DeckPdfOptions {
@@ -84,6 +87,7 @@ impl Default for DeckPdfOptions {
             notes_pages: false,
             pdf: PdfOptions::default(),
             locale: "en".into(),
+            numbers: None,
         }
     }
 }
@@ -123,6 +127,7 @@ pub fn deck_pdf(
     let slide_options = SlideOptions {
         hit_regions: false,
         locale: options.locale.clone(),
+        numbers: options.numbers,
         ..SlideOptions::default()
     };
     let deck = layout_pptx(bytes, fonts, &slide_options).map_err(DeckPdfError::Layout)?;

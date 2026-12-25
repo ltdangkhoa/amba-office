@@ -27,7 +27,7 @@ pub(crate) fn button_list() -> DisplayList {
         anchor,
         W,
         H,
-        "en",
+        crate::numfmt::Locale::EnUs,
     )
     .unwrap()
     .expect("drawn")
@@ -201,7 +201,7 @@ fn a_turned_camera_draws_no_contour_or_bevel() {
             doc.root.els().next().unwrap(),
             W,
             H,
-            "en",
+            crate::numfmt::Locale::EnUs,
         )
         .unwrap()
         .unwrap();

@@ -4,7 +4,7 @@
 use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use super::{emphasis, numbers, rows, MarkdownOptions};
-use crate::numfmt::Locale;
+use crate::numfmt::Language;
 
 /// Text width of the page (A4, 20 mm margins), twips.
 pub(super) const TEXT_WIDTH_TW: u32 = 9638;
@@ -257,7 +257,7 @@ fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
 
 impl Writer<'_> {
     fn vi(&self) -> bool {
-        self.opts.locale == Locale::ViVn
+        self.opts.locale.language() == Language::ViVn
     }
 
     fn rid(&mut self) -> String {

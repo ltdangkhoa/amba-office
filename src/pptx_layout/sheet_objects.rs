@@ -16,6 +16,7 @@ use super::table::TableStyles;
 use super::theme::{Colors, Theme};
 use super::walk::{own_xfrm, Layer, Map, SlideSources, Walker};
 use crate::display::{DisplayList, DisplayListBuilder};
+use crate::numfmt::Locale;
 use crate::opc::Parts;
 use crate::text::{FontLibrary, TextError};
 
@@ -68,7 +69,7 @@ impl ObjectPainter {
         anchor: &El,
         width: f32,
         height: f32,
-        locale: &str,
+        locale: Locale,
     ) -> Result<Option<DisplayList>, TextError> {
         let Some(object) = anchor.els().find(|e| is_object(e)) else {
             return Ok(None);
@@ -106,7 +107,8 @@ impl ObjectPainter {
             &mut self.fallbacks,
         );
         w.regions = false;
-        w.locale = locale.to_string();
+        w.locale = locale.tag().to_string();
+        w.numbers = Some(locale.numbers());
         w.part = part.to_string();
         w.children(
             &holder,

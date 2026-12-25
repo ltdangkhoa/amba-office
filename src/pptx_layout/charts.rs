@@ -9,7 +9,7 @@ use super::package::Package;
 use super::theme::Colors;
 use crate::chart::{self, Chart, ChartTheme, DataSource};
 use crate::color::Rgba;
-use crate::numfmt::{FormatOptions, Locale};
+use crate::numfmt::{FormatOptions, Locale, NumberLocale};
 use crate::xlsx::view::BookCells;
 
 /// A slide's theme and colour map as a chart theme.
@@ -44,11 +44,12 @@ fn chart_part(pkg: &mut Package, part: &str, data: Option<&El>) -> Option<(Strin
     Some((target, root))
 }
 
-/// Number formatting of chart labels in the UI language.
-pub(crate) fn format_options(locale: &str) -> FormatOptions {
+/// Number formatting of chart labels in the UI language, with the signs of the person.
+pub(crate) fn format_options(language: &str, numbers: Option<NumberLocale>) -> FormatOptions {
+    let l = Locale::from_tag(language);
     FormatOptions {
         date1904: false,
-        locale: Locale::from_tag(locale),
+        locale: numbers.map_or(l, |n| l.with_numbers(n)),
     }
 }
 
@@ -58,14 +59,14 @@ pub(crate) fn native_chart(
     part: &str,
     data: Option<&El>,
     colors: &Colors<'_>,
-    locale: &str,
+    format: &FormatOptions,
 ) -> Option<Chart> {
     let uri = data?.get("uri")?;
     if !uri.ends_with("/chart") {
         return None;
     }
     let (target, root) = chart_part(pkg, part, data)?;
-    let mut opts = format_options(locale);
+    let mut opts = *format;
     opts.date1904 = root
         .child("date1904")
         .is_some_and(|d| matches!(d.get("val"), Some("1" | "true")));
@@ -95,7 +96,7 @@ pub(crate) fn choice_has_native_chart(
     part: &str,
     choice: &El,
     colors: &Colors<'_>,
-    locale: &str,
+    format: &FormatOptions,
 ) -> bool {
     choice.els().any(|e| {
         e.local() == "graphicFrame"
@@ -104,7 +105,7 @@ pub(crate) fn choice_has_native_chart(
                 part,
                 e.child("graphic").and_then(|g| g.child("graphicData")),
                 colors,
-                locale,
+                format,
             )
             .is_some()
     })

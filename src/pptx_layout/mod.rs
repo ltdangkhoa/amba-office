@@ -126,6 +126,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::Rgba;
 use crate::display::{DisplayList, DisplayListBuilder, Path, Rect};
+use crate::numfmt::NumberLocale;
 use crate::opc::Parts;
 use crate::pptx::shapes::placeholder;
 use crate::text::{FontLibrary, TextError};
@@ -149,6 +150,8 @@ pub struct SlideOptions {
     pub hit_regions: bool,
     /// UI language of the stand-in labels (`en`, `vi`, `ja`, `ko`; others read English).
     pub locale: String,
+    /// The signs of numbers and dates in charts; `None` (the default): those of `locale`.
+    pub numbers: Option<NumberLocale>,
     /// Record the text lines for an editor ([`Slide::lines`]).
     pub lines: bool,
 }
@@ -160,6 +163,7 @@ impl Default for SlideOptions {
             max_slides: 2000,
             hit_regions: true,
             locale: "en".to_string(),
+            numbers: None,
             lines: false,
         }
     }
@@ -535,6 +539,7 @@ fn layout_pptx_parts(
         );
         w.regions = options.hit_regions;
         w.locale = options.locale.clone();
+        w.numbers = options.numbers;
         w.lines = options.lines.then(LineCollector::default);
         if show(&slide) {
             if layout.as_deref().is_none_or(show) {

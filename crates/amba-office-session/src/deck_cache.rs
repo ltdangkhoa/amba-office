@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use amba_office::display::encode;
 use amba_office::edit_pptx::ext;
+use amba_office::numfmt::NumberLocale;
 use amba_office::pptx_layout::{layout_pptx, SlideDeck, SlideOptions};
 
 use crate::deck::package_of;
@@ -15,6 +16,31 @@ use crate::error::read_error;
 use crate::seen;
 use crate::{Limits, OpenError, Ports, SessionError, SessionEvent, Version};
 
+/// How the labels of a drawn deck read: their language, such as `en` or `vi`, and the signs of the
+/// numbers in charts. A language alone (`"vi".into()`) has its own signs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeckLocale<'a> {
+    /// The language of the labels of what is drawn as a stand-in.
+    pub language: &'a str,
+    /// The signs of numbers and dates in charts; `None`: those of the language.
+    pub numbers: Option<NumberLocale>,
+}
+
+impl<'a> From<&'a str> for DeckLocale<'a> {
+    fn from(language: &'a str) -> Self {
+        DeckLocale {
+            language,
+            numbers: None,
+        }
+    }
+}
+
+impl<'a> From<&'a String> for DeckLocale<'a> {
+    fn from(language: &'a String) -> Self {
+        language.as_str().into()
+    }
+}
+
 /// A drawn deck, from [`Session::drawn_deck`](crate::Session::drawn_deck).
 #[non_exhaustive]
 pub struct DrawnDeck {
@@ -22,6 +48,8 @@ pub struct DrawnDeck {
     pub version: Version,
     /// The language of the labels.
     pub locale: String,
+    /// The signs of numbers in charts; `None`: those of the language.
+    pub numbers: Option<NumberLocale>,
     /// The slides.
     pub deck: SlideDeck,
     /// For each slide a digest of what it shows: a viewer keeps a slide whose digest is the same
@@ -101,11 +129,11 @@ impl DeckCache {
         self.entries.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn cached(&self, path: &Path, version: &Version, locale: &str) -> Option<Arc<DrawnDeck>> {
+    fn cached(&self, path: &Path, version: &Version, l: DeckLocale<'_>) -> Option<Arc<DrawnDeck>> {
         let mut entries = self.entries();
-        let i = entries
-            .iter()
-            .position(|(p, d)| p == path && d.version == *version && d.locale == locale)?;
+        let i = entries.iter().position(|(p, d)| {
+            p == path && d.version == *version && d.locale == l.language && d.numbers == l.numbers
+        })?;
         let hit = entries.remove(i);
         let deck = hit.1.clone();
         entries.insert(0, hit);
@@ -114,18 +142,20 @@ impl DeckCache {
 
     /// The deck at `path` drawn at `version` with labels in `locale`: reused, or read and drawn
     /// now. Another version or language of the same file goes.
-    pub fn get(
+    pub fn get<'a>(
         &self,
         path: &Path,
         version: &Version,
-        locale: &str,
+        locale: impl Into<DeckLocale<'a>>,
     ) -> Result<Arc<DrawnDeck>, SessionError> {
-        if let Some(hit) = self.cached(path, version, locale) {
+        let l = locale.into();
+        if let Some(hit) = self.cached(path, version, l) {
             return Ok(hit);
         }
         let bytes = read_package(path)?;
         let options = SlideOptions {
-            locale: locale.to_string(),
+            locale: l.language.to_string(),
+            numbers: l.numbers,
             lines: true,
             ..SlideOptions::default()
         };
@@ -140,7 +170,8 @@ impl DeckCache {
         let fallbacks = deck.fallbacks.clone();
         let drawn = Arc::new(DrawnDeck {
             version: version.clone(),
-            locale: locale.to_string(),
+            locale: l.language.to_string(),
+            numbers: l.numbers,
             deck,
             digests,
             lines: OnceLock::new(),

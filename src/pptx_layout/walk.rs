@@ -30,6 +30,7 @@ use super::{SlideShape, SlideText};
 use crate::display::{Affine, DisplayListBuilder, FillRule, ImageId, LinkTarget, Path, Rect};
 use crate::location::Location;
 use crate::metafile;
+use crate::numfmt::NumberLocale;
 use crate::pptx::shapes::{placeholder, shape_id, shape_name};
 use crate::text::{FontLibrary, TextError};
 
@@ -167,6 +168,8 @@ pub(crate) struct Walker<'p, 'c> {
     pub fallbacks: &'p mut BTreeMap<String, u32>,
     /// UI language of stand-in labels ([`super::SlideOptions::locale`]).
     pub locale: String,
+    /// The signs of numbers in charts; `None`: those of the language.
+    pub numbers: Option<NumberLocale>,
     ctm: Affine,
     saved: Vec<Affine>,
     paragraphs: u32,
@@ -214,6 +217,7 @@ impl<'p, 'c> Walker<'p, 'c> {
             shapes: Vec::new(),
             fallbacks,
             locale: String::new(),
+            numbers: None,
             ctm: Affine::IDENTITY,
             saved: Vec::new(),
             paragraphs: 0,
@@ -273,8 +277,9 @@ impl<'p, 'c> Walker<'p, 'c> {
                     let before = self.b.items().len();
                     // A chart drawn natively, or SmartArt with its stored drawing, wins over
                     // the stored picture.
+                    let format = super::charts::format_options(&self.locale, self.numbers);
                     if let Some(choice) = e.child("Choice").filter(|c| {
-                        choice_has_native_chart(self.pkg, &self.part, c, &self.colors, &self.locale)
+                        choice_has_native_chart(self.pkg, &self.part, c, &self.colors, &format)
                             || choice_has_drawing(self.pkg, &self.part, c)
                     }) {
                         self.children(choice, layer, map, group_fill, depth, top)?;
@@ -673,7 +678,8 @@ impl<'p, 'c> Walker<'p, 'c> {
         }
         if kind == StandIn::Chart {
             let part = self.part.clone();
-            if let Some(chart) = native_chart(self.pkg, &part, data, &self.colors, &self.locale) {
+            let format = super::charts::format_options(&self.locale, self.numbers);
+            if let Some(chart) = native_chart(self.pkg, &part, data, &self.colors, &format) {
                 self.push_tf(spin(r, x.rot, false, false));
                 crate::chart::draw(
                     &mut self.b,
@@ -681,7 +687,7 @@ impl<'p, 'c> Walker<'p, 'c> {
                     &chart,
                     r,
                     &crate::chart::DrawOptions {
-                        format: super::charts::format_options(&self.locale),
+                        format,
                         ..Default::default()
                     },
                 );

@@ -1,6 +1,6 @@
 //! Header and footer texts: Excel's `&` codes expanded into left, centre and right sections.
 
-use crate::numfmt::Locale;
+use crate::numfmt::{DateOrder, Language, Locale};
 
 /// What the codes of one page expand to.
 pub(super) struct Fields<'a> {
@@ -119,16 +119,20 @@ pub(super) fn sections(code: &str, f: &Fields<'_>) -> [Section; 3] {
 }
 
 fn date(f: &Fields<'_>) -> String {
-    match f.locale {
-        Locale::ViVn => f.now.format("%d/%m/%Y").to_string(),
-        Locale::EnUs => f.now.format("%-m/%-d/%Y").to_string(),
-    }
+    let n = f.locale.numbers();
+    let s = n.date_sep();
+    let code = match n.date_order() {
+        DateOrder::Dmy => format!("%d{s}%m{s}%Y"),
+        DateOrder::Mdy => format!("%-m{s}%-d{s}%Y"),
+        DateOrder::Ymd => format!("%Y{s}%m{s}%d"),
+    };
+    f.now.format(&code).to_string()
 }
 
 fn time(f: &Fields<'_>) -> String {
-    match f.locale {
-        Locale::ViVn => f.now.format("%H:%M").to_string(),
-        Locale::EnUs => f.now.format("%-I:%M %p").to_string(),
+    match f.locale.language() {
+        Language::ViVn => f.now.format("%H:%M").to_string(),
+        _ => f.now.format("%-I:%M %p").to_string(),
     }
 }
 

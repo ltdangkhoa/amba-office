@@ -332,7 +332,7 @@ impl Session {
             return Ok(Arc::default());
         }
         let views = &self.inner.views;
-        let which = format!("{sheet:?}\u{0}{}", locale.tag());
+        let which = format!("{sheet:?}\u{0}{locale:?}");
         views.charts(&t.path, &which, || {
             let wb = views.get(&t.path)?;
             charts::draw(

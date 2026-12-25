@@ -615,8 +615,7 @@ impl ViewWorkbook {
                     let Some(painter) = objects.as_mut().and_then(Option::as_mut) else {
                         continue;
                     };
-                    let Ok(Some(list)) =
-                        painter.draw(fonts, &drawing_part, anchor, wp, hp, locale.tag())
+                    let Ok(Some(list)) = painter.draw(fonts, &drawing_part, anchor, wp, hp, locale)
                     else {
                         continue;
                     };

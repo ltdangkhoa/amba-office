@@ -39,6 +39,7 @@ mod date;
 mod decimal;
 mod input;
 mod locale;
+mod numbers;
 mod parse;
 mod render;
 
@@ -46,7 +47,8 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) use input::{decimal_point_kept, typed_number};
 pub use input::{parse_grouped_number, parse_input, InputClass, TypedNumber, SHORT_DATE_CODE};
-pub use locale::Locale;
+pub use locale::{Language, Locale};
+pub use numbers::{DateOrder, NumberLocale};
 
 use crate::color::Rgba;
 use parse::{Cmp, Kind, Section, System};
@@ -72,7 +74,7 @@ pub enum Value<'a> {
 pub struct FormatOptions {
     /// The workbook uses the 1904 date system (`<workbookPr date1904="1"/>`).
     pub date1904: bool,
-    /// Separators and month/day names used for rendering; defaults to [`Locale::EnUs`].
+    /// Signs of numbers and dates and month/day names used for rendering; defaults to [`Locale::EnUs`].
     pub locale: Locale,
 }
 
@@ -223,7 +225,7 @@ impl NumFormat {
             return f;
         }
         if let Some(shown) = self.general_value(n) {
-            f.text = decimal::general_fit(shown, opts.locale.data().decimal, fits)
+            f.text = decimal::general_fit(shown, opts.locale.decimal(), fits)
                 .unwrap_or_else(|| hashes_fitting(fits));
             f.pads.clear();
         }
@@ -248,7 +250,7 @@ impl NumFormat {
     /// Appends the text [`NumFormat::format`] gives a finite number when
     /// [`NumFormat::is_general`] (`General` with the locale's decimal separator) to `out`.
     pub(crate) fn general_text_into(n: f64, opts: &FormatOptions, out: &mut String) {
-        decimal::general_into(n, opts.locale.data().decimal, out);
+        decimal::general_into(n, opts.locale.decimal(), out);
     }
 
     /// The section that renders text, if any (else text shows as it is).
@@ -327,9 +329,9 @@ impl NumFormat {
     }
 
     fn format_number(&self, v: f64, opts: &FormatOptions) -> Formatted {
-        let loc = opts.locale.data();
+        let loc = opts.locale.numbers();
         let Some((sec, signed)) = self.pick(v) else {
-            return Formatted::plain(decimal::general(v, loc.decimal), AlignHint::Right);
+            return Formatted::plain(decimal::general(v, loc.decimal()), AlignHint::Right);
         };
         let names_locale = sec.lcid.and_then(Locale::from_lcid).unwrap_or(opts.locale);
         let names = names_locale.data();
@@ -337,7 +339,7 @@ impl NumFormat {
         let out = match sec.kind {
             Kind::Empty => render::Out::default(),
             Kind::Text => render::Out {
-                s: decimal::general(shown, loc.decimal),
+                s: decimal::general(shown, loc.decimal()),
                 ..Default::default()
             },
             Kind::Date => {
@@ -361,7 +363,7 @@ impl NumFormat {
             Kind::Number => {
                 if sec.toks.len() == 1 && sec.toks[0] == parse::Tok::General {
                     render::Out {
-                        s: decimal::general(shown, loc.decimal),
+                        s: decimal::general(shown, loc.decimal()),
                         ..Default::default()
                     }
                 } else {
@@ -381,11 +383,12 @@ pub fn format(value: Value<'_>, code: &str, opts: &FormatOptions) -> Formatted {
 /// The code of a built-in format id (ids with no `<numFmt>` entry in `styles.xml`).
 ///
 /// Ids 5–8, 14, 22, 27–36, 42, 44 and 50–58 depend on the system locale. For `vi-VN`, 14 is
-/// `dd/mm/yyyy` and the currency formats use `₫`. The East Asian ids 27–36 and 50–58 map
+/// `dd/mm/yyyy` and the currency formats use `₫`: the dates follow the signs of the locale
+/// ([`NumberLocale::short_date`]), the currency its language. The East Asian ids 27–36 and 50–58 map
 /// to the locale's short date (32/33 and 55/56 to times), as Excel does outside those
 /// locales. Returns `None` for ids that are not built in.
 pub fn builtin_code(id: u32, locale: Locale) -> Option<&'static str> {
-    let vi = locale == Locale::ViVn;
+    let vi = locale.language() == Language::ViVn;
     Some(match id {
         0 => "General",
         1 => "0",
@@ -405,7 +408,7 @@ pub fn builtin_code(id: u32, locale: Locale) -> Option<&'static str> {
         11 => "0.00E+00",
         12 => "# ?/?",
         13 => "# ??/??",
-        14 | 27..=31 | 34..=36 | 50..=54 | 57 | 58 => locale.data().short_date,
+        14 | 27..=31 | 34..=36 | 50..=54 | 57 | 58 => locale.numbers().short_date(),
         15 => "d-mmm-yy",
         16 => "d-mmm",
         17 => "mmm-yy",
@@ -413,8 +416,7 @@ pub fn builtin_code(id: u32, locale: Locale) -> Option<&'static str> {
         19 => "h:mm:ss AM/PM",
         20 | 32 | 55 => "h:mm",
         21 | 33 | 56 => "h:mm:ss",
-        22 if vi => "dd/mm/yyyy h:mm",
-        22 => "m/d/yyyy h:mm",
+        22 => locale.numbers().short_date_time(),
         37 => "#,##0_);(#,##0)",
         38 => "#,##0_);[Red](#,##0)",
         39 => "#,##0.00_);(#,##0.00)",

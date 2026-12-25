@@ -34,7 +34,7 @@ fn list(body_pr: &str, w: f32, h: f32) -> DisplayList {
         anchor,
         w,
         h,
-        "en",
+        crate::numfmt::Locale::EnUs,
     )
     .unwrap()
     .expect("drawn")

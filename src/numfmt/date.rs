@@ -6,6 +6,7 @@ use chrono::{Datelike, Duration, NaiveDate};
 use super::locale::LocaleData;
 use super::parse::{DtPart, Section, Tok, Unit};
 use super::render::Out;
+use super::NumberLocale;
 
 /// Largest serial Excel shows as a date (9999-12-31 in the 1900 system).
 const MAX_SERIAL_1900: f64 = 2_958_466.0;
@@ -47,7 +48,7 @@ pub(crate) fn render_date(
     sec: &Section,
     v: f64,
     date1904: bool,
-    loc: &LocaleData,
+    loc: NumberLocale,
     names: &LocaleData,
 ) -> Option<Out> {
     let max = if date1904 {
@@ -146,7 +147,7 @@ pub(crate) fn render_date(
                 o.s.push_str(&pad(n, *len));
             }
             Tok::SubSecond(n) => {
-                o.s.push(loc.decimal);
+                o.s.push(loc.decimal());
                 let digits = format!("{:0width$}", frac, width = sub);
                 o.s.push_str(&digits[..*n]);
             }

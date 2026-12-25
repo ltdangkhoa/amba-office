@@ -74,7 +74,7 @@ use std::sync::Arc;
 use crate::display::pdf::PdfOptions;
 use crate::display::DisplayError;
 use crate::docx_layout::{layout_docx, LayoutError, LayoutOptions, PagedDocument};
-use crate::numfmt::Locale;
+use crate::numfmt::{Language, Locale};
 use crate::text::FontLibrary;
 
 /// Returns the bytes of the image at a Markdown image address (as written in the source,
@@ -216,9 +216,9 @@ pub fn markdown_pdf(
     options: &MarkdownOptions,
 ) -> Result<Vec<u8>, MarkdownError> {
     let doc = markdown_pages(source, fonts, options)?;
-    let mut pdf = PdfOptions::default().with_lang(match options.locale {
-        Locale::ViVn => "vi",
-        Locale::EnUs => "en",
+    let mut pdf = PdfOptions::default().with_lang(match options.locale.language() {
+        Language::ViVn => "vi",
+        _ => "en",
     });
     if let Some(title) = options.title.as_deref().filter(|t| !t.trim().is_empty()) {
         pdf = pdf.with_title(title);
