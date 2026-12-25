@@ -104,6 +104,7 @@ export const ko: Texts = {
   error_ods_encrypted: "암호가 있는 .ods 파일은 아직 열 수 없습니다.",
   error_ods_flat_xml: "이 .ods 파일은 플랫 XML 형식이라 아직 열 수 없습니다.",
   error_only_visible_sheet: "표시된 시트가 하나 이상 있어야 합니다. 아무것도 쓰지 않았습니다.",
+  error_open_elsewhere: "다른 프로그램에서 이 파일을 열어 두었습니다. 그쪽에서 닫은 뒤 다시 시도하세요.",
   error_open_link: "링크를 열 수 없습니다.",
   error_other_type: "사본은 원본과 같은 형식으로 저장됩니다. 확장자가 같은 이름을 선택하세요.",
   error_outside_filter: "이 열은 필터 범위 밖에 있습니다. 아무것도 쓰지 않았습니다.",

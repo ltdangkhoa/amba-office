@@ -82,7 +82,7 @@ export const pasted = (text: string) => Object.assign(new Event("paste", { cance
 export type Editor = Awaited<ReturnType<typeof open>>;
 /** One file in the assembled editor, without its views: a grid element inside the guarded pane. */
 export async function open(f = file()) {
-  const typing = useTyping();
+  const typing = useTyping(f);
   let shell!: SheetShell<SheetTab>;
   let made!: ReturnType<typeof useCellTools>;
   const tab = (name: string): SheetTab => ({ name, state: "visible", tabColor: null, chart: false });

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { SHEET_COLS, SHEET_ROWS } from "amba-office-render";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { OpenFile } from "./files";
-import { A1, answer, closeFile, copyAsXlsx, dialog, editorText, error, file, files, notice, onFinish, open, pasted, PORT, READS, rust, shellPort, start, t, tauri, wait, type Editor } from "./shellPort.testkit";
+import { A1, answer, closeFile, copyAsXlsx, dialog, editorText, error, file, files, notice, onFinish, open, pasted, PORT, READS, rust, sheetT, shellPort, start, t, tauri, wait, type Editor } from "./shellPort.testkit";
 
 const CELL = { row: 1, col: 0, value: 1, style: 0 };
 /** The right edge of column A. */
@@ -335,6 +335,31 @@ describe("useTyping", () => {
     expect(await e.typing.finish()).toBe(true);
     expect(state.writes).toEqual(["0,0=12"]);
   });
+
+  it("says that another program has the file open, keeps the text, and forgets it after a write", async () => {
+    const state = rust();
+    const f = file();
+    const e = await open(f);
+    state.write = async () => {
+      throw error("open_elsewhere", "busy");
+    };
+    await e.type("12");
+    await wait();
+    expect(e.shell.notice.value).toContain(t("error_open_elsewhere"));
+    expect(e.shell.kept.shown.value).toMatchObject({ at: "A1", value: "12", open: false });
+    expect([e.shell.editor.readOnly.value, state.writes, e.typing.unsaved.value]).toEqual([true, [], true]);
+    // The tip beside "read-only" says it too.
+    const tip = () => shellPort({ ...PORT, file: f }).text("canvas_edit_busy_tip");
+    expect(tip()).toBe(t("error_open_elsewhere"));
+    // Closed there. The studio's own writes read as before again.
+    state.write = async () => {};
+    await vi.waitFor(() => expect(e.shell.editor.readOnly.value).toBe(false), 6000);
+    await e.shell.kept.back();
+    await wait();
+    await e.shell.editor.commit("down");
+    await wait();
+    expect([state.writes, e.shell.kept.shown.value, tip()]).toEqual([["0,0=12"], null, sheetT("canvas_edit_busy_tip")]);
+  }, 10_000);
 
   it("closing waits for a width that waits for a typed text", async () => {
     const done: string[] = [];

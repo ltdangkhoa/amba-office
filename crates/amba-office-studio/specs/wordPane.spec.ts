@@ -239,6 +239,25 @@ describe("a document in the studio", () => {
     expect([files.length, state.text[1], by("word-held-text").text()]).toEqual([1, "Second line", "Second line!"]);
   });
 
+  it("says that another program has the file open, and offers the text until it is saved", async () => {
+    const state = rust();
+    await open();
+    await click(1, 11);
+    state.write = async () => {
+      throw error("open_elsewhere", "busy");
+    };
+    await type("!");
+    await until(() => expect(w!.text()).toContain(t("error_open_elsewhere")));
+    await closeFile("f1");
+    await settle();
+    expect([files.length, by("word-held-text").text(), by("word-held-why").text()]).toEqual([1, "Second line!", t("error_open_elsewhere")]);
+    state.write = async () => {};
+    await until(() => expect(by("word-held-save").attributes("disabled")).toBeUndefined());
+    await by("word-held-save").trigger("click");
+    await settle();
+    expect([state.text[1], by("word-held").exists(), files[0].unsaved]).toEqual(["Second line!", false, false]);
+  }, 15_000);
+
   it("saves a copy with the last words in it", async () => {
     const state = rust();
     await open();

@@ -6,6 +6,7 @@
 import type { WordClosing as DocumentClosing, WordOwedText as OwedText } from "amba-office-vue/word";
 import { delayedFlag } from "amba-office-vue/sheet";
 import { onBeforeUnmount, ref, watch } from "vue";
+import { noteWrite } from "./elsewhere";
 import { onFinish, say, type Closing, type Dropped, type OpenFile } from "./files";
 
 type Typing = Parameters<DocumentClosing["typedBy"]>[0];
@@ -46,6 +47,7 @@ export function useDocumentClosing(file: OpenFile, { keepsRefused, kept = () => 
           const done = await write(...args);
           // Another text may still wait.
           file.unsaved = kept();
+          noteWrite(file);
           return done;
         } catch (e) {
           // "noChange": the file has it already.
@@ -53,6 +55,7 @@ export function useDocumentClosing(file: OpenFile, { keepsRefused, kept = () => 
             failures++;
             file.unsaved = true;
           }
+          noteWrite(file, e);
           throw e;
         } finally {
           running.value--;

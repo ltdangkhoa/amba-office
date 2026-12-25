@@ -20,14 +20,16 @@ const SHARING_VIOLATION: i32 = 32;
 /// open.
 pub(crate) fn in_use(e: &Error, path: &Path) -> bool {
     const ACCESS_DENIED: i32 = 5;
+    // A rename over an open file is denied, but so is one over a read-only file.
+    let denied = cfg!(windows) && e.raw_os_error() == Some(ACCESS_DENIED);
+    refuses_sharing(e) || (denied && cannot_be_replaced(path))
+}
+
+/// Whether `e` says by itself that another program has the file open.
+pub(crate) fn refuses_sharing(e: &Error) -> bool {
     const LOCK_VIOLATION: i32 = 33;
-    cfg!(windows)
-        && match e.raw_os_error() {
-            Some(SHARING_VIOLATION | LOCK_VIOLATION) => true,
-            // What a rename over an open file answers, but also one over a read-only file.
-            Some(ACCESS_DENIED) => cannot_be_replaced(path),
-            _ => false,
-        }
+    // The numbers mean something else on other systems.
+    cfg!(windows) && matches!(e.raw_os_error(), Some(SHARING_VIOLATION | LOCK_VIOLATION))
 }
 
 /// Waits until the file at `path` may be replaced, `limit` from `since` on at most. True when it
@@ -42,9 +44,14 @@ pub(crate) fn freed(path: &Path, since: Instant, limit: Duration) -> bool {
     false
 }
 
+/// Whether another program keeps the file at `path` from being read.
+pub(crate) fn unreadable(path: &Path) -> bool {
+    cfg!(windows) && std::fs::File::open(path).is_err_and(|e| in_use(&e, path))
+}
+
 /// The refusal once the wait is over.
 pub(crate) fn busy() -> SessionError {
-    SessionError::busy(Holder::named("another program"))
+    SessionError::busy(Holder::another_program())
 }
 
 /// Whether a program has the file open and does not let others replace it.

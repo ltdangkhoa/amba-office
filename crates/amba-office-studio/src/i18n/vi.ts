@@ -104,6 +104,7 @@ export const vi: Texts = {
   error_ods_encrypted: "Chưa mở được file .ods có mật khẩu.",
   error_ods_flat_xml: "File .ods này ở dạng XML phẳng, chưa mở được.",
   error_only_visible_sheet: "File phải còn ít nhất một sheet hiện. Chưa ghi gì vào file.",
+  error_open_elsewhere: "Chương trình khác đang mở file này. Hãy đóng file ở đó rồi thử lại.",
   error_open_link: "Không mở được liên kết.",
   error_other_type: "Bản sao giữ nguyên loại file. Hãy chọn tên có cùng phần đuôi.",
   error_outside_filter: "Cột nằm ngoài bộ lọc. Chưa ghi gì vào file.",

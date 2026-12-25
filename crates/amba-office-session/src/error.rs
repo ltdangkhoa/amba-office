@@ -3,7 +3,7 @@ use std::fmt;
 use amba_office::offcrypto::Format;
 
 use crate::lock::LockError;
-use crate::{Holder, Version};
+use crate::{held, Holder, Version};
 
 /// The step at which a [`SessionError::Failed`] operation stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +34,8 @@ pub enum SessionError {
     /// Someone else is working on the file. Keep the input and try again later.
     #[non_exhaustive]
     Busy {
-        /// Who.
+        /// Who. [`Holder::is_another_program`] tells a file that is open in another program,
+        /// which happens on Windows, from one that is being written or worked on.
         holder: Holder,
     },
     /// The change itself is refused. Trying again will not help.
@@ -96,6 +97,9 @@ impl fmt::Display for SessionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SessionError::Conflict { reason, .. } => write!(f, "the file changed: {reason}"),
+            SessionError::Busy { holder } if holder.is_another_program() => {
+                f.write_str("another program has the file open")
+            }
             SessionError::Busy {
                 holder: Holder {
                     label: Some(who), ..
@@ -138,6 +142,8 @@ impl From<OpenError> for SessionError {
 pub(crate) fn read_error(e: std::io::Error) -> SessionError {
     if e.kind() == std::io::ErrorKind::NotFound {
         SessionError::NotFound
+    } else if held::refuses_sharing(&e) {
+        held::busy()
     } else {
         SessionError::failed(Stage::Read, e.to_string())
     }
@@ -243,6 +249,29 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_file_open_in_another_program_is_told_from_another_write_and_an_agent() {
+        let said = |holder| {
+            let e = SessionError::busy(holder);
+            let SessionError::Busy { holder } = &e else {
+                unreachable!()
+            };
+            (holder.is_another_program(), e.to_string())
+        };
+        assert_eq!(
+            said(Holder::another_program()),
+            (true, "another program has the file open".into())
+        );
+        assert_eq!(said(Holder::default()), (false, "the file is busy".into()));
+        // The label is for people and decides nothing.
+        assert_eq!(
+            said(Holder::named("another program")),
+            (false, "another program is working on the file".into())
+        );
+        // What the session itself says after the wait.
+        assert_eq!(held::busy(), SessionError::busy(Holder::another_program()));
     }
 
     #[test]

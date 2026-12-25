@@ -24,6 +24,10 @@ fn desk(wait: Duration) -> Desk {
     Desk::with("a.xlsx", book(), Limits::default().with_owner_wait(wait))
 }
 
+fn by_another_program<T>(r: &Result<T, SessionError>) -> bool {
+    matches!(r, Err(SessionError::Busy { holder, .. }) if holder.is_another_program())
+}
+
 /// Closes `file` after a moment, on a thread of its own.
 fn close_soon(file: File) {
     thread::spawn(move || {
@@ -43,10 +47,7 @@ fn a_file_another_program_keeps_open_is_busy() {
         let refused = owner_types(&d.session, &d.target, (2, 1), "8", &base);
         let took = start.elapsed();
         drop(held);
-        assert!(
-            matches!(refused, Err(SessionError::Busy { .. })),
-            "share {share}: {refused:?}"
-        );
+        assert!(by_another_program(&refused), "share {share}: {refused:?}");
         assert!(took >= wait && took < LONG / 2, "share {share}: {took:?}");
         // A revision that was recorded is taken back.
         assert_eq!(d.host.told(), told, "share {share}");
@@ -158,6 +159,20 @@ fn a_read_only_file_is_refused_at_once_and_stays_read_only() {
     d.assert_untouched();
 }
 
+/// Not damaged and not gone: the reason is the same as for a write.
+#[test]
+fn a_file_nobody_else_may_read_says_so_when_it_is_opened() {
+    let xls = amba_office::xls::test_writer::sample_book();
+    for (name, bytes) in [("a.xlsx", book()), ("a.xls", xls)] {
+        let d = Desk::new(name, bytes);
+        let held = hold(&d.path, NOTHING);
+        let refused = d.session.views().get(&d.path).map(drop);
+        assert!(by_another_program(&refused), "{name}: {refused:?}");
+        drop(held);
+        d.view();
+    }
+}
+
 /// The undo of a write goes the same way as the write.
 #[test]
 fn an_undo_of_a_file_another_program_keeps_open_is_busy() {
@@ -169,10 +184,7 @@ fn an_undo_of_a_file_another_program_keeps_open_is_busy() {
     let held = hold(&d.path, READ);
     let refused = d.session.undo(&d.target, revision, &base, &meta);
     drop(held);
-    assert!(
-        matches!(refused, Err(SessionError::Busy { .. })),
-        "{refused:?}"
-    );
+    assert!(by_another_program(&refused), "{refused:?}");
     assert!(d.bytes() == saved);
     d.check(1);
     d.session.undo(&d.target, revision, &base, &meta).unwrap();

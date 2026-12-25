@@ -13,7 +13,7 @@ use serde::Serialize;
 pub enum Kind {
     /// The file changed: read it again.
     Conflict,
-    /// Another write is going on.
+    /// Another write is going on, or another program has the file open. The `code` says which.
     Busy,
     /// A document has something there that the edit does not change: a field, a note and the
     /// like. The `reason` says what.
@@ -103,6 +103,9 @@ impl From<SessionError> for StudioError {
                 current_version: current.map(|v| v.to_string()),
                 ..new(Kind::Conflict, "conflict")
             },
+            SessionError::Busy { holder, .. } if holder.is_another_program() => {
+                new(Kind::Busy, "open_elsewhere")
+            }
             SessionError::Busy { .. } => new(Kind::Busy, "busy"),
             SessionError::Invalid { code, .. } => match PivotRefusal::read(&message) {
                 Some((_, refusal)) => StudioError {
@@ -141,6 +144,24 @@ impl From<DocumentEditError> for StudioError {
             DocumentEditError::Refused(r) => r.into(),
             DocumentEditError::Session(e) => e.into(),
             e => StudioError::failed("edit", e.to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use amba_office_session::Holder;
+
+    #[test]
+    fn a_file_open_in_another_program_has_a_code_of_its_own() {
+        for (holder, code) in [
+            (Holder::another_program(), "open_elsewhere"),
+            (Holder::named("another program"), "busy"),
+            (Holder::default(), "busy"),
+        ] {
+            let e = StudioError::from(SessionError::busy(holder));
+            assert_eq!((e.kind, &*e.code), (Kind::Busy, code));
         }
     }
 }

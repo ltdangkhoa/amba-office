@@ -12,6 +12,7 @@ use amba_office::xlsx::view::{SheetHead, ViewWorkbook};
 
 use crate::csv_view::CsvView;
 use crate::error::read_error;
+use crate::held;
 use crate::{legacy_sheet, Limits, OpenError, SessionError, SheetCharts};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -56,6 +57,17 @@ fn check_workbook_size(path: &Path, max: u64) -> Result<(), SessionError> {
 
 /// An xlsx workbook, or an older format converted in memory; the file on disk is never changed.
 fn open_workbook(path: &Path) -> Result<ViewWorkbook, SessionError> {
+    read_workbook(path).map_err(|e| {
+        // The reader has only the system's text for it.
+        if held::unreadable(path) {
+            held::busy()
+        } else {
+            e
+        }
+    })
+}
+
+fn read_workbook(path: &Path) -> Result<ViewWorkbook, SessionError> {
     let legacy = path
         .extension()
         .and_then(|e| e.to_str())

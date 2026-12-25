@@ -6,6 +6,7 @@ import { computed, ref } from "vue";
 import { documentErrorText, isStudioError, sheetT, wordT } from "../i18n";
 import { useDocumentClosing } from "./documentClosing";
 import { dialog, ZoomCluster } from "./documentParts";
+import { elsewhereText } from "./elsewhere";
 import { say, type OpenFile } from "./files";
 import { useUnsentComments } from "./unsentComments";
 import { wordHost } from "./wordHost";
@@ -39,7 +40,7 @@ export function useWordPort(file: OpenFile, kept: () => boolean): WordPort<WordT
     host: () => host,
     errorText: documentErrorText,
     isStale: (e) => isStudioError(e) && e.kind === "conflict",
-    t: wordT,
+    t: (key, params) => elsewhereText(file, key) ?? wordT(key, params),
     // One person, one app: nobody else writes through the studio.
     useBusy: () => ({
       busy: computed(

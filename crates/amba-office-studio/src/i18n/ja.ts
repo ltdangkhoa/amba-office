@@ -104,6 +104,7 @@ export const ja: Texts = {
   error_ods_encrypted: "パスワード付きの .ods ファイルはまだ開けません。",
   error_ods_flat_xml: "この .ods ファイルはフラット XML 形式のため、まだ開けません。",
   error_only_visible_sheet: "表示されているシートが少なくとも 1 つ必要です。何も書き込んでいません。",
+  error_open_elsewhere: "別のプログラムがこのファイルを開いています。そちらで閉じてから、もう一度お試しください。",
   error_open_link: "リンクを開けませんでした。",
   error_other_type: "コピーは元と同じ種類で保存されます。同じ拡張子の名前を選んでください。",
   error_outside_filter: "この列はフィルターの範囲外です。何も書き込んでいません。",

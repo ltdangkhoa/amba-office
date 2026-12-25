@@ -5,6 +5,7 @@ import { documentErrorText, isStudioError, language, slideT } from "../i18n";
 import { commands } from "./commands";
 import { deckCommands as deck, type DeckEdit } from "./deckCommands";
 import { dialog, ZoomCluster } from "./documentParts";
+import { elsewhereText } from "./elsewhere";
 import { sayError, type OpenFile } from "./files";
 import { usePictures, type PickPicture } from "./pictures";
 
@@ -91,7 +92,7 @@ export function slidePort(o: { file: OpenFile; closing: DocumentClosing; watchWr
     errorText: documentErrorText,
     isStale: (e) => isStudioError(e) && e.kind === "conflict",
     refusalText: () => null,
-    t: slideT,
+    t: (key, params) => elsewhereText(file, key) ?? slideT(key, params),
     locale: () => language.value,
     // One person, one app: nobody else writes through the studio.
     useBusy: () => ({

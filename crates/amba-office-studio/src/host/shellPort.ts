@@ -10,6 +10,7 @@ import { computed, ref, watch } from "vue";
 import { language, sheetT, t } from "../i18n";
 import { commands } from "./commands";
 import { editTransport } from "./editTransport";
+import { elsewhereText, noteWrite } from "./elsewhere";
 import { copyAsXlsx, saveCopy, say, type Closing, type OpenFile, type Waiting } from "./files";
 import { gridPort, zoomStore } from "./gridPort";
 import { dark } from "./theme";
@@ -69,7 +70,7 @@ export function shellPort(o: {
     region: (sheet, row, col) => (sheetless() ? Promise.resolve(null) : commands.region(file.id, sheet, { row, col })),
     // The pane stays mounted while its file is open, so the sheet needs no other memory.
     activeSheet: { load: () => null, save: () => {} },
-    text: (key, params) => editorText(file, key, params),
+    text: (key, params) => elsewhereText(file, key) ?? editorText(file, key, params),
     refusalText: () => null,
     locale: () => language.value,
     mac: /mac/i.test(navigator.platform),
@@ -130,7 +131,7 @@ export const READS: Partial<Record<keyof SheetEditTransport, true>> = {
  * `watchWrites`, the shell to `guard` once it and its tools are made. The editor itself writes quick commits one
  * after the other and keeps a text that was not saved.
  */
-export function useTyping() {
+export function useTyping(file: OpenFile) {
   let shell!: SheetShell<SheetTab>;
   /** Failed writes so far, for `finish`. */
   let failures = 0;
@@ -169,8 +170,8 @@ export function useTyping() {
         const done = write(...args);
         running++;
         done.then(
-          () => running--,
-          () => (running--, failures++),
+          () => (running--, noteWrite(file)),
+          (e: unknown) => (running--, failures++, noteWrite(file, e)),
         );
         return done;
       };

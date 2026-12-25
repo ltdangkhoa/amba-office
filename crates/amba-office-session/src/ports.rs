@@ -86,6 +86,7 @@ pub enum BusyPhase {
 pub struct Holder {
     /// A name for people, when there is one.
     pub label: Option<String>,
+    another_program: bool,
 }
 
 impl Holder {
@@ -93,7 +94,22 @@ impl Holder {
     pub fn named(label: impl Into<String>) -> Holder {
         Holder {
             label: Some(label.into()),
+            another_program: false,
         }
+    }
+
+    /// A program outside the app that has the file open.
+    pub fn another_program() -> Holder {
+        Holder {
+            label: None,
+            another_program: true,
+        }
+    }
+
+    /// Whether a program outside the app has the file open, and not another write or an agent.
+    /// The file is free once it is closed there, so ask the person to do that.
+    pub fn is_another_program(&self) -> bool {
+        self.another_program
     }
 }
 

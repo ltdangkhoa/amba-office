@@ -102,6 +102,7 @@ export const en = {
   error_ods_encrypted: "An .ods file with a password cannot be opened yet.",
   error_ods_flat_xml: "This .ods file is in a form (flat XML) that cannot be opened yet.",
   error_only_visible_sheet: "A workbook needs at least one visible sheet. Nothing was written.",
+  error_open_elsewhere: "Another program has this file open. Close it there, then try again.",
   error_open_link: "The link could not be opened.",
   error_other_type: "A copy keeps the type of its file. Choose a name with the same ending.",
   error_outside_filter: "The column is outside the filter. Nothing was written.",

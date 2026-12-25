@@ -13,7 +13,7 @@ use crate::race_tests::{agent, agent_sets, book, number, owner_types, set};
 use crate::test_dir::symlink;
 use crate::test_store::{assert_sound, host_session, Desk};
 use crate::{
-    Actor, CellBatch, CellEdit, Hash, Limits, NoRevisions, OpsOptions, Ports, Precondition,
+    Actor, CellBatch, CellEdit, Hash, Holder, Limits, NoRevisions, OpsOptions, Ports, Precondition,
     Recorded, RevisionId, Session, SessionError, SessionEvent, SheetRef, Stage, Target, TileArea,
     Version, WriteMeta,
 };
@@ -378,6 +378,27 @@ fn copies_and_whole_files() {
     let refused = d.session.replace(&missing, b"new".into(), &hash, &grid());
     assert_eq!(refused.unwrap_err(), SessionError::NotFound);
     assert!(!missing.path.exists());
+}
+
+/// The app's guard may know it too, on any system. The text it gives is not asked.
+#[test]
+fn a_refusal_says_whether_another_program_has_the_file() {
+    let d = Desk::new("a.xlsx", book());
+    for (holder, program) in [
+        (Holder::another_program(), true),
+        (Holder::named("another program"), false),
+        (Holder::default(), false),
+    ] {
+        let known = holder.clone();
+        d.host.on_check(move |_, _| Err(known.clone()));
+        match owner_types(&d.session, &d.target, (1, 1), "5", &d.version()) {
+            Err(SessionError::Busy { holder: said }) => {
+                assert_eq!((said.is_another_program(), &said), (program, &holder))
+            }
+            other => panic!("{other:?}"),
+        }
+        d.assert_untouched();
+    }
 }
 
 /// A name with Vietnamese letters and spaces, and a path longer than the 260 characters that

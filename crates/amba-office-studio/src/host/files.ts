@@ -25,6 +25,8 @@ export interface OpenFile extends StudioFile {
   saving: boolean;
   /** A text that could not be saved is still in its cell; of a document: that, or its last write failed. */
   unsaved: boolean;
+  /** The last write was refused because another program has the file open (`elsewhere`). */
+  openElsewhere?: boolean;
   /** Its pane shows no content, but why it cannot be read, or asks for the password. */
   unread: boolean;
 }

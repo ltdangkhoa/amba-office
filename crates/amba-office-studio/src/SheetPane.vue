@@ -70,7 +70,7 @@ const unlock = (password: string) =>
   });
 
 // ─── Editor ───
-const typing = useTyping();
+const typing = useTyping(file);
 /** Set by the tool below, which is made after the editor that asks. */
 const cleaning = ref(false);
 const menu = shallowRef<SheetMenuRequest | null>(null);

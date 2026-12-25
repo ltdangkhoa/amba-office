@@ -340,6 +340,23 @@ describe("closing a deck", () => {
     expect(await closeWindow()).toBe(false);
   }, 10_000);
 
+  it("says that another program has the file open, and offers the text until it is saved", async () => {
+    await open();
+    await type("Kept");
+    rust.write = async () => {
+      throw error("busy", "open_elsewhere");
+    };
+    const words = "Another program has this file open. Close it there, then try again.";
+    const until = (done: () => void) => vi.waitFor(done, { timeout: 6000, interval: 20 });
+    await until(() => expect(by("slides-held").exists()).toBe(true));
+    expect([by("slides-held").text().includes(words), input().element.value, rust.edits]).toEqual([true, "Kept", []]);
+    rust.write = async () => {};
+    await until(() => expect(by("slides-readonly").exists()).toBe(false));
+    await by("slides-held-save").trigger("click");
+    await settle();
+    expect([rust.title, by("slides-held").exists()]).toEqual(["Kept", false]);
+  }, 15_000);
+
   it("writes what is typed before a copy is saved", async () => {
     await open();
     await type("In the copy");
