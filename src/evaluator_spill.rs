@@ -260,7 +260,7 @@ impl Parser<'_> {
             let right = self.a_mult()?;
             left = self.broadcast(&left, &right, |p, a, b| {
                 let (x, y) = (p.num(a.clone())?, p.num(b.clone())?);
-                Some(Val::Num(if plus { x + y } else { x - y }))
+                Some(Val::Num(p.plus(x, if plus { y } else { -y })))
             })?;
         }
         Some(left)
@@ -274,10 +274,10 @@ impl Parser<'_> {
             let right = self.a_pow()?;
             left = self.broadcast(&left, &right, |p, a, b| {
                 let (x, y) = (p.num(a.clone())?, p.num(b.clone())?);
-                if !times && y.abs() < 1e-12 {
-                    return p.excel_error("division by zero");
+                match times {
+                    true => Some(Val::Num(x * y)),
+                    false => p.quotient(x, y).map(Val::Num),
                 }
-                Some(Val::Num(if times { x * y } else { x / y }))
             })?;
         }
         Some(left)

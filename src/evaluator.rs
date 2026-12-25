@@ -347,6 +347,7 @@ fn evaluate_formula_internal(
     let mut parser = Parser {
         tokens: &tokens,
         pos: 0,
+        cancelled: false,
         grid,
         visited,
         error_value: false,
@@ -503,6 +504,9 @@ mod functions;
 
 #[path = "evaluator_dates.rs"]
 mod dates;
+
+#[path = "evaluator_decimal.rs"]
+pub(crate) mod decimal;
 
 #[path = "evaluator_number_text.rs"]
 mod number_text;

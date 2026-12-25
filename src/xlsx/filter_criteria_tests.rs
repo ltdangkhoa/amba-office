@@ -367,3 +367,17 @@ fn criteria_xml_round_trips() {
     let o = parse_auto_filter(other).unwrap();
     assert!(o.columns.iter().all(|c| c.other));
 }
+
+#[test]
+fn a_small_or_a_large_number_is_equal_to_itself_only() {
+    let meets = |n: f64, val: &str| {
+        let cell = FilterCell {
+            text: n.to_string(),
+            number: Some(n),
+        };
+        cond(CustomOp::Equal, val).passes(&cell)
+    };
+    assert!(!meets(1e-10, "0"));
+    assert!(!meets(1_000_000_000_500.0, "1000000000000"));
+    assert!(meets(0.1 + 0.2, "0.3"));
+}

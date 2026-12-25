@@ -7,6 +7,7 @@
 //! differential formats, the colour-scale fill and the data bar or icon to draw. The value
 //! helpers of the single-cell text, error and `timePeriod` rules live here too.
 
+use crate::evaluator::decimal::same_number;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -276,7 +277,7 @@ impl RangeStats {
         } else {
             self.mean - shift
         };
-        (equal && (v - t).abs() <= 1e-12 * t.abs().max(1.0)) || (if above { v > t } else { v < t })
+        (equal && same_number(v, t)) || (if above { v > t } else { v < t })
     }
 
     /// How often `v` occurs in the range (0 for an empty cell).
@@ -393,7 +394,7 @@ fn icon(
     let mut band = 0;
     for (i, c) in sc.cfvos.iter().enumerate().take(count).skip(1) {
         let t = threshold(c, s, anchor, cells)?;
-        if v > t || (c.gte && (v - t).abs() <= 1e-12 * t.abs().max(1.0)) {
+        if v > t || (c.gte && same_number(v, t)) {
             band = i;
         }
     }

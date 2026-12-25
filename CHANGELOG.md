@@ -8,6 +8,15 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Rounding and comparing keep every one of a number's 15 digits. `ROUNDDOWN(1234567.9999,0)` was 1234568,
+  `ROUNDUP(1234567.0001,0)` 1234567 and `ROUND(2.4999999999,0)` 3. Numbers less than 1E-9 apart were equal in
+  `=`, `<`, `IF`, `AND`, `COUNTIF`, `MATCH`, filters and conditional formats, a division by less than 1E-12 was
+  `#DIV/0!`, `&` wrote 1234.0000000001 as 1234, and a series filled down kept nine decimals. What binary
+  arithmetic leaves behind the 15 digits is undone as before (`ROUND(1.005,2)` is 1.01), and now by `+` and
+  `-` too: `0.1+0.2-0.3` is 0.
+
 ### Changed
 
 - `docx_layout::TypedAsk::format`: an `end` behind the last character of its text counts on through the

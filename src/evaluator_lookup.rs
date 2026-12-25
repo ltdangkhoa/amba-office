@@ -87,7 +87,7 @@ impl Parser<'_> {
                     None => Mode::Ascending,
                     Some(a) => {
                         let v = self.arg_value(a)?;
-                        if self.num(v)?.abs() < 1e-9 {
+                        if self.num(v)? == 0.0 {
                             Mode::Exact
                         } else {
                             Mode::Ascending

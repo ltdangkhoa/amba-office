@@ -94,8 +94,8 @@ fn an_error_that_is_not_sure_leaves_the_saved_value() {
         // Errors the file has.
         ("NOSUCH(A1)", "e", "#NAME?"),
         ("B4+1", "e", "#NAME?"),
-        // 0 for this crate, not for a spreadsheet.
-        ("A1/1E-13", "n", "50000000000000"),
+        // 0 for this crate, perhaps not for a spreadsheet.
+        ("A1/(0.3-0.1-0.2)", "n", "50000000000000"),
         // A range where this crate wants one value.
         ("LEN(CONCAT(A1:A3))", "n", "3"),
         // No match.

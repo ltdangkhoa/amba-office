@@ -1,6 +1,7 @@
 //! The scalar formula parser: operators by precedence, primaries and function arguments
 //! (split from `evaluator.rs`). Functions live in `evaluator_functions.rs` and its siblings.
 
+use crate::evaluator::decimal::{add, same_number};
 use std::collections::HashSet;
 
 use super::dates::iso_text;
@@ -12,6 +13,8 @@ use super::{numeric_text, parse_cell_ref, split_sheet_prefix, unread, SheetGrid,
 pub(super) struct Parser<'a> {
     pub(super) tokens: &'a [Token],
     pub(super) pos: usize,
+    /// Two numbers of the formula cancelled but for the error of binary fractions, see [`Self::plus`].
+    pub(super) cancelled: bool,
     pub(super) grid: &'a mut SheetGrid,
     pub(super) visited: &'a mut HashSet<(usize, usize)>,
     /// Set when a value is an Excel error the evaluator can tell (a division by zero, a text
@@ -108,11 +111,31 @@ impl<'a> Parser<'a> {
     /// `a` divided by `b`; anything over 0 is an error. A divisor that only counts as 0 here may be
     /// another number for a spreadsheet.
     pub(super) fn no_division<T>(&mut self, a: f64, b: f64) -> Option<T> {
-        if b == 0.0 && a.is_finite() {
+        // A spreadsheet takes a difference that is nearly 0 for 0 in some places and not in others.
+        if b == 0.0 && a.is_finite() && !self.cancelled {
             self.sure_error("#DIV/0!", "division by zero")
         } else {
             self.gap_error("#DIV/0!", "division by zero")
         }
+    }
+
+    /// `a + b`, or 0, see [`add`].
+    pub(super) fn plus(&mut self, a: f64, b: f64) -> f64 {
+        let sum = add(a, b);
+        self.cancelled |= sum != a + b;
+        sum
+    }
+
+    /// `a / b`.
+    pub(super) fn quotient(&mut self, a: f64, b: f64) -> Option<f64> {
+        if b == 0.0 {
+            return self.no_division(a, b);
+        }
+        let n = a / b;
+        if n.is_infinite() && a.is_finite() {
+            return self.excel_error_as("#NUM!", "a number too large");
+        }
+        Some(n)
     }
 
     /// `a` to the power of `b`. A spreadsheet knows roots of negative numbers that are no number here.
@@ -222,7 +245,7 @@ impl<'a> Parser<'a> {
             let right = self.parse_multiplicative();
             let right = self.right_of(&left, right)?;
             let (a, b) = (self.num(left)?, self.num(right)?);
-            left = Val::Num(if plus { a + b } else { a - b });
+            left = Val::Num(self.plus(a, if plus { b } else { -b }));
         }
         Some(left)
     }
@@ -239,10 +262,7 @@ impl<'a> Parser<'a> {
             let right = self.parse_exponent();
             let right = self.right_of(&left, right)?;
             let (a, b) = (self.num(left)?, self.num(right)?);
-            if !times && b.abs() < 1e-12 {
-                return self.no_division(a, b);
-            }
-            left = Val::Num(if times { a * b } else { a / b });
+            left = Val::Num(if times { a * b } else { self.quotient(a, b)? });
         }
         Some(left)
     }
@@ -517,7 +537,7 @@ pub(super) fn compare(a: &Val, b: &Val) -> std::cmp::Ordering {
         (Val::Bool(_), _) => Ordering::Greater,
         (_, Val::Bool(_)) => Ordering::Less,
         (Val::Num(x), Val::Num(y)) => {
-            if (x - y).abs() < 1e-9 {
+            if same_number(*x, *y) {
                 Ordering::Equal
             } else {
                 x.partial_cmp(y).unwrap_or(Ordering::Equal)
@@ -555,10 +575,13 @@ pub(crate) fn logical_text(b: bool) -> &'static str {
 }
 
 pub(super) fn general(n: f64) -> String {
-    if n.fract().abs() < 1e-9 && n.abs() < 1e15 {
-        return format!("{:.0}", n);
+    if n.fract() == 0.0 && n.abs() < 1e15 {
+        return format!("{:.0}", n + 0.0);
     }
-    let digits = (15 - n.abs().log10().floor() as i32 - 1).clamp(0, 15) as usize;
+    if n.abs() < 1e-9 {
+        return super::format_formula_result(n);
+    }
+    let digits = (15 - n.abs().log10().floor() as i32 - 1).max(0) as usize;
     let s = format!("{:.*}", digits, n);
     if s.contains('.') {
         s.trim_end_matches('0').trim_end_matches('.').to_string()

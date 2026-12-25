@@ -147,7 +147,7 @@ impl Parser<'_> {
             let right = self.arr_multiplicative()?;
             left = self.zip(left, right, &mut |p, a, b| {
                 let (a, b) = (p.num(a.clone())?, p.num(b.clone())?);
-                Some(Val::Num(if op == Token::Plus { a + b } else { a - b }))
+                Some(Val::Num(p.plus(a, if op == Token::Plus { b } else { -b })))
             })?;
         }
         Some(left)
@@ -162,8 +162,7 @@ impl Parser<'_> {
                 let (a, b) = (p.num(a.clone())?, p.num(b.clone())?);
                 match op {
                     Token::Star => Some(Val::Num(a * b)),
-                    _ if b.abs() < 1e-12 => p.excel_error("division by zero"),
-                    _ => Some(Val::Num(a / b)),
+                    _ => p.quotient(a, b).map(Val::Num),
                 }
             })?;
         }

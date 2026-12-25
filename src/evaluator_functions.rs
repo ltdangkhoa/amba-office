@@ -4,31 +4,9 @@
 //! in [`SheetGrid::unsupported`](super::SheetGrid) for the workbook warning.
 
 use super::dates::iso_text;
+use super::decimal::{round_to, Toward};
 use super::{numeric_text, text_of, FnArg, Parser, Token, Val};
 use crate::numfmt::{FormatOptions, NumFormat, Value, HASHES};
-
-/// Rounds away from zero (`ROUNDUP`) or toward it (`ROUNDDOWN`) at `digits` decimals,
-/// ignoring binary noise (`4/3*3` is 4, not 4.000000000000001).
-fn round_dir(v: f64, digits: f64, up: bool) -> f64 {
-    let f = 10f64.powi(digits.trunc() as i32);
-    let x = denoise(v.abs() * f);
-    let r = if up { x.ceil() } else { x.floor() };
-    v.signum() * r / f
-}
-
-/// `x` snapped to the nearest multiple of 1e-9 of its integer part when that close (the
-/// noise of binary fractions); large values are left as they are.
-fn denoise(x: f64) -> f64 {
-    let nearest = x.round();
-    if (x - nearest).abs() <= 1e-9 * nearest.abs().max(1.0) {
-        return nearest;
-    }
-    if x.abs() < 1e6 {
-        (x * 1e9).round() / 1e9
-    } else {
-        x
-    }
-}
 
 /// `TEXT(value, format)` rendered by the crate's number-format engine ([`NumFormat`]), so
 /// number, date, time, elapsed, literal and multi-section codes give the text a cell with
@@ -71,7 +49,7 @@ impl Parser<'_> {
             Val::Num(n) => {
                 // So near to 0, a spreadsheet may take the other branch.
                 self.doubt |= n != 0.0 && n.abs() <= 1e-9;
-                n.abs() > 1e-9
+                n != 0.0
             }
             Val::Bool(b) => b,
             Val::Empty => false,
@@ -180,21 +158,24 @@ impl Parser<'_> {
             }
             "MOD" => {
                 let (a, d) = (n(self, 0)?, n(self, 1)?);
-                if d.abs() < 1e-12 {
+                if d == 0.0 {
                     return self.no_division(a, d);
                 }
                 num(a - d * (a / d).floor())
             }
-            "ROUND" => {
+            "ROUND" | "ROUNDUP" | "ROUNDDOWN" => {
                 let v = n(self, 0)?;
                 let digits = if args.len() > 1 { n(self, 1)? } else { 0.0 };
-                let f = 10f64.powi(digits.trunc() as i32);
-                num(v.signum() * denoise(v.abs() * f).round() / f)
-            }
-            "ROUNDUP" | "ROUNDDOWN" => {
-                let v = n(self, 0)?;
-                let digits = if args.len() > 1 { n(self, 1)? } else { 0.0 };
-                num(round_dir(v, digits, name == "ROUNDUP"))
+                let toward = match name {
+                    "ROUND" => Toward::Nearest,
+                    "ROUNDUP" => Toward::Away,
+                    _ => Toward::Zero,
+                };
+                let out = round_to(v, digits, toward);
+                if out.is_infinite() {
+                    return self.excel_error_as("#NUM!", "a number too large");
+                }
+                num(out)
             }
             "AND" | "OR" => {
                 let v = numbers(&args);
@@ -202,9 +183,9 @@ impl Parser<'_> {
                     return self.excel_error("AND/OR without values");
                 }
                 let hit = if name == "AND" {
-                    v.iter().all(|x| x.abs() > 1e-9)
+                    v.iter().all(|x| *x != 0.0)
                 } else {
-                    v.iter().any(|x| x.abs() > 1e-9)
+                    v.iter().any(|x| *x != 0.0)
                 };
                 Some(Val::Bool(hit))
             }
@@ -220,11 +201,9 @@ impl Parser<'_> {
                 if v.is_empty() {
                     return self.excel_error("XOR without values");
                 }
-                Some(Val::Bool(
-                    v.iter().filter(|x| x.abs() > 1e-9).count() % 2 == 1,
-                ))
+                Some(Val::Bool(v.iter().filter(|x| **x != 0.0).count() % 2 == 1))
             }
-            "NOT" => Some(Val::Bool(n(self, 0)?.abs() <= 1e-9)),
+            "NOT" => Some(Val::Bool(n(self, 0)? == 0.0)),
             "TRUE" | "FALSE" if args.is_empty() => Some(Val::Bool(name == "TRUE")),
             // `N(TRUE)` is 1, `N("x")` is 0.
             "N" => match args.first() {

@@ -42,6 +42,7 @@ use super::{
     parse_cell_ref, parse_col_ref, split_sheet_prefix, text_of, CellEntry, Parser, Token, Val,
     MAX_RANGE_CELLS,
 };
+use crate::evaluator::decimal::same_number;
 
 /// Characters of a text a cell can hold.
 const MAX_TEXT: usize = 32_767;
@@ -164,8 +165,8 @@ impl Criterion {
 
     fn matches(&self, v: &Val) -> bool {
         let ord = |a: f64, b: f64| match self.op {
-            Op::Eq => (a - b).abs() < 1e-9,
-            Op::Ne => (a - b).abs() >= 1e-9,
+            Op::Eq => same_number(a, b),
+            Op::Ne => !same_number(a, b),
             Op::Lt => a < b,
             Op::Le => a <= b,
             Op::Gt => a > b,
@@ -200,7 +201,7 @@ impl Criterion {
                 Op::Eq | Op::Ne => {
                     let same = super::numeric_text(t)
                         .filter(|n| n.is_finite() && t.bytes().any(|b| b.is_ascii_digit()))
-                        .is_some_and(|n| (n - want).abs() < 1e-9);
+                        .is_some_and(|n| same_number(n, want));
                     same == (self.op == Op::Eq)
                 }
                 _ => false,

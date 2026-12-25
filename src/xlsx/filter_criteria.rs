@@ -8,6 +8,7 @@
 //! statistics a criterion needs (the top-N threshold, the average) and an injected "today"
 //! ([`EvalContext`]), so date buckets are testable.
 
+use crate::evaluator::decimal::same_number;
 use crate::verifier::xml::El;
 use chrono::{Datelike, Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -268,7 +269,7 @@ impl CustomCond {
                 return self.val.trim().is_empty();
             }
             match (cell.number, val) {
-                (Some(n), Some(v)) => (n - v).abs() <= 1e-9 * v.abs().max(1.0),
+                (Some(n), Some(v)) => same_number(n, v),
                 _ => wildcard_match(&self.val, text),
             }
         };

@@ -43,6 +43,16 @@ fn to_cell(v: serde_json::Value, err: bool) -> Option<Cell> {
     }
 }
 
+/// Whether a saved cell can stay as it is: a total of a million millions that grew by one is another.
+fn unchanged(a: &Cell, b: &Cell) -> bool {
+    match (a, b) {
+        (Cell::Num(x), Cell::Num(y)) => crate::evaluator::decimal::same_number(*x, *y),
+        _ => a == b,
+    }
+}
+
+/// Whether two cells count as one when a saved layout is recognised; sums in another order differ a
+/// little.
 fn same(a: &Cell, b: &Cell) -> bool {
     match (a, b) {
         (Cell::Num(x), Cell::Num(y)) => (x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(1.0),
@@ -371,7 +381,7 @@ impl Workbook {
                 match want {
                     Some(v) => {
                         if had.is_some_and(|h| {
-                            h.0.as_ref().is_some_and(|o| same(o, &v)) && h.1 == style
+                            h.0.as_ref().is_some_and(|o| unchanged(o, &v)) && h.1 == style
                         }) {
                             continue;
                         }

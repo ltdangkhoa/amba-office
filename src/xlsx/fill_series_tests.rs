@@ -264,3 +264,11 @@ fn bad_ranges_are_refused() {
     assert!(plan_fill(rect(2, 2, 0, 0), rect(3, 5, 0, 0), get, false, false).is_err());
     assert!(plan_fill(rect(0, 0, 0, 0), rect(0, 60_000, 0, 0), get, false, false).is_err());
 }
+
+#[test]
+fn a_series_keeps_the_digits_of_its_steps() {
+    assert_eq!(super::step(1e-10, 1e-10, 2), 3e-10);
+    assert_eq!(super::step(0.12345678901, 1.0, 1), 1.12345678901);
+    assert_eq!(super::step(0.1, 0.1, 2), 0.3);
+    assert_eq!(super::step(-0.3, 0.1, 3), 0.0);
+}

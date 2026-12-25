@@ -199,3 +199,11 @@ fn self_closing_and_prefixed_blocks() {
     assert!(f[1].rules[0].supported);
     assert_eq!(matching_dxfs(&f, 2, 3, &l), vec![0]);
 }
+
+#[test]
+fn a_small_number_is_not_equal_to_nothing() {
+    use std::cmp::Ordering::{Equal, Greater};
+    let order = |a, b| super::compare(&Val::Num(a), &Val::Num(b));
+    assert_eq!(order(1e-13, 0.0), Greater);
+    assert_eq!(order(0.1 + 0.2, 0.3), Equal);
+}

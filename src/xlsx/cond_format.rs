@@ -22,6 +22,7 @@
 //! [`crate::xlsx::style_table::StyleTable::dxfs`]) that apply to one cell, highest priority
 //! first, honouring `stopIfTrue`.
 
+use crate::evaluator::decimal::same_number;
 use std::collections::HashSet;
 
 use chrono::NaiveDate;
@@ -607,7 +608,7 @@ fn compare(a: &Val, b: &Val) -> std::cmp::Ordering {
         (Val::Empty, Val::Text(_)) => compare(&Val::Text(String::new()), b),
         (Val::Text(_), Val::Empty) => compare(a, &Val::Text(String::new())),
         (Val::Num(x), Val::Num(y)) => {
-            if (x - y).abs() <= 1e-12 * x.abs().max(y.abs()).max(1.0) {
+            if same_number(*x, *y) {
                 Equal
             } else {
                 x.partial_cmp(y).unwrap_or(Equal)

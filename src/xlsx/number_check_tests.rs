@@ -179,3 +179,26 @@ fn text_with_a_date_code_is_checked() {
     assert_eq!(r.unchecked, 0, "{r:?}");
     assert_eq!(r.checked, 2);
 }
+
+#[test]
+fn right_results_of_rounding_and_comparing_are_no_difference() {
+    let n = |at: &str, f: &str, v: &str| format!(r#"<c r="{at}"><f>{f}</f><v>{v}</v></c>"#);
+    let b = |at: &str, f: &str, v: &str| format!(r#"<c r="{at}" t="b"><f>{f}</f><v>{v}</v></c>"#);
+    let row = [
+        n("C8", "ROUNDDOWN(1234567.9999,0)", "1234567"),
+        n("D8", "ROUNDUP(1234567.0001,0)", "1234568"),
+        n("E8", "ROUND(2.4999999999,0)", "2"),
+        n("F8", "ROUND(1.005,2)", "1.01"),
+        n("G8", "ROUND(2.675,2)", "2.68"),
+        n("H8", "ROUNDUP(1.1*1.1,2)", "1.21"),
+        n("I8", "ROUND(1/3,20)", "0.33333333333333331"),
+        b("J8", "C2/1E13&gt;0", "1"),
+        b("K8", "C2/1E13=C3/1E13", "0"),
+        b("L8", "C2*1.1=110", "1"),
+        n("M8", "IF(C2/1E13,1,2)", "1"),
+        n("N8", "C2/1E-13", "1E15"),
+        n("O8", "0.1+0.2-0.3", "5.5511151231257827E-17"),
+    ];
+    let r = check(&book(&format!(r#"<row r="8">{}</row>"#, row.concat()))).unwrap();
+    assert_eq!((r.diffs, r.checked, r.unchecked), (vec![], 13, 0));
+}

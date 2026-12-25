@@ -19,6 +19,7 @@
 //! A line mixing kinds (`Item 1`, `x`) repeats per period: names and numbered texts advance
 //! by one each time the block repeats, the rest is copied.
 
+use crate::evaluator::decimal::{add, digits15};
 use crate::verifier::refs::{self, RefEdit};
 use chrono::{Datelike, Duration, NaiveDate};
 
@@ -394,13 +395,9 @@ enum LinePlan {
     PerPeriod,
 }
 
-fn clean(v: f64) -> f64 {
-    let r = (v * 1e9).round() / 1e9;
-    if (v - r).abs() < 1e-9 {
-        r
-    } else {
-        v
-    }
+/// `a + b·k` with the 15 digits a sheet keeps.
+fn step(a: f64, b: f64, k: i64) -> f64 {
+    digits15(add(a, b * k as f64))
 }
 
 /// Least-squares line through `(i, y_i)`.
@@ -527,7 +524,7 @@ impl LinePlan {
         let src = &line[i].value;
         match self {
             LinePlan::Copy => src.clone(),
-            LinePlan::Linear { a, b } => FillValue::Number(clean(a + b * k as f64)),
+            LinePlan::Linear { a, b } => FillValue::Number(step(*a, *b, k)),
             LinePlan::Months {
                 base,
                 step,
