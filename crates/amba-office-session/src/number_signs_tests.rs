@@ -132,6 +132,21 @@ fn a_cell_can_say_which_signs_it_was_typed_with() {
     assert_eq!(cell, old(0, "1.234"));
 }
 
+/// A host may write a paste of plain texts as edits: a foreign group stands between thousands.
+#[test]
+fn a_pasted_text_that_is_written_as_an_edit_is_read_as_pasted() {
+    let read = |text: &str, pasted| {
+        let edit = CellEdit {
+            pasted,
+            ..CellEdit::new(0, 0, text)
+        };
+        write(&[edit], Locale::ViVn).remove(0).0
+    };
+    assert_eq!(read("454,800", true), json!(454_800.0));
+    assert_eq!(read("454,800", false), json!(454.8));
+    assert_eq!(read("12,5", true), json!(12.5));
+}
+
 /// What was there, typed back with the signs it came with, is the old value in every place.
 #[test]
 fn what_an_edit_replaced_is_put_back_after_the_signs_changed() {

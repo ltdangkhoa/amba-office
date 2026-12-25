@@ -40,6 +40,9 @@ pub struct CellEdit {
     /// undone after the person changed them. [`EditedCell::previous`] is written with them too.
     #[serde(default)]
     pub numbers: Option<NumberLocale>,
+    /// `value` was pasted, not typed: it is read as [`PasteCell::value`](crate::PasteCell::value) is.
+    #[serde(default)]
+    pub pasted: bool,
 }
 
 impl CellEdit {
@@ -52,6 +55,7 @@ impl CellEdit {
             format: None,
             plain: false,
             numbers: None,
+            pasted: false,
         }
     }
 }
@@ -312,7 +316,11 @@ pub(crate) fn typed(
             .map(|c| input_of(&c.value, c.formula.as_deref(), &table, xf))
             .unwrap_or_default();
         let at = amba_office::xlsx::cell_name(e.row, e.col);
-        let (mut spec, taken) = cell_spec(&at, &e.value, &opts, class);
+        let source = match e.pasted {
+            true => InputSource::Pasted,
+            false => InputSource::Typed,
+        };
+        let (mut spec, taken) = cell_spec_from(&at, &e.value, &opts, class, source);
         if e.plain && spec.get("formula").is_some() {
             spec["plain"] = json!(true);
         }

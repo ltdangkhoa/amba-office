@@ -17,6 +17,8 @@ may break the API.
 
 - `CellEdit` and `PasteCell` have a field `numbers`: the signs a text was typed with, when they are not those of the
   call's locale. `None` reads it by the call's locale, and JSON without it is taken as before.
+- `CellEdit::pasted`: the text was pasted. **A host that writes a paste as edits must set it**, else `454,800` pasted under
+  Vietnamese signs is 454.8, as if it were typed.
 
 ### Changed
 

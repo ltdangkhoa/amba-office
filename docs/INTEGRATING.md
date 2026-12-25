@@ -146,7 +146,8 @@ assert_eq!(format(Value::Number(1234.5), "#,##0.00", &opts).text, "1.234,50");
 ```
 
 A page gives the editors the same as `{ language, numbers }`, and its host passes on what they send:
-the locale as it is, and `numbers` of each written or pasted cell. Take the user's own setting first,
+the locale as it is, and `numbers` of each written or pasted cell. A paste that the host writes as edits
+has `CellEdit::pasted`. Take the user's own setting first,
 then the region of the computer, then US English. JSON of a program, format codes and formulas keep `.`.
 
 <details>
