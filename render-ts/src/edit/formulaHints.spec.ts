@@ -7,6 +7,14 @@ const at = (draft: string) => completionAt(draft, draft.length);
 const arg = (draft: string) => argContext(draft, draft.length);
 
 describe("completionAt", () => {
+  it("offers the common functions first behind a `;` and a decimal comma too", () => {
+    for (const draft of ["=IF(A1>1,5;su", "=IF(A1>1.5,su", "=A1*1,5+su"]) {
+      const c = at(draft)!;
+      expect(c.prefix, draft).toBe("su");
+      expect(matchFunctions(c.prefix, FUNCTION_CATALOG).slice(0, 2).map((f) => f.name), draft).toEqual(["SUBTOTAL", "SUM"]);
+    }
+  });
+
   it("finds a name typed after =, an operator, ( or a comma", () => {
     expect(at("=SU")).toEqual({ prefix: "SU", start: 1, end: 3 });
     expect(at("=1+su")).toMatchObject({ prefix: "su", start: 3 });

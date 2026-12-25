@@ -9,7 +9,7 @@ public API, the same API the AMBA desktop app uses.
 [The model](#the-model-edit-gate-save) · [Recipes](#recipes) · [Errors](#errors) · [Limits](#limits) ·
 [Architecture](#architecture) · [Preview in a file browser](#preview-in-a-file-browser) ·
 [Viewer: pages](#viewer-drawing-pages-yourself) · [Viewer: a workbook grid](#viewer-a-workbook-grid) ·
-[Host patterns](#host-patterns) · [Fonts](#fonts) · [Size](#size) · [Features](#features) · [Stability](#stability)
+[Host patterns](#host-patterns) · [Fonts](#fonts) · [Size](#size) · [Moving to 0.11](#moving-to-011) · [Features](#features) · [Stability](#stability)
 
 ## Add the crate
 
@@ -1002,6 +1002,42 @@ as a proxy for an NSIS/LZMA installer:
 
 The crate uses zip 9; a host on zip 4.6 links both (about 0.05–0.08 MB). Gating the edit and
 gate side saves nothing: link-time optimisation already drops what a preview does not call.
+
+## Moving to 0.11
+
+What a host changes when it goes from 0.10 to 0.11, in the engine, the session and the two npm packages. The
+changelogs have the reasons.
+
+**It does not compile, or shows another number, without these**
+
+| Where | What to do |
+|---|---|
+| Rust, `match` on `numfmt::Locale` | Match on `locale.language()`. `Locale::EnUs` and `Locale::ViVn` are still values to pass. |
+| Rust, `Locale::group()` | It is an `Option<char>`. |
+| Rust, `SlideOptions` and `DeckPdfOptions` written out in full | Add `numbers: None`, or `..Default::default()`. |
+| Rust, a paste written with `edit_cells` | Set `CellEdit::pasted`. Without it `454,800` is read as if it were typed. |
+| Commands between page and engine | A `locale` is a tag or `{ language, numbers }`: take it as `Locale`, not as a text, and pass it on as it is. |
+| The same, for written and pasted cells | Pass on `numbers` (`CellEdit::numbers`, `PasteCell::numbers`). Without it a redo after the signs changed can write another number. |
+| Page, texts the host keeps (`OwedCellText`) | Keep `numbers` with them. |
+| Page, `SelectionStatsBar` | Give `@copied` to `copied` of `useSheetStats`. Without it a copied `12,345` is pasted as 12345 in Vietnamese. |
+| Page, `FilterRuleForm` | Its number fields give texts, as they were typed. |
+
+**Files with a password**
+
+| Where | What to do |
+|---|---|
+| Error codes | `package_encrypted` stands for `xlsb_encrypted` and `ppt_encrypted` of encrypted packages: it needs a text. |
+| A write that would take the password off | It is refused with `crypto_copy_unprotected`. Ask the person, then set `WriteMeta::unprotected`. |
+| `unlock::key_for` | An encrypted package is an error with the code `package_key`, not `None`. |
+| A `RevisionStore` | It gets no text of a file with a password, unless `takes_protected_content` answers `true`. |
+| `PasswordPrompt` with a `text` of the host | Two more keys: `office_password_checking` and `office_password_damaged`. `unlock` gets an `AbortSignal` as its second argument. |
+| A build without encryption | Leave the feature `encryption` out; it is on by default. |
+
+**For agents that write operations:** a `;` between the arguments of a formula is stored as `,`. Beside a comma that
+could be a decimal sign the operation is refused, with the way to write it.
+
+To show an English page with `1.234,5`, pass a locale with `numbers`. A host that gives a language alone gets the signs of
+that language.
 
 ## Features
 

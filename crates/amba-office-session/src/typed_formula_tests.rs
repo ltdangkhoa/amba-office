@@ -60,6 +60,13 @@ fn typed_arguments_apart_by_semicolons_are_stored_apart_by_commas() {
         ("=IF(A1>1;2;3)", VI, "IF(A1>1,2,3)", 2.0),
         ("=IF(A1;1,5;2)", VI, "IF(A1,1.5,2)", 1.5),
         ("=A1*1,5", VI, "A1*1.5", 7.5),
+        ("=MROUND(1,3;0,5)", VI, "MROUND(1.3,0.5)", 1.5),
+        (
+            "=IFS(A1>5,5;2;TRUE;0,5)",
+            VI,
+            "_xlfn.IFS(A1>5.5,2,TRUE,0.5)",
+            0.5,
+        ),
         ("=ROUND(1,5)", VI, "ROUND(1,5)", 1.0),
         ("=ROUND(1,5)", EN, "ROUND(1,5)", 1.0),
     ] {
