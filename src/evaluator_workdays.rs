@@ -180,7 +180,7 @@ impl Parser<'_> {
             if is_off(&off, start) || holidays.contains(&start) {
                 return self.unknown(&format!("{name}: no days from a day off"));
             }
-            return Some(Val::Num(start as f64));
+            return Some(Val::Num((start - self.grid.epoch()) as f64));
         }
         // One more for each holiday on the way, which may bring others on it.
         let mut n = count;
@@ -199,7 +199,10 @@ impl Parser<'_> {
         match at {
             0 => self.unknown(&format!("{name}: a date before the calendar")),
             at if !(0..=MAX_SERIAL).contains(&at) => beyond(self),
-            at => Some(Val::Num(at as f64)),
+            at if at < self.grid.epoch() => {
+                self.unknown(&format!("{name}: a date before the calendar"))
+            }
+            at => Some(Val::Num((at - self.grid.epoch()) as f64)),
         }
     }
 }
