@@ -347,7 +347,8 @@ fn evaluate_formula_internal(
     let mut parser = Parser {
         tokens: &tokens,
         pos: 0,
-        cancelled: false,
+        leftovers: HashSet::new(),
+        last_leftover: None,
         grid,
         visited,
         error_value: false,
@@ -377,7 +378,7 @@ fn evaluate_formula_internal(
             None => None,
         }
     } else {
-        parser.parse_expression()
+        parser.parse_expression().map(|v| parser.result(v))
     };
     parser.drop_scratch();
     if (v.is_some() || array.is_some()) && parser.pos < tokens.len() {

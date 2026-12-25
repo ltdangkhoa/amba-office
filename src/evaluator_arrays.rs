@@ -8,7 +8,7 @@
 //! A one-value function over a range applies to each cell, as Excel does inside
 //! `SUMPRODUCT`: `(MID('05_HoaDonRa'!$D$2:$D$61,4,7)=$A2)*'05_HoaDonRa'!$H$2:$H$61`.
 
-use super::super::{compare, FnArg, Parser, Token, Val};
+use super::super::{FnArg, Parser, Token, Val};
 use super::spill_lift::{ELEMENTWISE, IS_FNS};
 use super::{Rect, MAX_RANGE_CELLS};
 use std::cmp::Ordering;
@@ -124,8 +124,8 @@ impl Parser<'_> {
             let op = t.clone();
             self.pos += 1;
             let right = self.arr_additive()?;
-            left = self.zip(left, right, &mut |_, a, b| {
-                let ord = compare(a, b);
+            left = self.zip(left, right, &mut |p, a, b| {
+                let ord = p.compare(a, b);
                 let hit = match op {
                     Token::Eq => ord == Ordering::Equal,
                     Token::NotEq => ord != Ordering::Equal,

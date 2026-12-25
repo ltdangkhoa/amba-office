@@ -1,7 +1,7 @@
 //! The scalar formula parser: operators by precedence, primaries and function arguments
 //! (split from `evaluator.rs`). Functions live in `evaluator_functions.rs` and its siblings.
 
-use crate::evaluator::decimal::{add, same_number};
+use crate::evaluator::decimal::same_number;
 use std::collections::HashSet;
 
 use super::dates::iso_text;
@@ -13,8 +13,10 @@ use super::{numeric_text, parse_cell_ref, split_sheet_prefix, unread, SheetGrid,
 pub(super) struct Parser<'a> {
     pub(super) tokens: &'a [Token],
     pub(super) pos: usize,
-    /// Two numbers of the formula cancelled but for the error of binary fractions, see [`Self::plus`].
-    pub(super) cancelled: bool,
+    /// What was left where two numbers of the formula cancelled, see [`Self::plus`]; and what the last
+    /// `+` or `-` left.
+    pub(super) leftovers: HashSet<u64>,
+    pub(super) last_leftover: Option<f64>,
     pub(super) grid: &'a mut SheetGrid,
     pub(super) visited: &'a mut HashSet<(usize, usize)>,
     /// Set when a value is an Excel error the evaluator can tell (a division by zero, a text
@@ -111,24 +113,70 @@ impl<'a> Parser<'a> {
     /// `a` divided by `b`; anything over 0 is an error. A divisor that only counts as 0 here may be
     /// another number for a spreadsheet.
     pub(super) fn no_division<T>(&mut self, a: f64, b: f64) -> Option<T> {
-        // A spreadsheet takes a difference that is nearly 0 for 0 in some places and not in others.
-        if b == 0.0 && a.is_finite() && !self.cancelled {
+        // A leftover is 0 for a spreadsheet in some places and not in others.
+        if b == 0.0 && a.is_finite() {
             self.sure_error("#DIV/0!", "division by zero")
         } else {
             self.gap_error("#DIV/0!", "division by zero")
         }
     }
 
-    /// `a + b`, or 0, see [`add`].
+    /// `a + b`. What is left where the two cancel but for the error of binary fractions is remembered.
     pub(super) fn plus(&mut self, a: f64, b: f64) -> f64 {
-        let sum = add(a, b);
-        self.cancelled |= sum != a + b;
+        let sum = a + b;
+        self.last_leftover = None;
+        if sum != 0.0 && same_number(a, -b) {
+            self.leftovers.insert(sum.to_bits());
+            self.last_leftover = Some(sum);
+        }
         sum
+    }
+
+    /// `n`, or 0 for such a leftover: what it counts as in a comparison, a condition and a division.
+    pub(super) fn settled(&self, n: f64) -> f64 {
+        match self.leftovers.contains(&n.to_bits()) {
+            true => 0.0,
+            false => n,
+        }
+    }
+
+    /// The result of the formula. Spreadsheets make 0 of a leftover where `+` or `-` is the last step
+    /// of all (`=0.3-0.1-0.2`), and keep it in parentheses and in the arguments of a function.
+    pub(super) fn result(&self, v: Val) -> Val {
+        let (mut depth, mut sums, mut after_operand) = (0, false, false);
+        for t in self.tokens {
+            match t {
+                Token::LParen => depth += 1,
+                Token::RParen => depth -= 1,
+                Token::Plus | Token::Minus => sums |= depth == 0 && after_operand,
+                _ => {}
+            }
+            after_operand = matches!(
+                t,
+                Token::Number(_) | Token::Ident(_) | Token::RParen | Token::Percent | Token::Hash
+            );
+        }
+        match v {
+            Val::Num(n) if sums && self.last_leftover == Some(n) => Val::Num(0.0),
+            v => v,
+        }
+    }
+
+    /// [`compare`], with a leftover for 0.
+    pub(super) fn compare(&self, a: &Val, b: &Val) -> std::cmp::Ordering {
+        let settled = |v: &Val| match v {
+            Val::Num(n) => Val::Num(self.settled(*n)),
+            v => v.clone(),
+        };
+        match self.leftovers.is_empty() {
+            true => compare(a, b),
+            false => compare(&settled(a), &settled(b)),
+        }
     }
 
     /// `a / b`.
     pub(super) fn quotient(&mut self, a: f64, b: f64) -> Option<f64> {
-        if b == 0.0 {
+        if self.settled(b) == 0.0 {
             return self.no_division(a, b);
         }
         let n = a / b;
@@ -208,7 +256,7 @@ impl<'a> Parser<'a> {
             if let (Some(a), Some(b)) = (number(&left), number(&right)) {
                 self.doubt |= a != b && (a - b).abs() < 1e-9;
             }
-            let ord = compare(&left, &right);
+            let ord = self.compare(&left, &right);
             let hit = match op {
                 Token::Eq => ord == std::cmp::Ordering::Equal,
                 Token::NotEq => ord != std::cmp::Ordering::Equal,

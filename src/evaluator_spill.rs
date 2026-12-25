@@ -12,7 +12,7 @@
 //! `evaluator_spill_lift.rs`), and a comparison's elements are logicals that aggregates skip
 //! (`SUM(A1:A3>1)` is 0, see [`Arr`]).
 
-use super::super::{compare, text_of, unread, CellEntry, Parser, SheetGrid, Token, Val};
+use super::super::{text_of, unread, CellEntry, Parser, SheetGrid, Token, Val};
 use super::spill_lift::{lifts, ELEMENTWISE, IS_FNS};
 use super::Rect;
 use crate::a1::split_sheet_prefix;
@@ -224,8 +224,8 @@ impl Parser<'_> {
             let op = t.clone();
             self.pos += 1;
             let right = self.a_concat()?;
-            left = self.broadcast(&left, &right, |_, a, b| {
-                let ord = compare(a, b);
+            left = self.broadcast(&left, &right, |p, a, b| {
+                let ord = p.compare(a, b);
                 let hit = match op {
                     Token::Eq => ord.is_eq(),
                     Token::NotEq => ord.is_ne(),

@@ -34,8 +34,7 @@ pub(crate) fn same_number(a: f64, b: f64) -> bool {
         && (off <= 5e-16 * size || digits15(a) == digits15(b))
 }
 
-/// `a + b`; 0 where the two cancel but for the error of binary fractions (`0.3-0.1-0.2`), as
-/// spreadsheets document it for `+` and `-`.
+/// `a + b`; 0 where the two cancel but for the error of binary fractions (`-0.3+3*0.1`).
 pub(crate) fn add(a: f64, b: f64) -> f64 {
     if a != 0.0 && same_number(a, -b) {
         0.0

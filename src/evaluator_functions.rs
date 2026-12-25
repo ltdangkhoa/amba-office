@@ -49,7 +49,7 @@ impl Parser<'_> {
             Val::Num(n) => {
                 // So near to 0, a spreadsheet may take the other branch.
                 self.doubt |= n != 0.0 && n.abs() <= 1e-9;
-                n != 0.0
+                self.settled(n) != 0.0
             }
             Val::Bool(b) => b,
             Val::Empty => false,
@@ -158,7 +158,7 @@ impl Parser<'_> {
             }
             "MOD" => {
                 let (a, d) = (n(self, 0)?, n(self, 1)?);
-                if d == 0.0 {
+                if self.settled(d) == 0.0 {
                     return self.no_division(a, d);
                 }
                 num(a - d * (a / d).floor())
@@ -183,9 +183,9 @@ impl Parser<'_> {
                     return self.excel_error("AND/OR without values");
                 }
                 let hit = if name == "AND" {
-                    v.iter().all(|x| *x != 0.0)
+                    v.iter().all(|x| self.settled(*x) != 0.0)
                 } else {
-                    v.iter().any(|x| *x != 0.0)
+                    v.iter().any(|x| self.settled(*x) != 0.0)
                 };
                 Some(Val::Bool(hit))
             }
@@ -201,9 +201,14 @@ impl Parser<'_> {
                 if v.is_empty() {
                     return self.excel_error("XOR without values");
                 }
-                Some(Val::Bool(v.iter().filter(|x| **x != 0.0).count() % 2 == 1))
+                Some(Val::Bool(
+                    v.iter().filter(|x| self.settled(**x) != 0.0).count() % 2 == 1,
+                ))
             }
-            "NOT" => Some(Val::Bool(n(self, 0)? == 0.0)),
+            "NOT" => {
+                let v = n(self, 0)?;
+                Some(Val::Bool(self.settled(v) == 0.0))
+            }
             "TRUE" | "FALSE" if args.is_empty() => Some(Val::Bool(name == "TRUE")),
             // `N(TRUE)` is 1, `N("x")` is 0.
             "N" => match args.first() {

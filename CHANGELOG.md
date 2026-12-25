@@ -10,12 +10,29 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
-- Rounding and comparing keep every one of a number's 15 digits. `ROUNDDOWN(1234567.9999,0)` was 1234568,
-  `ROUNDUP(1234567.0001,0)` 1234567 and `ROUND(2.4999999999,0)` 3. Numbers less than 1E-9 apart were equal in
-  `=`, `<`, `IF`, `AND`, `COUNTIF`, `MATCH`, filters and conditional formats, a division by less than 1E-12 was
-  `#DIV/0!`, `&` wrote 1234.0000000001 as 1234, and a series filled down kept nine decimals. What binary
-  arithmetic leaves behind the 15 digits is undone as before (`ROUND(1.005,2)` is 1.01), and now by `+` and
-  `-` too: `0.1+0.2-0.3` is 0.
+- **Some formulas give another answer than before, now the right one.** Two numbers that differ in one of the
+  15 digits a sheet keeps are different, however small the difference. Until now a small difference was lost:
+
+  | Formula | Before | Now |
+  |---|---|---|
+  | `=ROUNDDOWN(1234567.9999,0)` | 1234568 | 1234567 |
+  | `=ROUNDUP(1234567.0001,0)` | 1234567 | 1234568 |
+  | `=ROUND(2.4999999999,0)` | 3 | 2 |
+
+  This also changes:
+  - comparing and searching: `=`, `<`, `>`, `IF`, `AND`, `OR`, `NOT`, `COUNTIF`, `SUMIFS`, `MATCH`, `VLOOKUP`,
+    filters and conditional formats took numbers less than 0.000000001 apart for the same;
+  - dividing by a number below 0.000000000001, which was `#DIV/0!`;
+  - joining a number to a text: `=1234.0000000001&""` was 1234;
+  - filling a series down, which kept nine decimals;
+  - refreshing a pivot table: a very large total that changed a little stayed as it was.
+
+  Results that were right stay as they are: `=ROUND(1.005,2)` is 1.01, `=ROUND(2.675,2)` is 2.68 and
+  `=0.1+0.2=0.3` is TRUE.
+- `=0.1+0.2-0.3` is 0, no longer 0.0000000000000000555. Computers cannot store such fractions exactly; where `+` or
+  `-` is the last step of a formula and only that error is left, the result is 0. Inside a function or in
+  parentheses it stays, as in the saved values of spreadsheets. So `=IF(SUM(A1:A9)=0,"even","not even")` can
+  say "not even" where the sum shows as 0; `ROUND` around the sum helps.
 
 ### Changed
 
