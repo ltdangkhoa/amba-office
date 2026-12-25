@@ -12,7 +12,7 @@ import type { CellRef } from "../grid/cellSource.js";
 import type { CellRect } from "../grid/geometry.js";
 import { inputOf } from "./cellInput.js";
 import { NUMBERS_EN_US, NUMBERS_VI_VN, numbersOf, readTyped, type NumberLocale, type OfficeLocale } from "./numberLocale.js";
-import type { PasteBlock, PasteBlockCell } from "./clipboardParse.js";
+import { inputOfText, type PasteBlock, type PasteBlockCell } from "./clipboardParse.js";
 import { COPY_ID } from "./gridClipboardHtml.js";
 import { clipboardChanged, clipboardGeneration, clipboardLacksCopy, clipboardTextWanted, copyBeatsClipboard, gridCopyIsCurrent, markGridCopy } from "./gridClipboardOwner.js";
 import type { SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
@@ -79,7 +79,8 @@ function twoNumbers(text: string): boolean {
 export function blockFromOwnText(text: string | null, html?: string | null): PasteBlock | null {
   if (!lastText || text === null || norm(text) !== lastText.text || /<table[\s>]/i.test(html ?? "")) return null;
   if (lastText.at !== clipboardGeneration() && twoNumbers(text)) return null;
-  const raw = readTyped(text, lastText.numbers);
+  // A code such as `0912` is a text: it is pasted as any other one.
+  const raw = inputOfText(text, "en") === text ? readTyped(text, lastText.numbers) : null;
   return raw === null ? null : { rows: 1, cols: 1, cells: [[{ value: text, raw }]], merges: [], styled: false };
 }
 

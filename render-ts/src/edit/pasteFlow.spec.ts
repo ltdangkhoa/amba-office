@@ -169,6 +169,13 @@ describe("the same text on the clipboard, from here or from another program", ()
     expect(await pasted(null, "12,345")).toEqual([12.345]);
   });
 
+  it("a code with leading zeros copied out of a field stays a text", async () => {
+    rememberText("0912345678", "vi");
+    expect(await pasted(null, "0912345678")).toEqual(["'0912345678"]);
+    rememberText("0,5", "vi");
+    expect(await pasted(null, "0,5")).toEqual([0.5]);
+  });
+
   it("a grid copy is known by the name its HTML carries", async () => {
     const own = { text: "12,345", refs: [[ref(1, 2, { kind: "number", value: 12.345 }, null, "12,345")]], id: "a" };
     const html = (id: string) => `<meta charset="utf-8"><table data-grid-copy="${id}"><tr><td>12,345</td></tr></table>`;
