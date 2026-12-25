@@ -327,6 +327,29 @@ fn the_new_functions_save_a_logical_result_and_spill() {
     assert!(matches!(g.cells.get(&(2, 3)), Some(CellEntry::Bool(true))));
 }
 
+#[test]
+fn a_range_with_one_number_is_no_number() {
+    use crate::evaluator::try_formula::check;
+    let cells = &[("A1", "46022"), ("A3", "46023"), ("B1", "x"), ("B2", "2")];
+    check(
+        cells,
+        &[
+            ("=EDATE(A1:A2,1)", "#VALUE! ??"),
+            ("=EOMONTH(A1:A2,0)", "#VALUE! ??"),
+            ("=EOMONTH(C1:C2,0)", "#VALUE! ??"),
+            ("=DAYS(A3,A1:A2)", "#VALUE! ??"),
+            ("=DATE(2026,B1:B2,1)", "#VALUE! ??"),
+            ("=WEEKNUM(A1:A2)", "#VALUE! ??"),
+            ("=DATEDIF(A1:A2,A3,\"d\")", "#VALUE! ??"),
+            // One cell written as a range.
+            ("=EDATE(A1:A1,1)", "46053"),
+            ("=DAYS(A3:A3,$A$1:$A$1)", "1"),
+            ("=DATE(2026,B2:B2,1)", "46054"),
+            ("=WEEKNUM(B1:B1)", "#VALUE! ?"),
+        ],
+    );
+}
+
 /// Asserts the values of formulas over `cells`; all that are wrong are named at once.
 fn all(cells: &[(&str, &str)], wants: &[(&str, &str)]) {
     let wrong: Vec<String> = wants

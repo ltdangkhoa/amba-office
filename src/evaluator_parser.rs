@@ -520,8 +520,14 @@ impl<'a> Parser<'a> {
                 if self.tokens.get(self.pos + 1) == Some(&Token::Colon) {
                     if let Some(Token::Ident(ref id2)) = self.tokens.get(self.pos + 2).cloned() {
                         self.pos += 3; // consume id1, :, id2
-                                       // An invalid or oversized range makes the formula uncomputable.
-                        all_args.push(FnArg::Range(self.range_values_of(id1, id2, take)?));
+                        all_args.push(
+                            if one_cell(id1, id2) && !REFERENCE_AGGREGATES.contains(&name) {
+                                FnArg::Scalar(self.cell_value(id1)?)
+                            } else {
+                                // An invalid or oversized range makes the formula uncomputable.
+                                FnArg::Range(self.range_values_of(id1, id2, take)?)
+                            },
+                        );
 
                         match self.peek() {
                             Some(Token::Comma) => {
@@ -586,6 +592,13 @@ impl<'a> Parser<'a> {
 
         Some(())
     }
+}
+
+/// Whether the range from `start` to `end` is one cell: `A1:A1`, `Ledger!$B$2:B2`.
+fn one_cell(start: &str, end: &str) -> bool {
+    let cell = parse_cell_ref(split_sheet_prefix(start).1);
+    let (sheet, end) = split_sheet_prefix(end);
+    sheet.is_none() && cell.is_some() && cell == parse_cell_ref(end)
 }
 
 /// Whether an error whose cause is not known may come from a gap of this crate.

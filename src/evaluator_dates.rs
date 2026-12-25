@@ -183,7 +183,7 @@ pub(super) fn iso_text(t: &str) -> Option<i64> {
 }
 
 impl Parser<'_> {
-    /// A date argument as a whole serial: a number, a one-cell range, or an ISO date text.
+    /// A date argument as a whole serial: a number or an ISO date text.
     pub(super) fn serial_arg(&mut self, a: Option<&FnArg>) -> Option<i64> {
         let n = match a {
             Some(FnArg::Scalar(Val::Text(t))) => {
@@ -197,8 +197,6 @@ impl Parser<'_> {
                 }
             }
             Some(FnArg::Scalar(v)) => self.num(v.clone())?,
-            Some(FnArg::Range(v)) if v.len() == 1 => v[0],
-            Some(FnArg::Range(v)) if v.is_empty() => 0.0,
             Some(FnArg::Range(_)) => {
                 return self.gap_error("#VALUE!", "a range where one date is needed")
             }
@@ -222,7 +220,6 @@ impl Parser<'_> {
     fn number_arg(&mut self, a: Option<&FnArg>, default: Option<f64>) -> Option<f64> {
         match a {
             Some(FnArg::Scalar(v)) => self.num(v.clone()),
-            Some(FnArg::Range(v)) if v.len() == 1 => Some(v[0]),
             Some(FnArg::Range(_)) => self.gap_error("#VALUE!", "a range where one value is needed"),
             None => match default {
                 Some(d) => Some(d),

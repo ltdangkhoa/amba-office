@@ -106,7 +106,6 @@ impl Parser<'_> {
     pub(super) fn scalar_num(&mut self, a: Option<&FnArg>) -> Option<f64> {
         match a {
             Some(FnArg::Scalar(v)) => self.num(v.clone()),
-            Some(FnArg::Range(v)) if v.len() == 1 => Some(v[0]),
             Some(FnArg::Range(_)) => self.gap_error("#VALUE!", "a range where one value is needed"),
             None => None,
         }
