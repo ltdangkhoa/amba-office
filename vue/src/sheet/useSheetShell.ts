@@ -9,7 +9,7 @@
  * reads them through a function.
  */
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
-import { canCut, DARK_HEADERS, goesOn, LIGHT_PALETTE, rememberText, type CellRect, type FindAnswer, type FindMarks, type GridCell, type GridChart, type GridContext, type ListValidation, spillAt, wholeCalls } from "amba-office-render";
+import { canCut, DARK_HEADERS, goesOn, languageOf, LIGHT_PALETTE, NUMBERS_EN_US, rememberText, type CellRect, type FindAnswer, type FindMarks, type GridCell, type GridChart, type GridContext, type ListValidation, spillAt, wholeCalls } from "amba-office-render";
 import type { CellReplacePort } from "../find";
 import type { SheetMenuItem, SheetShellPort, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import { useSheetEditGuard } from "./useSheetEditGuard";
@@ -524,12 +524,18 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
   /** The typed text the file did not take (`SheetKeptBar`). */
   const kept = useSheetKept({ locale: () => host.locale(), editor, grid, sheetName, sheetNames, activeSheetIndex, focusGrid });
 
-  /** A text copied out of a field of the sheet: a number in it has the person's signs, which a paste must not guess. */
+  /**
+   * A text copied out of a field of the sheet: a number in it has the person's signs, which a paste must
+   * not guess. One out of a formula has a point for its decimals, as the file has it.
+   */
   function copiedText(e: Event) {
     const el = e.target;
     const field = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement;
     const copied = field ? el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0) : (document.getSelection()?.toString() ?? "");
-    if (copied) rememberText(copied, host.locale());
+    if (!copied) return;
+    const locale = host.locale();
+    const formula = field && el.value.startsWith("=");
+    rememberText(copied, formula ? { language: languageOf(locale), numbers: NUMBERS_EN_US } : locale);
   }
 
   return {

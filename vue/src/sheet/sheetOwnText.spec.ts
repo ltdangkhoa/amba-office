@@ -24,13 +24,14 @@ class Item {
   constructor(readonly data: Record<string, string>) {}
 }
 
-/** A1 12.345, C1 the same by a formula, E1 a date in words, G1 a text of digits. */
+/** A1 12.345, C1 the same by a formula, E1 a date in words, G1 a text of digits, I1 a formula with a number. */
 async function open() {
   const cells = [
     { row: 0, col: 0, value: 12.345, text: "12,345", edit: "12,345" },
     { row: 0, col: 2, value: 12.345, text: "12,35", formula: "A1", edit: "12,345" },
     { row: 0, col: 4, value: 46000, text: "9 thg 12", edit: "09/12/2025" },
     { row: 0, col: 6, value: "12,345" },
+    { row: 0, col: 8, value: 1.234, text: "1,234", formula: "A1*1.234" },
   ];
   const memory = memoryShell([{ name: "Jan", cells }], {
     locale: () => "vi",
@@ -112,6 +113,20 @@ describe("a number copied here and pasted here as plain text", () => {
     t.shell.editor.cancel();
     await settle();
     expect(await t.paste("12,345")).toEqual([12.345]);
+  });
+
+  it("a number copied out of a formula has the point of the file", async () => {
+    const t = await open();
+    t.shell.sel.selectRect(rect(0, 8));
+    t.shell.focusGrid();
+    t.shell.editor.open();
+    await settle();
+    expect(t.field.value).toBe("=A1*1.234");
+    t.field.setSelectionRange(4, 9);
+    t.field.dispatchEvent(new Event("copy", { bubbles: true }));
+    t.shell.editor.cancel();
+    await settle();
+    expect(await t.paste("1.234")).toEqual([1.234]);
   });
 
   it("the HTML beside it says whose copy it is", async () => {
