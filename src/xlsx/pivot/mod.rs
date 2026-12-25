@@ -113,9 +113,10 @@ impl Workbook {
 
     /// The parsed definition of one pivot.
     pub(crate) fn pivot_def(&mut self, p: &PivotParts) -> EResult<PivotDef> {
+        let days = self.calendar()?;
         let cache = self.doc(&p.cache)?.root.clone();
         let pt = &self.doc(&p.table)?.root;
-        PivotDef::parse(pt, &cache)
+        PivotDef::parse(pt, &cache, days)
     }
 
     /// Every pivot of the workbook with its location and refresh verdict (the grid's list).

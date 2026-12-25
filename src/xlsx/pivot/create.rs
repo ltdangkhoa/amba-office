@@ -9,13 +9,12 @@ use crate::verifier::xml::El;
 use serde::Deserialize;
 
 use super::super::cells::CellValue;
-use super::super::recalc::counts_from_1904;
 use super::super::scope::{EditScope, Obj};
 use super::super::styles::StyleChange;
 use super::super::{
     cell_name, insert_ordered, parse_range, EResult, Workbook, NS_MAIN, NS_REL, WORKBOOK,
 };
-use super::data::{Table, Val};
+use super::data::{Calendar, Table, Val};
 use super::def::{PivotDef, Source};
 use super::edit::PivotEdit;
 use super::group::{By, Group, Range};
@@ -326,11 +325,8 @@ impl Workbook {
         if b.row <= a.row {
             return Err(refuse(PivotRefusal::NoData));
         }
-        let mut dates = self.date_columns(&src_sheet, &src_range)?;
-        if counts_from_1904(self)? {
-            // The dates of a cache are written as those of the 1900 system: they stay numbers.
-            dates.fill(false);
-        }
+        let days = self.calendar()?;
+        let dates = self.date_columns(&src_sheet, &src_range)?;
         let (header, table) = self.read_source(&source, &dates)?;
         let mut seen = HashSet::new();
         for (i, h) in header.iter().enumerate() {
@@ -374,7 +370,13 @@ impl Workbook {
         let mut groups: Vec<Option<Group>> = vec![None; n];
         for (f, g) in rows.iter().chain(&cols) {
             if let Some(g) = g {
-                groups[*f] = Some(new_group(*f, g, &table, dates[*f], &header[*f])?);
+                groups[*f] = Some(new_group(
+                    *f,
+                    g,
+                    &table,
+                    dates[*f].then_some(days),
+                    &header[*f],
+                )?);
             }
         }
         let shared: Vec<Option<Vec<Val>>> = (0..n)
@@ -435,8 +437,15 @@ impl Workbook {
             values: &values,
             fmt_ids: &fmt_ids,
         });
-        let cache_el = cache_el(&src_sheet, &src_range, &source, &header, &dates, &groups);
-        let def = PivotDef::parse(&pt, &cache_el)?;
+        let cache_el = cache_el(
+            &src_sheet,
+            &src_range,
+            &source,
+            &header,
+            (&dates, days),
+            &groups,
+        );
+        let def = PivotDef::parse(&pt, &cache_el, days)?;
         if let Some(r) = &def.refusal {
             return Err(format!(
                 "internal pivot shape not refreshable: {}",
@@ -510,11 +519,11 @@ impl Workbook {
         let (t, table_part) = self.next_part("xl/pivotTables/pivotTable", ".xml");
         let mut cache = cache_el;
         let none: Vec<Option<Group>> = vec![None; n];
-        write_cache(&mut cache, &shared, &groups, &none, &table);
+        write_cache(&mut cache, &shared, &groups, &none, &table, days);
         let mut records = El::new("pivotCacheRecords")
             .with_attr("xmlns", NS_MAIN)
             .with_attr("xmlns:r", NS_REL);
-        write_records(&mut records, &shared, &table);
+        write_records(&mut records, &shared, &table, days);
         self.put_new(&cache_part, cache);
         self.put_new(&records_part, records);
         self.put_new(&table_part, pt);
@@ -848,7 +857,8 @@ pub(super) fn new_group(
     f: usize,
     g: &GroupSpec,
     table: &Table,
-    date: bool,
+    // Of a field of dates.
+    days: Option<Calendar>,
     name: &str,
 ) -> EResult<Group> {
     let nums: Vec<f64> = table
@@ -868,11 +878,11 @@ pub(super) fn new_group(
                     u.to_lowercase()
                 )
             })?;
-            if !date || nums.is_empty() {
+            let Some(days) = days.filter(|_| !nums.is_empty()) else {
                 return Err(refuse(PivotRefusal::GroupNeedsDates {
                     field: name.to_string(),
                 }));
-            }
+            };
             Ok(Group::new_range(
                 f,
                 Range {
@@ -882,6 +892,7 @@ pub(super) fn new_group(
                     interval: 1.0,
                     auto_start: true,
                     auto_end: true,
+                    days,
                 },
             ))
         }
@@ -890,7 +901,7 @@ pub(super) fn new_group(
             end,
             interval,
         } => {
-            if date || nums.is_empty() {
+            if days.is_some() || nums.is_empty() {
                 return Err(refuse(PivotRefusal::GroupNeedsNumbers {
                     name: name.to_string(),
                 }));
@@ -909,6 +920,7 @@ pub(super) fn new_group(
                     interval: *interval,
                     auto_start: start.is_none(),
                     auto_end: end.is_none(),
+                    days: Calendar::new(false),
                 },
             ))
         }
@@ -1097,7 +1109,7 @@ fn cache_el(
     range: &str,
     source: &Source,
     header: &[String],
-    dates: &[bool],
+    (dates, days): (&[bool], Calendar),
     groups: &[Option<Group>],
 ) -> El {
     let ws = match source {
@@ -1114,7 +1126,7 @@ fn cache_el(
             .with_child(El::new("sharedItems"));
         if let Some(g) = &groups[f] {
             cf = cf.with_child(group_el(f, g));
-            g.write(&mut cf);
+            g.write(&mut cf, days);
         }
         cfs = cfs.with_child(cf);
     }

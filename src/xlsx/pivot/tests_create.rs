@@ -484,24 +484,63 @@ fn a_tables_block_without_its_totals_row_is_the_table_and_a_part_stays_a_range()
     assert!(part_text(&part, CACHE).contains(r#"<worksheetSource ref="A1:B3" sheet="Data"/>"#));
 }
 
-/// The dates of a cache are written as those of the 1900 system: in a workbook that counts from 1904 a
-/// field of dates stays one of numbers, and is not grouped by months.
+/// A cache has dates as texts and the cells have numbers: a workbook that counts from 1904 gets the pivots
+/// that one with the same days from 1900 gets, and can refresh them.
 #[test]
-fn a_workbook_that_counts_from_1904_has_no_dates_in_a_cache() {
-    let mut p = crate::verifier::package::Package::open(source_book()).unwrap();
-    let x = String::from_utf8(p.read("xl/workbook.xml").unwrap()).unwrap();
-    assert!(x.contains("<workbookPr"));
-    let x = x.replacen("<workbookPr", r#"<workbookPr date1904="1""#, 1);
-    p.write("xl/workbook.xml", x.into_bytes());
-    let book = p.save().unwrap();
-    let months = json!({"rows": [{"field": "Date", "group": "months"}], "values": ["Amount"]});
-    assert!(try_run(&book, json!([op(months)])).is_err());
-    let days = json!({"rows": ["Date"], "values": ["Amount"]});
-    let out = run(&book, json!([op(days)])).0.bytes;
-    let cache = part_text(&out, CACHE);
-    assert!(
-        !cache.contains("<d ") && !cache.contains("minDate"),
-        "{cache}"
-    );
-    assert_round_trip(&out, "Pivot");
+fn a_workbook_that_counts_from_1904_has_the_same_pivots() {
+    let from_1904 = {
+        let mut p = crate::verifier::package::Package::open(source_book()).unwrap();
+        let x = String::from_utf8(p.read("xl/workbook.xml").unwrap()).unwrap();
+        assert!(x.contains("<workbookPr"));
+        let x = x.replacen("<workbookPr", r#"<workbookPr date1904="1""#, 1);
+        p.write("xl/workbook.xml", x.into_bytes());
+        let part = "xl/worksheets/sheet1.xml";
+        let x = String::from_utf8(p.read(part).unwrap()).unwrap();
+        let mut dates = 0;
+        // The dates are in C2:C9.
+        let cells: Vec<String> = x
+            .split_inclusive("</c>")
+            .map(|c| {
+                let own = c.rfind("<c ").map_or("", |at| &c[at..]);
+                let (Some(a), Some(b)) = (own.find("<v>"), own.find("</v>")) else {
+                    return c.to_string();
+                };
+                if !own.starts_with("<c r=\"C") || own.starts_with("<c r=\"C1\"") {
+                    return c.to_string();
+                }
+                dates += 1;
+                let n: f64 = own[a + 3..b].parse().unwrap();
+                c.replace(&own[a..b], &format!("<v>{}", n - 1462.0))
+            })
+            .collect();
+        assert_eq!(dates, 8);
+        p.write(part, cells.concat().into_bytes());
+        p.save().unwrap()
+    };
+    let specs = [
+        json!({"rows": [{"field": "Date", "group": "months"}], "values": ["Amount"]}),
+        json!({"rows": [{"field": "Date", "group": "years"}], "values": ["Amount"]}),
+        json!({"rows": ["Date"], "values": ["Amount"]}),
+        json!({"rows": ["Region"], "values": ["Amount"]}),
+    ];
+    for spec in specs {
+        let one = run(&source_book(), json!([op(spec.clone())])).0.bytes;
+        let other = run(&from_1904, json!([op(spec.clone())])).0.bytes;
+        assert_eq!(part_text(&one, CACHE), part_text(&other, CACHE), "{spec}");
+        let records = "xl/pivotCache/pivotCacheRecords1.xml";
+        assert_eq!(part_text(&one, records), part_text(&other, records));
+        assert_round_trip(&other, "Pivot");
+        let same = spec["rows"][0] != "Date";
+        let (one, other) = (model(&one), model(&other));
+        let mut dates = 0;
+        for (at, cell) in &one.sheet("Pivot").unwrap().cells {
+            let (a, b) = (&cell.value, &other.sheet("Pivot").unwrap().cells[at].value);
+            if a != b {
+                let n = |v: &str| v.parse::<f64>().unwrap();
+                assert_eq!(n(&a.to_string()) - n(&b.to_string()), 1462.0);
+                dates += 1;
+            }
+        }
+        assert_eq!(dates == 0, same, "{spec}");
+    }
 }

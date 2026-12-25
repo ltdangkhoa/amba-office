@@ -6,9 +6,8 @@
 use crate::verifier::xml::{El, Node};
 use chrono::{Datelike, Timelike};
 
-use super::super::cells::iso_date_serial;
 use super::super::fmt_num;
-use super::data::{iso, serial_datetime, Val};
+use super::data::{Calendar, Val};
 use super::refusal::PivotRefusal;
 
 /// The unit of a range group.
@@ -45,18 +44,19 @@ pub struct Range {
     pub interval: f64,
     pub auto_start: bool,
     pub auto_end: bool,
-}
-
-fn year(serial: f64) -> i32 {
-    serial_datetime(serial).year()
+    pub days: Calendar,
 }
 
 impl Range {
+    fn year(&self, serial: f64) -> i32 {
+        self.days.date_time(serial).year()
+    }
+
     /// Group items between the `<` and `>` items.
     pub fn buckets(&self) -> usize {
         match self.by {
             By::Numbers => (((self.end - self.start) / self.interval).ceil() as usize).max(1),
-            By::Years => (year(self.end) - year(self.start) + 1).max(1) as usize,
+            By::Years => (self.year(self.end) - self.year(self.start) + 1).max(1) as usize,
             By::Quarters => 4,
             By::Months => 12,
             By::Days => 366,
@@ -91,13 +91,13 @@ fn flag(e: &El, k: &str) -> bool {
 impl Group {
     /// The group of cache field `cf` (index `own`): `Ok(None)` when the field is not grouped
     /// or only links to its parent group (`par`); `Err` for a group refresh cannot place.
-    pub fn parse(cf: &El, own: usize) -> Result<Option<Self>, PivotRefusal> {
+    pub fn parse(cf: &El, own: usize, days: Calendar) -> Result<Option<Self>, PivotRefusal> {
         let Some(fg) = cf.child("fieldGroup") else {
             return Ok(None);
         };
         let items: Vec<Val> = fg
             .child("groupItems")
-            .map(|g| g.els().filter_map(Val::from_item).collect())
+            .map(|g| g.els().filter_map(|e| Val::from_item(e, days)).collect())
             .unwrap_or_default();
         let base = fg.get("base").and_then(|b| b.parse().ok()).unwrap_or(own);
         if let Some(r) = fg.child("rangePr") {
@@ -126,7 +126,7 @@ impl Group {
             let bound = |k: &str| -> Option<f64> {
                 let v = r.get(k)?;
                 if date {
-                    iso_date_serial(v).ok()
+                    days.serial(v)
                 } else {
                     v.parse().ok()
                 }
@@ -151,6 +151,7 @@ impl Group {
                 interval,
                 auto_start: flag(r, "autoStart"),
                 auto_end: flag(r, "autoEnd"),
+                days,
             };
             if items.len() != range.buckets() + 2 {
                 return Err(refusal);
@@ -201,10 +202,10 @@ impl Group {
         if x > r.end {
             return Some(r.buckets() + 1);
         }
-        let t = serial_datetime(x);
+        let t = r.days.date_time(x);
         let k = match r.by {
             By::Numbers => (((x - r.start) / r.interval).floor() as usize).min(r.buckets() - 1),
-            By::Years => (t.year() - year(r.start)) as usize,
+            By::Years => (t.year() - r.year(r.start)) as usize,
             By::Quarters => t.month0() as usize / 3,
             By::Months => t.month0() as usize,
             // Days of a leap year, so 29-Feb has its own item.
@@ -301,8 +302,8 @@ impl Group {
                 return Some(saved.to_string());
             };
             if date {
-                let style = DateStyle::detect(old_x, body)?;
-                return Some(format!("{sign}{}", style.render(x)));
+                let style = DateStyle::detect(r.days.date_time(old_x), body)?;
+                return Some(format!("{sign}{}", style.render(r.days.date_time(x))));
             }
             let suffix = body.strip_prefix(&fmt_num(old_x))?;
             Some(format!("{sign}{}{suffix}", fmt_num(x)))
@@ -330,7 +331,7 @@ impl Group {
                     out.push(format!("{}-{}", fmt_num(lo), fmt_num(hi)));
                 }
             }
-            By::Years => out.extend((year(r.start)..=year(r.end)).map(|y| y.to_string())),
+            By::Years => out.extend((r.year(r.start)..=r.year(r.end)).map(|y| y.to_string())),
             _ => out.extend(texts[1..texts.len() - 1].iter().map(|t| t.to_string())),
         }
         out.push(bound('>', last, hi_old, hi_new)?);
@@ -347,7 +348,13 @@ impl Group {
             pad_day: false,
             pad_month: false,
         };
-        let bound = |x: f64| if date { style.render(x) } else { fmt_num(x) };
+        let bound = |x: f64| {
+            if date {
+                style.render(r.days.date_time(x))
+            } else {
+                fmt_num(x)
+            }
+        };
         let hi = if date {
             r.end
         } else {
@@ -368,7 +375,7 @@ impl Group {
                     out.push(format!("{}-{}", fmt_num(lo), fmt_num(top)));
                 }
             }
-            By::Years => out.extend((year(r.start)..=year(r.end)).map(|y| y.to_string())),
+            By::Years => out.extend((r.year(r.start)..=r.year(r.end)).map(|y| y.to_string())),
             By::Quarters => out.extend((1..=4).map(|q| format!("Qtr{q}"))),
             _ => out.extend(MONTHS.iter().map(|m| m.to_string())),
         }
@@ -381,7 +388,7 @@ impl Group {
     }
 
     /// Writes this group's range and items into cache field `cf`.
-    pub fn write(&self, cf: &mut El) {
+    pub fn write(&self, cf: &mut El, days: Calendar) {
         let Some(fg) = cf.child_mut("fieldGroup") else {
             return;
         };
@@ -391,8 +398,8 @@ impl Group {
                 rp.set("endNum", &fmt_num(r.end));
             }
             (Rule::Range(r), Some(rp)) => {
-                rp.set("startDate", &iso(r.start));
-                rp.set("endDate", &iso(r.end));
+                rp.set("startDate", &r.days.iso(r.start));
+                rp.set("endDate", &r.days.iso(r.end));
             }
             _ => {}
         }
@@ -404,7 +411,11 @@ impl Group {
             d.set("count", &map.len().to_string());
         }
         if let Some(g) = fg.child_mut("groupItems") {
-            g.children = self.items.iter().map(|v| Node::El(v.to_item())).collect();
+            g.children = self
+                .items
+                .iter()
+                .map(|v| Node::El(v.to_item(days)))
+                .collect();
             g.set("count", &self.items.len().to_string());
         }
     }
@@ -425,8 +436,7 @@ struct DateStyle {
 }
 
 impl DateStyle {
-    fn render(&self, serial: f64) -> String {
-        let t = serial_datetime(serial);
+    fn render(&self, t: chrono::NaiveDateTime) -> String {
         let part = |c: char| match c {
             'd' if self.pad_day => format!("{:02}", t.day()),
             'd' => t.day().to_string(),
@@ -438,8 +448,8 @@ impl DateStyle {
         parts.join(&self.sep.to_string())
     }
 
-    /// The style that writes `serial` as `text`.
-    fn detect(serial: f64, text: &str) -> Option<Self> {
+    /// The style that writes `t` as `text`.
+    fn detect(t: chrono::NaiveDateTime, text: &str) -> Option<Self> {
         for order in ["mdy", "dmy", "ymd"] {
             for sep in ['/', '.', '-'] {
                 for (pad_day, pad_month) in
@@ -451,7 +461,7 @@ impl DateStyle {
                         pad_day,
                         pad_month,
                     };
-                    if s.render(serial) == text {
+                    if s.render(t) == text {
                         return Some(s);
                     }
                 }

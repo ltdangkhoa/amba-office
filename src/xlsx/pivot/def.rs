@@ -195,7 +195,7 @@ const SUBTOTAL_ATTRS: [&str; 11] = [
 
 impl PivotDef {
     /// Reads a pivot table part and its cache definition part.
-    pub fn parse(pt: &El, cache: &El) -> EResult<Self> {
+    pub fn parse(pt: &El, cache: &El, days: super::data::Calendar) -> EResult<Self> {
         let loc_el = pt.child("location").ok_or("pivot table without location")?;
         let (a, b) = parse_range(loc_el.get("ref").unwrap_or(""))?;
         let mut refusal = None;
@@ -309,7 +309,7 @@ impl PivotDef {
             .enumerate()
         {
             cache_names.push(cf.get("name").unwrap_or("").to_string());
-            let group = Group::parse(cf, i).unwrap_or_else(|r| {
+            let group = Group::parse(cf, i, days).unwrap_or_else(|r| {
                 refuse(r);
                 None
             });

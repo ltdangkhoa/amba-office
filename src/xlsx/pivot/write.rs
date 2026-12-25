@@ -6,10 +6,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::verifier::xml::{El, Node};
 
 use super::super::cells::CellValue;
-use super::super::recalc::counts_from_1904;
 use super::super::scope::{EditScope, Obj};
 use super::super::{cell_name, EResult, Workbook};
-use super::data::{iso, read_records, shared_items, Table, Val};
+use super::data::{read_records, shared_items, Calendar, Table, Val};
 use super::def::{Item, PivotDef};
 use super::group::{Group, Rule};
 use super::layout::{compute, parse_lines, Captions, Cell, Items, Kind, Layout, Line};
@@ -248,9 +247,10 @@ impl Workbook {
             .source
             .clone()
             .ok_or_else(|| refuse(PivotRefusal::ExternalSource))?;
+        let days = self.calendar()?;
         let mut cache = self.doc(&p.cache)?.root.clone();
         let mut pt = self.doc(&p.table)?.root.clone();
-        let shared = shared_items(&cache);
+        let shared = shared_items(&cache, days);
         let layout_refusal = || refuse(PivotRefusal::Layout);
         let old_items =
             items_of(&def, &shared_lists(&shared), &def.groups).ok_or_else(layout_refusal)?;
@@ -262,7 +262,7 @@ impl Workbook {
 
         // Guard: recomputing the saved records must give the pivot exactly as saved.
         if let Some(rp) = &p.records {
-            let recs = read_records(&cache, &self.doc(rp)?.root)?;
+            let recs = read_records(&cache, &self.doc(rp)?.root, days)?;
             let lay = compute(&def, &old_items, &recs, &caps).map_err(|_| layout_refusal())?;
             if !matches_saved(&def, &lay, &old, &old_rows, &old_cols) {
                 return Err(layout_refusal());
@@ -273,10 +273,6 @@ impl Workbook {
 
         // Recompute from the source.
         let dates: Vec<bool> = shared.iter().map(|s| s.1).collect();
-        if dates.contains(&true) && counts_from_1904(self)? {
-            // The dates of the cache are written as those of the 1900 system.
-            return Err(layout_refusal());
-        }
         let (header, table) = self.read_source(&source, &dates)?;
         let same_cols = header.len() == def.db_fields
             && header
@@ -429,12 +425,12 @@ impl Workbook {
         self.touch(&p.table);
 
         // Cache definition and records.
-        write_cache(&mut cache, &new_shared, &groups2, &def.groups, &table);
+        write_cache(&mut cache, &new_shared, &groups2, &def.groups, &table, days);
         self.doc(&p.cache)?.root = cache;
         self.touch(&p.cache);
         if let Some(rp) = &p.records {
             let d = self.doc(rp)?;
-            write_records(&mut d.root, &new_shared, &table);
+            write_records(&mut d.root, &new_shared, &table, days);
             self.touch(rp);
         }
         scope.object(&p.sheet, Obj::Pivots);
@@ -603,7 +599,7 @@ pub(super) fn write_table(pt: &mut El, def: &PivotDef, lay: &Layout, new_ref: &s
 }
 
 /// `sharedItems` attributes for a set of values, in Excel's order.
-fn shared_attrs(si: &mut El, vals: &[&Val], listed: Option<usize>) {
+fn shared_attrs(si: &mut El, vals: &[&Val], listed: Option<usize>, days: Calendar) {
     let has = |f: &dyn Fn(&Val) -> bool| vals.iter().any(|v| f(v));
     let text = has(&|v| matches!(v, Val::Text(_)));
     let blank = has(&|v| matches!(v, Val::Blank));
@@ -653,8 +649,8 @@ fn shared_attrs(si: &mut El, vals: &[&Val], listed: Option<usize>) {
         let (min, max) = dates.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
             (a.min(x), b.max(x))
         });
-        put("minDate", iso(min));
-        put("maxDate", iso(max));
+        put("minDate", days.iso(min));
+        put("maxDate", days.iso(max));
     }
     if let Some(n) = listed {
         put("count", n.to_string());
@@ -670,6 +666,7 @@ pub(super) fn write_cache(
     groups: &[Option<Group>],
     saved_groups: &[Option<Group>],
     table: &Table,
+    days: Calendar,
 ) {
     cache.set("recordCount", &table.len().to_string());
     let Some(cfs) = cache.child_mut("cacheFields") else {
@@ -678,7 +675,7 @@ pub(super) fn write_cache(
     for (f, cf) in cfs.els_mut().enumerate() {
         if let Some(g) = groups.get(f).and_then(|g| g.as_ref()) {
             if saved_groups.get(f).and_then(|g| g.as_ref()) != Some(g) {
-                g.write(cf);
+                g.write(cf, days);
             }
         }
         let Some(si) = cf.child_mut("sharedItems") else {
@@ -687,18 +684,23 @@ pub(super) fn write_cache(
         match shared.get(f).and_then(|s| s.as_ref()) {
             Some(list) => {
                 let vals: Vec<&Val> = list.iter().collect();
-                shared_attrs(si, &vals, Some(list.len()));
-                si.children = list.iter().map(|v| Node::El(v.to_item())).collect();
+                shared_attrs(si, &vals, Some(list.len()), days);
+                si.children = list.iter().map(|v| Node::El(v.to_item(days))).collect();
             }
             None => {
                 let vals: Vec<&Val> = table.iter().filter_map(|r| r.get(f)).collect();
-                shared_attrs(si, &vals, None);
+                shared_attrs(si, &vals, None, days);
             }
         }
     }
 }
 
-pub(super) fn write_records(root: &mut El, shared: &[Option<Vec<Val>>], table: &Table) {
+pub(super) fn write_records(
+    root: &mut El,
+    shared: &[Option<Vec<Val>>],
+    table: &Table,
+    days: Calendar,
+) {
     let index: Vec<Option<HashMap<String, usize>>> = shared
         .iter()
         .map(|s| {
@@ -727,7 +729,7 @@ pub(super) fn write_records(root: &mut El, shared: &[Option<Vec<Val>>], table: &
                 .and_then(|m| m.get(&v.key()))
             {
                 Some(&k) => El::new("x").with_attr("v", &k.to_string()),
-                None => v.to_item(),
+                None => v.to_item(days),
             };
             r.children.push(Node::El(e));
         }

@@ -201,6 +201,7 @@ fn a_grouping_is_the_saved_one_by_unit_step_and_bounds() {
         interval,
         auto_start: false,
         auto_end: false,
+        days: super::data::Calendar::new(false),
     };
     let numbers = Group::new_range(0, range(By::Numbers, 10.0));
     let asked = |v: Value| serde_json::from_value::<GroupSpec>(v).unwrap();

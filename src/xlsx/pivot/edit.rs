@@ -217,8 +217,9 @@ impl Workbook {
             // Refused above already; a text of its own, so not from the table.
             .ok_or("pivot_edit_refused[external_source]: Pivot dùng dữ liệu từ nguồn ngoài — chưa sửa được")?;
         let old_pt = self.doc(&p.table)?.root.clone();
+        let days = self.calendar()?;
         let mut cache = self.doc(&p.cache)?.root.clone();
-        let shared = shared_items(&cache);
+        let shared = shared_items(&cache, days);
         let dates: Vec<bool> = shared.iter().map(|s| s.1).collect();
         let (header, table) = self.read_source(&source, &dates)?;
         let same_cols = header.len() == def.db_fields
@@ -360,7 +361,8 @@ impl Workbook {
             }
             let want = match (g, spec) {
                 (Some(g), _) => Some(Some(
-                    new_group(*f, g, &table, dates[*f], &names[*f]).map_err(as_edit)?,
+                    new_group(*f, g, &table, dates[*f].then_some(days), &names[*f])
+                        .map_err(as_edit)?,
                 )),
                 (None, AxisSpec::Grouped { group: None, .. }) if groups[*f].is_some() => Some(None),
                 _ => None,
@@ -431,7 +433,7 @@ impl Workbook {
                 }
             }
         }
-        write_cache(&mut cache, &new_shared, &groups, &def.groups, &table);
+        write_cache(&mut cache, &new_shared, &groups, &def.groups, &table, days);
 
         // The table definition.
         let row_axis: Vec<i32> = rows.iter().map(|r| r.0 as i32).collect();
@@ -623,7 +625,7 @@ impl Workbook {
         pt.children = kids.into_iter().map(Node::El).collect();
 
         // Lay it out through the refresh reader.
-        let def2 = PivotDef::parse(&pt, &cache)?;
+        let def2 = PivotDef::parse(&pt, &cache, days)?;
         if let Some(r) = &def2.refusal {
             return Err(refuse_edit(r.clone()));
         }
@@ -730,7 +732,7 @@ impl Workbook {
         self.touch(&p.cache);
         if let Some(rp) = &p.records {
             let d = self.doc(rp)?;
-            write_records(&mut d.root, &new_shared, &table);
+            write_records(&mut d.root, &new_shared, &table, days);
             self.touch(rp);
         }
         scope.object(&p.sheet, Obj::Pivots);
@@ -752,8 +754,9 @@ impl Workbook {
         let p = self.find_pivot(Some(sheet), Some(name))?;
         let def = self.pivot_def(&p)?;
         let pt = self.doc(&p.table)?.root.clone();
+        let days = self.calendar()?;
         let cache = self.doc(&p.cache)?.root.clone();
-        let shared = shared_items(&cache);
+        let shared = shared_items(&cache, days);
         let cfs: Vec<&El> = cache
             .child("cacheFields")
             .map(|c| c.els().collect())

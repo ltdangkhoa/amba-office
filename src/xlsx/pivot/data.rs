@@ -4,6 +4,7 @@
 use crate::verifier::xml::El;
 
 use super::super::cells::iso_date_serial;
+use super::super::recalc::counts_from_1904;
 use super::super::{fmt_num, parse_range, EResult, Workbook, WORKBOOK};
 use super::def::Source;
 
@@ -32,7 +33,7 @@ impl Val {
     }
 
     /// Parses a shared item or inline record value (`<s v>`, `<n v>`, `<m/>`, …).
-    pub fn from_item(e: &El) -> Option<Self> {
+    pub fn from_item(e: &El, days: Calendar) -> Option<Self> {
         let v = e.get("v").unwrap_or("");
         Some(match e.local() {
             "m" => Val::Blank,
@@ -40,17 +41,17 @@ impl Val {
             "s" => Val::Text(v.to_string()),
             "b" => Val::Bool(v == "1" || v == "true"),
             "e" => Val::Err(v.to_string()),
-            "d" => Val::Date(iso_date_serial(v).ok()?),
+            "d" => Val::Date(days.serial(v)?),
             _ => return None,
         })
     }
 
     /// The shared item or record element for this value.
-    pub fn to_item(&self) -> El {
+    pub fn to_item(&self, days: Calendar) -> El {
         match self {
             Val::Blank => El::new("m"),
             Val::Num(n) => El::new("n").with_attr("v", &fmt_num(*n)),
-            Val::Date(n) => El::new("d").with_attr("v", &iso(*n)),
+            Val::Date(n) => El::new("d").with_attr("v", &days.iso(*n)),
             Val::Text(t) => El::new("s").with_attr("v", t),
             Val::Bool(b) => El::new("b").with_attr("v", if *b { "1" } else { "0" }),
             Val::Err(e) => El::new("e").with_attr("v", e),
@@ -65,16 +66,43 @@ impl Val {
     }
 }
 
-/// The calendar date and time of a date serial (1900 system), to the second.
-pub fn serial_datetime(serial: f64) -> chrono::NaiveDateTime {
-    let date =
-        chrono::NaiveDate::parse_from_str(&iso(serial)[..10], "%Y-%m-%d").unwrap_or_default();
-    let secs = ((serial - serial.floor()) * 86_400.0).round() as i64;
-    date.and_hms_opt(0, 0, 0).unwrap_or_default() + chrono::Duration::seconds(secs)
+/// How a workbook counts its days: a pivot cache has the dates as texts, the cells as numbers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Calendar {
+    /// What a number lacks to one of the 1900 system.
+    lacks: f64,
+}
+
+impl Calendar {
+    pub fn new(date1904: bool) -> Self {
+        let lacks = match date1904 {
+            true => crate::evaluator::DAYS_TO_1904 as f64,
+            false => 0.0,
+        };
+        Self { lacks }
+    }
+
+    /// The number of a date such as `2024-03-01T00:00:00`.
+    pub fn serial(self, iso: &str) -> Option<f64> {
+        iso_date_serial(iso).ok().map(|n| n - self.lacks)
+    }
+
+    /// The calendar date and time of a number, to the second.
+    pub fn date_time(self, serial: f64) -> chrono::NaiveDateTime {
+        let date = chrono::NaiveDate::parse_from_str(&self.iso(serial)[..10], "%Y-%m-%d")
+            .unwrap_or_default();
+        let secs = ((serial - serial.floor()) * 86_400.0).round() as i64;
+        date.and_hms_opt(0, 0, 0).unwrap_or_default() + chrono::Duration::seconds(secs)
+    }
+
+    /// `2024-03-01T00:00:00` for a number.
+    pub fn iso(self, serial: f64) -> String {
+        iso(serial + self.lacks)
+    }
 }
 
 /// `2024-03-01T00:00:00` for a date serial (1900 system).
-pub fn iso(serial: f64) -> String {
+fn iso(serial: f64) -> String {
     let day = serial.floor();
     // Serials before 61 count from 1899-12-31 (Excel's phantom 1900-02-29 sits at 60).
     let base = if day < 61.0 {
@@ -104,7 +132,7 @@ pub type Table = Vec<Vec<Val>>;
 
 /// Shared items of every cache field (`None` for a field cached inline) and whether it
 /// holds dates.
-pub fn shared_items(cache: &El) -> Vec<(Option<Vec<Val>>, bool)> {
+pub fn shared_items(cache: &El, days: Calendar) -> Vec<(Option<Vec<Val>>, bool)> {
     cache
         .child("cacheFields")
         .map(|c| {
@@ -112,7 +140,7 @@ pub fn shared_items(cache: &El) -> Vec<(Option<Vec<Val>>, bool)> {
                 .map(|cf| {
                     let si = cf.child("sharedItems");
                     let items: Vec<Val> = si
-                        .map(|s| s.els().filter_map(Val::from_item).collect())
+                        .map(|s| s.els().filter_map(|e| Val::from_item(e, days)).collect())
                         .unwrap_or_default();
                     let dates = si.is_some_and(|s| s.get("containsDate") == Some("1"))
                         || items.iter().any(|v| matches!(v, Val::Date(_)));
@@ -124,8 +152,8 @@ pub fn shared_items(cache: &El) -> Vec<(Option<Vec<Val>>, bool)> {
 }
 
 /// The records of a cache, resolved through its shared items.
-pub fn read_records(cache: &El, records: &El) -> EResult<Table> {
-    let shared = shared_items(cache);
+pub fn read_records(cache: &El, records: &El, days: Calendar) -> EResult<Table> {
+    let shared = shared_items(cache, days);
     let mut out = vec![];
     for r in records.els().filter(|e| e.local() == "r") {
         let mut row = vec![];
@@ -139,7 +167,7 @@ pub fn read_records(cache: &El, records: &El) -> EResult<Table> {
                     .cloned()
                     .ok_or("cache record points past its shared items")?
             } else {
-                Val::from_item(e).ok_or("unknown cache record value")?
+                Val::from_item(e, days).ok_or("unknown cache record value")?
             };
             row.push(v);
         }
@@ -149,6 +177,11 @@ pub fn read_records(cache: &El, records: &El) -> EResult<Table> {
 }
 
 impl Workbook {
+    /// How this workbook counts its days.
+    pub(super) fn calendar(&mut self) -> EResult<Calendar> {
+        Ok(Calendar::new(counts_from_1904(self)?))
+    }
+
     /// `(sheet name, A1 range)` a source names, header row included.
     pub(super) fn source_block(&mut self, src: &Source) -> EResult<(String, String)> {
         match src {
