@@ -371,6 +371,34 @@ fn huge_paragraph_properties_come_from_the_data_stream() {
     assert_eq!(huge, want);
 }
 
+/// The paragraphs of a run share its huge block; reading it again for each took 20 seconds.
+#[test]
+fn many_paragraphs_with_one_huge_block_open_in_time() {
+    use super::test_writer::{para, run_of, s8, sprm, write};
+    const MANY: usize = 300_000;
+    let mut d = sample_doc(Pieces::Unicode);
+    let block = s8(0x2403, 1).repeat(21_000);
+    let at = d.extra.art.data.len() as u32;
+    d.extra.art.data.extend((block.len() as u16).to_le_bytes());
+    d.extra.art.data.extend(&block);
+    let text = "\r".repeat(MANY);
+    d.paras.insert(
+        1,
+        para(
+            0,
+            sprm(0x6646, &at.to_le_bytes()),
+            vec![run_of(&text)],
+            0x0D,
+        ),
+    );
+    let bytes = write(&d);
+    let start = std::time::Instant::now();
+    let doc = part(&convert(&bytes).unwrap().docx, "word/document.xml");
+    let took = start.elapsed();
+    assert!(doc.matches("<w:jc w:val=\"center\"/>").count() > MANY);
+    assert!(took.as_secs() < 10, "{took:?}");
+}
+
 #[test]
 fn docx_lays_out_as_two_pages_and_reads_as_blocks() {
     let c = convert(&sample(Pieces::Unicode)).unwrap();

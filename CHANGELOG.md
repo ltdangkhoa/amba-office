@@ -26,6 +26,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - `cfb::Writer` writes the directory entries of storages as the format asks: the first sector is 0, not the end of
   a chain. A stream has no class and no times, and the root has no creation time.
 - Large tables of compound files, `.xls`, `.doc` and `.ppt` are read in time that grows with their size.
+- An `.xlsb` with many hyperlinks, notes or shared formulas opens and saves in time that grows with their number;
+  20,000 links and notes on a sheet took minutes. The links of an `.xlsx` sheet are listed faster too.
+- A `.doc` whose paragraphs share a large block of properties opens in a fraction of the time.
 
 ## [0.10.0] - 2026-12-26
 

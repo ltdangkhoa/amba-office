@@ -9,6 +9,8 @@
 //!
 //! [`Workbook::read_notes`] lists both for the viewer without parsing the sheet's cell data.
 
+use std::collections::HashMap;
+
 use crate::verifier::xml::{self, El, Node};
 use serde::Serialize;
 
@@ -110,7 +112,7 @@ pub(crate) fn new_vml(first: &str) -> String {
     )
 }
 
-fn shape_cell(shape: &El) -> Option<(u32, u32)> {
+pub(super) fn shape_cell(shape: &El) -> Option<(u32, u32)> {
     let mut row = None;
     let mut col = None;
     shape.walk(&mut |e| match e.local() {
@@ -121,7 +123,7 @@ fn shape_cell(shape: &El) -> Option<(u32, u32)> {
     Some((row?, col?))
 }
 
-fn is_note_shape(shape: &El) -> bool {
+pub(super) fn is_note_shape(shape: &El) -> bool {
     let mut note = false;
     shape.walk(&mut |e| {
         if e.local() == "ClientData" && e.get("ObjectType") == Some("Note") {
@@ -146,12 +148,62 @@ pub(crate) fn rich_text(e: &El) -> String {
     out
 }
 
+/// The `<text>` of a note; an error when it is empty or too long.
+pub(super) fn note_text(text: &str) -> EResult<El> {
+    let text = &*crate::xml_chars::lines(text);
+    if text.trim().is_empty() {
+        return Err("the note is empty: delete it instead".into());
+    }
+    if text.chars().count() > MAX_NOTE_CHARS {
+        return Err(format!(
+            "the note is longer than {MAX_NOTE_CHARS} characters"
+        ));
+    }
+    let mut body = El::new("text");
+    let mut t = El::new("t").with_text(text);
+    t.set("xml:space", "preserve");
+    body.children.push(Node::El(t));
+    Ok(body)
+}
+
+/// An error when a link goes nowhere.
+pub(super) fn checked_target(target: &LinkTarget) -> EResult<()> {
+    match target {
+        LinkTarget::Url(u) if crate::xml_chars::address(u).trim().is_empty() => {
+            Err("the link address is empty".into())
+        }
+        LinkTarget::Location(l) if l.trim().is_empty() => Err("the link location is empty".into()),
+        _ => Ok(()),
+    }
+}
+
+/// The `<hyperlink>` on a cell; `rel` is the attribute and id of an address's relationship.
+pub(super) fn link_element(
+    row: u32,
+    col: u32,
+    target: &LinkTarget,
+    rel: Option<(String, String)>,
+    tooltip: Option<&str>,
+) -> El {
+    let mut link = El::new("hyperlink").with_attr("ref", &cell_name(row, col));
+    if let Some((name, id)) = rel {
+        link.set(&name, &id);
+    }
+    if let LinkTarget::Location(l) = target {
+        link.set("location", l.trim());
+    }
+    if let Some(t) = tooltip.filter(|t| !t.trim().is_empty()) {
+        link.set("tooltip", t);
+    }
+    link
+}
+
 fn cell_of(reff: &str) -> Option<(u32, u32)> {
     parse_range(reff).ok().map(|(a, _)| (a.row, a.col))
 }
 
 impl Workbook {
-    fn comments_part(&mut self, part: &str) -> EResult<Option<String>> {
+    pub(super) fn comments_part(&mut self, part: &str) -> EResult<Option<String>> {
         Ok(self
             .rels_of(part)?
             .into_iter()
@@ -160,7 +212,7 @@ impl Workbook {
     }
 
     /// The VML part the sheet's `<legacyDrawing>` points at.
-    fn legacy_vml(&mut self, part: &str) -> EResult<Option<String>> {
+    pub(super) fn legacy_vml(&mut self, part: &str) -> EResult<Option<String>> {
         let Some(rid) = self
             .doc(part)?
             .root
@@ -202,14 +254,7 @@ impl Workbook {
         text: &str,
         author: &str,
     ) -> EResult<()> {
-        if text.trim().is_empty() {
-            return Err("the note is empty: delete it instead".into());
-        }
-        if text.chars().count() > MAX_NOTE_CHARS {
-            return Err(format!(
-                "the note is longer than {MAX_NOTE_CHARS} characters"
-            ));
-        }
+        let body = note_text(text)?;
         let reff = cell_name(row, col);
         let cpart = match self.comments_part(part)? {
             Some(c) => c,
@@ -245,10 +290,6 @@ impl Workbook {
                 d.root.children.push(Node::El(El::new("commentList")));
             }
             let list = d.root.child_mut("commentList").expect("commentList");
-            let mut body = El::new("text");
-            let mut t = El::new("t").with_text(text);
-            t.set("xml:space", "preserve");
-            body.children.push(Node::El(t));
             let existing = list.els_mut().find(|c| {
                 c.local() == "comment" && c.get("ref").and_then(cell_of) == Some((row, col))
             });
@@ -378,30 +419,17 @@ impl Workbook {
         target: &LinkTarget,
         tooltip: Option<&str>,
     ) -> EResult<()> {
-        match target {
-            LinkTarget::Url(u) if crate::xml_chars::address(u).trim().is_empty() => {
-                return Err("the link address is empty".into())
-            }
-            LinkTarget::Location(l) if l.trim().is_empty() => {
-                return Err("the link location is empty".into())
-            }
-            _ => {}
-        }
+        checked_target(target)?;
         self.delete_hyperlink(part, row, col)?;
-        let reff = cell_name(row, col);
-        let mut link = El::new("hyperlink").with_attr("ref", &reff);
-        match target {
+        let rel = match target {
             LinkTarget::Url(u) => {
                 let u = crate::xml_chars::address(u);
                 let rid = self.add_external_rel(part, "hyperlink", u.trim())?;
-                let rp = self.r_prefix(part)?;
-                link.set(&format!("{rp}:id"), &rid);
+                Some((format!("{}:id", self.r_prefix(part)?), rid))
             }
-            LinkTarget::Location(l) => link.set("location", l.trim()),
-        }
-        if let Some(t) = tooltip.filter(|t| !t.trim().is_empty()) {
-            link.set("tooltip", t);
-        }
+            LinkTarget::Location(_) => None,
+        };
+        let link = link_element(row, col, target, rel, tooltip);
         let d = self.doc(part)?;
         if d.root.child("hyperlinks").is_none() {
             insert_ordered(&mut d.root, El::new("hyperlinks"), &AFTER_CF[2..]);
@@ -479,13 +507,16 @@ impl Workbook {
         }
         let h = xml::parse(slice.as_bytes())?.root;
         let rels = self.rels_of(part)?;
+        let mut targets: HashMap<&str, &str> = HashMap::new();
+        for r in &rels {
+            targets.entry(&r.id).or_insert(&r.target);
+        }
         let mut out = vec![];
         for e in h.els().filter(|e| e.local() == "hyperlink") {
             let Some((a, b)) = e.get("ref").and_then(|r| parse_range(r).ok()) else {
                 continue;
             };
-            let url = rid_attr(e)
-                .and_then(|id| rels.iter().find(|r| r.id == id).map(|r| r.target.clone()));
+            let url = rid_attr(e).and_then(|id| targets.get(id.as_str()).map(|t| t.to_string()));
             out.push(CellLink {
                 row: a.row,
                 col: a.col,
@@ -517,12 +548,12 @@ impl Workbook {
             .any(|c| c.author.starts_with(super::threads::THREAD_AUTHOR_PREFIX))
         {
             let threads = self.read_threads(part)?;
+            let mut by_cell = HashMap::new();
+            for t in &threads {
+                by_cell.entry((t.row, t.col)).or_insert(t);
+            }
             for c in notes.comments.iter_mut() {
-                if let Some(first) = threads
-                    .iter()
-                    .find(|t| (t.row, t.col) == (c.row, c.col))
-                    .and_then(|t| t.entries.first())
-                {
+                if let Some(first) = by_cell.get(&(c.row, c.col)).and_then(|t| t.entries.first()) {
                     c.author = first.author.clone();
                     c.text = first.text.clone();
                 }

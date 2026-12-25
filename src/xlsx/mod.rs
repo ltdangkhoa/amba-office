@@ -54,6 +54,8 @@ mod move_objects;
 pub mod move_refs;
 pub mod names;
 pub mod notes;
+#[cfg(feature = "legacy")]
+mod notes_fill;
 pub mod number_check;
 pub mod objects;
 pub mod op_shapes;

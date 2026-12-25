@@ -11,7 +11,7 @@
 //! relationships and content types, and a BrtLegacyDrawing naming the drawing; a sheet
 //! with notes but no drawing gets one with a box for each note.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::verifier::xml::{self, El, Node};
 
@@ -58,12 +58,8 @@ pub(super) fn keys(notes: &[CellComment]) -> Vec<Key> {
 
 /// The cells whose note differs between `a` and `b`.
 pub(super) fn changed_cells(a: &[Key], b: &[Key]) -> Vec<(u32, u32)> {
-    let mut out: Vec<(u32, u32)> = a
-        .iter()
-        .filter(|k| !b.contains(k))
-        .chain(b.iter().filter(|k| !a.contains(k)))
-        .map(|k| (k.0, k.1))
-        .collect();
+    let (had, has): (HashSet<&Key>, HashSet<&Key>) = (a.iter().collect(), b.iter().collect());
+    let mut out: Vec<(u32, u32)> = had.symmetric_difference(&has).map(|k| (k.0, k.1)).collect();
     out.sort();
     out.dedup();
     out
@@ -206,23 +202,32 @@ pub(super) fn rewrite_comments(
         return Err(fail("comments: the part has no author or note list"));
     };
     let known = authors.len();
+    let mut numbers: HashMap<String, usize> = HashMap::new();
+    for (i, a) in authors.iter().enumerate() {
+        numbers.entry(a.clone()).or_insert(i);
+    }
     let mut author = |name: &str| -> u32 {
-        let at = authors.iter().position(|a| a == name).unwrap_or_else(|| {
+        let at = *numbers.entry(name.to_string()).or_insert_with(|| {
             authors.push(name.to_string());
             authors.len() - 1
         });
         at as u32
     };
-    let note_at = |c: (u32, u32)| want.iter().find(|k| (k.0, k.1) == c);
+    let mut notes: HashMap<(u32, u32), &Key> = HashMap::new();
+    for k in want {
+        notes.entry((k.0, k.1)).or_insert(k);
+    }
+    let note_at = |c: (u32, u32)| notes.get(&c).copied();
+    let named: HashSet<(u32, u32)> = cells.iter().copied().collect();
     let mut cuts = Vec::new();
-    let mut done = Vec::new();
+    let mut done = HashSet::new();
     for (start, end, begin) in blocks(data)? {
-        let Some(cell) = cell_of(&begin).filter(|c| cells.contains(c)) else {
+        let Some(cell) = cell_of(&begin).filter(|c| named.contains(c)) else {
             continue;
         };
         let bytes = match note_at(cell).filter(|_| !done.contains(&cell)) {
             Some(k) => {
-                done.push(cell);
+                done.insert(cell);
                 let id = thread_guid(&k.2);
                 let kept = begin.get(20..36).unwrap_or(&[]);
                 block(
@@ -318,7 +323,9 @@ pub(super) fn has_other_shapes(vml: &str) -> bool {
 /// The VML drawing with the shapes of notes removed from `cells` gone and a shape for each
 /// note new on `cells`; a new drawing when there was none.
 pub(super) fn rewrite_vml(vml: Option<&str>, cells: &[(u32, u32)], want: &[Key]) -> String {
-    let wanted = |c: &(u32, u32)| want.iter().any(|k| (k.0, k.1) == *c);
+    let noted: HashSet<(u32, u32)> = want.iter().map(|k| (k.0, k.1)).collect();
+    let named: HashSet<(u32, u32)> = cells.iter().copied().collect();
+    let wanted = |c: &(u32, u32)| noted.contains(c);
     let mut next = vml.map_or(0, |v| {
         v.match_indices("_x0000_s")
             .filter_map(|(i, m)| {
@@ -335,14 +342,13 @@ pub(super) fn rewrite_vml(vml: Option<&str>, cells: &[(u32, u32)], want: &[Key])
     let (mut out, mut kept, tail) = match vml {
         Some(v) => {
             let mut out = String::with_capacity(v.len());
-            let mut kept = Vec::new();
+            let mut kept = HashSet::new();
             let mut pos = 0;
             for (s, e, cell) in shapes(v) {
-                let Some(c) = cell.filter(|c| cells.contains(c)) else {
+                let Some(c) = cell.filter(|c| named.contains(c)) else {
                     continue;
                 };
-                if wanted(&c) && !kept.contains(&c) {
-                    kept.push(c);
+                if wanted(&c) && kept.insert(c) {
                     continue;
                 }
                 out.push_str(&v[pos..s]);
@@ -351,14 +357,13 @@ pub(super) fn rewrite_vml(vml: Option<&str>, cells: &[(u32, u32)], want: &[Key])
             out.push_str(&v[pos..]);
             (out, kept, true)
         }
-        None => (String::new(), Vec::new(), false),
+        None => (String::new(), HashSet::new(), false),
     };
     let mut new = String::new();
     for c in cells.iter().filter(|c| wanted(c)) {
-        if !kept.contains(c) {
+        if kept.insert(*c) {
             next += 1;
             new.push_str(&shape_xml(next, c.0, c.1));
-            kept.push(*c);
         }
     }
     if !tail {
@@ -523,7 +528,7 @@ pub(super) fn save_sheet(
             root: El::new("Relationships").with_attr("xmlns", RELS_NS),
         },
     };
-    let mut used: Vec<String> = doc
+    let mut used: HashSet<String> = doc
         .root
         .els()
         .filter_map(|e| e.get("Id").map(String::from))
@@ -534,7 +539,7 @@ pub(super) fn save_sheet(
             .map(|n| format!("rId{n}"))
             .find(|id| !used.contains(id))
             .expect("a free id");
-        used.push(id.clone());
+        used.insert(id.clone());
         doc.root.children.push(Node::El(
             El::new("Relationship")
                 .with_attr("Id", &id)

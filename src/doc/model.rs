@@ -255,6 +255,7 @@ impl Parts {
             stsh: &self.stsh,
             sub: &self.sub,
             sect_ends: &self.sect_ends,
+            huge: Default::default(),
         }
     }
 }

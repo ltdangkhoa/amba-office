@@ -3,6 +3,8 @@
 //! shared strings, the styles and every worksheet, and writes the xlsx package with the
 //! `.xls` converter's writer.
 
+use std::collections::HashMap;
+
 use crate::verifier::package::{rels_path, resolve_target};
 use crate::verifier::xml;
 
@@ -191,11 +193,9 @@ pub(super) fn run(bytes: &[u8]) -> Result<Converted, XlsbError> {
     let mut sheets = Vec::with_capacity(globals.sheets.len());
     let mut notes = Vec::new();
     let mut threads = super::threads::Found::default();
+    let by_id = by_id(&rels);
     for s in &globals.sheets {
-        let rel = s
-            .rel
-            .as_deref()
-            .and_then(|id| rels.iter().find(|r| r.0 == id));
+        let rel = s.rel.as_deref().and_then(|id| by_id.get(id));
         let kind = match rel {
             Some(r) if r.1.ends_with("/worksheet") => SheetKind::Worksheet,
             Some(r) if r.1.ends_with("/chartsheet") => SheetKind::Chart,
@@ -256,6 +256,15 @@ pub(super) fn run(bytes: &[u8]) -> Result<Converted, XlsbError> {
     Ok(Converted { xlsx, report })
 }
 
+/// Relationships (id, type, target) by id. The first of an id counts.
+fn by_id(rels: &[(String, String, String)]) -> HashMap<&str, &(String, String, String)> {
+    let mut out = HashMap::new();
+    for r in rels {
+        out.entry(r.0.as_str()).or_insert(r);
+    }
+    out
+}
+
 /// The notes (comments part) and hyperlinks of the worksheet `part`; a hyperlink whose
 /// target is missing is counted in [`Report::hyperlinks_left`].
 fn sheet_notes(
@@ -265,11 +274,12 @@ fn sheet_notes(
     report: &mut Report,
 ) -> Result<super::notes::SheetNotes, XlsbError> {
     let rels = pkg.rels(part)?;
+    let targets = super::notes::targets(&rels);
     let mut out = super::notes::SheetNotes::default();
     for rec in Records::new(data) {
         let rec = rec?;
         if rec.rt == rt::HLINK {
-            match super::notes::link_of(data.get(rec.body.clone()).unwrap_or_default(), &rels) {
+            match super::notes::link_of(data.get(rec.body.clone()).unwrap_or_default(), &targets) {
                 Some(link) => out.links.push(link),
                 None => report.hyperlinks_left += 1,
             }
@@ -310,6 +320,7 @@ pub(super) fn parts(bytes: &[u8]) -> Result<Parts, XlsbError> {
             .find(|r| r.1.ends_with(kind))
             .map(|r| r.2.clone())
     };
+    let by_id = by_id(&rels);
     let sheets = globals
         .sheets
         .iter()
@@ -317,7 +328,7 @@ pub(super) fn parts(bytes: &[u8]) -> Result<Parts, XlsbError> {
             let part = s
                 .rel
                 .as_deref()
-                .and_then(|id| rels.iter().find(|r| r.0 == id))
+                .and_then(|id| by_id.get(id))
                 .filter(|r| r.1.ends_with("/worksheet"))
                 .map(|r| r.2.clone());
             (s.name.clone(), part)

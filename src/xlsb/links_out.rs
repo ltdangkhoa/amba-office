@@ -7,9 +7,11 @@
 //! gets a new relationship of the sheet; a relationship no remaining record names is
 //! dropped. A place in the workbook goes in the record's location field.
 
+use std::collections::{BTreeMap, HashSet};
+
 use crate::verifier::xml::{self, El, Node};
 
-use super::notes::link_of;
+use super::notes::{link_of, targets, Targets};
 use super::records::{self, put_record, rt, Rd};
 use crate::xls::SaveError;
 use crate::xlsx::notes::{CellLink, LinkTarget};
@@ -42,7 +44,7 @@ pub(super) fn keys(links: &[CellLink]) -> Vec<Key> {
     out
 }
 
-fn key_of(body: &[u8], rels: &[(String, String, String)]) -> Option<Key> {
+fn key_of(body: &[u8], rels: &Targets<'_>) -> Option<Key> {
     let (row, col, target, tooltip) = link_of(body, rels)?;
     Some(match target {
         LinkTarget::Url(u) => (row, col, Some(u), None, tooltip),
@@ -100,32 +102,38 @@ pub(super) fn rewrite(
     want: &[CellLink],
 ) -> Result<Option<Rewritten>, SaveError> {
     let recs = records::all(data).map_err(|e| fail(e.to_string()))?;
-    let mut missing = keys(want);
+    let rels = targets(rels);
+    // Each wanted link with how often it is still to be found.
+    let mut missing: BTreeMap<Key, usize> = BTreeMap::new();
+    for key in keys(want) {
+        *missing.entry(key).or_default() += 1;
+    }
     let mut dropped = Vec::new();
-    let mut kept_rels = Vec::new();
-    let mut gone_rels = Vec::new();
+    let mut kept_rels = HashSet::new();
+    let mut gone_rels = HashSet::new();
     let mut last_kept = None;
     for (i, r) in recs.iter().enumerate() {
         if r.rt != rt::HLINK || r.depth != 1 {
             continue;
         }
         let body = &data[r.body.clone()];
-        let hit = key_of(body, rels).map(|k| missing.iter().position(|m| *m == k));
-        match hit {
-            // A link the converter cannot show (no target) stays as it is.
-            None | Some(Some(_)) => {
-                if let Some(Some(at)) = hit {
-                    missing.remove(at);
-                }
-                kept_rels.extend(rel_id(body));
-                last_kept = Some(i);
-            }
-            Some(None) => {
-                gone_rels.extend(rel_id(body));
-                dropped.push(i);
-            }
+        // A link the converter cannot show (no target) stays as it is.
+        let stays = key_of(body, &rels).is_none_or(|k| {
+            missing.get_mut(&k).is_some_and(|left| {
+                let found = *left > 0;
+                *left = left.saturating_sub(1);
+                found
+            })
+        });
+        if stays {
+            kept_rels.extend(rel_id(body));
+            last_kept = Some(i);
+        } else {
+            gone_rels.extend(rel_id(body));
+            dropped.push(i);
         }
     }
+    missing.retain(|_, left| *left > 0);
     if dropped.is_empty() && missing.is_empty() {
         return Ok(None);
     }
@@ -141,25 +149,25 @@ pub(super) fn rewrite(
     doc.root.children.retain(|n| {
         let Node::El(e) = n else { return true };
         let id = e.get("Id").unwrap_or_default();
-        !(e.get("Type") == Some(HYPERLINK_REL)
-            && gone_rels.iter().any(|g| g == id)
-            && !kept_rels.iter().any(|k| k == id))
+        !(e.get("Type") == Some(HYPERLINK_REL) && gone_rels.contains(id) && !kept_rels.contains(id))
     });
     let mut rels_changed = doc.root.children.len() != before;
-    let mut used: Vec<String> = doc
+    let used: HashSet<String> = doc
         .root
         .els()
         .filter_map(|e| e.get("Id").map(String::from))
         .collect();
     let mut added = Vec::new();
-    for key in &missing {
+    let mut free = (1..)
+        .map(|n| format!("rId{n}"))
+        .filter(|id| !used.contains(id));
+    let new = missing
+        .iter()
+        .flat_map(|(key, &left)| std::iter::repeat_n(key, left));
+    for key in new {
         let rel = match &key.2 {
             Some(url) => {
-                let id = (1..)
-                    .map(|n| format!("rId{n}"))
-                    .find(|id| !used.contains(id))
-                    .expect("a free id");
-                used.push(id.clone());
+                let id = free.next().expect("a free id");
                 rels_changed = true;
                 doc.root.children.push(Node::El(
                     El::new("Relationship")

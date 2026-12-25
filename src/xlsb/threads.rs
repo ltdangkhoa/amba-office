@@ -13,7 +13,7 @@
 //! the part, its relationship and its override. The persons part is replaced or added the
 //! same way. Every other part keeps its bytes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::gate_bin::BinReport;
 use crate::verifier::package::rels_path;
@@ -222,7 +222,7 @@ fn with_rel(
             root: El::new("Relationships").with_attr("xmlns", RELS_NS),
         },
     };
-    let used: Vec<String> = doc
+    let used: HashSet<String> = doc
         .root
         .els()
         .filter_map(|e| e.get("Id").map(String::from))

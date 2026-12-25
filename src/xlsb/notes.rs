@@ -7,6 +7,8 @@
 //! - A hyperlink is a BrtHLink on the worksheet: the cell range, a relationship id (an
 //!   external target in the sheet's relationships), a location in the workbook, a tooltip.
 
+use std::collections::HashMap;
+
 use super::records::{Rd, Records};
 use super::XlsbError;
 use crate::xlsx::notes::LinkTarget;
@@ -68,9 +70,23 @@ pub(super) fn read_comments(data: &[u8]) -> Result<Vec<Note>, XlsbError> {
     Ok(out)
 }
 
-/// The target of a BrtHLink body, given the sheet's relationships (id, type, target);
+/// The addresses of a sheet's hyperlink relationships by id. The first of an id counts.
+pub(super) type Targets<'a> = HashMap<&'a str, &'a str>;
+
+/// The hyperlinks among the relationships (id, type, target) of a sheet.
+pub(super) fn targets(rels: &[(String, String, String)]) -> Targets<'_> {
+    let mut out = Targets::new();
+    for (id, kind, target) in rels {
+        if kind.ends_with("/hyperlink") {
+            out.entry(id).or_insert(target);
+        }
+    }
+    out
+}
+
+/// The target of a BrtHLink body, given the hyperlinks of the sheet's relationships;
 /// `None` when it names a relationship that is not there and no location.
-pub(super) fn link_of(body: &[u8], rels: &[(String, String, String)]) -> Option<Link> {
+pub(super) fn link_of(body: &[u8], rels: &Targets<'_>) -> Option<Link> {
     let mut c = Rd::new(body);
     let (row, _, col, _) = (c.u32(), c.u32(), c.u32(), c.u32());
     let rel = c.nullable_wide().unwrap_or_default();
@@ -79,10 +95,7 @@ pub(super) fn link_of(body: &[u8], rels: &[(String, String, String)]) -> Option<
     if c.short {
         return None;
     }
-    let external = rels
-        .iter()
-        .find(|r| r.0 == rel && r.1.ends_with("/hyperlink"))
-        .map(|r| r.2.clone());
+    let external = rels.get(rel.as_str()).map(|url| url.to_string());
     let target = match external {
         Some(url) if location.is_empty() => LinkTarget::Url(url),
         Some(url) => LinkTarget::Url(format!("{url}#{location}")),
@@ -104,16 +117,13 @@ pub(super) fn into_twin(
     let mut wb = crate::xlsx::Workbook::open(xlsx).map_err(bad)?;
     for (name, sheet) in notes.iter().filter(|n| !n.1.is_empty()) {
         let part = wb.sheet_part(name).map_err(bad)?;
-        for (row, col, author, text) in &sheet.notes {
-            if !text.trim().is_empty() {
-                wb.set_comment(&part, *row, *col, text, author)
-                    .map_err(bad)?;
-            }
-        }
-        for (row, col, target, tooltip) in &sheet.links {
-            wb.set_hyperlink(&part, *row, *col, target, tooltip.as_deref())
-                .map_err(bad)?;
-        }
+        let written: Vec<&Note> = sheet
+            .notes
+            .iter()
+            .filter(|n| !n.3.trim().is_empty())
+            .collect();
+        wb.fill_notes(&part, &written).map_err(bad)?;
+        wb.fill_links(&part, &sheet.links).map_err(bad)?;
     }
     wb.save().map_err(bad)
 }

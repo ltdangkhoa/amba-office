@@ -39,7 +39,7 @@
 //! all of its source ([`super::pivots_out`], which moves pivot tables and their sources);
 //! data tables (`ptgTbl`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::verifier::refs::{self, RefEdit};
 

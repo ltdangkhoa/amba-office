@@ -159,10 +159,15 @@ pub(super) struct Block {
     extra: Vec<u8>,
 }
 
-impl Block {
-    fn anchored_at(&self, row: u32, col: u32) -> bool {
-        self.range.0 == row && self.range.2 == col
+/// Blocks by their first cell. The first of a cell counts.
+type Anchored<'a> = HashMap<(u32, u32), &'a Block>;
+
+fn anchored(blocks: &[Block]) -> Anchored<'_> {
+    let mut out = Anchored::new();
+    for b in blocks {
+        out.entry((b.range.0, b.range.2)).or_insert(b);
     }
+    out
 }
 
 pub(super) fn rfx(body: &[u8]) -> (u32, u32, u32, u32) {
@@ -195,8 +200,12 @@ pub(super) fn edited_sheet(
             })
             .collect()
     };
-    let shared = blocks(rt::SHR_FMLA);
-    let arrays = blocks(rt::ARR_FMLA);
+    let (shared, arrays) = (blocks(rt::SHR_FMLA), blocks(rt::ARR_FMLA));
+    let mut array_rows: HashMap<u32, &Block> = HashMap::new();
+    for b in &arrays {
+        array_rows.entry(b.range.0).or_insert(b);
+    }
+    let (shared, arrays) = (anchored(&shared), anchored(&arrays));
     let mut out: Vec<Rec> = Vec::with_capacity(recs.len());
     let (mut row, mut new_row): (u32, Option<u32>) = (0, Some(0));
     let mut last_col = u32::MAX;
@@ -241,7 +250,7 @@ pub(super) fn edited_sheet(
         }
         if in_data && new_row.is_none() {
             // A deleted row: its cells and their attached records go with it.
-            if let Some(b) = arrays.iter().find(|b| b.range.0 == row) {
+            if let Some(b) = array_rows.get(&row) {
                 if edit.index(b.range.1).is_some() {
                     return Err(fail("an array formula".into()));
                 }
@@ -261,7 +270,7 @@ pub(super) fn edited_sheet(
                 if out.last().is_some_and(|m| m.rt == CELL_META) {
                     out.pop();
                 }
-                if let Some(b) = arrays.iter().find(|b| b.anchored_at(row, col)) {
+                if let Some(b) = arrays.get(&(row, col)) {
                     if edit.index(b.range.3).is_some() {
                         return Err(fail("an array formula".into()));
                     }
@@ -468,8 +477,8 @@ pub(super) fn formula_body(
     base: (u32, u32),
     edit: &Edit,
     scope: &Scope,
-    shared: &[Block],
-    arrays: &[Block],
+    shared: &Anchored<'_>,
+    arrays: &Anchored<'_>,
     fail: &dyn Fn(String) -> SaveError,
 ) -> Result<Vec<u8>, SaveError> {
     let rgce = &body[a..a + cce];
@@ -477,12 +486,12 @@ pub(super) fn formula_body(
     let rgcb = extra.get(4..).unwrap_or_default().to_vec();
     let tokens = match super::super::ptg12::exp_target(rgce, &rgcb) {
         Some((ar, ac)) => {
-            if let Some(s) = shared.iter().find(|s| s.anchored_at(ar, ac)) {
+            if let Some(s) = shared.get(&(ar, ac)) {
                 extra = s.extra.clone();
                 let col = u16::try_from(base.1).map_err(|_| fail("a shared formula".into()))?;
                 let abs = shift::unshare(&s.tokens, (base.0, col), Biff::V12).map_err(fail)?;
                 shift::shift(&abs, scope).map_err(fail)?.unwrap_or(abs)
-            } else if arrays.iter().any(|b| b.anchored_at(ar, ac)) {
+            } else if arrays.contains_key(&(ar, ac)) {
                 let (mut r, mut c) = (ar, ac);
                 let moved = if edit.axis == Axis::Row {
                     edit.index(r).map(|v| r = v)

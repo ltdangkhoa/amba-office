@@ -2,6 +2,7 @@
 //! properties, fields as begin/instruction/separator/result/end, note and comment
 //! references, bookmark and comment-range marks, revisions and object anchors.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -28,6 +29,9 @@ pub(super) struct Ctx<'a> {
     pub sect_ends: &'a HashSet<u32>,
     /// The `Data` stream, which holds pictures and huge paragraph properties.
     pub data: &'a [u8],
+    /// The properties of the last run with a huge block, by its number: the paragraphs of a
+    /// run share the block.
+    pub huge: RefCell<Option<(usize, Pap)>>,
 }
 
 /// The properties a `sprmPHugePapx` points to: a `grpprl` in the `Data` stream after its
@@ -57,9 +61,16 @@ impl Ctx<'_> {
         let istd = match self.papx.find(self.text.fcs[cp as usize]) {
             Some(i) => {
                 let r = self.papx.get(i);
-                pap.apply(&r.grpprl);
-                if let Some(huge) = huge_papx(&r.grpprl, self.data) {
-                    pap.apply(huge);
+                let mut kept = self.huge.borrow_mut();
+                match &*kept {
+                    Some((run, known)) if *run == i => pap = known.clone(),
+                    _ => {
+                        pap.apply(&r.grpprl);
+                        if let Some(huge) = huge_papx(&r.grpprl, self.data) {
+                            pap.apply(huge);
+                            *kept = Some((i, pap.clone()));
+                        }
+                    }
                 }
                 r.istd
             }

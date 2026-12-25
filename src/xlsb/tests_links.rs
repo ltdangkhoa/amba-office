@@ -277,3 +277,73 @@ fn the_rich_book_takes_row_column_link_and_merge_edits() {
     let notes = super::notes_out::keys(&wb.read_notes(&part).unwrap().comments);
     assert_eq!(notes, vec![(7, 3, "AMBA".into(), "Đã đối chiếu".into())]);
 }
+
+/// `S2` with `n` links to addresses of their own and `n` notes by authors of their own.
+fn crowded(n: u32) -> Vec<u8> {
+    let mut s2 = sample_sheet2();
+    s2.tail = (0..n).map(|i| hlink_to(i, 0, &format!("rId{i}"))).collect();
+    let mut rels = format!(
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="notes" Type="{REL}/comments" Target="../comments1.bin"/>"#
+    );
+    for i in 0..n {
+        rels += &format!(
+            r#"<Relationship Id="rId{i}" Type="{REL}/hyperlink" Target="https://example.org/{i}" TargetMode="External"/>"#
+        );
+    }
+    rels += "</Relationships>";
+    let mut comments = Vec::new();
+    let mut put = |t: u16, body: &[u8]| records::put_record(&mut comments, t, body);
+    use super::notes::{BEGIN_COMMENT, COMMENT_AUTHOR, COMMENT_TEXT};
+    put(0x0274, &[]);
+    put(0x0276, &[]);
+    for i in 0..n {
+        put(COMMENT_AUTHOR, &B::new().wide(&format!("A{i}")).0);
+    }
+    put(0x0277, &[]);
+    put(0x0279, &[]);
+    for i in 0..n {
+        let mut begin = i.to_le_bytes().to_vec();
+        begin.extend(B::new().rfx(i, i, 1, 1).0);
+        begin.extend([0; 16]);
+        put(BEGIN_COMMENT, &begin);
+        let mut text = vec![0];
+        text.extend(B::new().wide(&format!("N{i}")).0);
+        put(COMMENT_TEXT, &text);
+        put(0x027C, &[]);
+    }
+    put(0x027A, &[]);
+    put(0x0275, &[]);
+    book_with(
+        s2,
+        &[
+            (RELS.into(), rels.into_bytes()),
+            ("xl/comments1.bin".into(), comments),
+        ],
+    )
+}
+
+/// The time grows with the number of links and notes, not with its square, which took minutes.
+#[test]
+fn many_links_and_notes_open_and_save_in_time() {
+    const MANY: u32 = 20_000;
+    let book = crowded(MANY);
+    let start = std::time::Instant::now();
+    let read = links(&book);
+    assert_eq!(read.len(), MANY as usize);
+    assert!(read.contains(&url(
+        MANY - 1,
+        0,
+        &format!("https://example.org/{}", MANY - 1)
+    )));
+    let opened = start.elapsed();
+    let out = save(
+        &book,
+        json!([
+            { "op": "set_hyperlink", "sheet": S2, "cell": "D1", "url": "https://example.com/a" },
+            { "op": "set_comment", "sheet": S2, "cell": "D1", "text": "Mới", "author": "A7" }
+        ]),
+    );
+    let all = start.elapsed();
+    assert_eq!(links(&out).len(), MANY as usize + 1);
+    assert!(all.as_secs() < 30, "opened in {opened:?}, all in {all:?}");
+}
