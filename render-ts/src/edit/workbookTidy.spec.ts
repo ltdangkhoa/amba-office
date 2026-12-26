@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { EditStep } from "./editHistory.js";
 import type { SpreadsheetTidyInfo, SpreadsheetTidyResult } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
+import type { OfficeLocale } from "./numberLocale.js";
 import { createWorkbookTidy, OWN_FORMAT_DEFAULT_ON, TIDY_PHASES, tidyBytes, tidyFormat, type TidyClock } from "./workbookTidy.js";
 
 const INFO: SpreadsheetTidyInfo = { removableCells: 1200, sameFormatCells: 1000, ownFormatCells: 200, namedStyles: 40, unusedNamedStyles: 30, bloated: true };
@@ -25,7 +26,7 @@ function fakeClock() {
   return { clock, stop, advance: (ms: number) => ((t += ms), tick?.()) };
 }
 
-function setup(o: { info?: SpreadsheetTidyInfo; file?: string; hasFile?: boolean } = {}) {
+function setup(o: { locale?: () => OfficeLocale; info?: SpreadsheetTidyInfo; file?: string; hasFile?: boolean } = {}) {
   const steps: EditStep[] = [];
   const transport = { tidyInfo: vi.fn(async () => o.info ?? INFO), tidy: vi.fn(async () => DONE), revertOwnerEdit: vi.fn(async () => ({ fileVersion: "v3", revisionId: "r" })) };
   let release: (() => void) | null = null;
@@ -46,6 +47,7 @@ function setup(o: { info?: SpreadsheetTidyInfo; file?: string; hasFile?: boolean
     readOnly: () => flags.readOnly,
     notify,
     clock: c.clock,
+    locale: o.locale,
   });
   const hold = () => writer.send.mockImplementationOnce(() => new Promise((r) => (release = () => r(null))));
   return { tidy, transport, writer, steps, flags, notify, clock: c, hold, release: () => release?.() };
@@ -130,6 +132,15 @@ describe("createWorkbookTidy", () => {
     await many.tidy.refresh();
     many.tidy.ask();
     expect(many.tidy.state().includeOwn).toBe(true);
+  });
+
+  it("writes the numbers with the signs of a person whose locale the host gives", async () => {
+    const { tidy, notify } = setup({ locale: () => "vi" });
+    await tidy.refresh();
+    expect(tidy.counts()).toEqual({ cells: "1.200", same: "1.000", own: "200", styles: "30" });
+    tidy.ask();
+    await tidy.confirm();
+    expect(notify).toHaveBeenCalledWith("canvas_tidy_done", { cells: "1.200", styles: "30", before: "3,0 MB", after: "200 KB" });
   });
 
   it("runs once confirmed: the choice goes to the host, one undo step, the done notice, the bloat read again", async () => {

@@ -28,6 +28,7 @@ may break the API. Changes up to 0.3.0 are in the
 - `NumberLocale`, `OfficeLocale`, `NUMBERS_EN_US`, `NUMBERS_VI_VN`, `numbersOf`, `languageOf`, `sameNumbers`,
   `shortDateOf`, `plainNumberText`, `groupedNumberText` and `readTyped`, the reader the engine has too: one table of cases
   is read by the tests of both.
+- `WorkbookTidyOptions.locale` and a second argument of `tidyBytes`, optional: the numbers of a tidy with the person's signs.
 - `CellEditor.writes(text)`: whether the open editor, committed, would write what `text` says with today's signs.
 - `rememberText` takes an `OfficeLocale` too, and knows a text by the signs of it.
 - `GridCopy.id`, `newCopyId()` and `GridHtmlInput.copy`: the name that the HTML of a copy carries. **A host that calls `gridHtml`

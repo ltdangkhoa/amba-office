@@ -17,6 +17,7 @@
  * `onChange`; notices are keys for the host to translate.
  */
 import type { SpreadsheetTidyInfo, TidyTransport } from "./editTransport.js";
+import { groupedNumberText, numbersOf, type OfficeLocale } from "./numberLocale.js";
 import type { EditWriter } from "./pasteFlow.js";
 import { placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 
@@ -35,8 +36,8 @@ export interface TidyProgress {
 /** Own-format cells ticked for removal by default from this many on. */
 export const OWN_FORMAT_DEFAULT_ON = 100_000;
 
-/** A byte size as the done notice shows it: `1.5 MB`, or whole KB (at least 1). */
-export const tidyBytes = (n: number): string => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+/** A byte size as the done notice shows it, with the `decimal` sign of the person: `1.5 MB`, or whole KB (at least 1). */
+export const tidyBytes = (n: number, decimal = "."): string => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1).replace(".", decimal)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 /** Whether a file of this name can be tidied (`.xlsx`, `.xlsm`). */
 export function tidyFormat(fileName: string): boolean {
@@ -96,6 +97,8 @@ export interface WorkbookTidyOptions {
   readOnly: () => boolean;
   notify: (key: TidyNoticeKey, params?: Record<string, string | number>, warn?: boolean) => void;
   clock?: TidyClock;
+  /** How a person writes numbers; without it the counts have the signs of the browser, and sizes a point. */
+  locale?: () => OfficeLocale;
 }
 
 export interface WorkbookTidy {
@@ -147,7 +150,8 @@ export function createWorkbookTidy(o: WorkbookTidyOptions): WorkbookTidy {
   }
 
   const offered = () => !!s.info?.bloated && o.editable();
-  const n = (v: number | undefined) => (v ?? 0).toLocaleString();
+  const n = (v: number | undefined) => (o.locale ? groupedNumberText(v ?? 0, o.locale()) : (v ?? 0).toLocaleString());
+  const size = (bytes: number) => tidyBytes(bytes, o.locale && numbersOf(o.locale()).decimal);
 
   function startClock() {
     const t0 = clock.now();
@@ -197,7 +201,7 @@ export function createWorkbookTidy(o: WorkbookTidyOptions): WorkbookTidy {
         return !!again;
       },
     });
-    o.notify("canvas_tidy_done", { cells: n(res.removedCells), styles: n(res.removedStyles), before: tidyBytes(res.bytesBefore), after: tidyBytes(res.bytesAfter) });
+    o.notify("canvas_tidy_done", { cells: n(res.removedCells), styles: n(res.removedStyles), before: size(res.bytesBefore), after: size(res.bytesAfter) });
     void refresh();
   }
 
