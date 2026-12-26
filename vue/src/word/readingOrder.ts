@@ -6,7 +6,7 @@
 import type { DocxFragmentInfo, DocxPtRect } from "./types";
 import { compareDocCarets, END, type DocCaret } from "./caretNav";
 import { placeOfCaret } from "./linedText";
-import { OBJECT_CHAR, rangeRects, type Caret, type PageText, type TextLine } from "./pageText";
+import { rangeRects, withoutObjects, type Caret, type PageText, type TextLine } from "./pageText";
 import { compare, order, type LinkedPiece, type TextPlace } from "./textLines";
 import type { DrawnPage } from "./typedPage";
 
@@ -70,7 +70,7 @@ function partsOn(pt: PageText, ends: Ends, own: (piece: LinkedPiece) => boolean)
     const until = part[1] === offsets.length - 1 && by[1] < 0 ? piece.lines[place.line].end : offsets[part[1]];
     const text = Array.from(frag.text).slice(offsets[part[0]] - frag.start, until - frag.start).join("");
     // Not of an item the selection only reaches the start of.
-    const label = part[0] === 0 && (part[1] > 0 || offsets.length === 1) ? (l.label?.text.split(OBJECT_CHAR).join("") ?? "") : "";
+    const label = part[0] === 0 && (part[1] > 0 || offsets.length === 1) ? (withoutObjects(l.label?.text ?? "")) : "";
     return [{ place, line, from: part[0], to: part[1], text, label, breaks: piece.links[place.line].breaks }];
   });
 }
@@ -157,7 +157,7 @@ function textFor(o: SelectedText, ends: Ends, numbered: boolean): { text: string
     const line = out.split(/\r\n?|\n/).length - 1;
     while (numbers.length <= line) numbers.push("");
     if (q.number) numbers[line] = q.number;
-    out += (q.number ?? "") + q.text.split(OBJECT_CHAR).join("");
+    out += (q.number ?? "") + withoutObjects(q.text);
     last = q;
   }
   return { text: out, numbers };

@@ -11,7 +11,7 @@ import type { WordPort, WordTarget } from "./port";
 import type { DocxFragmentInfo, DocxPtRect } from "./types";
 import { caretAt, charAt, compareCarets, lineParagraph, paragraphAt, pointOn, wordWithSpace, type Caret, type PageText } from "./pageText";
 import type { PageMark } from "./pageText";
-import { caretX, clampCaret, compareDocCarets, END, hitCaret, type CaretNav, type DocCaret } from "./caretNav";
+import { caretX, stepChar, clampCaret, compareDocCarets, END, hitCaret, type CaretNav, type DocCaret } from "./caretNav";
 import { answeredCaret, areaOf, caretOfPlace, linkedPages, placeRef } from "./linedText";
 import type { LineAnswers } from "./lineAnswers";
 import { endOfStory, linesOfStory, storyOf } from "./storyLines";
@@ -20,6 +20,9 @@ import { compareEnds, drawnRects, endAt, numberedText, placeUnread, reaches, sel
 import { markOf } from "./copiedList";
 import type { DrawnPage } from "./typedPage";
 import type { Press, TypedPointer } from "./typedSpot";
+
+/** A word and one blank behind it. */
+const BLANK_BEHIND = /^(\S+)\s$/;
 
 export interface Sel {
   anchor: DocCaret;
@@ -51,6 +54,8 @@ export function useWordSelection(o: WordSelectionOptions) {
   let resolving = false;
   /** The page the user pressed on last, not to extend the selection. */
   let pressed: number | null = null;
+  /** The word of a double click, while nothing else is selected: the blank behind it is not copied. */
+  let doubled: Sel | null = null;
   const nav: CaretNav = { textOf: o.textOf, pageCount: o.pageCount ?? (() => Infinity) };
 
   /** The place and the text each caret stood in when its page was last read: a page far away is dropped. */
@@ -268,7 +273,7 @@ export function useWordSelection(o: WordSelectionOptions) {
     if (w && !isAsk(w)) {
       dragging = false;
       const at = (p: TextPlace): DocCaret => ({ page: p.page, ...caretOfPlace(o.textOf(p.page)!, p) });
-      sel.value = { anchor: at(w.from), focus: at(w.to) };
+      sel.value = doubled = { anchor: at(w.from), focus: at(w.to) };
       return range.value !== null;
     }
     const [pt, frags] = d ? [d.pt, d.frags] : [o.textOf(page), o.fragmentsOf(page)];
@@ -285,7 +290,9 @@ export function useWordSelection(o: WordSelectionOptions) {
     const [anchor, focus] = clicks === 2 ? wordWithSpace(pt, c, frags) : paragraphAt(pt, c, frags);
     dragging = false;
     const end = (at: Caret) => (d ? typed!.place(page, d, at, x, y) : { page, ...at });
-    sel.value = { anchor: end(anchor), focus: end(focus) };
+    const picked = { anchor: end(anchor), focus: end(focus) };
+    sel.value = picked;
+    if (clicks === 2) doubled = picked;
     return d ? compareCarets(anchor, focus) !== 0 : range.value !== null;
   }
 
@@ -366,10 +373,25 @@ export function useWordSelection(o: WordSelectionOptions) {
     return para !== null ? { kind: "paragraph", paragraph: para + 1 } : { kind: "page", page: first.page + 1 };
   });
 
+  const byWord = () => !!sel.value && toRaw(sel.value) === doubled;
+  /** Before a cut: a word that a double click selected without the blank behind it, so that what is deleted is what is
+   * copied. Where typed text moved its line the blank stays selected, and is copied. */
+  function onlyWord() {
+    const s = sel.value;
+    if (!s || !byWord() || !BLANK_BEHIND.test(text.value)) return;
+    doubled = null;
+    if (o.typed?.().page(s.focus.page)) return;
+    const focus = stepChar(s.focus, -1, nav);
+    const was = text.value;
+    sel.value = { anchor: s.anchor, focus };
+    if (text.value !== was.slice(0, -1)) sel.value = s;
+  }
+
   /** To the clipboard, a list with its numbers and dots: other programs have only this text. */
   async function copy(): Promise<boolean> {
     const t = taking(numberedText);
     if (!t?.text) return false;
+    if (byWord()) t.text = t.text.replace(BLANK_BEHIND, "$1");
     try {
       await navigator.clipboard.writeText(t.text);
       o.setting?.save("copiedList", markOf(t.text, t.numbers));
@@ -379,5 +401,5 @@ export function useWordSelection(o: WordSelectionOptions) {
     }
   }
 
-  return { sel, range, story, pointed, text, place, caretOn, painted, marksFor, covers, onUnlinedPage, pagesOf, containsPoint, start, selectAt, move, end, setFocus, collapse, clear, normalize, copy, dragging: () => dragging, /** `normalize` runs: the caret stands where it stood. */ resolving: () => resolving };
+  return { sel, range, story, pointed, text, place, caretOn, painted, marksFor, covers, onUnlinedPage, pagesOf, containsPoint, start, selectAt, move, end, setFocus, collapse, clear, normalize, copy, onlyWord, dragging: () => dragging, /** `normalize` runs: the caret stands where it stood. */ resolving: () => resolving };
 }

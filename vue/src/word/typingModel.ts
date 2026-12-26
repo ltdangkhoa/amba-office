@@ -130,8 +130,9 @@ export function shiftBreaks(breaks: number[], a: number, b: number, inserted: nu
 }
 
 /** Pasted text for one paragraph: line breaks at its end dropped, other line breaks found. */
-export function pasteText(raw: string): { text: string; lines: boolean } {
-  const text = writableText(raw.replace(/\r\n?/g, "\n")).replace(/\n+$/, "");
+export function pasteText(raw: string, whole = false): { text: string; lines: boolean } {
+  const all = writableText(raw.replace(/\r\n?/g, "\n"));
+  const text = whole ? all : all.replace(/\n+$/, "");
   const lines = text.includes("\n") || text.includes(String.fromCharCode(0x2028)) || text.includes(String.fromCharCode(0x2029));
   return { text, lines };
 }

@@ -40,6 +40,7 @@ may break the API. Changes up to 0.3.0 are in the
 
 ### Changed
 
+- A pasted HTML table cell with `white-space: pre` in its own style keeps its tabs, blanks and line breaks.
 - **A number is shown for editing, typed and read with the person's signs**: 12.345 opens as `12,345` in Vietnamese (before
   `12.345`), and `12,345` typed there is 12.345 (before 12345). Use it with the engine of the same release.
 - Statistics, filter rules, value lists and the short date follow those signs, not the language of the page.

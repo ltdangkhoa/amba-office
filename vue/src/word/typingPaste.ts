@@ -17,7 +17,7 @@ import { cpLength, cpSlice, pasteText, touchesField, utf16ToCp, writableText } f
 import type { KeySpot, TypedKey } from "./typedKeys";
 import type { Session, TypingCore } from "./typingSession";
 import { changedSpan } from "./textChange";
-import { withoutNumbers } from "./copiedList";
+import { ownCopy, withoutNumbers } from "./copiedList";
 
 /** Most lines and characters one paste may hold. */
 export const MAX_PASTE_LINES = 200;
@@ -88,9 +88,9 @@ export function htmlLines(html: string): PasteLine[] {
   return lines.map((l) => l.filter((r) => r.text));
 }
 
-/** The lines of plain clipboard text (a trailing line break dropped, tabs kept). */
-export function plainLines(raw: string): PasteLine[] {
-  const { text } = pasteText(raw.replace(/[\u2028\u2029]/g, "\n"));
+/** The lines of plain clipboard text (a trailing line break dropped, unless `whole`; tabs kept). */
+export function plainLines(raw: string, whole = false): PasteLine[] {
+  const { text } = pasteText(raw.replace(/[\u2028\u2029]/g, "\n"), whole);
   return text.split("\n").map((t) => (t ? [{ text: t }] : []));
 }
 
@@ -219,10 +219,13 @@ export function typingPaste(c: TypingPasteOptions) {
     if (!c.writable()) return;
     // What is kept of it (`untaken`, `also`) may be written later, too.
     // A copy of ours is plain text: with HTML it is another program's, and its numbers stay.
-    const raw = writableText(html ? pasted : withoutNumbers(pasted, c.core.o.port.setting?.load("copiedList") ?? null));
-    const lines = pasteLines(raw, html);
-    if (lines.length < 2) return c.insert(pasteText(raw).text, true, from);
-    if (session.value?.owned && session.value.held) return c.insert(pasteText(raw).text, false, from);
+    const mark = html ? null : (c.core.o.port.setting?.load("copiedList") ?? null);
+    const raw = writableText(withoutNumbers(pasted, mark));
+    const own = ownCopy(pasted, mark);
+    const lines = own ? plainLines(raw, true) : pasteLines(raw, html);
+    const text = pasteText(raw, own).text;
+    if (lines.length < 2) return c.insert(text, true, from);
+    if (session.value?.owned && session.value.held) return c.insert(text, false, from);
     if (lines.length > MAX_PASTE_LINES || raw.length > MAX_PASTE_CHARS) return ed.notify("word_type_paste_big", true);
     const key = { text: raw, at: c.spot(from) };
     untaken.add(key);
@@ -233,7 +236,7 @@ export function typingPaste(c: TypingPasteOptions) {
     /** Its place is gone, or no pages came: into the bar, as typed letters are. */
     const nowhere = (reason: HeldReason) => {
       const s = aimed ? held.loose(reason) : null;
-      return !!s && c.edit(s, 0, 0, pasteText(raw).text);
+      return !!s && c.edit(s, 0, 0, text);
     };
     const last = () => ed.undoStack.value[ed.undoStack.value.length - 1];
     void c.exclusive(async () => {

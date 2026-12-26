@@ -3,6 +3,7 @@
  * only that. Pasted into a document it is the text alone, or an item would read "2. 2. …". The clipboard's
  * text is all that a paste sees, so a copy leaves a mark beside it, for every window: a checksum of the text
  * and how long the number of each line is. No text is in it. Any other text is pasted as it stands.
+ * The same mark tells a copy that ends with a paragraph's end from the line break other programs put behind any text.
  */
 
 /** Line ends and the form of accented letters may change on the clipboard's way: neither counts. */
@@ -21,9 +22,10 @@ function checksum(text: string): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-/** What a copy of `text` leaves; `numbers`: what stands before the text of each line. "" when nothing does. */
+/** What a copy of `text` leaves; `numbers`: what stands before the text of each line. "" when nothing does and the text does
+ * not end with a paragraph's end, which only a copy of ours means (`ownCopy`). */
 export function markOf(text: string, numbers: string[]): string {
-  return numbers.some(Boolean) ? JSON.stringify({ sum: checksum(plain(text)), numbers: numbers.map((n) => plain(n).length) }) : "";
+  return numbers.some(Boolean) || text.endsWith("\n") ? JSON.stringify({ sum: checksum(plain(text)), numbers: numbers.map((n) => plain(n).length) }) : "";
 }
 
 /** `line` without its first `length` characters, counted as in `plain`. */
@@ -35,6 +37,16 @@ function cut(line: string, length: number): string {
     at += ch.length;
   }
   return line.slice(at);
+}
+
+/** Whether `mark` is that of `text`. */
+export function ownCopy(text: string, mark: string | null): boolean {
+  if (!mark) return false;
+  try {
+    return (JSON.parse(mark) as { sum?: unknown } | null)?.sum === checksum(plain(text));
+  } catch {
+    return false;
+  }
 }
 
 /** The clipboard's text without the numbers of the list that `mark` is of; any other text as it is. */

@@ -169,6 +169,7 @@ export function useWordMenu(o: WordMenuOptions) {
   /** ⌘X: copied, then removed as Delete removes a selection, in the turn it was pressed; not copied, it stays. */
   function cut() {
     if (!editor.editable.value || !selection.text.value) return;
+    selection.onlyWord();
     typing.remove(-1, "char", copied());
   }
 

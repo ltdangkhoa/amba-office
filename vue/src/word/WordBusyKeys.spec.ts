@@ -103,13 +103,14 @@ interface Vm {
   typing: { session: { value: Session | null } };
 }
 let locked = false;
+const kept = new Map<string, string>();
 let wrapper: VueWrapper | null = null;
 const vm = () => wrapper!.findComponent(WordEditor).vm as unknown as Vm;
 const input = () => wrapper!.find("[data-testid='word-type-input']").element as HTMLTextAreaElement;
 
 async function open() {
   const host = hostOf();
-  const bare = { ...bareDocumentPort(`report ${++files}.docx`), useBusy: () => ({ busy: agent }) };
+  const bare = { ...bareDocumentPort(`report ${++files}.docx`), useBusy: () => ({ busy: agent }), setting: { load: (k: string) => kept.get(k) ?? null, save: (k: string, v: string) => void kept.set(k, v) } };
   let typing: Parameters<typeof bare.closing.typedBy>[0] | null = null;
   const closing = { ...bare.closing, typedBy: (t: typeof typing) => void (typing = t), leaving: () => typing?.leaving() ?? null };
   const port = { ...bare, closing, host: () => host, groupMenu: (items: unknown) => items, extras: () => ({ marksFor: () => [], menuItems: () => [], history: noHistory }) } as unknown as WordPort;
@@ -464,6 +465,45 @@ describe("Word page view: a locked file", () => {
     locked = false;
     await tick(15_000);
     expect(ipc.format).not.toHaveBeenCalled();
+    expect(all()).toEqual(["Phần 1", "Doanh thu ", "Đoạn cuối"]);
+  });
+});
+
+describe("Word page view: cut and pasted back", () => {
+  const doubleClick = async (line: number, index: number) => {
+    const s = vm().scale;
+    const el = wrapper!.find(".wpv-page[data-page='0']").element as HTMLElement;
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, detail: 2, clientX: r.left + (72 + index * CHAR_W + 1) * s, clientY: r.top + (72 + 18 * line + 9) * s }));
+    window.dispatchEvent(new MouseEvent("pointerup"));
+    await tick(150);
+  };
+  let clip = "";
+  beforeEach(async () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => void (clip = t) } });
+    await open();
+  });
+
+  it("a word of a double click: what is gone is what is copied, and it comes back", async () => {
+    await click(1, 1);
+    await doubleClick(1, 1);
+    await cmd("x");
+    await tick(2000);
+    expect(clip).toBe("Doanh");
+    expect(all()[1]).toBe(" thu ");
+    await paste(clip);
+    await tick(2000);
+    expect(all()).toEqual(["Phần 1", "Doanh thu ", "Đoạn cuối"]);
+  });
+
+  it("text to the start of the next paragraph, with the blank and the end of its own", async () => {
+    await select(1, 5, 6);
+    await cmd("x");
+    await tick(2000);
+    expect(clip).toBe(" thu \n");
+    expect(all()).toEqual(["Phần 1", "DoanhĐoạn cuối"]);
+    await paste(clip);
+    await tick(2000);
     expect(all()).toEqual(["Phần 1", "Doanh thu ", "Đoạn cuối"]);
   });
 });

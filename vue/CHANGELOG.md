@@ -35,6 +35,12 @@ may break the API. Changes up to 0.2.0 are in the
 - Word: a write that found the file busy no longer makes the page read-only for four seconds. It is sent again every half second.
   A host that words `canvas_edit_busy_notice` for a reason of its own does so for `word_agent_waiting` too: that line stands there while keys wait.
 - Word: ⌘Z while a format or another action waits takes back that action, not the typed text before it.
+- Word: copied table cells keep their tabs, line breaks, paragraphs and blanks; they came out as one line with single blanks. Pasted
+  back they are the same, which needs this version of `amba-office-render`.
+- Word: a word selected by a double click is copied without the blank behind it, and Cut takes exactly what is copied: the
+  blank stays. Selected otherwise, blanks at the ends are copied as before.
+- Word: a copy that ends with the end of a paragraph keeps that when it is pasted into a document. The number of a note leaves no
+  character in copied text.
 
 ### Changed
 
