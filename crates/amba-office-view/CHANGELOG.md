@@ -8,6 +8,13 @@ may break the API. The bytes of the links carry a version of their own.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-26
+
+### Fixed
+
+- The links of a page with thousands of text boxes took a time that grew with the square of their number. A step
+  now looks only at the lines of its own text. The answers are the same.
+
 ## [0.1.0] - 2026-12-26
 
 The first version.

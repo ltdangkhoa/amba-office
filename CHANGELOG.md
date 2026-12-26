@@ -108,6 +108,25 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   Limit: with an array that has no value here the formula keeps its saved value after every edit that calculates the
   sheet, also when the edit changed nothing that the array reads. Data tables are read with their saved values as before.
 
+## [0.10.2] - 2026-12-26
+
+### Security
+
+- A small `.docx` or `.pptx` file could take gigabytes of memory when its pages were laid out, because the same
+  content was drawn again on every page or slide: a header or footer higher than the page, the heading rows of a
+  table, the shapes of a slide layout. This is now bounded; the new limit is under *Changed*. Hosts that open files
+  they do not trust should update.
+- `amba-office-view` 0.1.1: a slide with thousands of text boxes took a time that grew with the square of their
+  number (7.1 s for 4 MB of shapes, now 0.6 s) when a host asked for the deck's layout with its lines. The answers
+  are the same.
+
+### Changed
+
+- Of a header or footer higher than the page, only the part that reaches into the page is drawn.
+- Content that repeats is drawn again up to a total of 8,000,000 characters for one document, in which a shape
+  counts as 16 characters and pictures count by their size, 2 GiB of them at most. Beyond it the document ends
+  there, with `truncated` set as for a document with too many pages. Ordinary documents do not come near it.
+
 ## [0.10.1] - 2026-12-26
 
 ### Security
@@ -2892,7 +2911,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.2...HEAD
+[0.10.2]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.8.0...v0.9.0
