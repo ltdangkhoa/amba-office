@@ -3,7 +3,7 @@
 // "more" menu when narrow.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, nextTick } from "vue";
 import { provideOfficeI18n } from "../i18n";
 import OfficeFormatBar from "./OfficeFormatBar.vue";
 import { pushRecent, splitControls, type FormatControl } from "./formatBar";
@@ -99,6 +99,30 @@ describe("OfficeFormatBar", () => {
     await w.find("[data-testid='fb-clear']").trigger("click");
     expect(w.emitted("run")?.[0]).toEqual(["clear", undefined]);
     expect(splitControls(controls, true).more.map((c) => c.id)).toEqual(["borders", "clear"]);
+  });
+
+  it("a popup that the right end would cut off is moved left, and no further than the left end", async () => {
+    const at = (left: number, right: number) => ({ left, right, width: right - left, top: 0, bottom: 20, height: 20, x: left, y: 0, toJSON: () => ({}) });
+    const open = async (popLeft: number, clipLeft: number) => {
+      const w = mountBar();
+      const clip = document.createElement("div");
+      clip.style.overflowX = "hidden";
+      w.element.parentElement!.append(clip);
+      clip.append(w.element);
+      const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return (this === clip ? at(clipLeft, 500) : this.classList.contains("fb-pop") ? at(popLeft, popLeft + 180) : at(0, 20)) as DOMRect;
+      });
+      await w.find("[data-testid='fb-borders']").trigger("click");
+      await nextTick();
+      await nextTick();
+      const moved = (w.find("[data-testid='fb-pop-borders']").element as HTMLElement).style.transform;
+      spy.mockRestore();
+      w.unmount();
+      return moved;
+    };
+    expect(await open(100, 0)).toBe("");
+    expect(await open(400, 0)).toBe("translateX(-84px)");
+    expect(await open(400, 390)).toBe("translateX(-6px)");
   });
 
   it("keeps the more menu open for a double-click control (the painter's lock) until a press outside", async () => {

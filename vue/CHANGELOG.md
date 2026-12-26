@@ -48,6 +48,11 @@ may break the API. Changes up to 0.2.0 are in the
 
 ### Fixed
 
+- Word: a format bar wider than the editor cut its right end off, and nothing led to what was there: page break, page
+  setup, header and footer, page number, table of contents, picture. What has no room is now in the "more" menu, as in
+  a sheet, at every width.
+- The menu, the colours and the table grid of a control near the right end of a bar open inside the editor.
+- Slides: the bar over a text stays inside the window, and has a second row in one that is narrower than the bar.
 - The menu of a cell has no "Edit cell" when the file is locked. It was there, greyed out.
 - Word: the [?] of the lock and of a notice is the help button of the other editors, for a mouse, a finger, the keyboard
   and a screen reader. It was a text in brackets.

@@ -8,7 +8,7 @@
  */
 import { byTestId, click, frames, testId, waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes } from "../files";
-import { pressControl } from "../grid";
+import { control, pressControl } from "../grid";
 import type { Harness, StepContext } from "../harness";
 import { documentXml, wordIdle, wordKey, wordReady, wordView } from "../word";
 import type { Scenario } from "../scenario";
@@ -65,7 +65,7 @@ const scenario: Scenario = {
       s.check(l?.tocFresh === true, "the pages show the fresh entries");
       const xml = await documentXml(abs);
       s.check(entryPages(xml).every((x) => x === "99"), `the file still has the stale entries (${entryPages(xml).join(",")})`);
-      s.check(!!byTestId("fb-updateToc"), "the Update table of contents button is in the format bar");
+      s.check(!!(await control("updateToc")), "the Update table of contents button is in the format bar");
       await s.shot();
     });
     if (!opened || !original) {

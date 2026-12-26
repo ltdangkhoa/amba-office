@@ -29,8 +29,9 @@ const APP = {
   reportRoot: join(STUDIO, "qa-report"),
   // The limits of the scroll scenario were measured in a window whose grid has 754 × 517 points, and
   // the tabs of the sheet scenario are too many for that width. This one gives the studio the same.
+  // The bar of a slide text is 560 points wide: its scenario has a window that is narrower.
   // `--env STUDIO_QA_WINDOW= --env QA_BUDGETS=report` measures the usual window instead.
-  scenarioEnv: { "grid-scroll-perf": { STUDIO_QA_WINDOW: "754x733" }, "x2d-sheets": { STUDIO_QA_WINDOW: "754x733" } },
+  scenarioEnv: { "p-bar-narrow": { STUDIO_QA_WINDOW: "520x700" }, "grid-scroll-perf": { STUDIO_QA_WINDOW: "754x733" }, "x2d-sheets": { STUDIO_QA_WINDOW: "754x733" } },
   beforeBuild: () => null,
   beforeRun() {
     const problems = checkImports();

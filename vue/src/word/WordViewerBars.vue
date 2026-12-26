@@ -191,7 +191,7 @@ defineExpose({ focusFind, focusReplace });
     </div>
   </Teleport>
 
-  <OfficeFormatBar v-if="fmt.visible.value" :controls="controls" :disabled="fmt.disabled.value" :help="`${t('wfmt_help')} ${t('wlist_tip')} ${t('wtbl_tip')} ${t('wimg_tip')}`" @run="onRun" @done="emit('formatDone')" />
+  <OfficeFormatBar v-if="fmt.visible.value" fit :controls="controls" :disabled="fmt.disabled.value" :help="`${t('wfmt_help')} ${t('wlist_tip')} ${t('wtbl_tip')} ${t('wimg_tip')}`" @run="onRun" @done="emit('formatDone')" />
   <WordHeldBar :editor="editor" />
   <WordPageSetupDialog :page="page" />
   <WordParagraphDialog :fmt="fmt" />

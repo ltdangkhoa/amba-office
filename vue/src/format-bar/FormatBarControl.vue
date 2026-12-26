@@ -4,7 +4,7 @@
  * picker, a size grid or a dropdown menu. Buttons keep the document's focus (`mousedown.prevent`),
  * so the grid or page still takes the keys afterwards.
  */
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import { Icon } from "../icon";
 import { cn } from "../lib/cn";
 import type { FormatControl, FormatOption } from "./formatBar";
@@ -37,7 +37,26 @@ function toggle() {
   if (open.value) {
     document.addEventListener("pointerdown", onOutside, true);
     document.addEventListener("keydown", onKey, true);
+    void nextTick(place);
   } else close();
+}
+
+const pop = ref<HTMLElement | null>(null);
+/** How far the popup is moved left, px, so that it is not cut off at the right end. */
+const shift = ref(0);
+/** Keeps the popup inside what cuts it off: the window and every ancestor that hides its overflow. */
+function place() {
+  const el = pop.value;
+  if (!el) return;
+  shift.value = 0;
+  let [left, right] = [0, window.innerWidth];
+  for (let a = el.parentElement; a; a = a.parentElement) {
+    if (getComputedStyle(a).overflowX === "visible") continue;
+    const r = a.getBoundingClientRect();
+    if (r.width) [left, right] = [Math.max(left, r.left), Math.min(right, r.right)];
+  }
+  const r = el.getBoundingClientRect();
+  shift.value = Math.max(0, Math.min(r.right + 4 - right, r.left - left - 4));
 }
 function close() {
   open.value = false;
@@ -160,6 +179,8 @@ const itemClass = (o: FormatOption) =>
     </button>
     <div
       v-if="open"
+      ref="pop"
+      :style="shift ? { transform: `translateX(-${shift}px)` } : undefined"
       class="fb-pop ao:absolute ao:top-[calc(100%+4px)] ao:left-0 ao:z-30 ao:min-w-[180px] ao:max-h-[360px] ao:overflow-y-auto ao:p-[4px] ao:rounded-[8px] ao:border ao:border-border ao:bg-popover ao:shadow-[0_8px_24px_rgb(0_0_0/0.18)]"
       role="menu"
       :data-testid="`fb-pop-${control.id}`"

@@ -3,7 +3,7 @@
  * synthetic document. Every step FAILS on the code it was written for and passes once its
  * bug is fixed; the gate does not run QA scenarios, so these stay out of it.
  */
-import { byTestId, frames, sleep, waitFor } from "../dom";
+import { frames, sleep, waitFor } from "../dom";
 import { openFromTree, projectWith, sameBytes } from "../files";
 import { control, pickControl, pressControl } from "../grid";
 import type { Harness } from "../harness";
@@ -147,8 +147,8 @@ const scenario: Scenario = {
     j = await open(file("wh-b5"));
     await at(TOTAL, 5);
     await j.act("wh-b5", "WH-5 page break in a list item does nothing", async () => {
-      const b = byTestId("fb-pageBreak", wordView().el.ownerDocument);
-      if (b?.hasAttribute("disabled")) throw new Error("the page break button is disabled in a list item");
+      const b = await control("pageBreak");
+      if (b.hasAttribute("disabled")) throw new Error("the page break button is disabled in a list item");
       await pressControl("pageBreak");
     }, { expect: breakBefore("giá trị là 120"), noCaret: true });
 
