@@ -133,6 +133,7 @@ impl ViewWorkbook {
             names.map(|n| (&*n.name, n.local_sheet, &*n.value)),
             &self.sheet_names(),
             tables,
+            self.clock().is_some(),
         )
     }
 
@@ -216,6 +217,7 @@ impl ViewWorkbook {
         for ((_, s), g) in order.iter().zip(grids.iter_mut()) {
             Self::mark_filtered(s, g);
             g.date1904 = self.date1904;
+            g.set_clock(self.clock());
         }
         evaluate_workbook(&mut grids);
         for ((_, sheet), grid) in order.iter().zip(&grids) {
@@ -258,6 +260,11 @@ impl ViewWorkbook {
         {
             return;
         }
+        Self::filter_rows(sheet, grid);
+    }
+
+    /// Tells `grid` which of its hidden rows a filter of `sheet` hides.
+    pub(super) fn filter_rows(sheet: &ViewSheet, grid: &mut SheetGrid) {
         for t in &sheet.tables {
             if let (true, false, Some(d)) =
                 (t.auto_filter, t.filtered_cols.is_empty(), t.data_range())
@@ -276,7 +283,7 @@ impl ViewWorkbook {
     }
 }
 
-fn result_of(grid: &SheetGrid, row: usize, col: usize) -> ComputedCell {
+pub(super) fn result_of(grid: &SheetGrid, row: usize, col: usize) -> ComputedCell {
     let value = match grid.formula_value(row, col) {
         Some(Val::Num(n)) => ComputedValue::Number(n),
         Some(Val::Text(t)) => ComputedValue::Text(t),

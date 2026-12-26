@@ -46,6 +46,7 @@ use super::recalc::{self, RecalcStats, REF_ERROR};
 use super::scope::EditScope;
 use super::size_patch::{find, find_tag, sheet_head, tag_end};
 use super::{apply::apply_ops, cell_name, resolve_sheet, EResult, Workbook};
+use crate::clock::{is_asked, LocalTime};
 use crate::evaluator::{evaluate_workbook, is_other_as_array, SheetGrid, Val};
 use crate::numfmt::operation_formula;
 use crate::verifier::refs::{self, RefEdit};
@@ -316,9 +317,10 @@ fn read_formulas(xml: &[u8], cells: &[CellLoc], own: &str) -> Option<Formulas> {
 }
 
 /// Whether the other sheets' formulas let the splice recalculate only sheet `own`: none
-/// reads it, all have a cached value and known precedents.
+/// reads it, all have a cached value and known precedents, and with a clock none asks for the time.
 fn others_allow(wb: &mut Workbook, own: &str, own_part: &str) -> EResult<bool> {
     let own_key = super::sheet_key(own);
+    let timed = wb.clock.is_some();
     for s in wb.sheets()? {
         if s.part.is_empty() || s.part == own_part || !wb.has_part(&s.part) {
             continue;
@@ -352,6 +354,9 @@ fn others_allow(wb: &mut Workbook, own: &str, own_part: &str) -> EResult<bool> {
             };
             let info = deps::analyze(&t, &s.name);
             if !info.known() || info.other_sheets.contains(&own_key) {
+                return Ok(false);
+            }
+            if timed && info.volatile && is_asked(&t) {
                 return Ok(false);
             }
         }
@@ -398,6 +403,16 @@ fn own_row(bytes: Vec<u8>, r: u32) -> Option<(Vec<u8>, RowLoc)> {
 
 /// Applies `ops` by the cell splice (see the module docs); `Ok(None)`: use the engine.
 pub fn edit_cells_fast(input: &[u8], ops: &[Op]) -> EResult<Option<FastEdited>> {
+    edit_cells_fast_at(input, ops, None)
+}
+
+/// [`edit_cells_fast`] at the moment `clock`: a typed formula that calls `TODAY` or `NOW` gets a
+/// value, and a workbook that already has one is left to the engine, which calculates them all.
+pub fn edit_cells_fast_at(
+    input: &[u8],
+    ops: &[Op],
+    clock: Option<LocalTime>,
+) -> EResult<Option<FastEdited>> {
     let t0 = Instant::now();
     let mut timings: Vec<(&'static str, f64)> = Vec::new();
     let mut last = 0.0;
@@ -410,6 +425,7 @@ pub fn edit_cells_fast(input: &[u8], ops: &[Op]) -> EResult<Option<FastEdited>> 
         return Ok(None);
     };
     let mut wb = Workbook::open(input.to_vec())?;
+    wb.set_clock(clock);
     let sheets = wb.sheets()?;
     let Ok(info) = resolve_sheet(&sheets, sheet_name).cloned() else {
         return Ok(None);
@@ -689,6 +705,7 @@ fn build_grid(
     let mut sst: Option<Vec<String>> = None;
     let mut g = SheetGrid::named(name);
     g.date1904 = super::recalc::counts_from_1904(wb)?;
+    g.set_clock(wb.clock);
     let mut count = 0usize;
     for r in need {
         let Some((buf, cells)) = cells_of(xml, rows, overlay, r) else {

@@ -471,6 +471,7 @@ fn a_bound_leaves_cells_without_a_mark() {
             col: 0,
             known: row != 0,
             areas: (row, row + 1),
+            calls: Calls::default(),
         })
         .collect();
     let areas = (0..50u32)
@@ -485,10 +486,11 @@ fn a_bound_leaves_cells_without_a_mark() {
         areas,
         fills: HashMap::new(),
         sheets: Vec::new(),
+        open: HashMap::new(),
         in_tables: false,
     };
     let count = |checks| {
-        follow(&[&f], &[Vec::new()], checks)[0]
+        follow(&[&f], &[Vec::new()], |_, _, c| !c.known, checks).0[0]
             .iter()
             .filter(|m| **m)
             .count()

@@ -28,6 +28,8 @@ amba-office = { version = "0.10.2", path = "../../.." }
 amba-office-session = { version = "0.1.1", path = "../../amba-office-session" }
 # Empty without debug assertions; every use of it is debug-only.
 amba-office-qa = { path = "../../amba-office-qa", optional = true }
+# The local date and time for `TODAY()` and `NOW()`.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tauri = { version = "2", features = [] }

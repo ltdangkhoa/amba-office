@@ -130,7 +130,8 @@ impl Workbook {
             || form && {
                 let sheets = self.sheets()?;
                 let tables = super::recalc::table_refs(self, &sheets)?;
-                let names = Names::of_workbook_with(&self.doc(super::WORKBOOK)?.root, &tables);
+                let names =
+                    Names::of_workbook_with(&self.doc(super::WORKBOOK)?.root, &tables, false);
                 let cells = resolve(&typed, &t.sheet, row, col, &tables);
                 is_other_as_array(&names.resolve(&cells, &t.sheet))
             };

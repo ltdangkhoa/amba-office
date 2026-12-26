@@ -9,6 +9,7 @@ use super::{
     open_entry, read_external_rels, read_part, read_rels, rels_part_of, Archive, SheetKind,
     ViewSheet, ViewWorkbook,
 };
+use crate::clock::may_be_asked;
 use crate::numfmt::Locale;
 use crate::xlsx::style_table::StyleTable;
 use crate::xlsx::EResult;
@@ -82,7 +83,9 @@ impl ViewWorkbook {
     /// Shared strings and styles are the workbook's, complete. What the part writes after
     /// the rows read (merges, conditional formats, hyperlinks, print settings) is missing, and
     /// formulas without a cached value show nothing. A partial head is not kept: a host keeps
-    /// it until the whole sheet is read.
+    /// it until the whole sheet is read. In a view that knows the time
+    /// ([`ViewWorkbook::with_clock`]) a head with a formula that asks for it is the whole sheet; what
+    /// reads such a formula of another sheet shows the saved value until the whole sheet is read.
     ///
     /// The pattern for a large sheet, head now and the whole sheet in the background:
     ///
@@ -172,6 +175,13 @@ impl ViewWorkbook {
         if let (Some(t), Some(_)) = (tail, read) {
             parsed.graft_tail(t);
         }
+        // Its rows would show another day until the whole sheet is read.
+        if read.is_some() && self.clock().is_some() && may_be_asked(parsed.texts()) {
+            return Ok(SheetHead {
+                sheet: self.sheet_at(index)?,
+                rows_read: None,
+            });
+        }
         self.lay_out(&mut archive, part, &mut parsed);
         if read.is_some() {
             return Ok(SheetHead {
@@ -221,6 +231,7 @@ impl ViewWorkbook {
             };
             parsed.areas.extend(area);
         }
+        parsed.clock = self.clock();
         parsed.fit_rows(&fonts);
         parsed.measure_shown(|xf| fonts.style(xf).draws());
     }

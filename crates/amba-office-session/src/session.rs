@@ -91,7 +91,7 @@ impl Session {
     pub fn new(ports: Ports, limits: Limits) -> Session {
         Session {
             inner: Arc::new(Inner {
-                views: ViewCache::new(limits.clone()),
+                views: ViewCache::new(limits.clone()).with_clock(ports.clock.clone()),
                 documents: DocumentCache::new(ports.clone(), limits.clone()),
                 decks: DeckCache::new(ports.clone(), limits.clone()),
                 ports,

@@ -190,8 +190,8 @@ pub use find::{FindAsk, FindMatches};
 pub use limits::Limits;
 pub use page_update::PageUpdate;
 pub use ports::{
-    Amendment, BusyGuard, BusyPhase, DocKind, FontSource, Holder, NewRevision, NoRevisions, Ports,
-    RevisionId, RevisionInfo, RevisionStore,
+    Amendment, BusyGuard, BusyPhase, Clock, DocKind, FontSource, Holder, NewRevision, NoRevisions,
+    Ports, RevisionId, RevisionInfo, RevisionStore,
 };
 #[doc(hidden)]
 pub use same_content::same_content;
@@ -217,6 +217,8 @@ mod race_tests;
 mod test_dir;
 #[cfg(test)]
 mod test_store;
+#[cfg(test)]
+mod time_tests;
 #[cfg(all(test, windows))]
 mod windows_tests;
 #[cfg(test)]

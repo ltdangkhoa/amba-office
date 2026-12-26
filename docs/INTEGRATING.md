@@ -124,6 +124,40 @@ fn main() -> Result<(), String> {
 }
 ```
 
+### Show and save today's values of `TODAY()`
+
+A file holds the values of the day it was saved. Say what time it is, and `TODAY()`, `NOW()` and every
+formula that depends on them have the values of that moment. The crate reads neither the clock nor the time
+zone for a formula: without a clock these cells keep what the file has.
+
+```rust,no_run
+use amba_office::clock::LocalTime;
+use amba_office::edit::edit_at;
+use amba_office::xlsx::ops::parse_ops;
+use amba_office::xlsx::view::ViewWorkbook;
+
+fn main() -> Result<(), String> {
+    // From your clock, in the person's time zone.
+    let now = LocalTime::new(2026, 3, 15, 9, 30, 0);
+    let input = std::fs::read("invoices.xlsx").map_err(|e| e.to_string())?;
+
+    // Shows today's values. The file is not changed.
+    let book = ViewWorkbook::from_bytes(input.clone())?.with_clock(now);
+    println!("{:?}", book.sheet_at(0)?.cell(0, 1).map(|c| c.value));
+
+    // An edit saves the values of its moment, together with the change. Take the time once per edit.
+    let ops = parse_ops(&serde_json::json!([
+        { "op": "set_cells", "sheet": "Sheet1", "cells": [{ "ref": "A1", "value": 5 }] }
+    ]))?;
+    let edited = edit_at(&input, &ops, false, now, |_| Ok(()))?;
+    let _next = ViewWorkbook::from_bytes(edited.bytes)?.with_clock(now);
+    Ok(())
+}
+```
+
+A cell whose new value is not certain keeps the saved one, and `ViewSheet::is_outdated` says so. With
+`amba-office-session`, `Ports::with_clock` does all of this.
+
 ### Format a number the way Excel shows it
 
 ```rust
@@ -1038,6 +1072,9 @@ could be a decimal sign the operation is refused, with the way to write it.
 
 To show an English page with `1.234,5`, pass a locale with `numbers`. A host that gives a language alone gets the signs of
 Vietnamese for `vi` and of US English for every other one, in cells and in statistics.
+
+To show and save today's values of `TODAY()` and `NOW()`, give the session a clock (`Ports::with_clock`). Without one
+nothing changes.
 
 ## Features
 

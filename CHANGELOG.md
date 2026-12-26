@@ -38,6 +38,18 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `parse_input` is the reader of typed text.
 - `numfmt::stored_formula`: a formula as a person types it, in the form a file has it in. With a `;` between
   arguments, or outside every call of a function, a comma in a number is the decimal sign of a person who has it.
+- `TODAY()` and `NOW()` are calculated when the host says what time it is (`clock::LocalTime`, local date and time;
+  the crate reads no clock or time zone for a formula). Without that, everything is as before.
+  - `ViewWorkbook::with_clock`: the view shows today's value of these formulas and of all that depends on them, on
+    every sheet, instead of the one in the file. A cell that cannot be calculated with certainty keeps the saved value
+    and counts as out of date (`ViewSheet::is_outdated`). Opening never changes a file.
+  - `edit::edit_at`, `edit_styles_at`, `edit_xls_at`, `edit_locked_xls_at`, `edit_xlsb_at`, `edit_ods_at` and
+    `cell_patch::edit_cells_fast_at`, `style_patch::edit_styles_fast_at`: an edit at a moment, which writes the values of
+    that moment. `Workbook::set_clock` and `Workbook::may_ask_for_time` for callers of `recalc`.
+  - Not calculated, so kept and marked: defined names for a formula that holds more than `TODAY()` or `NOW()` alone,
+    formulas with `INDIRECT` or `OFFSET` in a workbook that asks for the time, arrays entered as such, and in a view a
+    spilling array whose size would change.
+  - In `amba-office-session`, `Ports::with_clock` does this for every open file and every write.
 - `encrypted` (feature `encryption`, on by default): opens password-protected `.docx`, `.xlsx`, `.pptx`
   and `.xlsb` with agile encryption (AES with SHA-1, SHA-256, SHA-384 or SHA-512) and standard encryption
   (AES with SHA-1). Wrong password, encryption that is not read, and a damaged file are three

@@ -194,6 +194,7 @@ impl<'a> SheetCtx<'a> {
             opts,
             now: opts
                 .now
+                .or_else(|| wb.clock().map(|clock| clock.date_time()))
                 .unwrap_or_else(|| chrono::Local::now().naive_local()),
         })
     }

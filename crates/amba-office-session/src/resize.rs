@@ -4,7 +4,9 @@
 //! other part of the package is copied as it is, compressed, and a check of just the sizes says
 //! that nothing else changed. In a large file this takes a fraction of the time of the engine,
 //! which parses, recalculates and checks the whole workbook. The engine does what this does not
-//! take: a row that is not in the sheet yet, and older formats.
+//! take: a row that is not in the sheet yet, and older formats. It also takes a workbook with
+//! `TODAY()` or `NOW()` when the session has a clock, since every write saves their new values, unless
+//! it refuses the workbook, as one with a sheet that is too large: then only the sizes are written.
 
 use std::io::{Cursor, Read, Write};
 
@@ -18,7 +20,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::cells::keep;
-use crate::edit::{converted, edit, refused, Format};
+use crate::edit::{asks_for_time, converted, edit, refused, Format};
 use crate::error::read_error;
 use crate::plan_sizes::{check_sizes, plan_sizes, ColSize, RowSize};
 use crate::write::{same_version, Made};
@@ -191,18 +193,30 @@ impl Session {
         let other = converted(now, format, &t.path)?;
         w.intent(intent_xlsx(&plan.ops));
         let (now, _) = w.now.as_ref().ok_or(SessionError::NotFound)?;
-        let spliced = match entry.and_then(|(i, s)| Some((i, s.part.as_deref()?))) {
-            Some((i, part)) if format == Format::Xlsx && other.is_none() => {
-                splice(now, (sheet, part), cols, rows)?.map(|(m, p)| (m, i, p))
-            }
-            _ => None,
+        // One moment for what is written and for the view after it.
+        let clock = self.ports().now();
+        let engine = || {
+            let input = other.as_deref().unwrap_or(now);
+            let o = OpsOptions::default();
+            edit(input, format, &plan.ops, o, clock, |_| Ok(()))
         };
-        let (made, patch) = match spliced {
-            Some((made, index, patch)) => (made, Some((index, patch))),
-            None => {
-                let input = other.as_deref().unwrap_or(now);
-                let o = OpsOptions::default();
-                (edit(input, format, &plan.ops, o, |_| Ok(()))?, None)
+        let plain = format == Format::Xlsx && other.is_none();
+        let recalculated = match plain && clock.is_some() && asks_for_time(now) {
+            true => engine().ok(),
+            false => None,
+        };
+        let (made, patch) = if let Some(made) = recalculated {
+            (made, None)
+        } else {
+            let spliced = match entry.and_then(|(i, s)| Some((i, s.part.as_deref()?))) {
+                Some((i, part)) if plain => {
+                    splice(now, (sheet, part), cols, rows)?.map(|(m, p)| (m, i, p))
+                }
+                _ => None,
+            };
+            match spliced {
+                Some((made, index, patch)) => (made, Some((index, patch))),
+                None => (engine()?, None),
             }
         };
         let write = w.finish(made, |views, file, version, _| {
@@ -211,7 +225,7 @@ impl Session {
             if let Ok(next) =
                 wb.with_sheet_sizes_at(file, index, p.cols_xml.as_deref(), &p.row_tags)
             {
-                keep(views, t, file, next, version);
+                keep(views, t, file, next.with_clock(clock), version);
             }
         })?;
         Ok(ResizeOutcome {

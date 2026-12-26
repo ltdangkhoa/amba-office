@@ -85,6 +85,8 @@ impl ViewSheet {
             // SUBTOTAL and AGGREGATE read hidden rows: computed again on first use.
             computed: OnceLock::new(),
             marks: self.marks.carried(|_| true),
+            clock: self.clock,
+            live: OnceLock::new(),
         };
         let changed: BTreeSet<u32> = hidden.iter().chain(shown).copied().collect();
         s.refit_rows(table, &changed);

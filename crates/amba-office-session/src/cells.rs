@@ -4,7 +4,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use amba_office::activity::intent_xlsx;
-use amba_office::edit::edit_with;
+use amba_office::clock::LocalTime;
+use amba_office::edit::edit_at;
 use amba_office::numfmt::Locale;
 use amba_office::xlsx::cell_patch::CellPatch;
 use amba_office::xlsx::ops::{parse_ops, Op};
@@ -126,28 +127,40 @@ impl Session {
         w.intent(intent_xlsx(&ops));
         let (now, _) = w.now.as_ref().ok_or(SessionError::NotFound)?;
         let mut parsed = None;
-        let made = match format {
-            Format::Xls | Format::Xlsb => {
-                edit(now, format, &ops, OpsOptions::default(), |_| Ok(()))?
-            }
-            Format::Xlsx => match splice(now, &ops)? {
-                Some(made) => made,
-                None => {
-                    let edited = edit_with(now, &ops, false, |_| Ok(())).map_err(refused)?;
-                    // The new view is read while the check runs, and is ready before the
-                    // write: a viewer that hears of the write finds it.
-                    let (bytes, index) = (edited.bytes.clone(), held.index);
-                    let reader = std::thread::Builder::new().name("edited-view".into());
-                    let reading = reader.spawn(move || view_of(bytes, index)).ok();
-                    let made = checked(now, edited)?;
-                    parsed = reading.and_then(|r| r.join().ok().flatten());
-                    made
+        // One moment for what is written and for the view after it.
+        let clock = self.ports().now();
+        let made = 'made: {
+            match format {
+                Format::Xls | Format::Xlsb => {
+                    edit(now, format, &ops, OpsOptions::default(), clock, |_| Ok(()))?
                 }
-            },
+                Format::Xlsx => match splice(now, &ops, clock)? {
+                    Some(made) => made,
+                    None => {
+                        let edited = match edit_at(now, &ops, false, clock, |_| Ok(())) {
+                            Ok(edited) => edited,
+                            // Perhaps it was asked only for the values of today, and does not take the
+                            // workbook.
+                            Err(e) => match splice(now, &ops, None)?.filter(|_| clock.is_some()) {
+                                Some(made) => break 'made made,
+                                None => return Err(refused(e)),
+                            },
+                        };
+                        // The new view is read while the check runs, and is ready before the
+                        // write: a viewer that hears of the write finds it.
+                        let (bytes, index) = (edited.bytes.clone(), held.index);
+                        let reader = std::thread::Builder::new().name("edited-view".into());
+                        let reading = reader.spawn(move || view_of(bytes, index, clock)).ok();
+                        let made = checked(now, edited)?;
+                        parsed = reading.and_then(|r| r.join().ok().flatten());
+                        made
+                    }
+                },
+            }
         };
         let write = w.finish(made, |views, file, version, patch| match (patch, parsed) {
             (Some(p), _) if p.index == held.index => {
-                keep_patched(views, t, file, &held, &p, version)
+                keep_patched(views, t, file, &held, (&p, clock), version)
             }
             (_, Some(wb)) => keep(views, t, file, wb, version),
             _ => {}
@@ -160,9 +173,9 @@ impl Session {
     }
 }
 
-/// The view of an edited package with sheet `index` read and marked; `None` when it does not open.
-fn view_of(bytes: Vec<u8>, index: usize) -> Option<ViewWorkbook> {
-    let wb = ViewWorkbook::from_bytes(bytes).ok()?;
+/// The view, at the moment of the write, of an edited package with sheet `index` read and marked; `None` when it does not open.
+fn view_of(bytes: Vec<u8>, index: usize, clock: Option<LocalTime>) -> Option<ViewWorkbook> {
+    let wb = ViewWorkbook::from_bytes(bytes).ok()?.with_clock(clock);
     // Nobody waits for the marks here, and the sheet is not shown without them for a moment.
     wb.sheet_at(index).ok()?;
     Some(wb)
@@ -190,14 +203,14 @@ fn keep_patched(
     t: &Target,
     file: &Path,
     held: &Held,
-    patch: &CellPatch,
+    (patch, clock): (&CellPatch, Option<LocalTime>),
     written: &Version,
 ) {
     if let Ok((wb, _)) = held
         .wb
         .with_sheet_cells_patched(file, patch, Some(&held.sheet))
     {
-        keep(views, t, file, wb, written);
+        keep(views, t, file, wb.with_clock(clock), written);
     }
 }
 
@@ -208,7 +221,7 @@ pub(crate) fn keep_styled(
     t: &Target,
     file: &Path,
     wb: &ViewWorkbook,
-    (patch, merges_changed): (&CellPatch, bool),
+    (patch, merges_changed, clock): (&CellPatch, bool, Option<LocalTime>),
     written: &Version,
 ) {
     let next = if merges_changed {
@@ -218,7 +231,7 @@ pub(crate) fn keep_styled(
         patched.map(|(wb, _)| wb)
     };
     if let Ok(next) = next {
-        keep(views, t, file, next, written);
+        keep(views, t, file, next.with_clock(clock), written);
     }
 }
 
@@ -244,13 +257,13 @@ mod tests {
         let views = ViewCache::new(crate::Limits::default());
         let t = Target::without_revisions(&path);
         std::fs::write(&path, long_book(10)).unwrap();
-        let view = view_of(std::fs::read(&path).unwrap(), 0).unwrap();
+        let view = view_of(std::fs::read(&path).unwrap(), 0, None).unwrap();
         let stale = Version::of_file(&path).unwrap();
         std::fs::write(&path, long_book(400)).unwrap();
         keep(&views, &t, &path, view, &stale);
         assert!(views.cached(&path).is_none());
         // The current version, as written.
-        let view = view_of(std::fs::read(&path).unwrap(), 0).unwrap();
+        let view = view_of(std::fs::read(&path).unwrap(), 0, None).unwrap();
         keep(&views, &t, &path, view, &Version::of_file(&path).unwrap());
         let kept = views.cached(&path).unwrap().sheet_at(0).unwrap();
         assert_eq!(kept.used_range().unwrap().last_row, 399);
