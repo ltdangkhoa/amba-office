@@ -80,8 +80,6 @@ export interface FileLine {
 
 const UNDO_LIMIT = 100;
 const NOTICE_MS = 4000;
-/** How long a refused (busy) save keeps the view read-only. */
-export const BUSY_MS = 4000;
 /** Longest wait for the file to say whether a paragraph may be edited, ms: then it counts as busy. Typed text
  * goes on, and its write finds out. */
 export const CHECK_LIMIT_MS = 3000;
@@ -116,8 +114,6 @@ export function useWordEditor(o: WordEditorOptions) {
   /** Typed text the file refused, for the bar that offers it (set by `useWordTyping`). */
   const held = shallowRef<HeldBar | null>(null);
   const notice = shallowRef<{ text: WordTextKey; params?: Record<string, string>; warn: boolean; tip?: WordTextKey } | null>(null);
-  const busyUntil = ref(0);
-  const now = ref(Date.now());
   /** A text write whose new layout was not asked for yet (typing goes on). */
   let relayoutDue = false;
   /** Versions our own writes have left behind, and the newest one written. */
@@ -141,13 +137,12 @@ export function useWordEditor(o: WordEditorOptions) {
   const checks = new Map<string, CheckAnswer>();
   const checking = new Map<string, Promise<CheckAnswer>>();
   let noticeTimer: ReturnType<typeof setTimeout> | null = null;
-  let busyTimer: ReturnType<typeof setTimeout> | null = null;
 
   const fileBusy = o.port.useBusy();
   const editable = computed(() => o.port.file.has() && /\.(docx|docm|doc)$/i.test(o.port.file.name()));
   /** The host locks the file: not a busy file, never lifted. */
   const locked = computed(() => o.readOnly());
-  const readOnly = computed(() => locked.value || fileBusy.busy.value || busyUntil.value > now.value);
+  const readOnly = computed(() => locked.value || fileBusy.busy.value);
   const canEdit = computed(() => editable.value && !readOnly.value);
 
   /** A locked file shows its hint once, in place of the busy notice (the lock badge says the rest). */
@@ -166,11 +161,13 @@ export function useWordEditor(o: WordEditorOptions) {
     noticeTimer = setTimeout(() => (notice.value = null), NOTICE_MS);
   }
 
-  function setBusy() {
-    now.value = Date.now();
-    busyUntil.value = now.value + BUSY_MS;
-    if (busyTimer) clearTimeout(busyTimer);
-    busyTimer = setTimeout(() => (now.value = Date.now()), BUSY_MS + 10);
+  /** Whether an action is refused at once, which is said: the file is locked, or a kept text takes no more keys. Any
+   * other waits for a busy file in the input queue, with the keys around it (`useWordTyping.exclusive`). */
+  function refuses(): boolean {
+    if (!editable.value) return true;
+    if (!locked.value && held.value?.writer.value !== "paused") return false;
+    notify("canvas_edit_busy_notice", true);
+    return true;
   }
 
   /** The version the next write is based on: our newest write while the shown layout is one
@@ -215,7 +212,6 @@ export function useWordEditor(o: WordEditorOptions) {
       notify(remaking ? "word_step_foreign" : "canvas_edit_conflict", true);
       void o.reload();
     } else if (err.kind === "busy") {
-      setBusy();
       notify("canvas_edit_busy_notice", true);
     } else if (err.kind === "refused") {
       if (err.reason === "noChange") return;
@@ -681,7 +677,7 @@ export function useWordEditor(o: WordEditorOptions) {
       }
     },
     settled,
-    blocked: () => readOnly.value,
+    blocked: () => locked.value,
     done: (forward) => notify(forward ? "canvas_edit_redone" : "canvas_edit_undone"),
     line: fileLine,
     foreign: (steps, forward) => stepsHold(layoutCurrent() ? (o.layout() ?? null) : null, steps, forward) || (notify("word_step_foreign", true), false),
@@ -711,7 +707,6 @@ export function useWordEditor(o: WordEditorOptions) {
 
   onBeforeUnmount(() => {
     if (noticeTimer) clearTimeout(noticeTimer);
-    if (busyTimer) clearTimeout(busyTimer);
   });
 
   return {
@@ -740,6 +735,7 @@ export function useWordEditor(o: WordEditorOptions) {
     canEdit,
     fileBusy,
     waiting,
+    refuses,
     notify,
     showError,
     check,

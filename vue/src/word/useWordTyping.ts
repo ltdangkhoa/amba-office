@@ -32,7 +32,7 @@
  */
 import { effectScope, onBeforeUnmount, shallowRef, triggerRef, watch } from "vue";
 import type { DocxFragmentInfo } from "./types";
-import type { Aim } from "./caretAim";
+import { between, type Aim } from "./caretAim";
 import { logWordRefusal } from "./refusalLog";
 import { breakInside, cpLength, replaceRange, shiftBreaks, shiftLinks, touchesField, touchesLink, utf16ToCp } from "./typingModel";
 import { extendsStep, joinBurst, lostHistory, type Burst } from "./typingBurst";
@@ -56,6 +56,7 @@ import { typingPaste } from "./typingPaste";
 import { typingUndo } from "./typingUndo";
 import { typingSeen } from "./typingSeen";
 import type { Session, TypingCore } from "./typingSession";
+import { caretToOffset } from "./paraOffset";
 import { caretPlaces } from "./textChange";
 import { paragraphBreaks, paragraphTexts } from "./wordDoc";
 
@@ -65,6 +66,8 @@ import { paragraphBreaks, paragraphTexts } from "./wordDoc";
 export const SAVE_IDLE_MS = 50;
 /** Longest wait for a layout before a queued key is dropped, ms. */
 const FRESH_TIMEOUT_MS = 15000;
+/** Times an action is asked for again as someone else changed the file. */
+const MOST_TURNS = 5;
 
 export function useWordTyping(o: WordTypingOptions) {
   const ed = o.editor;
@@ -506,11 +509,17 @@ export function useWordTyping(o: WordTypingOptions) {
     await aiming.run(job);
     return true;
   }
-  const formatted = () => onPage(() => ed.waiting(acted, async () => o.writeFormat?.()));
+  async function formatted(): Promise<boolean> {
+    if (!(await leave())) return false;
+    session.value = null;
+    await act(async () => o.writeFormat?.());
+    return true;
+  }
 
   const { spot, insert, remove, enter, forget } = typingInput({
     core, end, held, aiming, seen, joins, aimed, writable, enqueue, target, edit, leave, save, write,
     formatted,
+    act: (job) => act(job),
     carried: (change) => onPage(async () => o.holdFormat?.(change)),
     unschedule: () => {
       if (saveTimer) clearTimeout(saveTimer);
@@ -520,9 +529,9 @@ export function useWordTyping(o: WordTypingOptions) {
     givenUp: () => givenUp,
     more: () => pending > 1,
   });
-  const paste = typingPaste({ core, held, untaken, leaving: end.leaving, writable, insert, edit, aimed, spot, exclusive: queued, givenUp: () => givenUp });
+  const paste = typingPaste({ core, held, untaken, leaving: end.leaving, writable, insert, edit, aimed, spot, exclusive: (job, from) => queued(() => aiming.run(() => ed.waiting(sent, job)), from), givenUp: () => givenUp });
 
-  const moves = typingMoves({ core, held, aiming, away, enqueue, leave, halts, halt, run: (job) => ed.waiting(acted, () => aiming.run(job)), syncPage, between: () => !!(st.split || st.joining), insert });
+  const moves = typingMoves({ core, held, aiming, away, enqueue, leave, halts, halt, run: (job) => act(job), syncPage, between: () => !!(st.split || st.joining), insert });
   const { step, nav } = moves;
 
   const compose = typingCompose({ ed, session, end, composition, dead, writable, enqueue, target: take, insert });
@@ -547,6 +556,9 @@ export function useWordTyping(o: WordTypingOptions) {
   const { undo, redo } = typingUndo({
     ed, session, held, enqueue: (job) => enqueue(() => (forget(), job())), leave, stopped,
     acted: () => moves.acted(),
+    act: (step) => act(step, false),
+    asks: () => asks > 0,
+    asked: (job) => asked(job),
     goOn: () => halted.clear(),
     quiet: () => !pending && !saveTimer && chainIdle,
     saves: () => saves,
@@ -554,18 +566,80 @@ export function useWordTyping(o: WordTypingOptions) {
 
   const onKey = typingKeys({ ed, session, idle: () => pending === 0 && !ed.pendingCaret.value, insert, remove, enter, release, undo, redo, step, nav: (e) => void nav(e) });
 
-  /** An action's write waits for a busy file as a key's does; not carried out, the keys behind it are kept. */
-  const acted: Tried = async (call) => {
+  /** A paste's write waits for a busy file as a key's does; not carried out, the keys behind it are kept. */
+  const sent: Tried = async (call) => {
     const res = await held.tried(call);
     if (!res && ed.refusal()?.kind === "busy") halt(true);
     return res;
   };
-  /** Runs `job` in the input queue once what was typed is written and laid out (the page
-   * caret then at the typing caret): the format bar's writes. */
-  function exclusive(job: () => Promise<unknown>, from?: Aim): Promise<unknown> {
-    moves.acted();
-    return queued(() => ed.waiting(acted, job), from);
+  /** Someone else changed the file while the action the queue is at waited for it; "file": the pages do not show that yet. */
+  let moved: "pages" | "file" | null = null;
+  /** The same for an action, which is asked for again on the new pages: the rest of it is not written on the old ones. */
+  const acted: Tried = async (call) => {
+    if (moved) return null;
+    const res = await held.tried(call, undefined, undefined, (shown) => (moved = shown ? "pages" : "file"));
+    if (!res && !moved && ed.refusal()?.kind === "busy") halt(true);
+    return res;
+  };
+
+  /** What an action works on, as the pages show it: the text selected, or that of the caret's paragraph. */
+  function under(): string | null {
+    const l = o.layout.value;
+    const r = o.range();
+    if (!l) return null;
+    if (!r) {
+      const p = o.caretPosition()?.paragraph;
+      return p == null ? "" : `caret ${layoutText(p)}`;
+    }
+    const ends = r.map((c) => caretToOffset(o.textOf(c.page), c, o.fragmentsOf(c.page)));
+    return ends[0] && ends[1] ? `text ${between(l, [ends[0], ends[1]])}` : null;
   }
+
+  /** Runs an action where it was asked for. When someone else changed the file while its write waited, it is
+   * run again at its place on the new pages; where the text there is another one now (`placed`: that matters), it is
+   * dropped with the reason, and the keys behind it are kept. */
+  async function act(job: () => Promise<unknown>, placed = true): Promise<void> {
+    let was: string | null = null;
+    for (let turn = 0; ; turn++) {
+      moved = null;
+      let same = true;
+      await aiming.run(async () => {
+        const now = placed ? under() : "";
+        if (turn && (now === null || now !== was)) return void (same = false);
+        was = now;
+        await ed.waiting(acted, job);
+      });
+      const how = moved as "pages" | "file" | null;
+      if (same && !how) return;
+      if (same && (placed || how === "pages") && turn < MOST_TURNS && !end.leaving() && !held.tookBack()) {
+        const notice = ed.notice.value;
+        if ((how === "pages" || (await o.layOut()) === true) && (await pages())) {
+          if (how === "file" && ed.notice.value === notice && notice?.text === "canvas_edit_conflict") ed.notice.value = null;
+          continue;
+        }
+      }
+      moved = null;
+      ed.notify("canvas_edit_conflict", true);
+      return halt(true);
+    }
+  }
+
+  let asks = 0; // actions and undos of the user not worked off yet
+  const asked = <T>(job: () => Promise<T>) => (asks++, job().finally(() => asks--));
+  /** Runs `job` in the input queue once what was typed is written and laid out (the page
+   * caret then at the typing caret): the format bar's writes. `own` false: it is no action of the user's. */
+  function exclusive(job: () => Promise<unknown>, from?: Aim, own = true): Promise<unknown> {
+    moves.acted();
+    const run = () => queued(() => act(job), from);
+    return own ? asked(run) : run();
+  }
+  /** Tab in a table or a list, which is an action until its turn has come. */
+  const tab: typeof moves.tab = (...a) => {
+    asks++;
+    const done = moves.tab(...a);
+    void enqueue(() => void asks--);
+    return done;
+  };
   /** The same for a paste, which types on at the place of the keys around it. */
   function queued(job: () => Promise<unknown>, from?: Aim): Promise<unknown> {
     if (givingUp) return Promise.resolve();
@@ -573,7 +647,7 @@ export function useWordTyping(o: WordTypingOptions) {
       forget();
       if (stopped() || held.inTheWay() || !(await leave())) return halt();
       session.value = null;
-      await aiming.run(job);
+      await job();
     }, from);
   }
 
@@ -633,7 +707,9 @@ export function useWordTyping(o: WordTypingOptions) {
     undo,
     redo,
     exclusive,
-    tab: moves.tab,
+    /** The action the queue is at was not written: it is run again on the new pages. */
+    moved: () => !!moved,
+    tab,
     walking: moves.walking,
     reset,
     finish,

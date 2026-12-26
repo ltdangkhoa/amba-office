@@ -124,15 +124,9 @@ export function useWordTable(o: WordTableOptions) {
   /** The command target of a table in a header or footer (none for a body table). */
   const partTarget = (t: { part?: string }) => (t.part ? ({ kind: "part", part: t.part } as const) : undefined);
 
-  /** Whether the file takes table edits now (said when it is busy). */
-  function writable(): boolean {
-    if (ed.editable.value && ed.readOnly.value) ed.notify("canvas_edit_busy_notice", true);
-    return ed.editable.value && !ed.readOnly.value;
-  }
-
   /** Writes the edit `pick` names (`pick` runs once typing is written); false when it names none. */
   async function write(pick: () => [TableTarget, DocxTableEdit] | null): Promise<boolean> {
-    if (!writable()) return false;
+    if (ed.refuses()) return false;
     let ok = false;
     // The caret is placed inside the queued job: keys typed meanwhile wait for the new layout.
     await o.exclusive(async () => {
@@ -245,11 +239,7 @@ export function useWordTable(o: WordTableOptions) {
   /** Inserts a table at the caret: empty (`rows` x `cols`) or the pasted cells; not inside a table cell.
    * With `over` the selected text is removed first, in the same write. */
   async function insertTable(table: DocxNewTable, over = false): Promise<boolean> {
-    if (!ed.editable.value) return false;
-    if (ed.readOnly.value) {
-      ed.notify("canvas_edit_busy_notice", true);
-      return false;
-    }
+    if (ed.refuses()) return false;
     let ok = false;
     await o.exclusive(async () => {
       const sel = over ? selectionEnds() : null;
@@ -277,11 +267,7 @@ export function useWordTable(o: WordTableOptions) {
   /** Pastes `pasted` into the cells of `table` from cell (`row`, `col`): rows are added at the bottom, columns
    * that do not fit are left out (and said so). One write, one undo step; the caret goes back to the cell. */
   async function fillTable(pasted: DocxPastedTable, at: { table: number; row: number; col: number; part?: string }): Promise<boolean> {
-    if (!ed.editable.value) return false;
-    if (ed.readOnly.value) {
-      ed.notify("canvas_edit_busy_notice", true);
-      return false;
-    }
+    if (ed.refuses()) return false;
     let version: string | null = null;
     const aim = ed.aims.now();
     const was = o.layout.value;
@@ -343,11 +329,7 @@ export function useWordTable(o: WordTableOptions) {
 
   /** A page break at the caret (⌘Enter); not inside a table. */
   async function pageBreak(): Promise<boolean> {
-    if (!ed.editable.value) return false;
-    if (ed.readOnly.value) {
-      ed.notify("canvas_edit_busy_notice", true);
-      return false;
-    }
+    if (ed.refuses()) return false;
     let ok = false;
     await o.exclusive(async () => {
       const pos = o.caretPosition();
@@ -384,9 +366,6 @@ export function useWordTable(o: WordTableOptions) {
   /** Tab / Shift+Tab in a table cell: the next / previous cell with its text selected; Tab in the
    * last cell adds a row (one undo step) and goes to its first cell. `first`: see `typingMoves`. */
   async function tabCell(back: boolean, first?: () => Promise<boolean | null>) {
-    const from = o.caretPosition()?.paragraph ?? null;
-    // A new row cannot wait for the other writer's run: refused at once, before the keys behind it.
-    if (ed.fileBusy.busy.value && !o.walking() && from !== null && adjacentCell(allTables(o.layout.value), from, back ? -1 : 1) === "end") return void writable();
     // One queued job, on the pages with all that was typed: an Enter in the cell gave the cells behind it other
     // paragraph numbers. Keys typed after the Tab wait for the cell, or for the new row and its caret.
     const was = o.layout.value;
@@ -399,7 +378,7 @@ export function useWordTable(o: WordTableOptions) {
       if (next !== "end") return true;
       // A new row is a write.
       if (ed.held.value?.view.value) return ed.notify("word_held_first", true), false;
-      const tg = writable() ? tableTarget(tables, p) : null;
+      const tg = ed.refuses() ? null : tableTarget(tables, p);
       const edit = tg && tableEdit("table", "rowBelow", tg);
       if (tg && edit) await writeEdit(tg, edit, true);
       return false;

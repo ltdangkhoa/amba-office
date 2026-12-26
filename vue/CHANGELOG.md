@@ -26,6 +26,16 @@ may break the API. Changes up to 0.2.0 are in the
   the person cancels, and a slow check says that it is still working. Two texts more:
   `office_password_checking` and `office_password_damaged`; a host with its own `text` gets both keys.
 
+### Fixed
+
+- Word: a format, a list, Tab, ⌘Enter, a pasted table or picture, a note, undo or redo asked for while the file is being written waits for that
+  and goes on in the order of the keys; it was refused, and the letters typed right behind it were lost. After half
+  a second the page says that something waits. Where someone else changed the text it was for, it is dropped with a notice and the
+  letters behind it are kept. A locked file refuses at once, as before.
+- Word: a write that found the file busy no longer makes the page read-only for four seconds. It is sent again every half second.
+  A host that words `canvas_edit_busy_notice` for a reason of its own does so for `word_agent_waiting` too: that line stands there while keys wait.
+- Word: ⌘Z while a format or another action waits takes back that action, not the typed text before it.
+
 ### Changed
 
 - **A number copied in the sheet and pasted into it is the number of the cell**, also as plain text, from several ranges,

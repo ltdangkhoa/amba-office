@@ -269,7 +269,7 @@ const inputBox = computed((last?: { left: number; top: number; height: number })
 });
 const input = wordInputHandlers(typing, inputRef, (n) => !!rootRef.value?.contains(n), (e) => image.handlePaste(e) || table.handlePaste(e));
 // The format bar: the shared office toolbar fed by the Word adapter.
-const fmt = useWordFormat({ editor, exclusive: typing.exclusive, port, layout, textOf, fragmentsOf,
+const fmt = useWordFormat({ editor, exclusive: typing.exclusive, moved: typing.moved, port, layout, textOf, fragmentsOf,
   range, pagesOf: selection.pagesOf, caretPosition, away: () => typing.away() !== undefined, placeKey: () => JSON.stringify([selection.range.value, caret.caret.value]), t });
 // Lists: Tab / Shift+Tab move the level, Enter on an empty item and Backspace at its start end the list.
 const list = useWordList({ editor, exclusive: typing.exclusive, fmt, port, tab: (back, first) => table.tabCell(back, first), walking: typing.walking,

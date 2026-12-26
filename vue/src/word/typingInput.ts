@@ -42,6 +42,8 @@ export interface TypingInputOptions {
   write: (s: Session, burst: Burst) => Promise<void>;
   /** Writes the text and the format that waits for it (`formatAt`); false: the text could not be written. */
   formatted: () => Promise<boolean>;
+  /** Runs an action at its place; its write waits for a busy file. */
+  act: (job: () => Promise<unknown>) => Promise<unknown>;
   /** Puts the caret on the page, where `change` then waits for text; false: the page did not come. */
   carried: (change: TypedFormat["change"]) => Promise<boolean>;
   /** How often a caret key took the caret elsewhere, and how many texts were kept because their write was refused. */
@@ -110,7 +112,7 @@ export function typingInput(c: TypingInputOptions) {
     if (!(await leave())) return null;
     session.value = null;
     let taken: boolean | null | undefined = false;
-    await aiming.run(async () => (taken = await o.listKey?.(kind, (call) => held.tried(call), known)));
+    await c.act(async () => (taken = await o.listKey?.(kind, (call) => call(), known)));
     if (taken === null) return (halt(true), null);
     if (taken) return (items.end(at), "handled");
     const next = (await target())?.s ?? null;

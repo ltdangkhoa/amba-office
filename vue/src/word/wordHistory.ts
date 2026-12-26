@@ -26,7 +26,7 @@ export interface WordHistoryOptions<S> {
   apply: (step: S, forward: boolean, more: boolean) => Promise<boolean>;
   /** Resolves once no write of the file is on its way. */
   settled: () => Promise<void>;
-  /** The file takes no writes now (read-only or busy): the key does nothing. */
+  /** The file takes no writes (locked): the key does nothing. A busy one is waited for by the write. */
   blocked: () => boolean;
   /** A step was undone (`forward` false) or redone. */
   done: (forward: boolean) => void;

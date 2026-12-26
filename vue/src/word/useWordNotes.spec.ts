@@ -31,7 +31,7 @@ function setup(caret: { paragraph: number | null; offset: number | null } | null
   const notify = vi.fn();
   const writeOwner = vi.fn(async (call: (host: WordHost, base: string) => Promise<unknown>) => call(host, "v1"));
   let refused: ((p: number, e: string, t: string) => boolean) | null = null;
-  const editor = { editable: ref(true), readOnly: ref(false), notify, push, writeOwner, pendingCaret, onNoteRefused: (fn: typeof refused) => (refused = fn) } as never;
+  const editor = { editable: ref(true), readOnly: ref(false), refuses: () => false, notify, push, writeOwner, pendingCaret, onNoteRefused: (fn: typeof refused) => (refused = fn) } as never;
   const focusViewer = vi.fn();
   const n = useWordNotes({ editor, exclusive: (job) => job(), layout: () => layout.value, caretPosition: () => caret, focusViewer, t: (k) => k });
   return { n, layout, pendingCaret, push, notify, writeOwner, focusViewer, refused: () => refused! };
