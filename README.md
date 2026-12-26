@@ -9,10 +9,16 @@
 docx and pptx (plus xls, doc, ppt, xlsb, ods, csv): gated in-place edits, Excel-accurate
 viewing, rendering to canvas tiles, PNG and PDF.
 
-![amba-office architecture: Office file → crate in your host app (read, edit → gate → save, render) → amba-office-render and amba-office-vue in a webview](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/architecture.svg)
+![Six layers, from the bottom: your files; the engine that reads, calculates, changes and checks; the caretaker that opens, saves and undoes; the painter that draws; buttons and menus; your app on top](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/stack.svg)
 
 <!-- shot: grid -->
 ![A workbook in the grid viewer](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/grid.png)
+
+## In numbers
+
+![18 ms to the first cells of a 100 MB workbook; 2 ms for each new screen of cells; 3 MB of memory for 160,000 cells; 21 ms for the preview of a 300-page document; more than 6,900 automatic tests; 3.5 million broken inputs in one test run without a crash](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/numbers.svg)
+
+Measured on GitHub's own machines with made-up files, at release 0.10.2. [How, and the slower ones too](https://github.com/ltdangkhoa/amba-office/blob/main/BENCH.md).
 
 ## Install
 
@@ -46,6 +52,8 @@ fn main() -> Result<(), String> {
 ![One cell edit: UI → EditTransport → host command → crate edit → gate → save → refreshed tiles](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/edit-flow.svg)
 
 ## What's inside
+
+![amba-office architecture: Office file → crate in your host app (read, edit → gate → save, render) → amba-office-render and amba-office-vue in a webview](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/architecture.svg)
 
 | | Part | One line | Docs |
 |---|---|---|---|
