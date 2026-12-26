@@ -174,6 +174,7 @@ fn only_a_name_is_taken_for_one() {
         ],
         &sheets,
         &[],
+        false,
     );
     for (formula, expected) in [
         // In a text, a sheet's name, a table, a function, another file.

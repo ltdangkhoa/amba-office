@@ -27,6 +27,7 @@ mod drawing_link;
 mod head;
 mod hit;
 mod layout;
+pub(in crate::xlsx) mod live;
 mod notes;
 mod outdated;
 mod parsed;
@@ -204,6 +205,8 @@ pub struct ViewWorkbook {
     compute_lock: Mutex<()>,
     /// For the marks of saved values that may be out of date (`outdated.rs`).
     outdated: outdated::Outdated,
+    /// The moment of the view, and the values that depend on it (`live.rs`).
+    times: live::Times,
     /// List validation rules by sheet index, parsed on first use (`validation.rs`).
     validations: Mutex<Vec<(usize, Arc<Vec<ListRule>>)>>,
     /// The value sets of list sources, built on the first check (`validation.rs`).
@@ -299,6 +302,7 @@ impl ViewWorkbook {
             style_tables: Mutex::new(Vec::new()),
             compute_lock: Mutex::new(()),
             outdated: outdated::Outdated::new(book.recalculates),
+            times: live::Times::default(),
             validations: Mutex::new(Vec::new()),
             list_sets: Mutex::new(Vec::new()),
             max_cells: None,
@@ -417,10 +421,12 @@ impl ViewWorkbook {
 
     /// The sheet at tab position `index`, parsed on first use. Chartsheets and other
     /// non-worksheet entries read as an empty sheet. Formulas the file left without a cached
-    /// value get display values computed by AMBA on first use (`compute.rs`).
+    /// value get display values computed by AMBA on first use (`compute.rs`), and in a view that
+    /// knows the time ([`ViewWorkbook::with_clock`]) so do those that depend on it (`live.rs`).
     pub fn sheet_at(&self, index: usize) -> EResult<Arc<ViewSheet>> {
         let sheet = self.loaded_sheet(index)?;
-        if sheet.uncached > 0 && sheet.computed.get().is_none() {
+        self.calculate_time(index, &sheet);
+        if sheet.uncached > 0 && sheet.computed.get().is_none() && !sheet.is_calculated() {
             self.compute_values(index);
         }
         self.mark_outdated(index, &sheet);
@@ -589,6 +595,7 @@ impl ViewWorkbook {
             ),
             compute_lock: Mutex::new(()),
             outdated: self.outdated.again(),
+            times: self.times.after(None),
             validations: Mutex::new(Vec::new()),
             list_sets: Mutex::new(Vec::new()),
             max_cells: self.max_cells,
@@ -616,6 +623,7 @@ impl ViewWorkbook {
         let mut fresh = Self::open(path)?;
         fresh.max_cells = self.max_cells;
         fresh.outdated.late_as(&self.outdated);
+        let edited = Some(index);
         let same_sheets = fresh.sheets.len() == self.sheets.len()
             && fresh
                 .sheets
@@ -623,8 +631,9 @@ impl ViewWorkbook {
                 .zip(&self.sheets)
                 .all(|(a, b)| a.name == b.name && a.part == b.part);
         if !same_sheets {
-            return Ok((fresh, false));
+            return Ok((fresh.with_clock(self.clock()), false));
         }
+        fresh.times = self.times.after(edited);
         let loaded = self.loaded.snapshot();
         if let Some(mut slot) = loaded.slot(index) {
             *slot = None;
@@ -633,7 +642,7 @@ impl ViewWorkbook {
         // A name for a part of a table may stand for other cells now.
         let fixed = |n: &DefinedName| !crate::xlsx::names::in_table(&n.value);
         if fresh.defined_names == self.defined_names && fresh.defined_names.iter().all(fixed) {
-            fresh.outdated = fresh.outdated.after(&self.outdated, Some(index));
+            fresh.outdated = fresh.outdated.after(&self.outdated, edited);
         }
         Ok((fresh, true))
     }

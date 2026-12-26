@@ -151,6 +151,7 @@ dependencies = [
  "amba-office",
  "amba-office-qa",
  "amba-office-session",
+ "chrono",
  "rust_xlsxwriter",
  "serde",
  "serde_json",

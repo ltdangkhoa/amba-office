@@ -2,8 +2,8 @@
 //! serial 60 is the 1900-02-29 that never existed (Lotus' leap-year bug, kept by Excel), so
 //! serials from 61 on are one day past the real count. `DATE` normalises month and day
 //! overflow (`DATE(2026,13,1)` = 2027-01-01, `DATE(2026,3,0)` = 2026-02-28).
-//! `TODAY`/`NOW` stay unsupported: the evaluator has no volatile functions and a cached
-//! value of "today" would go stale in the file.
+//! `TODAY` and `NOW` give the moment the grid was told ([`SheetGrid::set_clock`]); without one they
+//! are functions the evaluator does not know. It reads no clock itself.
 
 use super::{numeric_text, FnArg, Parser, Val};
 
@@ -239,12 +239,24 @@ impl Parser<'_> {
             "EDATE" | "EOMONTH" | "DAYS" => arity(2, 2),
             "WEEKDAY" | "WEEKNUM" => arity(1, 2),
             "DATEDIF" => arity(3, 3),
+            "TODAY" | "NOW" if self.grid.clock.is_some() => arity(0, 0),
             _ => return None,
         };
         if !ok {
             return Some(self.excel_error(&format!("{name}: wrong number of arguments")));
         }
         Some((|| match name {
+            "TODAY" | "NOW" => {
+                let (clock, date1904) = (self.grid.clock?, self.grid.date1904);
+                let value = match name {
+                    "TODAY" => clock.today(date1904),
+                    _ => clock.now(date1904),
+                };
+                if value.is_none() {
+                    self.note("a day before 1904");
+                }
+                value.map(Val::Num)
+            }
             "DATE" => {
                 let (y, m, d) = (
                     self.number_arg(args.first(), None)?,
@@ -504,9 +516,65 @@ mod tests {
     }
 
     #[test]
-    fn today_stays_unsupported() {
+    fn today_is_not_known_without_a_clock() {
+        for f in ["TODAY", "NOW"] {
+            let mut g = SheetGrid::new();
+            assert_eq!(evaluate_formula(&format!("={f}()"), &mut g), None);
+            assert!(g.unsupported.contains(f));
+        }
+    }
+
+    fn at(clock: (i32, u32, u32, u32, u32, u32), date1904: bool) -> SheetGrid {
+        let (y, m, d, h, min, s) = clock;
         let mut g = SheetGrid::new();
-        assert_eq!(evaluate_formula("=TODAY()", &mut g), None);
-        assert!(g.unsupported.contains("TODAY"));
+        g.date1904 = date1904;
+        g.set_clock(crate::clock::LocalTime::new(y, m, d, h, min, s));
+        g
+    }
+
+    #[test]
+    fn today_and_now_are_the_moment_of_the_grid() {
+        let mut g = at((2026, 3, 15, 18, 0, 0), false);
+        let today = serial(2026, 3, 15) as f64;
+        g.set_number(1, 1, today - 10.0);
+        let mut show = |f: &str| evaluate_formula(f, &mut g);
+        assert_eq!(show("=TODAY()"), Some(today));
+        assert_eq!(show("=NOW()"), Some(today + 0.75));
+        assert_eq!(show("=now()-today()"), Some(0.75));
+        assert_eq!(show("=TODAY()-A1"), Some(10.0));
+        assert_eq!(show("=YEAR(TODAY())"), Some(2026.0));
+        assert_eq!(show("=HOUR(NOW())"), Some(18.0));
+        assert_eq!(show("=EOMONTH(TODAY(),0)-TODAY()"), Some(16.0));
+        let late = "=IF(A1<TODAY(),\"late\",\"ok\")";
+        let late = super::super::evaluate_formula_value(late, &mut g);
+        assert_eq!(late, Some(crate::evaluator::Val::Text("late".into())));
+        // A spreadsheet does not take them with an argument.
+        assert_eq!(evaluate_formula("=TODAY(1)", &mut g), None);
+        assert_eq!(evaluate_formula("=RAND()", &mut g), None);
+    }
+
+    #[test]
+    fn now_passes_midnight() {
+        let before = evaluate_formula("=NOW()", &mut at((2026, 12, 31, 23, 59, 59), false));
+        let after = evaluate_formula("=NOW()", &mut at((2027, 1, 1, 0, 0, 0), false));
+        let (before, after) = (before.unwrap(), after.unwrap());
+        assert_eq!(after, serial(2027, 1, 1) as f64);
+        assert!((after - before - 1.0 / 86_400.0).abs() < 1e-9);
+        let year = |c| evaluate_formula("=YEAR(NOW())", &mut at(c, false));
+        assert_eq!(year((2026, 12, 31, 23, 59, 59)), Some(2026.0));
+        assert_eq!(year((2027, 1, 1, 0, 0, 0)), Some(2027.0));
+    }
+
+    #[test]
+    fn today_in_a_workbook_that_counts_from_1904() {
+        let clock = (2026, 3, 15, 6, 0, 0);
+        let mut g = at(clock, true);
+        let today = (serial(2026, 3, 15) - 1462) as f64;
+        assert_eq!(evaluate_formula("=TODAY()", &mut g), Some(today));
+        assert_eq!(evaluate_formula("=NOW()", &mut g), Some(today + 0.25));
+        assert_eq!(evaluate_formula("=YEAR(TODAY())", &mut g), Some(2026.0));
+        assert_eq!(evaluate_formula("=DAY(TODAY())", &mut g), Some(15.0));
+        let mut before = at((1903, 1, 1, 0, 0, 0), true);
+        assert_eq!(evaluate_formula("=TODAY()", &mut before), None);
     }
 }

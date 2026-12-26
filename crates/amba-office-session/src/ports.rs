@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
+use amba_office::clock::LocalTime;
 use amba_office::gate::ChangedCell;
 use amba_office::text::FontLibrary;
 
@@ -24,6 +25,22 @@ impl FontSource for FontLibrary {
     }
 }
 
+/// Tells the time for `TODAY()` and `NOW()`. A closure is one.
+pub trait Clock: Send + Sync {
+    /// The date and time now, as the clock on the person's wall shows them. `None` when that is not
+    /// known: the formulas then keep the values the file has.
+    ///
+    /// Asked once when a workbook is opened and once for each write, so that what is checked, what
+    /// is written and what is shown after it have the same moment.
+    fn local_time(&self) -> Option<LocalTime>;
+}
+
+impl<F: Fn() -> Option<LocalTime> + Send + Sync> Clock for F {
+    fn local_time(&self) -> Option<LocalTime> {
+        self()
+    }
+}
+
 /// What a [`Session`](crate::Session) gets from the app.
 #[derive(Clone)]
 #[non_exhaustive]
@@ -37,6 +54,9 @@ pub struct Ports {
     pub revisions: Option<Arc<dyn RevisionStore>>,
     /// Says who else is working on a file. Without a guard nobody ever is.
     pub busy: Option<Arc<dyn BusyGuard>>,
+    /// Says what time it is. Without a clock `TODAY()`, `NOW()` and what depends on them keep the
+    /// values the file has, in views and in writes.
+    pub clock: Option<Arc<dyn Clock>>,
 }
 
 impl Ports {
@@ -47,6 +67,7 @@ impl Ports {
             events: None,
             revisions: None,
             busy: None,
+            clock: None,
         }
     }
 
@@ -66,6 +87,17 @@ impl Ports {
     pub fn with_busy(mut self, guard: Arc<dyn BusyGuard>) -> Ports {
         self.busy = Some(guard);
         self
+    }
+
+    /// With a clock: a workbook shows today's values of formulas that depend on the time, and a
+    /// write saves those of its own moment. Opening a file never changes it.
+    pub fn with_clock(mut self, clock: impl Clock + 'static) -> Ports {
+        self.clock = Some(Arc::new(clock));
+        self
+    }
+
+    pub(crate) fn now(&self) -> Option<LocalTime> {
+        self.clock.as_ref()?.local_time()
     }
 }
 

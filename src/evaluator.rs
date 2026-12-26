@@ -205,13 +205,27 @@ pub struct SheetGrid {
     /// The workbook counts its days from 1904 (`workbookPr date1904`): the date functions, `TEXT`
     /// and dates in texts take and give such numbers.
     pub date1904: bool,
+    /// The moment of `TODAY()` and `NOW()`; `None`: they are not known.
+    pub(crate) clock: Option<crate::clock::LocalTime>,
     budget: EvalBudget,
 }
 
 /// The number of 1904-01-01, day 0 of the 1904 system, in the 1900 system.
 pub(crate) const DAYS_TO_1904: i64 = 1462;
 
+/// The number of a day in the 1900 system.
+pub(crate) fn date_serial(year: i64, month: i64, day: i64) -> i64 {
+    dates::serial(year, month, day)
+}
+
 impl SheetGrid {
+    /// Says what moment `TODAY()` and `NOW()` stand for in the formulas of this sheet. Without one
+    /// (the default) they are functions the evaluator does not know, and a formula with them has no
+    /// value. The sheets that are calculated together take the same.
+    pub fn set_clock(&mut self, clock: Option<crate::clock::LocalTime>) {
+        self.clock = clock;
+    }
+
     /// What a day number of this workbook lacks to one of the 1900 system.
     fn epoch(&self) -> i64 {
         if self.date1904 {

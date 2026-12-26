@@ -13,6 +13,7 @@ use quick_xml::Reader;
 use super::super::EResult;
 use super::auto_filter::parse_auto_filter;
 use super::compute::{Computed, ComputedCell};
+use super::live::Live;
 use super::outdated::Marks;
 pub use super::range::CellRange;
 use super::xml::{
@@ -20,6 +21,7 @@ use super::xml::{
     parse_row_number, read_string_item, xml_reader, SharedStrings,
 };
 use super::CellValue;
+use crate::clock::LocalTime;
 use crate::evaluator::Val;
 use crate::xlsx::auto_filter::AutoFilter;
 use crate::xlsx::cf_graphics::{stats_cache, StatsCache};
@@ -271,6 +273,10 @@ pub struct ViewSheet {
     pub(super) computed: OnceLock<Arc<Computed>>,
     /// The cells of [`Self::is_outdated`], for the view that read the sheet last.
     pub(super) marks: Marks,
+    /// The moment of the view, set when the sheet loads.
+    pub(super) clock: Option<LocalTime>,
+    /// What the cells show at that moment, set by the workbook when the sheet is first read.
+    pub(super) live: OnceLock<Arc<Live>>,
 }
 
 impl ViewSheet {
@@ -314,6 +320,8 @@ impl ViewSheet {
             uncached: 0,
             computed: OnceLock::new(),
             marks: Marks::default(),
+            clock: None,
+            live: OnceLock::new(),
         }
     }
 
@@ -558,6 +566,8 @@ impl ViewSheet {
             uncached: self.uncached,
             computed: self.computed.clone(),
             marks: self.marks.carried(|_| true),
+            clock: self.clock,
+            live: self.live.clone(),
         };
         if let Some(xml) = cols_xml {
             s.cols.clear();
@@ -802,6 +812,10 @@ impl ViewSheet {
     }
 
     fn computed_of(&self, c: &Cell) -> Option<&ComputedCell> {
+        let live = self.live.get();
+        if let Some(new) = live.and_then(|l| l.value((c.row, c.col), c.formula != NO_FORMULA)) {
+            return Some(new);
+        }
         if c.formula == NO_FORMULA || !matches!(c.value, Raw::Empty) {
             return None;
         }
@@ -809,10 +823,17 @@ impl ViewSheet {
     }
 
     /// The value AMBA computed for display at (row, col): a formula cell the file left
-    /// without a cached value (see `compute.rs`). `None` for every other cell.
+    /// without a cached value (see `compute.rs`). `None` for every other cell, also for one that
+    /// shows another value than the file has because time has passed
+    /// ([`super::ViewWorkbook::with_clock`]).
     pub fn computed_cell(&self, row: u32, col: u32) -> Option<&ComputedCell> {
         if self.uncached == 0 {
             return None;
+        }
+        if let Some(live) = self.live.get().filter(|l| l.whole) {
+            let empty = |c: &Cell| matches!(c.value, Raw::Empty);
+            self.cells.get(row, col).filter(empty)?;
+            return live.value((row, col), true);
         }
         self.computed.get()?.cells.get(&(row, col))
     }
@@ -822,9 +843,14 @@ impl ViewSheet {
     /// rests on such a value. The
     /// latter also when the value itself was computed ([`Self::computed_cell`]). The value may well
     /// be right. False for a cell that could not be computed: it shows no value.
+    ///
+    /// In a view that knows the time ([`super::ViewWorkbook::with_clock`]) so are the cells that
+    /// depend on it and could not be calculated for it.
     pub fn is_outdated(&self, row: u32, col: u32) -> bool {
         let shows_a_value = |c: &ComputedCell| c.note.is_none();
-        self.marks.contains(row, col) && self.computed_cell(row, col).is_none_or(shows_a_value)
+        let kept = self.live.get().is_some_and(|l| l.is_kept((row, col)));
+        (kept || self.marks.contains(row, col))
+            && self.computed_cell(row, col).is_none_or(shows_a_value)
     }
 
     /// Number of formula cells the file left without a cached value.
@@ -850,6 +876,35 @@ impl ViewSheet {
             .stored()
             .filter(move |c| any && c.formula != NO_FORMULA && matches!(c.value, Raw::Empty))
             .filter_map(move |c| Some((c.row, c.col, self.formula_of(&c)?)))
+    }
+
+    /// The cells of [`Self::uncached_formulas`].
+    pub(super) fn uncached_cells(&self) -> HashSet<(u32, u32)> {
+        if self.uncached == 0 {
+            return HashSet::new();
+        }
+        let cells = self.cells.stored();
+        let uncached = |c: &Cell| c.formula != NO_FORMULA && matches!(c.value, Raw::Empty);
+        cells.filter(uncached).map(|c| (c.row, c.col)).collect()
+    }
+
+    /// The texts of all formulas, with those of cells among them.
+    pub(super) fn texts(&self) -> &[u8] {
+        self.pool.text.as_bytes()
+    }
+
+    pub(super) fn has_formulas(&self) -> bool {
+        !(self.formulas.is_empty() && self.shared.is_empty() && self.arrays.is_empty())
+    }
+
+    /// The values the conditional formats go by are gathered again.
+    pub(super) fn forget_formats(&mut self) {
+        self.cf_stats = OnceLock::new();
+    }
+
+    /// Whether a conditional format is for a period such as the last seven days.
+    pub(super) fn has_period_formats(&self) -> bool {
+        crate::xlsx::size_patch::find(&self.cf_xml, b"timePeriod", 0).is_some()
     }
 
     /// The cell at (row, col), if the file has one.
@@ -892,6 +947,10 @@ impl ViewSheet {
 impl CellLookup for ViewSheet {
     fn date1904(&self) -> bool {
         self.date1904
+    }
+
+    fn clock(&self) -> Option<LocalTime> {
+        self.clock
     }
 
     fn value(&self, row: u32, col: u32) -> Val {

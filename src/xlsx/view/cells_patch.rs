@@ -184,6 +184,8 @@ impl ViewSheet {
             uncached: u32::try_from(uncached.max(0)).unwrap_or(0),
             computed: OnceLock::new(),
             marks: self.marks.carried(|at| !cells.contains_key(at)),
+            clock: self.clock,
+            live: OnceLock::new(),
         };
         let edited_rows: BTreeSet<u32> = cells.keys().map(|p| p.0).collect();
         s.refit_rows(table, &edited_rows);

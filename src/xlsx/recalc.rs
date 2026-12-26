@@ -9,7 +9,9 @@
 //! value are computed wherever they are. A value is written only when the evaluator
 //! produces one (number or text), so unsupported functions keep their previous cache;
 //! sheets without a changed value stay byte-identical. A sheet whose formulas read a defined
-//! name that was changed or deleted counts as changed ([`super::names`]).
+//! name that was changed or deleted counts as changed ([`super::names`]). So does a sheet whose
+//! formulas call `TODAY` or `NOW`, when the workbook was told what time it is
+//! ([`Workbook::set_clock`]).
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -22,6 +24,7 @@ use super::names::{in_table, uses_any, Names};
 use super::spill::{self, Span};
 use super::structured_eval;
 use super::{cell_name, fmt_num, parse_range, shared, sheet_key, EResult, Workbook};
+use crate::clock::is_asked;
 use crate::evaluator::{
     evaluate_workbook, is_other_as_array, stored_form, SheetGrid, StoredForm, Val,
 };
@@ -333,8 +336,8 @@ fn affected(names: &[String], dirty: &[bool], cells: &[SheetCells]) -> Vec<bool>
 }
 
 /// Recomputes cached formula values of the sheets the edit changed and the sheets that
-/// depend on them (see the module docs). Does nothing when no worksheet part is dirty and no
-/// defined name was changed.
+/// depend on them (see the module docs). Does nothing when no worksheet part is dirty, no
+/// defined name was changed, and no formula calls `TODAY` or `NOW` or no clock was set.
 pub fn recalc(wb: &mut Workbook) -> EResult<RecalcStats> {
     recalc_with(wb, false)
 }
@@ -365,7 +368,9 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     if !changed_names.is_empty() {
         wb.set_full_calc_on_load()?;
     }
-    if changed_names.is_empty() && !dirty.iter().any(|d| *d) {
+    let clock = wb.clock;
+    let timed = clock.is_some() && wb.may_ask_for_time()?;
+    if changed_names.is_empty() && !timed && !dirty.iter().any(|d| *d) {
         return Ok(RecalcStats {
             spilled: cleared,
             ..Default::default()
@@ -403,7 +408,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             *dirty = true;
         }
     }
-    if !dirty.iter().any(|d| *d) {
+    if !timed && !dirty.iter().any(|d| *d) {
         return Ok(RecalcStats {
             spilled: cleared,
             ..Default::default()
@@ -443,7 +448,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         }
     }
     // Defined names become what they stand for, as they are after the edit.
-    let defined = Names::of_workbook_with(&wb.doc(super::WORKBOOK)?.root, &tables);
+    let defined = Names::of_workbook_with(&wb.doc(super::WORKBOOK)?.root, &tables, clock.is_some());
     for (i, c) in cells.iter_mut().enumerate() {
         for (_, f, ..) in c.formulas.iter_mut() {
             let resolved = match defined.resolve(f, &names[i]) {
@@ -453,6 +458,18 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             if let Some(text) = resolved {
                 *f = text;
             }
+        }
+    }
+    // A value of another day or moment is as old as one with changed inputs.
+    if timed {
+        for (c, dirty) in cells.iter().zip(&mut dirty) {
+            *dirty |= c.formulas.iter().any(|(_, f, ..)| is_asked(f));
+        }
+        if !dirty.iter().any(|d| *d) {
+            return Ok(RecalcStats {
+                spilled: cleared,
+                ..Default::default()
+            });
         }
     }
     let recompute = affected(&names, &dirty, &cells);
@@ -517,6 +534,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         for (i, s) in cells.iter().enumerate() {
             let mut g = SheetGrid::named(&names[i]);
             g.date1904 = date1904;
+            g.set_clock(clock);
             g.hidden_rows
                 .extend(s.hidden.iter().map(|r| *r as usize + 1));
             for &(first, last) in &s.filtered {
@@ -1131,3 +1149,7 @@ mod tests {
 #[cfg(test)]
 #[path = "bool_tests.rs"]
 mod bool_tests;
+
+#[cfg(test)]
+#[path = "tests_time.rs"]
+mod time_tests;

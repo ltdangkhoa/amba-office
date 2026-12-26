@@ -640,7 +640,7 @@ fn what_the_splice_does_not_take() {
 #[test]
 fn a_refused_result_is_dropped() {
     let ops = styled("A2:C4", json!({ "bold": true }));
-    let made = crate::edit::edit_styles_with(&book(), &ops, |out| {
+    let made = crate::edit::edit_styles_with(&book(), &ops, None, |out| {
         out.patch.xml.truncate(out.patch.xml.len() - 1);
     });
     assert_eq!(made.err(), Some(STYLES_REFUSED));

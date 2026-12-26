@@ -15,7 +15,7 @@ use crate::csv_view::CsvView;
 use crate::error::read_error;
 use crate::held;
 use crate::seen;
-use crate::{legacy_sheet, unlock, Limits, OpenError, SessionError, SheetCharts};
+use crate::{legacy_sheet, unlock, Clock, Limits, OpenError, SessionError, SheetCharts};
 
 #[derive(Clone, PartialEq, Eq)]
 struct Key {
@@ -39,6 +39,8 @@ pub struct ViewCache {
     /// the whole sheet is read, or when the workbook leaves the cache.
     heads: Mutex<Vec<(Weak<ViewWorkbook>, usize, SheetHead)>>,
     limits: Limits,
+    /// The time for the workbooks opened here.
+    clock: Option<Arc<dyn Clock>>,
 }
 
 /// The grid reads the whole workbook into memory, so its size is limited.
@@ -109,7 +111,13 @@ impl ViewCache {
             charts: Mutex::default(),
             heads: Mutex::default(),
             limits,
+            clock: None,
         }
+    }
+
+    pub(crate) fn with_clock(mut self, clock: Option<Arc<dyn Clock>>) -> Self {
+        self.clock = clock;
+        self
     }
 
     fn capacity(&self) -> usize {
@@ -121,7 +129,10 @@ impl ViewCache {
         check_workbook_size(path, self.limits.workbook_bytes)?;
         match self.entry(
             path,
-            |p| Ok(Entry::Workbook(Arc::new(open_workbook(p)?))),
+            |p| {
+                let now = self.clock.as_ref().and_then(|c| c.local_time());
+                Ok(Entry::Workbook(Arc::new(open_workbook(p)?.with_clock(now))))
+            },
             |e| matches!(e, Entry::Workbook(_)),
         )? {
             Entry::Workbook(wb) => Ok(wb),

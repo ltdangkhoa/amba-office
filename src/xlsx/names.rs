@@ -38,11 +38,13 @@ pub(crate) fn name_key(name: &str) -> String {
 impl Names {
     /// `names`: the name, the tab index of the sheet it is local to, and its text; `sheets`: all
     /// sheet names in tab order; `tables`: the tables of all sheets, only needed when a text has a
-    /// bracket ([`in_table`]).
+    /// bracket ([`in_table`]); `clock`: the calculation knows what time it is, so a name that stands
+    /// for `TODAY()` or `NOW()` is resolved too.
     pub(crate) fn new<'a>(
         names: impl IntoIterator<Item = (&'a str, Option<usize>, &'a str)>,
         sheets: &[String],
         tables: &[TableRefs],
+        clock: bool,
     ) -> Self {
         let keys: Vec<String> = sheets.iter().map(|s| sheet_key(s)).collect();
         let mut list = HashMap::new();
@@ -53,8 +55,10 @@ impl Names {
                 // Local to a sheet that is not there.
                 Some(None) => continue,
             };
-            list.entry((name_key(name), local))
-                .or_insert_with(|| stands_for(text, &keys, tables));
+            list.entry((name_key(name), local)).or_insert_with(|| {
+                let time = if clock { time_function(text) } else { None };
+                time.or_else(|| stands_for(text, &keys, tables))
+            });
         }
         Self { list }
     }
@@ -62,11 +66,11 @@ impl Names {
     /// The names in the root element of `xl/workbook.xml`. One that stands for a part of a table is not
     /// resolved: that needs the tables.
     pub fn of_workbook(root: &El) -> Self {
-        Self::of_workbook_with(root, &[])
+        Self::of_workbook_with(root, &[], false)
     }
 
-    /// [`Names::of_workbook`] with the tables of all sheets.
-    pub(crate) fn of_workbook_with(root: &El, tables: &[TableRefs]) -> Self {
+    /// [`Names::of_workbook`] with the tables of all sheets, and with `clock` as in [`Names::new`].
+    pub(crate) fn of_workbook_with(root: &El, tables: &[TableRefs], clock: bool) -> Self {
         let Some(names) = root.child("definedNames") else {
             return Self::default();
         };
@@ -90,6 +94,7 @@ impl Names {
             found.iter().map(|(n, local, text)| (*n, *local, &**text)),
             &sheets,
             tables,
+            clock,
         )
     }
 
@@ -137,6 +142,11 @@ pub(crate) fn uses_any(formula: &str, names: &BTreeSet<String>) -> bool {
             .any(|w| names.contains(&name_key(w.name)))
 }
 
+/// The names `formula` holds ([`name_key`]), resolved or not.
+pub(crate) fn used_names(formula: &str) -> Vec<String> {
+    words(formula).iter().map(|w| name_key(w.name)).collect()
+}
+
 /// Whether the text of a name may stand for a part of a table.
 pub(crate) fn in_table(text: &str) -> bool {
     text.contains('[')
@@ -158,6 +168,15 @@ fn stands_for(text: &str, sheets: &[String], tables: &[TableRefs]) -> Option<Str
         return cells(&resolve_absolute(text, "", 0, 0, tables), sheets);
     }
     number(text).or_else(|| cells(text, sheets))
+}
+
+/// `TODAY()` or `NOW()`, when that is all of the text of a name.
+fn time_function(text: &str) -> Option<String> {
+    let text = text.trim();
+    let text = text.strip_prefix('=').unwrap_or(text).trim();
+    let known = ["TODAY()", "NOW()"];
+    let found = known.iter().find(|f| text.eq_ignore_ascii_case(f))?;
+    Some((*found).to_string())
 }
 
 /// A number, with its sign in brackets: `2^Rate` and `-Rate` mean the number as a whole.

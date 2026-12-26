@@ -32,6 +32,7 @@ use crate::verifier::xml::{parse, El};
 use serde::{Deserialize, Serialize};
 
 use crate::a1::parse_cell_ref;
+use crate::clock::LocalTime;
 use crate::evaluator::{evaluate_formula_value, SheetGrid, Val};
 use crate::formula_tokens::{tokenize, Token};
 use crate::xlsx::cf_graphics::{
@@ -266,6 +267,11 @@ pub trait CellLookup {
     /// The workbook counts its days from 1904: dates of `timePeriod` rules and in formulas.
     fn date1904(&self) -> bool {
         false
+    }
+
+    /// What time it is, for `timePeriod` rules. `None`: the clock of the machine is asked.
+    fn clock(&self) -> Option<LocalTime> {
+        None
     }
 
     /// Calls `f` with the value of each non-empty cell of `r`. The default walks the
@@ -695,9 +701,11 @@ impl CfRule {
                 let Val::Num(n) = cells.value(row, col) else {
                     return Some(false);
                 };
-                // A preview pins today (no clock or time zone read); everyone else asks the
-                // local clock.
-                let today = if crate::preview::guard::in_scope() {
+                // The day of the values shown. A preview pins today (no clock or time zone read);
+                // everyone else asks the local clock.
+                let today = if let Some(clock) = cells.clock() {
+                    clock.date()
+                } else if crate::preview::guard::in_scope() {
                     crate::preview::guard::today()
                 } else {
                     chrono::Local::now().date_naive()

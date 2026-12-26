@@ -4,7 +4,8 @@
 //! else. In a sheet of 32 MB of text or more, just those places are written while the text of
 //! the sheet streams by, every other part of the package is copied as it is, and a check of just
 //! the filter and the hidden rows says that nothing else changed. The engine, which parses the
-//! whole sheet, refuses the largest of these sheets and takes long for the others.
+//! whole sheet, refuses the largest of these sheets and takes long for the others. So `TODAY()` and
+//! `NOW()` keep the values the file has here; the view shows those of the moment of the write.
 
 use std::slice::from_ref;
 
@@ -92,11 +93,12 @@ impl Session {
         let held = open.as_ref().and_then(|wb| wb.sheet_at(patch.index).ok());
         w.intent(intent_xlsx(from_ref(op)));
         let mut view = None;
+        let clock = w.clock();
         let write = w.finish(made, |views, file, version, _| {
             let Some(wb) = open else { return };
             // A view that cannot be patched is read again on its next use.
             if let Ok((next, how)) = wb.with_sheet_filter_patched(file, &patch, held.as_ref()) {
-                keep(views, t, file, next, version);
+                keep(views, t, file, next.with_clock(clock), version);
                 view = Some(how);
             }
         })?;

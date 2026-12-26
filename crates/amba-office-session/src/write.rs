@@ -18,6 +18,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use amba_office::activity::TargetSet;
+use amba_office::clock::LocalTime;
 use amba_office::edit::Edited;
 use amba_office::gate::{ChangedCell, GateReport};
 use amba_office::xlsx::cell_patch::CellPatch;
@@ -442,6 +443,11 @@ impl Writing<'_> {
     /// The open files of the session that writes.
     pub fn views(&self) -> &ViewCache {
         self.session.views()
+    }
+
+    /// The time now, for the formulas that ask for it. Ask once per write.
+    pub fn clock(&self) -> Option<LocalTime> {
+        self.session.ports().now()
     }
 
     /// Decrypts the file when it is an encrypted package. What is written gets its password.

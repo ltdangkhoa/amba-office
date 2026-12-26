@@ -113,6 +113,7 @@ pub mod view;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::{Deref, DerefMut};
 
+use crate::clock::{may_be_asked, LocalTime};
 use crate::verifier::refs;
 use crate::verifier::xml::El;
 use crate::zip_limits::Limits;
@@ -161,6 +162,8 @@ pub struct Workbook {
     pub(crate) names_changed: BTreeSet<String>,
     /// What column edits through Excel tables changed, for the edit's scope.
     pub(crate) table_effects: table_cols::TableEffects,
+    /// See [`Workbook::set_clock`].
+    pub(crate) clock: Option<LocalTime>,
 }
 
 /// A number as written in XML: whole numbers below 1e15 without a decimal point (`12`),
@@ -269,7 +272,35 @@ impl Workbook {
             spill_cleared: BTreeSet::new(),
             names_changed: BTreeSet::new(),
             table_effects: Default::default(),
+            clock: None,
         })
+    }
+
+    /// Says what time it is. The next [`recalc`](recalc::recalc) then calculates every formula that
+    /// calls `TODAY` or `NOW`, on whichever sheet, with all that depends on it. Without a clock (the
+    /// default) these formulas keep the values the file has.
+    pub fn set_clock(&mut self, clock: Option<LocalTime>) {
+        self.clock = clock;
+    }
+
+    /// Whether a formula or a defined name may call `TODAY` or `NOW`: read from the text of the
+    /// parts, without parsing a sheet. A sheet over the cap of a part, which is not calculated
+    /// either, does not count.
+    pub fn may_ask_for_time(&mut self) -> EResult<bool> {
+        let names = self.doc(WORKBOOK)?.root.child("definedNames");
+        let named = |e: &El| may_be_asked(e.text().as_bytes());
+        if names.is_some_and(|names| names.els().any(named)) {
+            return Ok(true);
+        }
+        for s in self.sheets()? {
+            if s.part.is_empty() || !self.has_part(&s.part) || self.over_part_cap(&s.part) {
+                continue;
+            }
+            if may_be_asked(&self.read_raw(&s.part)?) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Sheets in workbook order.

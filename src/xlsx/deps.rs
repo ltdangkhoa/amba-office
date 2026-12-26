@@ -117,6 +117,14 @@ const DYNAMIC: [&str; 2] = ["INDIRECT", "OFFSET"];
 /// Whether `formula` calls a function that a spreadsheet calculates again on every occasion, and
 /// for which it writes the attribute `ca` itself.
 pub(crate) fn is_volatile(formula: &str) -> bool {
+    calls(formula, |name| {
+        let is = |f: &&str| name.eq_ignore_ascii_case(f);
+        VOLATILE.iter().chain(&DYNAMIC).any(is)
+    })
+}
+
+/// Whether `formula` calls a function whose name, without `_xlfn.`, `is` one that is looked for.
+pub(crate) fn calls(formula: &str, mut is: impl FnMut(&str) -> bool) -> bool {
     let b = formula.as_bytes();
     let (mut word, mut i) = (0, 0);
     while i < b.len() {
@@ -129,8 +137,7 @@ pub(crate) fn is_volatile(formula: &str) -> bool {
             b'(' => {
                 // Without `_xlfn.`; no other function ends in a dot and one of these names.
                 let name = formula[word..i].rsplit('.').next().unwrap_or_default();
-                let is = |f: &&str| name.eq_ignore_ascii_case(f);
-                if VOLATILE.iter().chain(&DYNAMIC).any(is) {
+                if is(name) {
                     return true;
                 }
                 i += 1;

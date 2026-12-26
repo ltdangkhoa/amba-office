@@ -79,8 +79,10 @@ fn main() -> Result<(), SessionError> {
 - **One lock per file.** Two writers in one process take turns, whatever path they used to
   reach the file.
 - **Atomic writes.** A reader sees the old file or the new one, never half of one.
-- **Ports.** Traits the app implements to keep revisions, say who is working on a file, and
-  hear about changes.
+- **Today's values.** With `Ports::with_clock` a workbook shows what `TODAY()`, `NOW()` and all that
+  depends on them are now. Opening a file never changes it; a write saves the values of its moment.
+- **Ports.** Traits the app implements to keep revisions, say who is working on a file, tell the
+  time, and hear about changes.
 - **Older and protected files.** `.xls`, `.xlsb` and `.ods` as workbooks or saved as an `.xlsx`
   copy, `.doc` and `.ppt` saved as a `.docx` or `.pptx` copy, CSV and TSV files, and
   password-protected files of every type, unlocked for as long as the app runs and saved with the

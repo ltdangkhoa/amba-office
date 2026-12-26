@@ -46,8 +46,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use super::compute::AllTables;
+use super::live::{Calls, OpenNames, OpenRead};
 use super::sheet::Filled;
 use super::{find_entry, CellRange, SheetKind, ViewSheet, ViewWorkbook};
+use crate::clock::LocalTime;
 use crate::evaluator::{
     evaluate_formula_value, is_certain_plain, is_other_as_array, reads_signs, sheet_key, SheetGrid,
 };
@@ -155,6 +157,13 @@ impl Outdated {
         again.after(self, None)
     }
 
+    /// The same workbook in a view that can calculate other functions: all formulas are read again.
+    pub(super) fn anew(&self) -> Self {
+        let anew = Self::new(self.recalculates);
+        anew.late_as(self);
+        anew
+    }
+
     /// Marks may come late if they may in the view `before`.
     pub(super) fn late_as(&self, before: &Self) {
         let late = before.late.load(Ordering::Relaxed);
@@ -171,39 +180,45 @@ const OWN: u32 = u32::MAX;
 
 /// Cells a formula reads, 0-based with both ends.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Area {
-    sheet: u32,
-    rows: (u32, u32),
-    cols: (u32, u32),
+pub(super) struct Area {
+    pub sheet: u32,
+    pub rows: (u32, u32),
+    pub cols: (u32, u32),
 }
 
-struct Formula {
-    row: u32,
-    col: u32,
+pub(super) struct Formula {
+    pub row: u32,
+    pub col: u32,
     /// The engine can calculate it.
     known: bool,
     /// Its part of [`Formulas::areas`].
     areas: (u32, u32),
+    /// What it calls that matters when it depends on the time (`live.rs`).
+    pub calls: Calls,
 }
 
 /// The formulas of one sheet, as far as the marks need them.
 #[derive(Default)]
-struct Formulas {
-    cells: Vec<Formula>,
+pub(super) struct Formulas {
+    pub cells: Vec<Formula>,
     areas: Vec<Area>,
     /// The cells an array formula or a data table fills, when there are several, by its place in
     /// `cells`.
     fills: HashMap<usize, Area>,
     /// The other sheets they name.
-    sheets: Vec<String>,
+    pub sheets: Vec<String>,
+    /// The formulas whose text does not name all they read, by their place in `cells`.
+    pub open: HashMap<usize, OpenRead>,
     /// A formula has a bracket: what it reads depends on the tables.
     in_tables: bool,
 }
 
 /// What the text of a formula is resolved with.
-struct Known<'a> {
-    tables: &'a AllTables<'a>,
-    names: &'a Names,
+pub(super) struct Known<'a> {
+    pub tables: &'a AllTables<'a>,
+    pub names: &'a Names,
+    /// The defined names that are not resolved, when the view knows the time.
+    pub open: &'a OpenNames,
 }
 
 impl ViewWorkbook {
@@ -268,12 +283,14 @@ impl ViewWorkbook {
         }
         let keys: Vec<String> = self.sheets.iter().map(|s| sheet_key(&s.name)).collect();
         let index_of = |name: &String| keys.iter().position(|k| *k == sheet_key(name));
-        let mut functions = Functions::default();
+        let mut functions = Functions::of(self.clock());
         let tables = AllTables::of(self);
         let names = self.names(&tables);
+        let open = self.open_names(&names);
         let known = Known {
             tables: &tables,
             names: &names,
+            open: &open,
         };
         // The sheet and those its formulas reach.
         let mut order: Vec<(usize, Arc<Formulas>)> = Vec::new();
@@ -309,7 +326,7 @@ impl ViewWorkbook {
             })
             .collect();
         let sheets: Vec<&Formulas> = order.iter().map(|(_, f)| &**f).collect();
-        let marked = follow(&sheets, &places, MAX_CHECKS);
+        let (marked, _) = follow(&sheets, &places, |_, _, c| !c.known, MAX_CHECKS);
         let own = sheets[0].cells.iter().zip(&marked[0]);
         let mut cells: HashSet<(u32, u32)> = own
             .filter(|(_, marked)| **marked)
@@ -328,7 +345,7 @@ impl ViewWorkbook {
         cells
     }
 
-    fn formulas_of(
+    pub(super) fn formulas_of(
         &self,
         index: usize,
         sheet: &ViewSheet,
@@ -395,15 +412,26 @@ impl Formulas {
     fn read(
         name: &str,
         sheet: &ViewSheet,
-        Known { tables, names }: &Known<'_>,
+        Known {
+            tables,
+            names,
+            open,
+        }: &Known<'_>,
         functions: &mut Functions,
         exists: impl Fn(&str) -> bool,
     ) -> Self {
         let mut out = Self::default();
         let arrays = sheet.arrays();
         // The master of each shared formula: whether it is known, what it reads, and its text when it
-        // has a range where one value is needed, and whether it is volatile.
-        let mut masters: HashMap<u32, (bool, Vec<Found>, Option<String>, bool)> = HashMap::new();
+        // has a range where one value is needed, whether it is volatile, and what else it calls.
+        type Master = (
+            bool,
+            Vec<Found>,
+            Option<String>,
+            bool,
+            (Calls, Option<OpenRead>),
+        );
+        let mut masters: HashMap<u32, Master> = HashMap::new();
         let mut found = Vec::new();
         for c in sheet.formula_cells() {
             let start = out.areas.len() as u32;
@@ -413,6 +441,7 @@ impl Formulas {
             let certain = |text: &str| !plain || is_certain_plain(text, at);
             // Its value was kept.
             let old = |text: &str| c.asked && !is_volatile(text);
+            let calls;
             let known = if let Some(text) = c.with_tables {
                 out.in_tables = true;
                 let text = tables.resolve(text, name, (c.row, c.col));
@@ -420,18 +449,21 @@ impl Formulas {
                 found.clear();
                 let known = read_formula(&text, &mut out.sheets, functions, &mut found);
                 out.areas.extend(found.iter().filter_map(|f| f.moved(0, 0)));
+                calls = open.look(&text);
                 known && !old(&text) && certain(&text)
             } else if let Some((si, row, col)) = c.shared {
                 let sheets = &mut out.sheets;
-                let (known, found, several, volatile) = masters.entry(si).or_insert_with(|| {
-                    let mut found = Vec::new();
-                    // What a name stands for has a fixed place: it does not move with the cell.
-                    let text = names.resolve(c.text, name);
-                    let known = read_formula(&text, sheets, functions, &mut found);
-                    let several = is_other_as_array(&text).then(|| text.to_string());
-                    let volatile = is_volatile(&text);
-                    (known, found, several, volatile)
-                });
+                let (known, found, several, volatile, called) =
+                    masters.entry(si).or_insert_with(|| {
+                        let mut found = Vec::new();
+                        // What a name stands for has a fixed place: it does not move with the cell.
+                        let text = names.resolve(c.text, name);
+                        let known = read_formula(&text, sheets, functions, &mut found);
+                        let several = is_other_as_array(&text).then(|| text.to_string());
+                        let volatile = is_volatile(&text);
+                        (known, found, several, volatile, open.look(&text))
+                    });
+                calls = called.clone();
                 let by = (
                     i64::from(c.row) - i64::from(row),
                     i64::from(c.col) - i64::from(col),
@@ -453,14 +485,20 @@ impl Formulas {
                 let text = names.resolve(c.text, name);
                 let known = read_formula(&text, &mut out.sheets, functions, &mut found);
                 out.areas.extend(found.iter().filter_map(|f| f.moved(0, 0)));
+                calls = open.look(&text);
                 known && !old(&text) && certain(&text)
             };
             let kept = arrays.get(&(c.row, c.col)).is_some_and(|a| a.kept);
+            let (calls, unnamed) = calls;
+            if let Some(unnamed) = unnamed {
+                out.open.insert(out.cells.len(), unnamed);
+            }
             out.cells.push(Formula {
                 row: c.row,
                 col: c.col,
                 known: known && !kept,
                 areas: (start, out.areas.len() as u32),
+                calls,
             });
         }
         if !arrays.is_empty() {
@@ -492,6 +530,7 @@ impl Formulas {
             col: 0,
             known: false,
             areas: (0, 0),
+            calls: Calls::default(),
         };
         Self {
             cells: vec![unknown],
@@ -521,34 +560,50 @@ impl Formulas {
         }
         for ((row, col), f) in left.into_iter().filter(|(_, f)| f.kept) {
             fill(self.cells.len(), &f, &mut self.fills);
+            // The corner of a data table says what it calculates: any cell.
+            self.open.insert(self.cells.len(), OpenRead::Anywhere);
             self.cells.push(Formula {
                 row,
                 col,
                 known: false,
                 areas: (0, 0),
+                calls: Calls::default(),
             });
         }
     }
 }
 
-/// Which formulas of each sheet are not known or read one that is not. `places` has the place in
+impl Formulas {
+    /// The cells formula `c` reads.
+    pub(super) fn areas_of(&self, c: &Formula) -> &[Area] {
+        &self.areas[c.areas.0 as usize..c.areas.1 as usize]
+    }
+}
+
+/// Which formulas of each sheet are a `start` (by sheet, place in it and formula) or read one that is,
+/// and whether that is all of them: the look ends after `max_checks`. `places` has the place in
 /// `sheets` of every sheet a formula names. Goes over the formulas down and up in turns until
 /// nothing changes: the usual chains need two rounds.
-fn follow(
+pub(super) fn follow(
     sheets: &[&Formulas],
     places: &[Vec<Option<usize>>],
+    start: impl Fn(usize, usize, &Formula) -> bool,
     max_checks: usize,
-) -> Vec<Vec<bool>> {
+) -> (Vec<Vec<bool>>, bool) {
     let mut marked: Vec<Vec<bool>> = sheets
         .iter()
-        .map(|f| f.cells.iter().map(|c| !c.known).collect())
+        .enumerate()
+        .map(|(s, f)| {
+            let cells = f.cells.iter().enumerate();
+            cells.map(|(i, c)| start(s, i, c)).collect()
+        })
         .collect();
     // The marked rows by column.
     let mut rows: Vec<BTreeMap<u32, BTreeSet<u32>>> = vec![BTreeMap::new(); sheets.len()];
     // What the marked array formulas fill.
     let mut filled: Vec<Vec<Area>> = vec![Vec::new(); sheets.len()];
     for (s, f) in sheets.iter().enumerate() {
-        for (i, c) in f.cells.iter().enumerate().filter(|(_, c)| !c.known) {
+        for (i, c) in f.cells.iter().enumerate().filter(|(i, _)| marked[s][*i]) {
             rows[s].entry(c.col).or_default().insert(c.row);
             filled[s].extend(f.fills.get(&i));
         }
@@ -568,7 +623,7 @@ fn follow(
                 }
                 checks += 1 + filled[s].len();
                 if checks > max_checks {
-                    return marked;
+                    return (marked, false);
                 }
                 let reads = f.areas[c.areas.0 as usize..c.areas.1 as usize]
                     .iter()
@@ -593,7 +648,7 @@ fn follow(
             }
         }
         if !changed {
-            return marked;
+            return (marked, true);
         }
         down = !down;
     }
@@ -606,9 +661,14 @@ fn overlap(a: &Area, b: &Area) -> bool {
 
 /// Which functions the evaluator has, each asked once.
 #[derive(Default)]
-struct Functions(HashMap<String, bool>);
+pub(super) struct Functions(HashMap<String, bool>, Option<LocalTime>);
 
 impl Functions {
+    /// Of an evaluator that is told the time `clock`.
+    pub(super) fn of(clock: Option<LocalTime>) -> Self {
+        Self(HashMap::new(), clock)
+    }
+
     fn known(&mut self, name: &str) -> bool {
         if let Some(known) = self.0.get(name) {
             return *known;
@@ -618,6 +678,7 @@ impl Functions {
             .trim_start_matches("_XLFN.")
             .trim_start_matches("_XLWS.");
         let mut grid = SheetGrid::default();
+        grid.set_clock(self.1);
         evaluate_formula_value(&format!("={plain}()"), &mut grid);
         let known = !grid.unsupported.contains(plain);
         self.0.insert(name.to_string(), known);

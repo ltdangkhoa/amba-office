@@ -96,6 +96,7 @@ pub mod a1;
 pub mod activity;
 pub mod cfb;
 pub mod chart;
+pub mod clock;
 pub mod color;
 mod compose;
 pub mod core_props;

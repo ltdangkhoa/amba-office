@@ -4,10 +4,11 @@
 use std::path::Path;
 
 use amba_office::activity::intent_xlsx;
-use amba_office::edit::{edit_styles_bytes, edit_with, Edited, EditedXls};
+use amba_office::clock::LocalTime;
+use amba_office::edit::{edit_at, edit_styles_at, Edited, EditedXls};
 use amba_office::gate::verify_xlsx_edit;
 use amba_office::xls::SaveError;
-use amba_office::xlsx::cell_patch::edit_cells_fast;
+use amba_office::xlsx::cell_patch::edit_cells_fast_at;
 use amba_office::xlsx::ops::Op;
 use amba_office::xlsx::view::ViewWorkbook;
 use amba_office::xlsx::{EResult, Workbook};
@@ -137,27 +138,28 @@ pub(crate) fn checked(input: &[u8], edited: Edited) -> Result<Made, SessionError
     Ok(Made::edited(edited, gate))
 }
 
-/// Applies `ops` to `input` and checks the result, saved in `format`.
+/// Applies `ops` to `input` at the moment `clock` and checks the result, saved in `format`.
 pub(crate) fn edit(
     input: &[u8],
     format: Format,
     ops: &[Op],
     o: OpsOptions,
+    clock: Option<LocalTime>,
     hook: impl FnOnce(&mut Workbook) -> EResult<()>,
 ) -> Result<Made, SessionError> {
     match format {
-        Format::Xlsb => amba_office::edit::edit_xlsb_with(input, ops, hook, |_| {})
+        Format::Xlsb => amba_office::edit::edit_xlsb_at(input, ops, clock, hook, |_| {})
             .map(saved)
             .map_err(not_saved),
         // A protected workbook keeps its password.
         Format::Xls => match unlock::key_for(input)? {
-            Some(key) => amba_office::edit::edit_locked_xls_with(input, &key, ops, hook),
-            None => amba_office::edit::edit_xls_with(input, ops, hook, |_| {}),
+            Some(key) => amba_office::edit::edit_locked_xls_at(input, &key, ops, clock, hook),
+            None => amba_office::edit::edit_xls_at(input, ops, clock, hook, |_| {}),
         }
         .map(saved)
         .map_err(not_saved),
         Format::Xlsx => {
-            let edited = edit_with(input, ops, o.autofit, hook).map_err(refused)?;
+            let edited = edit_at(input, ops, o.autofit, clock, hook).map_err(refused)?;
             checked(input, edited)
         }
     }
@@ -166,8 +168,12 @@ pub(crate) fn edit(
 /// A batch of values written into the text of the sheet, with a check of just those cells.
 /// `None` leaves it to the engine: the batch or the sheet is of a kind this does not take, or
 /// the check refused the result (the engine and the full check then decide).
-pub(crate) fn splice(input: &[u8], ops: &[Op]) -> Result<Option<Made>, SessionError> {
-    let Some(out) = edit_cells_fast(input, ops).map_err(refused)? else {
+pub(crate) fn splice(
+    input: &[u8],
+    ops: &[Op],
+    clock: Option<LocalTime>,
+) -> Result<Option<Made>, SessionError> {
+    let Some(out) = edit_cells_fast_at(input, ops, clock).map_err(refused)? else {
         return Ok(None);
     };
     let p = &out.patch;
@@ -197,8 +203,8 @@ pub(crate) fn splice(input: &[u8], ops: &[Op]) -> Result<Option<Made>, SessionEr
 
 /// A batch of cell formats and merges written into the text of the sheet, with a check of just
 /// those, and whether merged ranges changed. `None` leaves it to the engine and the full check.
-fn splice_styles(input: &[u8], ops: &[Op]) -> Option<(Made, bool)> {
-    let out = edit_styles_bytes(input, ops).ok()?;
+fn splice_styles(input: &[u8], ops: &[Op], clock: Option<LocalTime>) -> Option<(Made, bool)> {
+    let out = edit_styles_at(input, ops, clock).ok()?;
     let mut made = Made::edited(out.edited, out.gate);
     made.report.fast = true;
     made.patch = Some(out.patch);
@@ -222,12 +228,25 @@ pub(crate) fn converted(
 }
 
 /// Whether `ops` only sort and `made` has the content of `now`: the rows were in order. A person
-/// would have to undo such a sort before the change they see.
-fn sorted_already(now: &[u8], ops: &[Op], made: &Made) -> bool {
-    !ops.is_empty()
-        && ops.iter().all(|op| matches!(op, Op::SortRange { .. }))
-        && made.report.gate.changed_cells.is_empty()
-        && same_content(now, &made.bytes)
+/// would have to undo such a sort before the change they see. New values of `TODAY()` and `NOW()`
+/// alone are no change: `made` may have them from the moment `clock`.
+fn sorted_already(now: &[u8], ops: &[Op], clock: Option<LocalTime>, made: &Made) -> bool {
+    if ops.is_empty() || !ops.iter().all(|op| matches!(op, Op::SortRange { .. })) {
+        return false;
+    }
+    if made.report.gate.changed_cells.is_empty() && same_content(now, &made.bytes) {
+        return true;
+    }
+    if clock.is_none() || !asks_for_time(now) {
+        return false;
+    }
+    let refreshed = edit_at(now, &[], false, clock, |_| Ok(()));
+    refreshed.is_ok_and(|r| same_content(&r.bytes, &made.bytes))
+}
+
+/// Whether a formula of the package `input` may ask for the time.
+pub(crate) fn asks_for_time(input: &[u8]) -> bool {
+    Workbook::open(input.to_vec()).is_ok_and(|mut wb| wb.may_ask_for_time() == Ok(true))
 }
 
 /// Applies `ops` to `t`, the file of `w`, and writes it.
@@ -243,19 +262,32 @@ fn apply(
     let other = converted(now, format, &t.path)?;
     w.intent(intent_xlsx(ops));
     let (now, _) = w.now.as_ref().ok_or(SessionError::NotFound)?;
+    // One moment for what is written and for the view after it.
+    let clock = w.clock();
     let plain = format == Format::Xlsx && other.is_none() && !o.autofit && hook.is_none();
-    if let Some((made, merges)) = plain.then(|| splice_styles(now, ops)).flatten() {
+    let mut styled = plain.then(|| splice_styles(now, ops, clock)).flatten();
+    let mut engine = None;
+    if styled.is_none() {
+        let hook = hook.unwrap_or_else(|| Box::new(|_| Ok(())));
+        let input = other.as_deref().unwrap_or(now);
+        let made = edit(input, format, ops, o, clock, hook);
+        if made.is_err() && plain && clock.is_some() {
+            // The engine was asked only for the values of today, and does not take the workbook.
+            styled = splice_styles(now, ops, None);
+        }
+        engine = Some(made);
+    }
+    if let Some((made, merges)) = styled {
         // The open view, if there is one: a write opens none.
         let open = w.views().cached(&t.path);
         return w.finish(made, |views, file, version, patch| {
             if let (Some(wb), Some(p)) = (open, patch) {
-                keep_styled(views, t, file, &wb, (&p, merges), version);
+                keep_styled(views, t, file, &wb, (&p, merges, clock), version);
             }
         });
     }
-    let hook = hook.unwrap_or_else(|| Box::new(|_| Ok(())));
-    let made = edit(other.as_deref().unwrap_or(now), format, ops, o, hook)?;
-    if other.is_none() && w.by_owner() && sorted_already(now, ops, &made) {
+    let made = engine.ok_or(SessionError::NotFound)??;
+    if other.is_none() && w.by_owner() && sorted_already(now, ops, clock, &made) {
         return w.finish_unchanged(made.report);
     }
     w.finish(made, |_, _, _, _| {})
@@ -431,7 +463,7 @@ impl Session {
         let mut w = self.begin_from(t, base, m, &from)?;
         let from = as_format(unlock::package(from)?, format, &t.path)?;
         w.intent(intent_xlsx(ops));
-        let made = edit(&from, format, ops, o, |_| Ok(()))?;
+        let made = edit(&from, format, ops, o, w.clock(), |_| Ok(()))?;
         w.finish(made, |_, _, _, _| {})
     }
 

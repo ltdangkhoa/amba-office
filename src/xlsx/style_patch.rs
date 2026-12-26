@@ -17,7 +17,9 @@
 //! (`RAND`, `NOW`) keeps its last value, as after a resize; the workbook is still marked to
 //! recalculate when it is opened. A formula that reads a format, `CELL("format", …)`,
 //! `CELL("color", …)` or `CELL("width", …)`, needs no exception: the evaluator does not know
-//! `CELL`, so the engine's edit keeps the cached value of such a formula too.
+//! `CELL`, so the engine's edit keeps the cached value of such a formula too. With a clock
+//! ([`edit_styles_fast_at`]) a workbook that calls `TODAY` or `NOW` is the engine's: every save then
+//! holds the values of its moment.
 //!
 //! `Err` hands the edit to the engine, with the reason, when:
 //! - an op is not `set_format`, `copy_format`, `merge_cells` or `unmerge_cells`, the batch is
@@ -47,6 +49,7 @@ use super::ops::Op;
 use super::scope::EditScope;
 use super::size_patch::{find, find_tag, sheet_head, tag_end};
 use super::{apply::apply_ops, cell_name, parse_range, resolve_sheet, Workbook};
+use crate::clock::LocalTime;
 use crate::verifier::refs::CellRef;
 use crate::verifier::xml::{self, El};
 
@@ -278,6 +281,16 @@ fn merges_edit(xml: &[u8], from: usize, root: &El) -> Result<ByteEdit, Why> {
 
 /// Applies `ops` by the splice (see the module docs); `Err`: why the engine has to do it.
 pub fn edit_styles_fast(input: &[u8], ops: &[Op]) -> Result<FastStyled, Why> {
+    edit_styles_fast_at(input, ops, None)
+}
+
+/// [`edit_styles_fast`] at the moment `clock`, which it leaves to the engine when a formula may ask
+/// for it.
+pub fn edit_styles_fast_at(
+    input: &[u8],
+    ops: &[Op],
+    clock: Option<LocalTime>,
+) -> Result<FastStyled, Why> {
     let plan = plan(ops)?;
     let t0 = Instant::now();
     let mut timings: Vec<(&'static str, f64)> = Vec::new();
@@ -288,6 +301,9 @@ pub fn edit_styles_fast(input: &[u8], ops: &[Op]) -> Result<FastStyled, Why> {
         last = now;
     };
     let mut wb = Workbook::open(input.to_vec()).map_err(|_| "the workbook cannot be read")?;
+    if clock.is_some() && wb.may_ask_for_time().unwrap_or(true) {
+        return Err("a formula asks for the time");
+    }
     let sheets = wb.sheets().map_err(|_| "the workbook cannot be read")?;
     let info = resolve_sheet(&sheets, plan.sheet).map_err(|_| "no such sheet")?;
     let index = sheets.iter().position(|s| s.name == info.name).unwrap_or(0);

@@ -1,11 +1,17 @@
 //! In-memory flow of a workbook edit: apply ops → recompute cached values → (autofit) →
 //! save. Verification ([`crate::gate`]) and writing the file are the caller's part.
+//!
+//! The functions that end in `_at` take the moment of the edit. With one, every formula that calls
+//! `TODAY` or `NOW` is calculated again, on whichever sheet, with all that depends on it, whatever
+//! the operations are. Without one (`None`, and in all other functions) such formulas keep the
+//! value the file has. The crate reads no clock itself.
 
+use super::clock::LocalTime;
 use super::xlsx::cell_patch::CellPatch;
 use super::xlsx::ops::{apply_ops, Op};
 use super::xlsx::recalc::{recalc, RecalcStats};
 use super::xlsx::scope::EditScope;
-use super::xlsx::style_patch::{edit_styles_fast, FastStyled, Why};
+use super::xlsx::style_patch::{edit_styles_fast_at, FastStyled, Why};
 use super::xlsx::{EResult, Workbook};
 
 /// The result of an in-memory edit, ready for [`crate::gate::verify_xlsx_edit`].
@@ -34,7 +40,34 @@ pub fn edit_with(
     autofit: bool,
     hook: impl FnOnce(&mut Workbook) -> EResult<()>,
 ) -> EResult<Edited> {
-    edit_in(Workbook::open(input.to_vec())?, ops, autofit, hook)
+    edit_at(input, ops, autofit, None, hook)
+}
+
+/// [`edit_with`] at the moment `clock`. Operations that read values, such as a sort, find those of
+/// that moment. No operations at all just bring the values of the workbook up to it.
+pub fn edit_at(
+    input: &[u8],
+    ops: &[Op],
+    autofit: bool,
+    clock: Option<LocalTime>,
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+) -> EResult<Edited> {
+    let mut wb = Workbook::open(input.to_vec())?;
+    wb.set_clock(clock);
+    edit_in(wb, ops, autofit, hook)
+}
+
+/// Whether `op` works with the values the cells have, so they are to be those of the moment before
+/// it runs.
+fn reads_values(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::SortRange { .. }
+            | Op::RefreshPivot { .. }
+            | Op::CreatePivot(_)
+            | Op::AddChart { .. }
+            | Op::SetChartSeriesRange { .. }
+    )
 }
 
 /// [`edit_xlsx_bytes`] within `limits` (tests lower the per-part cap).
@@ -54,10 +87,15 @@ fn edit_in(
     autofit: bool,
     hook: impl FnOnce(&mut Workbook) -> EResult<()>,
 ) -> EResult<Edited> {
+    // Cells that arrays fill or leave free with the values of the moment, before the operations.
+    let spilled = match wb.clock.is_some() && ops.iter().any(reads_values) {
+        true => recalc(&mut wb)?.spilled,
+        false => Vec::new(),
+    };
     let (mut scope, applied) = apply_ops(&mut wb, ops)?;
     hook(&mut wb)?;
     let recalc = recalc(&mut wb)?;
-    for (sheet, row, col) in &recalc.spilled {
+    for (sheet, row, col) in spilled.iter().chain(&recalc.spilled) {
         scope.cell(sheet, *row, *col);
     }
     if autofit {
@@ -96,16 +134,23 @@ pub const STYLES_REFUSED: Why = "the check refused the result";
 /// then. A refusal is a fault of the splice, so the log says what the gate found (never the
 /// content of a cell).
 pub fn edit_styles_bytes(input: &[u8], ops: &[Op]) -> Result<Styled, Why> {
-    edit_styles_with(input, ops, |_| {})
+    edit_styles_at(input, ops, None)
 }
 
-/// [`edit_styles_bytes`] with a hook that changes the spliced result before its gate.
+/// [`edit_styles_bytes`] at the moment `clock`: a workbook that asks for it is left to
+/// [`edit_at`].
+pub fn edit_styles_at(input: &[u8], ops: &[Op], clock: Option<LocalTime>) -> Result<Styled, Why> {
+    edit_styles_with(input, ops, clock, |_| {})
+}
+
+/// [`edit_styles_at`] with a hook that changes the spliced result before its gate.
 pub(crate) fn edit_styles_with(
     input: &[u8],
     ops: &[Op],
+    clock: Option<LocalTime>,
     tamper: impl FnOnce(&mut FastStyled),
 ) -> Result<Styled, Why> {
-    let mut out = edit_styles_fast(input, ops)?;
+    let mut out = edit_styles_fast_at(input, ops, clock)?;
     tamper(&mut out);
     let p = &out.patch;
     let mut gate = crate::gate_styles::verify_style_patch(
@@ -180,13 +225,25 @@ pub fn edit_locked_xls_with(
     ops: &[Op],
     hook: impl FnOnce(&mut Workbook) -> EResult<()>,
 ) -> Result<EditedXls, crate::xls::SaveError> {
+    edit_locked_xls_at(input, key, ops, None, hook)
+}
+
+/// [`edit_locked_xls_with`] at the moment `clock`.
+#[cfg(feature = "legacy")]
+pub fn edit_locked_xls_at(
+    input: &[u8],
+    key: &crate::offcrypto::Key,
+    ops: &[Op],
+    clock: Option<LocalTime>,
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+) -> Result<EditedXls, crate::xls::SaveError> {
     use crate::xls::SaveError;
     let fail = |e: crate::offcrypto::CryptoError| SaveError {
         code: e.code(),
         reason: e.to_string(),
     };
     let plain = crate::offcrypto::unlock_with(input, key).map_err(fail)?;
-    let mut edited = edit_xls_with(&plain, ops, hook, |_| {})?;
+    let mut edited = edit_xls_at(&plain, ops, clock, hook, |_| {})?;
     let locked = crate::offcrypto::relock(&edited.bytes, key).map_err(fail)?;
     let check = crate::gate_bin::verify_relock(&edited.bytes, &locked, key);
     if !check.ok {
@@ -217,10 +274,23 @@ pub fn edit_xlsb_with(
     hook: impl FnOnce(&mut Workbook) -> EResult<()>,
     tamper: impl FnOnce(&mut Vec<u8>),
 ) -> Result<EditedXls, crate::xls::SaveError> {
+    edit_xlsb_at(input, ops, None, hook, tamper)
+}
+
+/// [`edit_xlsb_with`] at the moment `clock`.
+#[cfg(feature = "legacy")]
+pub fn edit_xlsb_at(
+    input: &[u8],
+    ops: &[Op],
+    clock: Option<LocalTime>,
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+    tamper: impl FnOnce(&mut Vec<u8>),
+) -> Result<EditedXls, crate::xls::SaveError> {
     use crate::xls::SaveError;
     let fail = |code: &'static str, reason: String| SaveError { code, reason };
     let original = crate::xlsb::convert(input)?.xlsx;
-    let twin = edit_with(&original, ops, false, hook).map_err(|e| fail("xlsb_edit_failed", e))?;
+    let twin =
+        edit_at(&original, ops, false, clock, hook).map_err(|e| fail("xlsb_edit_failed", e))?;
     let links = ops
         .iter()
         .any(|o| matches!(o, Op::SetHyperlink { .. } | Op::DeleteHyperlink { .. }));
@@ -257,10 +327,23 @@ pub fn edit_xls_with(
     hook: impl FnOnce(&mut Workbook) -> EResult<()>,
     tamper: impl FnOnce(&mut Vec<u8>),
 ) -> Result<EditedXls, crate::xls::SaveError> {
+    edit_xls_at(input, ops, None, hook, tamper)
+}
+
+/// [`edit_xls_with`] at the moment `clock`.
+#[cfg(feature = "legacy")]
+pub fn edit_xls_at(
+    input: &[u8],
+    ops: &[Op],
+    clock: Option<LocalTime>,
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+    tamper: impl FnOnce(&mut Vec<u8>),
+) -> Result<EditedXls, crate::xls::SaveError> {
     use crate::xls::SaveError;
     let fail = |code: &'static str, reason: String| SaveError { code, reason };
     let original = crate::xls::convert(input)?.xlsx;
-    let twin = edit_with(&original, ops, false, hook).map_err(|e| fail("xls_edit_failed", e))?;
+    let twin =
+        edit_at(&original, ops, false, clock, hook).map_err(|e| fail("xls_edit_failed", e))?;
     let gate = crate::gate::verify_xlsx_edit(&original, &twin.bytes, &twin.scope);
     if !gate.ok {
         return Err(fail("gate_rejected", gate.problems.join("; ")));
@@ -308,7 +391,17 @@ pub struct EditedOds {
 /// ([`crate::gate_cells::verify_cell_patch`]) when the splice takes it; any other batch runs
 /// on the engine and the full gate ([`crate::gate::verify_xlsx_edit`]).
 pub fn edit_ods_bytes(input: &[u8], ops: &[Op]) -> Result<EditedOds, crate::ods::SaveError> {
-    edit_ods_in(input, ops, None::<fn(&mut Workbook) -> EResult<()>>, |_| {})
+    edit_ods_at(input, ops, None)
+}
+
+/// [`edit_ods_bytes`] at the moment `clock`.
+pub fn edit_ods_at(
+    input: &[u8],
+    ops: &[Op],
+    clock: Option<LocalTime>,
+) -> Result<EditedOds, crate::ods::SaveError> {
+    let hook = None::<fn(&mut Workbook) -> EResult<()>>;
+    edit_ods_in(input, ops, clock, hook, |_| {})
 }
 
 /// [`edit_ods_bytes`] with hooks for gate tests: `hook` changes the twin after the ops,
@@ -320,7 +413,7 @@ pub fn edit_ods_with(
     hook: impl FnOnce(&mut Workbook) -> EResult<()>,
     tamper: impl FnOnce(&mut Vec<u8>),
 ) -> Result<EditedOds, crate::ods::SaveError> {
-    edit_ods_in(input, ops, Some(hook), tamper)
+    edit_ods_in(input, ops, None, Some(hook), tamper)
 }
 
 /// [`edit_ods_bytes`] with `tamper` (tests of the `.ods` gate after the cell splice).
@@ -330,12 +423,14 @@ pub(crate) fn edit_ods_tampered(
     ops: &[Op],
     tamper: impl FnOnce(&mut Vec<u8>),
 ) -> Result<EditedOds, crate::ods::SaveError> {
-    edit_ods_in(input, ops, None::<fn(&mut Workbook) -> EResult<()>>, tamper)
+    let hook = None::<fn(&mut Workbook) -> EResult<()>>;
+    edit_ods_in(input, ops, None, hook, tamper)
 }
 
 fn edit_ods_in(
     input: &[u8],
     ops: &[Op],
+    clock: Option<LocalTime>,
     hook: Option<impl FnOnce(&mut Workbook) -> EResult<()>>,
     tamper: impl FnOnce(&mut Vec<u8>),
 ) -> Result<EditedOds, crate::ods::SaveError> {
@@ -349,7 +444,7 @@ fn edit_ods_in(
             let t = std::time::Instant::now();
             crate::ods::prepare(input).map(|p| (p, ms(t)))
         });
-        let edited = edit_ods_twin(input, ops, hook);
+        let edited = edit_ods_twin(input, ops, clock, hook);
         let prepared = prepared
             .join()
             .unwrap_or_else(|_| Err(fail("ods_corrupt", "reading the package panicked".into())));
@@ -412,6 +507,7 @@ struct OdsTwin {
 fn edit_ods_twin(
     input: &[u8],
     ops: &[Op],
+    clock: Option<LocalTime>,
     hook: Option<impl FnOnce(&mut Workbook) -> EResult<()>>,
 ) -> Result<OdsTwin, crate::ods::SaveError> {
     use crate::ods::SaveError;
@@ -431,7 +527,7 @@ fn edit_ods_twin(
     let t = std::time::Instant::now();
     let fast = match hook {
         Some(_) => None,
-        None => crate::xlsx::cell_patch::edit_cells_fast(&original, ops)
+        None => crate::xlsx::cell_patch::edit_cells_fast_at(&original, ops, clock)
             .map_err(|e| fail("ods_edit_failed", e))?,
     };
     let out = match fast {
@@ -473,8 +569,8 @@ fn edit_ods_twin(
         }
         None => {
             let hook = |wb: &mut Workbook| hook.map_or(Ok(()), |h| h(wb));
-            let twin =
-                edit_with(&original, ops, false, hook).map_err(|e| fail("ods_edit_failed", e))?;
+            let twin = edit_at(&original, ops, false, clock, hook)
+                .map_err(|e| fail("ods_edit_failed", e))?;
             timings.push(("edit twin", ms(t)));
             let t = std::time::Instant::now();
             let gate = crate::gate::verify_twin_edit(&original, &twin.bytes, &twin.scope);

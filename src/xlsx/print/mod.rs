@@ -100,7 +100,8 @@ pub struct PrintOptions {
     pub locale: Locale,
     /// The file name `&F` shows.
     pub file_name: Option<String>,
-    /// The date and time `&D` and `&T` show; `None` is the local time now.
+    /// The date and time `&D` and `&T` show; `None` is the moment of the view
+    /// ([`ViewWorkbook::with_clock`]), and without one the local time now.
     pub now: Option<chrono::NaiveDateTime>,
     /// The PDF's document title.
     pub title: Option<String>,
