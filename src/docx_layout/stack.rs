@@ -21,6 +21,15 @@ pub(crate) enum StackItem {
     Table(MTable, f32),
 }
 
+impl StackItem {
+    /// Its top from the story's top.
+    pub(crate) fn top(&self) -> f32 {
+        match self {
+            StackItem::Para(_, y) | StackItem::Table(_, y) => *y,
+        }
+    }
+}
+
 /// Lays out `blocks` at `width`: the items and the total height.
 pub(crate) fn stack(
     fonts: &FontLibrary,
@@ -29,10 +38,23 @@ pub(crate) fn stack(
     default_tab: f32,
     field: FieldText<'_>,
 ) -> Result<(Vec<StackItem>, f32), TextError> {
-    let mut items = Vec::new();
+    stack_tops(fonts, blocks, width, default_tab, field, &mut Vec::new())
+}
+
+/// [`stack`], with the top of every block in `tops`.
+pub(crate) fn stack_tops(
+    fonts: &FontLibrary,
+    blocks: &[Block],
+    width: f32,
+    default_tab: f32,
+    field: FieldText<'_>,
+    tops: &mut Vec<f32>,
+) -> Result<(Vec<StackItem>, f32), TextError> {
+    let mut items: Vec<StackItem> = Vec::new();
     let mut y = 0.0f32;
     let mut prev_after = 0.0f32;
     for b in blocks {
+        let first = items.len();
         match b {
             Block::Para(p) => {
                 for m in measure_para(fonts, p, width, default_tab, field)? {
@@ -52,6 +74,7 @@ pub(crate) fn stack(
                 y += h;
             }
         }
+        tops.push(items.get(first).map_or(y, StackItem::top));
     }
     Ok((items, y + prev_after))
 }

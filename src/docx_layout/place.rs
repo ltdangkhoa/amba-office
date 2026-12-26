@@ -16,6 +16,7 @@ use super::measure::{measure_wrapped, MPara};
 use super::notes::NoteKind;
 use super::paint::{draw_line, draw_para_decor, place, Pieces, Placed, StoryPlaced};
 use super::read::Para;
+use super::repeat;
 use super::stack::StackCtx;
 use super::table::{MTable, RowFrag};
 use crate::display::Rect;
@@ -445,6 +446,7 @@ impl Flow<'_> {
         }
         let mut frags: Vec<RowFrag> = Vec::new();
         let header_h: f32 = t.rows.iter().take(t.header_rows).map(|r| r.height).sum();
+        let heading_cost = repeat::rows_cost(&t.rows[..t.header_rows], &self.model.images);
         let mut rows_here = 0usize;
         let mut table_page = !self.c.has_content;
         for r in 0..t.rows.len() {
@@ -492,6 +494,7 @@ impl Flow<'_> {
                 rows_here = 0;
                 let col_h = self.c.body_bottom - self.c.region_top;
                 if r >= t.header_rows && t.header_rows > 0 && header_h <= col_h / 2.0 {
+                    self.repeat(heading_cost)?;
                     for (hr, row) in t.rows.iter().enumerate().take(t.header_rows) {
                         let n = row.cells.len();
                         let ends: Vec<usize> = row.cells.iter().map(|c| c.lines.len()).collect();

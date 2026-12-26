@@ -178,6 +178,19 @@ impl DisplayListBuilder {
         id
     }
 
+    /// The digest and the size of every picture.
+    pub(crate) fn pictures(&self) -> impl Iterator<Item = ([u8; 32], usize)> + '_ {
+        let size = |id: &ImageId| {
+            self.list
+                .images
+                .get(id.0 as usize)
+                .map_or(0, |i| i.data.len())
+        };
+        self.image_ids
+            .iter()
+            .map(move |(key, id)| (key.1, size(id)))
+    }
+
     /// Fills a rectangle.
     pub fn fill_rect(&mut self, rect: Rect, color: Rgba) -> &mut Self {
         self.push_item(Item::FillRect { rect, color })

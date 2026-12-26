@@ -1,7 +1,7 @@
 //! The loaded pages, the order of their lines and the place of an offset.
 
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
 
 use crate::answer::{CaretBox, Dir, Edge, NoAnswer, Place, Side, Spot};
@@ -28,8 +28,10 @@ pub(crate) struct Loaded {
     pub page: Arc<Page>,
     /// The characters of each piece.
     chars: Vec<Vec<char>>,
-    /// Piece and line of the lines that have a place, in reading order.
-    order: OnceLock<Vec<(u32, u32)>>,
+    /// For each text on the page, by [`Story::steps_as`], piece and line of the lines that have a
+    /// place, in reading order. A slide can have thousands of texts, and no step looks at more
+    /// than one of them.
+    order: OnceLock<HashMap<Story, Vec<(u32, u32)>>>,
     /// For each piece in a cell the top of its row.
     row_tops: OnceLock<Vec<Option<f32>>>,
 }
@@ -332,44 +334,52 @@ impl TextModel {
         p.story.goes_on_in(from.story) && (from.repeated || !p.repeated)
     }
 
-    /// The lines of page `page` in reading order.
-    pub(crate) fn ordered(&self, page: u32) -> impl DoubleEndedIterator<Item = At> + '_ {
-        let order = self.loaded(page).map_or(&[][..], |l| {
-            l.order.get_or_init(|| {
-                let mut lines: Vec<At> = self.lines_of(page).collect();
-                lines.sort_by(|a, b| self.compare(*a, *b));
-                lines.iter().map(|a| (a.piece, a.line)).collect()
-            })
+    /// Piece and line of the lines of page `page` to which a step from the text `story` goes on,
+    /// in reading order.
+    fn order(&self, page: u32, story: Story) -> &[(u32, u32)] {
+        let Some(loaded) = self.loaded(page) else {
+            return &[];
+        };
+        let order = loaded.order.get_or_init(|| {
+            let mut lines: Vec<At> = self.lines_of(page).collect();
+            lines.sort_by(|a, b| self.compare(*a, *b));
+            let mut texts: HashMap<Story, Vec<(u32, u32)>> = HashMap::new();
+            for a in lines {
+                let text = texts.entry(self.piece(a).story.steps_as()).or_default();
+                text.push((a.piece, a.line));
+            }
+            texts
         });
-        order
-            .iter()
-            .map(move |&(piece, line)| At { page, piece, line })
+        order.get(&story.steps_as()).map_or(&[], Vec::as_slice)
     }
 
-    /// The lines of page `page` that stand after `at` in reading order, or before it: the nearest
+    /// The lines of page `page` to which a step from the text `story` goes on, in reading order.
+    pub(crate) fn ordered(
+        &self,
+        page: u32,
+        story: Story,
+    ) -> impl DoubleEndedIterator<Item = At> + '_ {
+        let order = self.order(page, story).iter();
+        order.map(move |&(piece, line)| At { page, piece, line })
+    }
+
+    /// The lines of the text of `at` on page `page` that stand after `at` in reading order, or before it: the nearest
     /// one first.
     pub(crate) fn beyond(&self, page: u32, at: At, dir: Dir) -> Box<dyn Iterator<Item = At> + '_> {
         let ahead = match dir {
             Dir::Forward => Ordering::Greater,
             Dir::Back => Ordering::Less,
         };
-        let order = || self.ordered(page);
-        let order_of = self.loaded(page).and_then(|l| {
-            order().next()?;
-            l.order.get()
-        });
-        let Some(lines) = order_of else {
-            return Box::new(std::iter::empty());
-        };
-        let to = |&(piece, line): &(u32, u32)| At { page, piece, line };
+        let lines = self.order(page, self.piece(at).story);
+        let to = move |&(piece, line): &(u32, u32)| At { page, piece, line };
         match dir {
             Dir::Forward => {
                 let n = lines.partition_point(|l| self.compare(to(l), at) != ahead);
-                Box::new(order().skip(n))
+                Box::new(lines[n..].iter().map(to))
             }
             Dir::Back => {
                 let n = lines.partition_point(|l| self.compare(to(l), at) == ahead);
-                Box::new(order().take(n).collect::<Vec<_>>().into_iter().rev())
+                Box::new(lines[..n].iter().rev().map(to))
             }
         }
     }

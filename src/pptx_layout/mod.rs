@@ -125,6 +125,7 @@ use std::rc::Rc;
 use serde::{Deserialize, Serialize};
 
 use crate::color::Rgba;
+use crate::display::repeats::{self, Repeats};
 use crate::display::{DisplayList, DisplayListBuilder, Path, Rect};
 use crate::numfmt::NumberLocale;
 use crate::opc::Parts;
@@ -458,10 +459,11 @@ fn layout_pptx_parts(
                 .collect()
         })
         .unwrap_or_default();
-    let truncated = slide_parts.len() > options.max_slides;
+    let mut truncated = slide_parts.len() > options.max_slides;
     let mut themes: BTreeMap<String, Rc<Theme>> = BTreeMap::new();
     let mut fallbacks = BTreeMap::new();
     let mut slides = Vec::new();
+    let mut repeats = Repeats::default();
     for (i, part) in slide_parts.iter().take(options.max_slides).enumerate() {
         // A preview's deadline (`crate::preview`) stops here; the preview discards the deck.
         if crate::preview::guard::expired() {
@@ -549,7 +551,11 @@ fn layout_pptx_parts(
                 w.tree(l, lp, Layer::Layout)?;
             }
         }
+        if i > 0 {
+            repeats.add(repeats::drawn(w.b.items()));
+        }
         w.tree(&slide, part, Layer::Slide)?;
+        repeats.add_pictures(&w.b);
         let texts = std::mem::take(&mut w.texts);
         let lines = w.lines.take().map(LineCollector::finish);
         let shapes = std::mem::take(&mut w.shapes);
@@ -582,6 +588,10 @@ fn layout_pptx_parts(
             shapes,
             placeholders,
         });
+        if repeats.full() && slides.len() < slide_parts.len() {
+            truncated = true;
+            break;
+        }
     }
     if !fallbacks.is_empty() {
         tracing::debug!(?fallbacks, "pptx_layout drew stand-ins");

@@ -16,11 +16,12 @@ use super::floats::{Behind, Excl};
 use super::footnotes::{MNote, NoteSlice};
 use super::measure::{measure_para, MPara};
 use super::numbering::format_number;
-use super::pages::{inherited, HfRefs};
+use super::pages::{inherited, HfPart, HfRefs};
 use super::paint::{Pieces, Placed, StoryPlaced};
 use super::read::{Block, DocModel, FieldKind, Para, Section, SectionStart};
 use super::table::{measure_table, MTable};
 use super::{LayoutError, LayoutOptions};
+use crate::display::repeats::Repeats;
 use crate::display::DisplayListBuilder;
 use crate::text::{FontLibrary, TextError};
 
@@ -131,7 +132,9 @@ pub(crate) struct Flow<'a> {
     pub(super) c: Cursor,
     /// Placement moves the cursor only (column balancing trials).
     pub(super) dry: bool,
-    pub(super) hf_heights: HashMap<String, f32>,
+    pub(super) hf_parts: HashMap<String, Rc<HfPart>>,
+    /// What later pages drew again so far.
+    pub(super) repeats: Repeats,
     cache: RefCell<HashMap<(usize, u32), Rc<MBlock>>>,
     note_cache: RefCell<HashMap<(usize, u32), Rc<MNote>>>,
     /// Height of the footnote separator.
@@ -188,7 +191,8 @@ impl<'a> Flow<'a> {
                 ..Cursor::default()
             },
             dry: false,
-            hf_heights: HashMap::new(),
+            hf_parts: HashMap::new(),
+            repeats: Repeats::default(),
             cache: RefCell::new(HashMap::new()),
             note_cache: RefCell::new(HashMap::new()),
             sep_h: 0.0,
