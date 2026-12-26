@@ -217,6 +217,8 @@ impl Seen {
                         last = name;
                         self.add(name);
                     }
+                    // A quote that XML writes in another way: `&apos;My Sheet&apos;!A1`.
+                    None if text[..at].ends_with(b";") => self.any = true,
                     None => {}
                 },
                 _ => {}

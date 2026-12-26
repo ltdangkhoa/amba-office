@@ -8,6 +8,18 @@ use super::*;
 use crate::xlsx::tile_codec::{decode_tile, encode_tile};
 use crate::xlsx::view::SheetRefresh;
 
+/// Some writers escape the quotes of a sheet's name.
+#[test]
+fn a_sheet_named_in_escaped_quotes_is_followed() {
+    let bytes = book(&[
+        page(&[("A1", "><f>T!A1+1</f><v>1</v>")]),
+        page(&[("A1", "><f>&apos;U&apos;!A1*2</f><v>2</v>")]),
+        page(&[("A1", "><f>TODAY()-46000</f><v>3</v>")]),
+    ]);
+    let wb = open(&bytes, noon());
+    assert_eq!(shown(&wb, "S", &["A1"]), ["193"]);
+}
+
 /// Noon of 2026-03-15.
 pub(in crate::xlsx) fn noon() -> Option<LocalTime> {
     LocalTime::new(2026, 3, 15, 12, 0, 0)
@@ -404,6 +416,7 @@ fn what_a_sheet_names_is_found_in_its_text() {
     assert_eq!(look("'It''s'!A1"), named(&["IT'S"]));
     assert_eq!(look("Größe!A1"), named(&["GRÖSSE"]));
     assert!(look("Jan:Dec!A1").1 && look("Sales[Qty]").1 && look("'a &amp; b'!A1").1);
+    assert!(look("&apos;My Sheet&apos;!B2").1 && look("&#39;My Sheet&#39;!B2").1);
     assert!(look("1+Today()").0);
     // A name may be cut by the end of a piece: the next one starts before it.
     const { assert!(AGAIN > 4 * 31 * 6) };
