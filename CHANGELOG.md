@@ -97,6 +97,12 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - Find and replace look for and write the text of the cell editor: in Vietnamese `12,34` is found in 12.345,
   `12.34` is not.
 
+### Performance
+
+- Printing a sheet and writing it as PDF opens each font once, not for every cell: 5,000 rows of 8 columns take
+  0.5 s where they took 1.5 s, and 0.7 s instead of 4.4 s without the feature `bundled-fonts`. Any other short text
+  that is laid out with a large font is faster too.
+
 ### Fixed
 
 - `IFERROR` and the `IS` functions around a function or an operator of a range (`=IFERROR(A1:A9*1,0)`) have no value

@@ -6,7 +6,8 @@ use crate::color::Rgba;
 use crate::display::{Affine, DisplayListBuilder, Rect};
 use crate::numfmt::{AlignHint, Value};
 use crate::text::{
-    layout_paragraph, Align, FontLibrary, LaidParagraph, Paragraph, ParagraphProps, RunStyle,
+    layout_paragraph_with, Align, Faces, FontLibrary, LaidParagraph, Paragraph, ParagraphProps,
+    RunStyle,
 };
 use crate::xlsx::style_table::{CellStyle, HAlign, Underline, VAlign};
 use crate::xlsx::view::CellValue;
@@ -146,7 +147,7 @@ pub(super) struct CellBox<'a> {
 impl SheetCtx<'_> {
     fn one_line(&self, text: &str, run: &RunStyle) -> Option<LaidParagraph> {
         let p = Paragraph::plain(text.to_string(), run.clone());
-        layout_paragraph(self.fonts, &p, 1.0e6).ok()
+        self.lay(&p, 1.0e6)
     }
 
     /// The width that decides whether a number fits (else `#`s): `drawn`, the width of
@@ -159,7 +160,9 @@ impl SheetCtx<'_> {
             return drawn;
         };
         let p = Paragraph::plain(text.to_string(), run.clone());
-        layout_paragraph(twins, &p, 1.0e6).map_or(drawn, |l| natural_width(&l))
+        let mut opened = self.twin_faces.borrow_mut();
+        let faces = opened.get_or_insert_with(|| Faces::new(twins));
+        layout_paragraph_with(faces, &p, 1.0e6).map_or(drawn, |l| natural_width(&l))
     }
 
     /// Lays out the text of `cell`; `overflow` receives `(row, boundary column)` of every
@@ -262,7 +265,7 @@ impl SheetCtx<'_> {
                 align,
                 ..ParagraphProps::default()
             });
-            let laid = layout_paragraph(self.fonts, &p, width).ok()?;
+            let laid = self.lay(&p, width)?;
             let mut top = v_top(laid.height);
             if laid.lines.len() > 1 && top < y0 + 1.0 && al.vertical != VAlign::Bottom {
                 top = y0 + 1.0;

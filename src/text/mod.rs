@@ -135,6 +135,7 @@ pub use font_class::{class_substitute, table_class, CLASS_ALIASES};
 pub use fonts::{FaceId, FaceInfo, FontLibrary, ResolvedFont, DEFAULT_ALIASES, DEFAULT_FALLBACK};
 pub use hit::{caret_rect, hit_test};
 pub use layout::layout_paragraph;
+pub(crate) use layout::layout_paragraph_with;
 pub use model::{
     Align, Baseline, LineSpacing, Paragraph, ParagraphProps, Run, RunStyle, TabKind, TabLeader,
     TabStop, SCRIPT_SCALE, SUBSCRIPT_DROP, SUPERSCRIPT_RISE,
@@ -145,6 +146,7 @@ pub use output::{
 };
 pub use render::{render_pixmap, render_png};
 pub use script::{script_name, FallbackScript};
+pub(crate) use shape::Faces;
 
 /// Errors of the text engine.
 #[derive(Debug, Clone, PartialEq)]
@@ -176,8 +178,9 @@ pub fn layout_paragraphs(
     paragraphs: &[Paragraph],
     width: f32,
 ) -> Result<Vec<LaidParagraph>, TextError> {
+    let mut faces = Faces::new(lib);
     paragraphs
         .iter()
-        .map(|p| layout_paragraph(lib, p, width))
+        .map(|p| layout_paragraph_with(&mut faces, p, width))
         .collect()
 }

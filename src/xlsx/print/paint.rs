@@ -1,6 +1,7 @@
 //! Painting one page: its blocks of cells (fills, gridlines, text, borders), charts,
 //! headings, header and footer.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -8,7 +9,10 @@ use crate::color::Rgba;
 use crate::display::{
     Affine, DisplayList, DisplayListBuilder, Item, LinkTarget, Path, Rect, Stroke,
 };
-use crate::text::{layout_paragraph, Align, FontLibrary, Paragraph, ParagraphProps, RunStyle};
+use crate::text::{
+    layout_paragraph_with, Align, Faces, FontLibrary, LaidParagraph, Paragraph, ParagraphProps,
+    RunStyle,
+};
 use crate::xlsx::style_table::{BorderStyle, Edge, StyleTable};
 use crate::xlsx::view::{sheet_layout, CellRange, CellValue, SheetChart, ViewSheet, ViewWorkbook};
 use crate::xlsx::EResult;
@@ -26,6 +30,10 @@ pub(super) struct SheetCtx<'a> {
     pub(super) sheet: Arc<ViewSheet>,
     pub(super) table: Arc<StyleTable>,
     pub(super) fonts: &'a FontLibrary,
+    /// The faces opened for the texts so far, of every page.
+    faces: RefCell<Faces<'a>>,
+    /// The same of the bundled fonts, for the widths Office has.
+    pub(super) twin_faces: RefCell<Option<Faces<'static>>>,
     pub(super) rows: &'a Axis,
     pub(super) cols: &'a Axis,
     plan: &'a SheetPlan,
@@ -187,6 +195,8 @@ impl<'a> SheetCtx<'a> {
             sheet,
             table,
             fonts,
+            faces: RefCell::new(Faces::new(fonts)),
+            twin_faces: RefCell::new(None),
             rows,
             cols,
             plan,
@@ -197,6 +207,11 @@ impl<'a> SheetCtx<'a> {
                 .or_else(|| wb.clock().map(|clock| clock.date_time()))
                 .unwrap_or_else(|| chrono::Local::now().naive_local()),
         })
+    }
+
+    /// Lays out one text of the sheet; `None` when it cannot be.
+    pub(super) fn lay(&self, p: &Paragraph, width: f32) -> Option<LaidParagraph> {
+        layout_paragraph_with(&mut self.faces.borrow_mut(), p, width).ok()
     }
 
     fn block(&self, rows: Band, cols: Band, x: f32, y: f32) -> Block {
@@ -239,12 +254,14 @@ impl<'a> SheetCtx<'a> {
         }
     }
 
-    fn visible_rows(&self, b: Band) -> impl Iterator<Item = u32> + '_ {
-        (b.first..=b.last).filter(move |r| self.rows.size(*r) > 0.0)
+    fn visible_rows(&self, b: Band) -> impl Iterator<Item = u32> + 'a {
+        let rows = self.rows;
+        (b.first..=b.last).filter(move |r| rows.size(*r) > 0.0)
     }
 
-    fn visible_cols(&self, b: Band) -> impl Iterator<Item = u32> + '_ {
-        (b.first..=b.last).filter(move |c| self.cols.size(*c) > 0.0)
+    fn visible_cols(&self, b: Band) -> impl Iterator<Item = u32> + 'a {
+        let cols = self.cols;
+        (b.first..=b.last).filter(move |c| cols.size(*c) > 0.0)
     }
 
     fn paint_block(&self, b: &mut DisplayListBuilder, blk: &Block, body: bool) {
@@ -573,7 +590,7 @@ impl<'a> SheetCtx<'a> {
                 align: Align::Center,
                 ..ParagraphProps::default()
             });
-            if let Ok(laid) = layout_paragraph(self.fonts, &p, r.w.max(1.0)) {
+            if let Some(laid) = self.lay(&p, r.w.max(1.0)) {
                 b.paragraph(&laid, r.x, r.y + (r.h - laid.height) / 2.0);
             }
         };
@@ -718,7 +735,7 @@ impl<'a> SheetCtx<'a> {
                     align,
                     ..ParagraphProps::default()
                 });
-                let Ok(laid) = layout_paragraph(self.fonts, &p, width) else {
+                let Some(laid) = self.lay(&p, width) else {
                     continue;
                 };
                 let y = if top {
