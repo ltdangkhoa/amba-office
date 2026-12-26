@@ -221,6 +221,44 @@ fn a_copied_number_brings_the_format_of_its_own_text_only() {
     assert_eq!(written[1].formula.as_deref(), Some("C2*2"));
 }
 
+#[test]
+fn a_cell_for_texts_takes_the_text_of_a_copied_number() {
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let text = rust_xlsxwriter::Format::new().set_num_format("@");
+    let s = book.add_worksheet().set_name("Data").unwrap();
+    s.write_blank(0, 0, &text).unwrap();
+    let wb = ViewWorkbook::from_bytes(book.save_to_buffer().unwrap()).unwrap();
+    let written = |c: PasteCell, values_only: bool| {
+        let cells = [c];
+        let paste = Paste::new("Data", &cells, Locale::ViVn).with_values_only(values_only);
+        match &plan_paste(&wb, &paste).unwrap().ops[..] {
+            [Op::SetCells { cells, .. }] => cells[0].value.clone().unwrap(),
+            ops => panic!("{ops:?}"),
+        }
+    };
+    let copy = |text: &str, raw: f64| PasteCell {
+        raw: Some(raw),
+        ..cell(0, 0, text)
+    };
+    for (text, raw, want) in [
+        ("0912345678", 912_345_678.0, "0912345678"),
+        ("1.234", 1_234.0, "1.234"),
+        ("12,345", 12.345, "12,345"),
+        ("09/12/2025", 46_000.0, "09/12/2025"),
+        // With the point of its source it would read as 12345, and shortened as 12.35.
+        ("12.345", 12.345, "12,345"),
+        ("12,35", 12.345, "12,345"),
+    ] {
+        for values_only in [false, true] {
+            assert_eq!(written(copy(text, raw), values_only), json!(want), "{text}");
+        }
+    }
+    // A cell that comes with its own format has the number it had.
+    let mut own = copy("12,345", 12.345);
+    own.style = Some(serde_json::from_value(json!({ "bold": true })).unwrap());
+    assert_eq!(written(own, false), json!(12.345));
+}
+
 /// A copy of a formula of the file is stored as its source is. One whose source has another formula by
 /// now is read as typed, and so is one from elsewhere.
 #[test]

@@ -33,6 +33,8 @@ may break the API.
 
   A formula that a file already has with `;` is stored right when its cell is written again: typed, pasted or replaced.
   Until then it stays as it is. Formulas in operations, as an agent writes them, are not touched.
+- A number copied from a cell and pasted into one with the text format (`@`) is the text that was copied, as a typed one
+  is. It became a number.
 
 ### Changed
 

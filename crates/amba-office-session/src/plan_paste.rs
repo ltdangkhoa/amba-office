@@ -26,7 +26,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use amba_office::numfmt::{InputClass, Locale};
+use amba_office::numfmt::{FormatOptions, InputClass, Locale};
 use amba_office::verifier::refs::{self, RefEdit};
 use amba_office::xlsx::cell_name;
 use amba_office::xlsx::kept_runs::KeptRuns;
@@ -59,7 +59,7 @@ pub struct PasteCell {
     /// Read as typed, like [`CellEdit::value`](crate::CellEdit::value); an empty text clears the cell.
     pub value: String,
     /// The number the copied cell has, when it is one: written as it is, and `value` is not read for
-    /// it. A formula is pasted as a formula.
+    /// it. A formula is pasted as a formula. A cell that keeps its text format (`@`) takes `value` as a text.
     #[serde(default)]
     pub raw: Option<f64>,
     /// The pasted format, in the engine's own field names; ignored when only values are pasted.
@@ -402,6 +402,19 @@ fn copied_number(raw: f64, read: Option<f64>, text: &str) -> f64 {
     }
 }
 
+/// The text of a copied number for a cell that holds texts (`@`): as it was copied (`0912`, `1.234`),
+/// but all its digits where the copied text reads as another number.
+fn text_of_number(raw: f64, text: &str, opts: &FormatOptions) -> String {
+    let (spec, _) = cell_spec("A1", text, opts, InputClass::General);
+    let read = spec.get("value").and_then(Value::as_f64);
+    match read {
+        Some(r) if (r - copied_number(raw, read, text)).abs() >= SAME_NUMBER => raw
+            .to_string()
+            .replace('.', &opts.locale.decimal().to_string()),
+        _ => text.to_string(),
+    }
+}
+
 /// The sheet the cells of a paste come from; most pastes have one.
 #[derive(Default)]
 struct Sources(Option<(String, Arc<ViewSheet>)>);
@@ -490,7 +503,11 @@ fn paste_ops(
             _ => c.value.clone(),
         };
         let (mut spec, mut typed) = cell_spec(&at, &input, &opts, class);
-        if let Some(raw) = c.raw.filter(|n| n.is_finite() && !input.starts_with('=')) {
+        let raw = c.raw.filter(|n| n.is_finite() && !input.starts_with('='));
+        if let Some(raw) = raw.filter(|_| keep && class == InputClass::Text) {
+            let text = text_of_number(raw, &input, &opts);
+            spec = json!({ "ref": at, "value": text });
+        } else if let Some(raw) = raw {
             let read = spec.get("value").and_then(Value::as_f64);
             let value = copied_number(raw, read, &input);
             spec = json!({ "ref": at, "value": value });
