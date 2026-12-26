@@ -209,15 +209,16 @@ export const version = () => grid().fileVersion();
 
 // ─── Format bar ───
 
-/** The canvas viewer of the grid in front (the document when no grid is mounted). */
+/** The viewer in front: the sheet on screen, else the Word view on screen, else the last sheet still in the page, else the document. */
 export function viewerRoot(): ParentNode {
   const front = frontGrid();
   const sheet = front?.el.closest('[data-testid="canvas-sheet-viewer"]');
-  if (sheet) return sheet;
-  // A Word page view in front: the shown one (earlier tabs keep theirs mounted, hidden).
+  if (front && sheet && onScreen(front.el)) return sheet;
+  // Earlier tabs keep their views mounted, hidden: a hidden sheet is not in front of a shown Word view.
   const words = (window as unknown as { __ambaWordViewers?: Array<{ el?: HTMLElement }> }).__ambaWordViewers ?? [];
-  const word = [...words].reverse().find((x) => x.el?.isConnected && x.el.getClientRects().length > 0);
-  return word?.el ?? document;
+  const shown = [...words].reverse().filter((x) => x.el?.isConnected && x.el.getClientRects().length > 0);
+  const word = shown.find((x) => onScreen(x.el!));
+  return word?.el ?? sheet ?? shown[0]?.el ?? document;
 }
 
 /**
