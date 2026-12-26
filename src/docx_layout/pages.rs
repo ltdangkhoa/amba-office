@@ -4,6 +4,8 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::ops::Range;
+use std::rc::Rc;
 
 use super::floats::Behind;
 use super::flow::{placeholder, Flow, PageBuild, Stop, EPS};
@@ -11,8 +13,9 @@ use super::footnotes::{draw_area, NoteSlice};
 use super::numbering::format_number;
 use super::paint::draw_border;
 use super::read::{FieldKind, Section, HF_DEFAULT, HF_EVEN, HF_FIRST};
+use super::repeat;
 use super::section::PageBorders;
-use super::stack::{draw_stack, stack, StackCtx};
+use super::stack::{draw_stack, stack, stack_tops, StackCtx, StackItem};
 use super::LayoutError;
 use crate::color::Rgba;
 use crate::display::{DisplayListBuilder, LineCap, Path, Rect, Stroke};
@@ -39,30 +42,65 @@ pub(super) fn inherited(sections: &[Section]) -> Vec<HfRefs> {
     out
 }
 
-impl Flow<'_> {
-    pub(super) fn hf_height(&mut self, part: Option<&String>, width: f32) -> f32 {
-        let Some(part) = part else { return 0.0 };
-        if let Some(h) = self.hf_heights.get(part) {
-            return *h;
+/// A header or a footer as a page needs it before drawing it.
+pub(super) struct HfPart {
+    height: f32,
+    /// The top of every block, from the top of the whole.
+    tops: Vec<f32>,
+    cost: u64,
+}
+
+impl HfPart {
+    /// The blocks that reach into a page `page_h` high when the whole stands at `y`; `None` when
+    /// it is not higher than the page, and all of it is drawn.
+    fn shown(&self, y: f32, page_h: f32) -> Option<Range<usize>> {
+        if self.height <= page_h {
+            return None;
         }
-        let h = self
-            .model
-            .stories
-            .get(part)
-            .and_then(|blocks| {
-                stack(
-                    self.fonts,
-                    blocks,
-                    width,
-                    self.model.default_tab,
-                    &placeholder,
-                )
-                .ok()
-            })
-            .map(|(_, h)| h)
-            .unwrap_or(0.0);
-        self.hf_heights.insert(part.clone(), h);
-        h
+        let end = self.tops.partition_point(|t| y + t < page_h);
+        let from = self.tops.partition_point(|t| y + t <= 0.0);
+        Some(from.saturating_sub(1).min(end)..end)
+    }
+}
+
+impl Flow<'_> {
+    /// The measured header or footer `part`, once for the document.
+    fn hf(&mut self, part: Option<&String>, width: f32) -> Option<Rc<HfPart>> {
+        let part = part?;
+        if let Some(h) = self.hf_parts.get(part) {
+            return Some(h.clone());
+        }
+        let blocks = self.model.stories.get(part)?;
+        let tab = self.model.default_tab;
+        let mut tops = Vec::new();
+        let made = stack_tops(self.fonts, blocks, width, tab, &placeholder, &mut tops);
+        let h = Rc::new(HfPart {
+            height: made.map_or(0.0, |(_, h)| h),
+            tops,
+            cost: repeat::cost(blocks, &self.model.images),
+        });
+        self.hf_parts.insert(part.clone(), h.clone());
+        Some(h)
+    }
+
+    /// Counts work that a page repeats, and stops the layout when there was too much of it.
+    pub(super) fn repeat(&mut self, cost: u64) -> Result<(), Stop> {
+        self.repeats.add(cost);
+        if self.repeats.full() {
+            return Err(Stop::Truncated);
+        }
+        Ok(())
+    }
+
+    /// What drawing the header or footer `part` on one page costs.
+    fn hf_cost(&self, part: Option<&String>, h: Option<&HfPart>, y: f32, page_h: f32) -> u64 {
+        let (Some(part), Some(h)) = (part, h) else {
+            return 0;
+        };
+        match (h.shown(y, page_h), self.model.stories.get(part)) {
+            (Some(r), Some(blocks)) => repeat::cost(&blocks[r], &self.model.images),
+            _ => h.cost,
+        }
     }
 
     pub(super) fn new_page(&mut self) -> Result<(), Stop> {
@@ -86,8 +124,18 @@ impl Flow<'_> {
         let header = hs[slot].clone();
         let footer = fs[slot].clone();
         let width = sec.text_width();
-        let hh = self.hf_height(header.as_ref(), width);
-        let fh = self.hf_height(footer.as_ref(), width);
+        let (h, f) = (
+            self.hf(header.as_ref(), width),
+            self.hf(footer.as_ref(), width),
+        );
+        let hh = h.as_ref().map_or(0.0, |h| h.height);
+        let fh = f.as_ref().map_or(0.0, |f| f.height);
+        if !self.pages.is_empty() {
+            let foot = sec.page_h - sec.footer - fh;
+            let cost = self.hf_cost(header.as_ref(), h.as_deref(), sec.header, sec.page_h)
+                + self.hf_cost(footer.as_ref(), f.as_deref(), foot, sec.page_h);
+            self.repeat(cost)?;
+        }
         let c = &mut self.c;
         let (fixed_top, fixed_bottom) = sec.fixed_edges;
         // A page without a header (or footer) keeps its margin: the header distance only
@@ -202,9 +250,16 @@ impl Flow<'_> {
             return;
         }
         self.close_region();
-        if self.c.fn_slices.is_empty() {
-            return;
+        if !self.c.fn_slices.is_empty() {
+            self.draw_notes();
         }
+        if let Some(pb) = self.pages.last() {
+            self.repeats.add_pictures(&pb.b);
+        }
+    }
+
+    /// Draws the footnotes of the current page.
+    fn draw_notes(&mut self) {
         let secs = &self.model.sections;
         let sec = &secs[self.c.region_sect.min(secs.len() - 1)];
         let top = self.c.body_bottom - self.fn_area();
@@ -279,11 +334,26 @@ impl Flow<'_> {
                 let Some(blocks) = model.stories.get(&part) else {
                     continue;
                 };
-                let (items, height) = stack(self.fonts, blocks, width, model.default_tab, &field)?;
-                let y = if is_header {
+                let measured = self.hf_parts.get(&part);
+                let whole = measured.map_or(0.0, |h| h.height);
+                let top = if is_header {
                     sec.header
                 } else {
-                    sec.page_h - sec.footer - height
+                    sec.page_h - sec.footer - whole
+                };
+                let shown = measured.and_then(|h| Some((h.shown(top, sec.page_h)?, h)));
+                let part = shown
+                    .as_ref()
+                    .map_or(&blocks[..], |(r, _)| &blocks[r.clone()]);
+                let (items, height) = stack(self.fonts, part, width, model.default_tab, &field)?;
+                let y = match shown {
+                    // Its first paragraph shown stands where it does in the whole.
+                    Some((r, h)) => {
+                        let first = items.first().map_or(0.0, StackItem::top);
+                        top + h.tops.get(r.start).copied().unwrap_or(0.0) - first
+                    }
+                    None if is_header => sec.header,
+                    None => sec.page_h - sec.footer - height,
                 };
                 draw_stack(&mut pb.b, &ctx, &items, sec.left, y, &mut pb.behind);
             }

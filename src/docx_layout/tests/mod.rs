@@ -24,6 +24,7 @@ mod objects;
 mod paragraph_mark;
 mod perf_doc;
 mod perf_profile;
+mod repeats;
 mod samples;
 mod shapes;
 mod stories;

@@ -163,6 +163,7 @@ pub(crate) mod props;
 mod read;
 pub use read::OBJECT_CH;
 mod read_table;
+mod repeat;
 mod revisions;
 mod section;
 mod stack;

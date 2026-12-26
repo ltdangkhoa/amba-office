@@ -24,7 +24,7 @@ default = ["qa"]
 qa = ["dep:amba-office-qa"]
 
 [dependencies]
-amba-office = { version = "0.10.1", path = "../../.." }
+amba-office = { version = "0.10.2", path = "../../.." }
 amba-office-session = { version = "0.1.1", path = "../../amba-office-session" }
 # Empty without debug assertions; every use of it is debug-only.
 amba-office-qa = { path = "../../amba-office-qa", optional = true }
@@ -41,7 +41,7 @@ uuid = { version = "1", features = ["v4"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
-amba-office = { version = "0.10.1", path = "../../..", features = ["test-support"] }
+amba-office = { version = "0.10.2", path = "../../..", features = ["test-support"] }
 # Workbooks for the tests.
 rust_xlsxwriter = { version = "0.105", default-features = false }
 

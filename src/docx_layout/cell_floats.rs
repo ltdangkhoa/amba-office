@@ -23,6 +23,12 @@ pub(crate) struct CellFloat {
     para_y: f32,
 }
 
+impl CellFloat {
+    pub(crate) fn object(&self) -> &Float {
+        &self.float
+    }
+}
+
 /// The objects of a cell while its content is measured.
 #[derive(Default)]
 pub(crate) struct CellFloats {

@@ -12,6 +12,7 @@ mod native_charts;
 mod pdf_export;
 mod placeholders;
 mod presets;
+mod repeats;
 mod shapes;
 mod smartart;
 mod stand_ins;
