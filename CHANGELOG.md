@@ -8,6 +8,12 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Performance
+
+- Printing a sheet and writing it as PDF opens each font once, not for every cell: 5,000 rows of 8 columns take
+  0.5 s where they took 1.5 s, and 0.7 s instead of 4.4 s without the feature `bundled-fonts`. Any other short text
+  that is laid out with a large font is faster too.
+
 ## [0.10.2] - 2026-12-26
 
 ### Security

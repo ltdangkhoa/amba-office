@@ -8,7 +8,7 @@ use super::model::{
 use super::output::{
     CaretStop, Decoration, DecorationKind, Glyph, GlyphSpan, LaidParagraph, Line, LineEnd, SpanKind,
 };
-use super::shape::{prepare, shape_glyphs, Atom, AtomKind, Brk, Prepared};
+use super::shape::{prepare, shape_glyphs, Atom, AtomKind, Brk, Faces, Prepared};
 use super::turn::turned;
 use super::{FontLibrary, TextError};
 
@@ -24,7 +24,16 @@ pub fn layout_paragraph(
     para: &Paragraph,
     width: f32,
 ) -> Result<LaidParagraph, TextError> {
-    let p = prepare(lib, para)?;
+    layout_paragraph_with(&mut Faces::new(lib), para, width)
+}
+
+/// [`layout_paragraph`] with the faces of the paragraphs before it.
+pub(crate) fn layout_paragraph_with(
+    faces: &mut Faces<'_>,
+    para: &Paragraph,
+    width: f32,
+) -> Result<LaidParagraph, TextError> {
+    let p = prepare(faces, para)?;
     let mut stops: Vec<TabStop> = para
         .props
         .tabs

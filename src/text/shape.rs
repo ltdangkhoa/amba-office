@@ -4,8 +4,9 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 
-use rustybuzz::ttf_parser::Tag;
+use rustybuzz::ttf_parser::{self, Tag};
 use unicode_linebreak::BreakOpportunity;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
@@ -18,7 +19,7 @@ use super::{turn, TextError};
 /// A font used by a paragraph, with its parsed face (variations applied).
 pub(crate) struct FontEntry<'a> {
     pub resolved: ResolvedFont,
-    pub face: rustybuzz::Face<'a>,
+    pub face: Rc<rustybuzz::Face<'a>>,
 }
 
 impl FontEntry<'_> {
@@ -85,20 +86,46 @@ pub(crate) struct Prepared<'a> {
     pub end_run: Option<usize>,
 }
 
-struct FaceCache<'a> {
+/// The opened faces of a library, for many paragraphs in a row. To open one for shaping reads its
+/// whole substitution and positioning tables, which takes longer than to shape a short text.
+pub(crate) struct Faces<'a> {
     lib: &'a FontLibrary,
-    faces: HashMap<FaceId, Option<rustybuzz::Face<'a>>>,
+    /// For shaping, by face and weight (its bits).
+    shaping: HashMap<(FaceId, Option<u32>), Rc<rustybuzz::Face<'a>>>,
+    /// Only to look characters up.
+    plain: HashMap<FaceId, Option<ttf_parser::Face<'a>>>,
 }
 
-impl<'a> FaceCache<'a> {
+impl<'a> Faces<'a> {
+    pub fn new(lib: &'a FontLibrary) -> Self {
+        Self {
+            lib,
+            shaping: HashMap::new(),
+            plain: HashMap::new(),
+        }
+    }
+
+    pub fn library(&self) -> &'a FontLibrary {
+        self.lib
+    }
+
+    fn shaping(&mut self, id: FaceId, wght: Option<f32>) -> Option<Rc<rustybuzz::Face<'a>>> {
+        let key = (id, wght.map(f32::to_bits));
+        if let Some(face) = self.shaping.get(&key) {
+            return Some(face.clone());
+        }
+        let face = Rc::new(self.lib.face(id, wght)?);
+        self.shaping.insert(key, face.clone());
+        Some(face)
+    }
+
     fn covers(&mut self, face: FaceId, g: &str) -> bool {
         let lib = self.lib;
-        let Some(f) = self
-            .faces
-            .entry(face)
-            .or_insert_with(|| lib.face(face, None))
-            .as_ref()
-        else {
+        let open = || {
+            let (data, index) = lib.face_data(face)?;
+            ttf_parser::Face::parse(data, index).ok()
+        };
+        let Some(f) = self.plain.entry(face).or_insert_with(open).as_ref() else {
             return false;
         };
         g.chars()
@@ -130,9 +157,10 @@ fn is_space(s: &str) -> bool {
 }
 
 pub(crate) fn prepare<'a>(
-    lib: &'a FontLibrary,
+    faces: &mut Faces<'a>,
     para: &Paragraph,
 ) -> Result<Prepared<'a>, TextError> {
+    let lib = faces.library();
     if lib.is_empty() {
         return Err(TextError::NoFonts);
     }
@@ -146,16 +174,17 @@ pub(crate) fn prepare<'a>(
     let styles: Vec<RunStyle> = para.runs.iter().map(|r| r.style.clone()).collect();
     let breaks: HashMap<usize, BreakOpportunity> = unicode_linebreak::linebreaks(&text).collect();
 
-    let mut cache = FaceCache {
-        lib,
-        faces: HashMap::new(),
-    };
     let mut fonts: Vec<FontEntry<'a>> = Vec::new();
-    let entry_of = |fonts: &mut Vec<FontEntry<'a>>, r: ResolvedFont| -> Result<usize, TextError> {
+    let entry_of = |faces: &mut Faces<'a>,
+                    fonts: &mut Vec<FontEntry<'a>>,
+                    r: ResolvedFont|
+     -> Result<usize, TextError> {
         if let Some(i) = fonts.iter().position(|e| e.resolved == r) {
             return Ok(i);
         }
-        let face = lib.face(r.face, r.wght).ok_or(TextError::BadFont(r.face))?;
+        let face = faces
+            .shaping(r.face, r.wght)
+            .ok_or(TextError::BadFont(r.face))?;
         fonts.push(FontEntry { resolved: r, face });
         Ok(fonts.len() - 1)
     };
@@ -170,7 +199,7 @@ pub(crate) fn prepare<'a>(
             .resolve(&style.family, style.bold, style.italic)
             .ok_or(TextError::NoFonts)?;
         let primary_face = primary.face;
-        let primary_idx = entry_of(&mut fonts, primary)?;
+        let primary_idx = entry_of(faces, &mut fonts, primary)?;
         run_fonts.push(primary_idx);
         if ri == 0 || !run_ranges[ri].is_empty() {
             end_font = Some(primary_idx);
@@ -193,7 +222,7 @@ pub(crate) fn prepare<'a>(
                 (primary_idx, AtomKind::Tab)
             } else if is_newline(g) {
                 (primary_idx, AtomKind::Newline)
-            } else if is_space(g) || cache.covers(primary_face, g) {
+            } else if is_space(g) || faces.covers(primary_face, g) {
                 (primary_idx, AtomKind::Text)
             } else if let Some(&f) = fallback_memo.get(g) {
                 (f, AtomKind::Text)
@@ -212,14 +241,18 @@ pub(crate) fn prepare<'a>(
                 let face = chain
                     .iter()
                     .copied()
-                    .find(|&f| cache.covers(f, g))
+                    .find(|&f| faces.covers(f, g))
                     .or_else(script_face)
-                    .or_else(|| chain.iter().copied().find(|&f| cache.covers(f, &first)))
+                    .or_else(|| chain.iter().copied().find(|&f| faces.covers(f, &first)))
                     .unwrap_or(primary_face);
                 let f = if face == primary_face {
                     primary_idx
                 } else {
-                    entry_of(&mut fonts, lib.style_face(face, style.bold, style.italic))?
+                    entry_of(
+                        faces,
+                        &mut fonts,
+                        lib.style_face(face, style.bold, style.italic),
+                    )?
                 };
                 fallback_memo.insert(g, f);
                 (f, AtomKind::Text)
@@ -275,7 +308,7 @@ pub(crate) fn prepare<'a>(
             let r = lib
                 .resolve(&d.family, false, false)
                 .ok_or(TextError::NoFonts)?;
-            entry_of(&mut fonts, r)?
+            entry_of(faces, &mut fonts, r)?
         }
     };
     Ok(Prepared {

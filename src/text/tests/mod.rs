@@ -61,7 +61,9 @@ fn a_long_paragraph_is_shaped_in_one_pass() {
             };
             shape::LOOKED_AT.set(0);
             let lib = lib();
-            let atoms = shape::prepare(&lib, &para).unwrap().atoms;
+            let atoms = shape::prepare(&mut shape::Faces::new(&lib), &para)
+                .unwrap()
+                .atoms;
             (atoms, shape::LOOKED_AT.get())
         };
         let (atoms, looked_at) = atoms_of(&text);
