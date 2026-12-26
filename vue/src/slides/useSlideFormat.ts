@@ -26,6 +26,8 @@ import type { TypingSession, useSlideTyping } from "./useSlideTyping";
 
 /** Height reserved for the bar above the shape, CSS px. */
 const BAR_H = 34;
+/** Its width until it is drawn. */
+const BAR_W = 360;
 const GAP = 6;
 /** Wait after the caret moves before the readout is read. */
 const READ_IDLE_MS = 120;
@@ -293,7 +295,14 @@ export function useSlideFormat(o: SlideFormatOptions) {
     void run(dir > 0 ? "indentMore" : "indentLess");
   }
 
-  const bump = () => tick.value++;
+  /** The size of the bar on screen, 0 before it is drawn. */
+  const drawn = ref({ w: 0, h: 0 });
+  const measure = () => (drawn.value = { w: barEl.value?.offsetWidth ?? 0, h: barEl.value?.offsetHeight ?? 0 });
+  watch(barEl, measure, { flush: "post" });
+  const bump = () => {
+    measure();
+    tick.value++;
+  };
   window.addEventListener("resize", bump);
   window.addEventListener("scroll", bump, true);
   onBeforeUnmount(() => {
@@ -313,9 +322,10 @@ export function useSlideFormat(o: SlideFormatOptions) {
     const shape = o.layout()?.slides[o.current()]?.shapes.find((sh) => sh.id === String(x.shape));
     const f = shape?.frame ?? shape?.rect ?? x.box;
     const r = el.getBoundingClientRect();
-    const above = r.top + f.y * s - BAR_H - GAP;
+    const [w, h] = [drawn.value.w || BAR_W, drawn.value.h || BAR_H];
+    const above = r.top + f.y * s - h - GAP;
     const top = above >= 4 ? above : r.top + (f.y + f.h) * s + GAP;
-    const left = Math.max(4, Math.min(r.left + f.x * s, window.innerWidth - 360));
+    const left = Math.max(4, Math.min(r.left + f.x * s, window.innerWidth - w - 4));
     return { position: "fixed" as const, left: `${left}px`, top: `${Math.max(4, top)}px` };
   });
 

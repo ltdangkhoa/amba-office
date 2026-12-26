@@ -9,6 +9,14 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+### Fixed
+
+- Word: a format bar wider than the editor cut its right end off, and nothing led to what was there: page break, page
+  setup, header and footer, page number, table of contents, picture. What has no room is now in the "more" menu, as in
+  a sheet, at every width.
+- The menu, the colours and the table grid of a control near the right end of a bar open inside the editor.
+- Slides: the bar over a text stays inside the window, and has a second row in one that is narrower than the bar.
+
 ## [0.3.1] - 2026-12-26
 
 ### Fixed

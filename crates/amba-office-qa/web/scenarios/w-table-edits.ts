@@ -5,9 +5,9 @@
  * break in a paragraph. After each: the Office verifier passes and the layout re-read from the
  * file shows the change; ⌘Z four times gives the original bytes back.
  */
-import { byTestId, waitFor } from "../dom";
+import { waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes } from "../files";
-import { pickControl, pressControl } from "../grid";
+import { control, pickControl, pressControl } from "../grid";
 import type { Harness, StepContext } from "../harness";
 import { clickText, documentXml, noNotice, paraIndex, wordIdle, wordKey, wordReady, wordView } from "../word";
 import type { Scenario } from "../scenario";
@@ -50,11 +50,12 @@ const scenario: Scenario = {
       await wordReady();
       s.check((wordView().layout.value?.tables?.length ?? 0) === 1, "the layout has one table");
       await clickText(paraIndex("Đoạn đầu"), 3);
-      const off = byTestId("fb-table")?.hasAttribute("disabled");
+      const off = (await control("table")).hasAttribute("disabled");
       await clickText(paraIndex("R2C2"), 1);
-      await waitFor(() => !byTestId("fb-table")?.hasAttribute("disabled"), "the Table control enabled in the cell", 5000);
+      const table = await control("table");
+      await waitFor(() => !table.hasAttribute("disabled"), "the Table control enabled in the cell", 5000);
       s.check(!!off, "outside the table the Table control is disabled");
-      s.check(byTestId("fb-pageBreak")?.hasAttribute("disabled") === true, "inside the table the Page break control is disabled");
+      s.check((await control("pageBreak")).hasAttribute("disabled"), "inside the table the Page break control is disabled");
       await s.shot();
     });
     if (!opened || !original) {

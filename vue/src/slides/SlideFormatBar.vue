@@ -46,6 +46,11 @@ function setRoot(el: unknown) {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
 }
 
+/* A window narrower than the bar gets a second row: nothing is cut off. */
+.slide-format-bar :deep(.fb-items) {
+  flex-wrap: wrap;
+}
+
 .slide-format-bar :deep(.office-format-bar) {
   border-bottom: 0;
   border-radius: 8px;
