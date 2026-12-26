@@ -41,6 +41,9 @@ may break the API. Changes up to 0.2.0 are in the
   blank stays. Selected otherwise, blanks at the ends are copied as before.
 - Word: a copy that ends with the end of a paragraph keeps that when it is pasted into a document. The number of a note leaves no
   character in copied text.
+- The menu of a cell has no "Edit cell" when the file is locked. It was there, greyed out.
+- Word: the [?] of the lock and of a notice is the help button of the other editors, for a mouse, a finger, the keyboard
+  and a screen reader. It was a text in brackets.
 
 ### Changed
 
@@ -59,12 +62,6 @@ may break the API. Changes up to 0.2.0 are in the
 - "My table has headers" is off for a first row of numbers with the person's signs too, such as `1.234.567` in Vietnamese.
 - `PasswordPrompt` shows a note without a field when no password can open the file: an encryption that is not
   supported, a file that is damaged or over a limit.
-
-### Fixed
-
-- The menu of a cell has no "Edit cell" when the file is locked. It was there, greyed out.
-- Word: the [?] of the lock and of a notice is the help button of the other editors, for a mouse, a finger, the keyboard
-  and a screen reader. It was a text in brackets.
 
 ## [0.3.2] - 2026-12-26
 
