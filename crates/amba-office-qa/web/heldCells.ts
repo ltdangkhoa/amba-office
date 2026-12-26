@@ -14,6 +14,8 @@ import { settled } from "./wordHunt";
 
 /** The writer that has the file. */
 export interface CellHolder {
+  /** The page is not told who has the file: it learns it from the answer to a write, so Save stays on. */
+  untold?: true;
   begin(): Promise<void>;
   /** Throws or checks that the file was not free since `begin`; `at` says when. */
   held(at: string): Promise<void> | void;
@@ -146,7 +148,8 @@ export async function cellsOffered(s: StepContext, abs: string, holder: CellHold
   await holder.held("after the other program's write");
   s.must(same(await cellsOf(abs), file), `the file while the other has it: expected ${show(file)}; ${show(await cellsOf(abs))}`);
   await waitFor(bar, "the offer", ms).catch(() => null);
-  s.check(!!bar() && !savable(), `the texts are offered, and cannot be saved while the other has the file (offer ${bar() ? "there" : "missing"})`);
+  if (holder.untold) s.check(!!bar(), "the texts are offered");
+  else s.check(!!bar() && !savable(), `the texts are offered, and cannot be saved while the other has the file (offer ${bar() ? "there" : "missing"})`);
   await holder.held("until its end");
   await holder.end(ms);
   await quiet();
@@ -177,6 +180,29 @@ export async function cellsOffered(s: StepContext, abs: string, holder: CellHold
   await waitFor(async () => same(await cellsOf(abs), was), "the cells as they were", WRITTEN_MS).catch(() => null);
   await quiet();
   s.check(same(await cellsOf(abs), was), `one ⌘Z takes back all three: ${show(await cellsOf(abs))}`);
+}
+
+/** Save is pressed while the other still has the file, by a page that is not told. The texts wait again: all of them
+ * are written when the file is free, or all are offered still. */
+export async function cellsSavedEarly(s: StepContext, abs: string, holder: CellHolder, ms: number) {
+  const { was, filled, own, want } = table(true);
+  await emptied(s, abs, holder);
+  await holder.begin();
+  await fill();
+  await waitFor(() => bar() && savable(), "the offer with Save", ms).catch(() => null);
+  await holder.held("when Save is pressed");
+  s.must(!!bar() && savable(), "the texts are offered with Save");
+  click(el("word-held-save")!);
+  await sleep(1000);
+  await holder.held("after Save");
+  s.check(same(await cellsOf(abs), was), `nothing is written while the other has the file: ${show(await cellsOf(abs))}`);
+  await holder.end(ms);
+  await waitFor(async () => filled(await cellsOf(abs)), "the cells in the file", WRITTEN_MS).catch(() => null);
+  await quiet();
+  const [got, lines] = [await cellsOf(abs), offered()];
+  const done = filled(got) && !bar();
+  s.check(done || (same(got, was) && own(lines)), `all texts are in their cells, or all are offered (${want}): ${show(got)}; offered ${JSON.stringify(lines)}`);
+  s.note(done ? "written when the file was free" : "still offered");
 }
 
 /** A letter in the first cell, Tab and ⌘Z while somebody has the file: the letter is taken back and the caret is in the

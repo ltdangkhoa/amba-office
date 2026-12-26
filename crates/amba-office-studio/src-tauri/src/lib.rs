@@ -803,6 +803,10 @@ pub fn run() {
             #[cfg(all(debug_assertions, feature = "qa"))]
             qa::qa_hold,
             #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_lock_file,
+            #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_file_locked,
+            #[cfg(all(debug_assertions, feature = "qa"))]
             qa::qa_crash_next_write,
             #[cfg(all(debug_assertions, feature = "qa"))]
             qa::qa_close_window,

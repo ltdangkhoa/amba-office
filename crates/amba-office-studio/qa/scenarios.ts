@@ -83,6 +83,7 @@ export const SCENARIOS: ScenarioTable = {
   "xlsx-uncached": () => import("amba-office-qa/scenarios/xlsx-uncached"),
   "w-agent-run-keys": () => import("./scenarios/w-agent-run-keys"),
   "w-bar-narrow": () => import("amba-office-qa/scenarios/w-bar-narrow"),
+  "w-busy-keys": () => import("./scenarios/w-busy-keys"),
   "w-doc-edit-save": () => import("amba-office-qa/scenarios/w-doc-edit-save"),
   "w-doc-tables-lists": () => import("amba-office-qa/scenarios/w-doc-tables-lists"),
   "w-format-select": () => import("./scenarios/w-format-select"),

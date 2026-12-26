@@ -71,6 +71,13 @@ export async function onDisk(p: QaPlace, rel: string): Promise<(cell: string) =>
 /** Another program changes a file. */
 export const outside = (what: "copy" | "move" | "remove", from: string, to?: string) => invoke("qa_outside", { what, from, to });
 
+/** Another program writes a document: the engine's `ops` on what is on the disk. */
+export async function writeOps(abs: string, ops: unknown[]) {
+  const next = `${abs}.next`;
+  await invoke("qa_word_ops", { from: abs, to: next, ops });
+  await outside("move", next, abs);
+}
+
 export const list = (folder: string) => invoke<string[]>("qa_list", { path: folder });
 
 /** The file has exactly these bytes. */

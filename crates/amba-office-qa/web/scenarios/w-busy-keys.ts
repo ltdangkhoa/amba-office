@@ -19,10 +19,10 @@
  * `telex-new` proves nothing about the fault: its first key is a letter, and it was green before the
  * repair as well. It only guards what worked.
  */
-import { byTestId, sleep, waitFor } from "../dom";
+import { byTestId, click, sleep, waitFor } from "../dom";
 import { closeAll, officeVerify, openFromTree, projectWith } from "../files";
 import type { Harness, StepContext } from "../harness";
-import { cellsOffered, cellsWritten, type CellHolder } from "../heldCells";
+import { cellsOffered, cellsSavedEarly, cellsWritten, type CellHolder } from "../heldCells";
 import type { QaDocument, QaFixture } from "../host";
 import type { Scenario } from "../scenario";
 import { bodyParas, documentXml, paraIndex, placePoint, wordIdle, wordReady, wordView } from "../word";
@@ -34,6 +34,8 @@ export interface BusyKeysApp {
   lock(abs: string, ms: number): Promise<unknown>;
   /** Whether the file's lock is held right now. */
   locked(abs: string): Promise<boolean>;
+  /** The page is not told that the file is taken: only the answers of its commands say so. */
+  untold?: true;
   /** Another program's write to a document: engine ops. */
   write(f: QaDocument, abs: string, ops: unknown[]): Promise<unknown>;
 }
@@ -77,7 +79,7 @@ const CASES: Case[] = [
   { id: "enter", name: "Enter by hand, then a letter", at: [P1, 5], keys: ["Enter", { text: "Q" }], file: [HEAD, `Q${TAIL}`, P2, LAST], offer: `${HEAD}\nQ${TAIL}` },
   { id: "join", name: "Backspace that joins two paragraphs, then letters", at: [P2, 0], keys: [{ back: 1 }, ...letters("ab")], file: [`${P1}ab${P2}`, LAST], offer: `ab${P2}` },
 ];
-/** How long the lock is held; 0 is the control. */
+/** How long the lock is held, and the time of the strokes on top; 0 is the control. */
 const LOCKS = [0, 400, 1500];
 
 const nfc = (s: string | null | undefined) => (s ?? "").normalize("NFC");
@@ -92,8 +94,8 @@ const kept = () => (byTestId("word-held", wordView().el) ? nfc(byTestId("word-he
 const busy: Array<{ cmd: string; at: number }> = [];
 /** The viewer's commands on the document that run right now. */
 const running: string[] = [];
-/** Those that only read and never take the file's lock (`docx_check_paragraph` does take it). */
-const READS = /^docx_(page|page_layout|page_layout_update|page_setup_read|run_format|hit|layout|step)$/;
+/** Those that only read and never take the file's lock (`check_paragraph` does take it). */
+const READS = /^(?:docx_(?:page|page_layout|page_layout_update|page_setup_read|run_format|hit|layout|step)|studio_word_(?:page|layout|layout_update|page_setup|format|hit|step|typed_lines))$/;
 let watching = false;
 
 /** Notes every command on the document while it runs, and those answered `busy`. The IPC transport is wrapped, as `traceIpc` does. */
@@ -103,7 +105,7 @@ function watchBusy() {
   const orig = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const cmd = /^(?:ipc:\/\/localhost|https?:\/\/ipc\.localhost)\/(docx_[^/?#]+)/.exec(url)?.[1];
+    const cmd = /^(?:ipc:\/\/localhost|https?:\/\/ipc\.localhost)\/((?:docx|studio_word)_[^/?#]+)/.exec(url)?.[1];
     if (cmd) running.push(cmd);
     const res = await orig(input, init).finally(() => cmd && running.splice(running.indexOf(cmd), 1));
     if (cmd && (res.headers.get("content-type") ?? "").includes("json")) {
@@ -161,7 +163,8 @@ async function become(c: Case, abs: string, before: string[]) {
 async function judge(s: StepContext, app: BusyKeysApp, c: Case, abs: string, ms: number) {
   const before = await textOf(abs);
   s.must(same(before, [P1, P2, LAST]), `the file before: ${show(before)}`);
-  const { held, took, still, own } = await press(app, c, abs, ms);
+  // An app that asks only with its write asks after the last key.
+  const { held, took, still, own } = await press(app, c, abs, ms && ms + (c.keys.length - 1) * STROKE_MS);
   const { now, bar } = await become(c, abs, before);
 
   const answers = busy.filter((b) => b.at >= held);
@@ -193,7 +196,10 @@ class Locks implements CellHolder {
   private from = 0;
   private chain: Promise<unknown> = Promise.resolve();
   private failed = "";
-  constructor(private s: StepContext, private app: BusyKeysApp, private f: QaDocument, private abs: string, private ms: number, private first = LOCK_MS) {}
+  readonly untold?: true;
+  constructor(private s: StepContext, private app: BusyKeysApp, private f: QaDocument, private abs: string, private ms: number, private first = LOCK_MS) {
+    this.untold = app.untold;
+  }
   async begin() {
     const first = Math.min(this.ms, this.first, LOCK_MS);
     await this.app.lock(this.abs, first);
@@ -222,11 +228,13 @@ class Locks implements CellHolder {
 }
 
 const CELL_KEYS = `"12", Tab, "34", ↓, "56" in a table, a key every 250 ms.`;
-const CELLS: Array<{ id: string; short: string; text: string; ms: number; first?: number; run(s: StepContext, abs: string, locks: Locks): Promise<void> }> = [
+/** `untold`: only for an app whose page is not told. */
+const CELLS: Array<{ id: string; short: string; text: string; ms: number; first?: number; untold?: true; run(s: StepContext, abs: string, locks: Locks): Promise<void> }> = [
   { id: "bk-cells-10000", short: "Three cells are filled (locked 10 s)", text: `${CELL_KEYS} Then each text comes into its own cell by itself.`, ms: 10_000, run: (s, abs, l) => cellsWritten(s, abs, l, 10_000) },
   { id: "bk-cells-40000", short: "Three cells are filled (locked 40 s)", text: `${CELL_KEYS} The second and the third cell are empty. The offer has one line per cell; copied, a tab stands between the cells of a row and a line break between rows. Save puts each text into its own cell, and one ⌘Z takes all three back.`, ms: 40_000, run: (s, abs, l) => cellsOffered(s, abs, l, 40_000, "empty") },
   { id: "bk-cells-text", short: "Three cells are filled (locked 40 s), the last one has a text", text: `${CELL_KEYS} Copy gives all three texts; Save is off, the bar says why, and nothing is written.`, ms: 40_000, run: (s, abs, l) => cellsOffered(s, abs, l, 40_000, "text") },
   { id: "bk-cells-changed", short: "Three cells are filled (locked 40 s), another program writes one of them", text: `${CELL_KEYS} Nothing is written, Save is off, and Copy gives all three texts.`, ms: 40_000, first: 5000, run: (s, abs, l) => cellsOffered(s, abs, l, 40_000, "changed") },
+  { id: "bk-cells-early", short: "Three cells are filled (locked 50 s), Save is pressed too early", text: `${CELL_KEYS} The texts are offered, and Save is pressed while the file is still locked. Nothing is written then; afterwards all three are in their cells, or all three are still offered.`, ms: 50_000, untold: true, run: (s, abs, l) => cellsSavedEarly(s, abs, l, 50_000) },
 ];
 
 export const wordBusyKeys = (app: BusyKeysApp): Scenario => ({
@@ -235,10 +243,11 @@ export const wordBusyKeys = (app: BusyKeysApp): Scenario => ({
   async run(h: Harness) {
     h.stepDeadlineMs = 90_000;
     watchBusy();
+    const cells = CELLS.filter((c) => !c.untold || app.untold);
     const steps = LOCKS.flatMap((ms) => CASES.map((c) => ({ id: `bk-${c.id}-${ms}`, ms, c })));
     const p = await projectWith(h, "Word busy keys QA", [
       ...steps.map(({ id, ms, c }): QaFixture => ["busy-keys-docx", fileOf(c, ms), [id]]),
-      ...CELLS.map(({ id }): QaFixture => ["table-docx", `desk/${id}.docx`, [id]]),
+      ...cells.map(({ id }): QaFixture => ["table-docx", `desk/${id}.docx`, [id]]),
     ]);
     for (const { id, ms, c } of steps) {
       const how = ms ? `Another writer holds the file's lock for ${ms} ms` : "Nobody else has the file";
@@ -252,7 +261,7 @@ export const wordBusyKeys = (app: BusyKeysApp): Scenario => ({
       });
     }
     h.stepDeadlineMs = 180_000;
-    for (const { id, short, text, ms, first, run } of CELLS) {
+    for (const { id, short, text, ms, first, run } of cells) {
       const rel = `desk/${id}.docx`;
       await h.step(id, short, text, async (s) => {
         await closeAll();
@@ -267,6 +276,10 @@ export const wordBusyKeys = (app: BusyKeysApp): Scenario => ({
         }
         const v = await officeVerify(p.abs(rel));
         s.check(!v.problems.length, `the Office verifier passes${v.problems.length ? `: ${v.problems.join("; ")}` : ""}`);
+        await s.shot("end");
+        // An app may keep a document open while a text of it is offered.
+        const drop = byTestId("word-held-discard", wordView().el);
+        if (drop) click(drop);
       });
     }
   },

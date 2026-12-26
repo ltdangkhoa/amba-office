@@ -5,7 +5,8 @@
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{mpsc, Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use amba_office::numfmt::Locale;
 use amba_office::verifier::{checks, model_doc, model_xlsx, package};
@@ -16,8 +17,8 @@ use amba_office_qa::perf::{core_memory, MemReport};
 use amba_office_qa::readers::{self, CellReaders};
 use amba_office_qa::{config, enabled, inside, refuse, RELAUNCH_EXIT};
 use amba_office_session::{
-    legacy_sheet, Actor, Amendment, BusyGuard, BusyPhase, Hash, Holder, NewRevision, RevisionId,
-    RevisionInfo, RevisionStore, StoreError,
+    legacy_sheet, lock, Actor, Amendment, BusyGuard, BusyPhase, Hash, Holder, NewRevision,
+    RevisionId, RevisionInfo, RevisionStore, StoreError,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -363,6 +364,36 @@ pub(crate) fn qa_hold(path: String, busy: bool) -> Answer<()> {
         faults().held.remove(&path);
     }
     Ok(())
+}
+
+/// Longest time a file is locked, and the longest wait for a write that still has it.
+const LOCK_AT_MOST: Duration = Duration::from_secs(40);
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// Takes the lock that every write of the session waits for, and lets it go after `ms`. Resolves once
+/// it is held. Unlike with [`qa_hold`] a write waits for a moment before it is answered `busy`.
+#[tauri::command(async)]
+pub(crate) fn qa_lock_file(path: String, ms: u64) -> Answer<()> {
+    let (path, time) = (at(&path)?, Duration::from_millis(ms));
+    if time.is_zero() || time > LOCK_AT_MOST {
+        return refuse(&format!("a file is not locked for {ms} ms"));
+    }
+    let (tell, held) = mpsc::channel();
+    // The lock stays on the thread that took it.
+    std::thread::spawn(move || {
+        let got = lock::lock_within(&path, LOCK_WAIT);
+        let _ = tell.send(got.as_ref().map(|_| ()).map_err(text));
+        if got.is_ok() {
+            std::thread::sleep(time);
+        }
+    });
+    held.recv().map_err(text)?
+}
+
+/// Whether a write, or [`qa_lock_file`], has the file right now.
+#[tauri::command(async)]
+pub(crate) fn qa_file_locked(path: String) -> Answer<bool> {
+    Ok(lock::is_locked(&at(&path)?))
 }
 
 /// The next write ends the app after the undo copy is kept and before the file is replaced.
