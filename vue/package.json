@@ -1,6 +1,6 @@
 {
   "name": "amba-office-vue",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Vue 3 editors for Office files over the amba-office engine: a whole spreadsheet editor, a Word editor and a slide editor, each behind one host port, and their parts to use alone (format bar, formula bar, sheet tabs, find and replace, sort and filter, pivot tables, notes, icons), styled with themeable CSS variables.",
   "keywords": [
     "vue",
@@ -56,7 +56,7 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "amba-office-render": ">=0.4.1 <0.5.0",
+    "amba-office-render": ">=0.5.0 <0.6.0",
     "reka-ui": "^2.10",
     "vue": "^3.5"
   },

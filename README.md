@@ -24,7 +24,7 @@ Measured on GitHub's own machines with made-up files, at release 0.10.2. [How, a
 
 ```toml
 [dependencies]
-amba-office = "0.10"   # features: bundled-fonts, fallback-fonts, pdf, legacy, encryption (all default)
+amba-office = "0.11"   # features: bundled-fonts, fallback-fonts, pdf, legacy, encryption (all default)
 serde_json = "1"      # op batches are JSON values
 ```
 
@@ -83,7 +83,7 @@ fn main() -> Result<(), String> {
 - **0.x, API not yet stable:** a minor release may break the API before 1.0
   ([policy](https://github.com/ltdangkhoa/amba-office/blob/main/docs/POLICY.md)).
 - **MSRV:** Rust 1.89. Pure Rust in every feature combination, no C library.
-- **Pairs with** amba-office-render 0.4 and amba-office-vue 0.3 (same tile format).
+- **Pairs with** amba-office-render 0.5 and amba-office-vue 0.4 (same tile format).
 
 ## Contributing
 

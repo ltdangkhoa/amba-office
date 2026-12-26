@@ -75,7 +75,7 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 ## Compatibility
 
 Vue 3.5+, Reka UI 2.10+. amba-office-render is a peer dependency; only the
-entries `/sheet`, `/word` and `/slides` import it. Use it with the amba-office crate 0.10.
+entries `/sheet`, `/word` and `/slides` import it. Use it with the amba-office crate 0.11.
 
 ## License
 

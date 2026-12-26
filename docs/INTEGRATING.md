@@ -15,7 +15,7 @@ public API, the same API the AMBA desktop app uses.
 
 ```toml
 [dependencies]
-amba-office = "0.10"
+amba-office = "0.11"
 serde_json = "1" # op batches are JSON values
 ```
 

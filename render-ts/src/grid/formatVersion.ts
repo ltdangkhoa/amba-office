@@ -9,7 +9,7 @@
  */
 
 /** This package's version (`package.json`), for messages. */
-export const RENDER_VERSION = "0.4.1";
+export const RENDER_VERSION = "0.5.0";
 
 /** The tile and layout wire format this renderer reads (the crate's `TILE_FORMAT_VERSION`). */
 export const TILE_FORMAT_VERSION = 1;
