@@ -21,8 +21,8 @@ may break the API. Changes up to 0.3.0 are in the
 
 ### Added
 
-- `FUNCTION_CATALOG` describes 74 more functions, those the crate calculates from its next version on. Two of
-  them, `NA` and `PI`, take no argument: their `args` is empty.
+- `FUNCTION_CATALOG` describes 76 more functions, those the crate calculates from its next version on. Four of
+  them, `NA`, `NOW`, `PI` and `TODAY`, take no argument: their `args` is empty.
 - `FnEntry.rank`, optional: common functions such as `SUM`, `IF` and `VLOOKUP` come first in the suggestions,
   the others in the order of the alphabet.
 - `NumberLocale`, `OfficeLocale`, `NUMBERS_EN_US`, `NUMBERS_VI_VN`, `numbersOf`, `languageOf`, `sameNumbers`,
