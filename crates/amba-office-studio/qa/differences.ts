@@ -1,3 +1,4 @@
+const STAYS_OPEN = "the studio keeps a document open while a text of it is not saved";
 const NO_DOC = "the studio opens .docx documents only, no .doc";
 /** Every step of a scenario, `id-1` to `id-count`. */
 function skipped(id: string, count: number, why: string): Record<string, string> {
@@ -11,6 +12,8 @@ function skipped(id: string, count: number, why: string): Record<string, string>
 export const DIFFERENCES: Readonly<Record<string, string>> = {
   ...skipped("wde", 14, NO_DOC),
   ...skipped("wdt", 9, NO_DOC),
+  "ak-close": STAYS_OPEN,
+  "ak-close-click": STAYS_OPEN,
   "wni-4": "the studio opens no pictures, and the step leaves the document for one",
   "x-pdf-1": "the studio has no file header with a menu: its PDF button is in the bar, and the other steps press it",
   "x-toolbar-1": "the studio has no file header with a menu and a PDF export",

@@ -296,6 +296,18 @@ pub(crate) fn qa_outside(what: String, from: String, to: Option<String>) -> Answ
     }
 }
 
+/// Writes the document at `from`, changed by the engine's `ops`, to `to`. The open file is left alone:
+/// [`qa_outside`] puts the new one in its place, as another program does.
+#[tauri::command(async)]
+pub(crate) fn qa_word_ops(from: String, to: String, ops: Value) -> Answer<()> {
+    let (from, to) = (at(&from)?, at(&to)?);
+    let ops = amba_office::docx::ops::parse_ops(&ops).map_err(text)?;
+    let before = std::fs::read(from).map_err(text)?;
+    let edited =
+        amba_office::edit_docx::edit_docx_bytes(&before, &ops, false, None, false).map_err(text)?;
+    std::fs::write(to, edited.bytes).map_err(text)
+}
+
 /// Takes the right to write into a folder away, or gives it back. Its files stay writable.
 #[tauri::command(async)]
 pub(crate) fn qa_lock_folder(path: String, locked: bool) -> Answer<()> {

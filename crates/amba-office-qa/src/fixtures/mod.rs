@@ -101,6 +101,7 @@ pub fn write(kind: &str, path: &Path) -> Option<Result<(), String>> {
         "sheets-xlsx" => x(tabs::sheets_xlsx(path)),
         "sheets15-xlsx" => x(tabs::sheets15_xlsx(path)),
         "sheets-hidden-xlsx" => x(tabs::sheets_hidden_xlsx(path)),
+        "old-today-xlsx" => x(tabs::old_today_xlsx(path)),
         "cut-refs-xlsx" => x(tabs::cut_refs_xlsx(path)),
         "own-good-xlsx" => formats::own_good_xlsx(path),
         "grid-styles-xlsx" => x(formats::grid_styles_xlsx(path)),
@@ -213,6 +214,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for kind in [
             "grid-xlsx",
+            "old-today-xlsx",
             "csv-comma",
             "csv-tab",
             "xls-values",

@@ -793,6 +793,8 @@ pub fn run() {
             #[cfg(all(debug_assertions, feature = "qa"))]
             qa::qa_outside,
             #[cfg(all(debug_assertions, feature = "qa"))]
+            qa::qa_word_ops,
+            #[cfg(all(debug_assertions, feature = "qa"))]
             qa::qa_lock_folder,
             #[cfg(all(debug_assertions, feature = "qa"))]
             qa::qa_list,

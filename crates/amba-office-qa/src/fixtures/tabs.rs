@@ -58,6 +58,18 @@ pub fn sheets_hidden_xlsx(path: &Path) -> Result<(), XlsxError> {
     wb.save(path)
 }
 
+/// Saved on 15 March 2023 (day 45000) and not since: `A1 = TODAY()`, and on another sheet `A1`, the day
+/// after it. `B1` of the first sheet is a plain text.
+pub fn old_today_xlsx(path: &Path) -> Result<(), XlsxError> {
+    let mut wb = Workbook::new();
+    let s = wb.add_worksheet().set_name("Day")?;
+    s.write_formula(0, 0, Formula::new("=TODAY()").set_result("45000"))?;
+    s.write_string(0, 1, "plain")?;
+    let t = wb.add_worksheet().set_name("Next")?;
+    t.write_formula(0, 0, Formula::new("=Day!A1+1").set_result("45001"))?;
+    wb.save(path)
+}
+
 /// Cut and paste re-points references (`x-cut-refs`). Sheet `Data`: amounts 100–500 in B2:B6
 /// (row 4 hidden by hand), `C2 = B2*2`, `C7 = SUM(B2:B6)`; sheet `Tổng`: `A1 = SUM(Data!B2:B3)`,
 /// `A2 = Data!B2`; the name `Tien` points at `Data!$B$2:$B$3`. Objects that move with a cut

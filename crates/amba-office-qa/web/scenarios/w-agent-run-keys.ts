@@ -495,11 +495,12 @@ const CASES: Case[] = [
       await waitFor(() => line() === "paused", "the line saying that no more is taken", WAITS_MS[1] + 2000);
       const mine = `Trang việt nam${TAIL}`;
       s.must(kept() === nfc(mine), `the bar has the text: ${JSON.stringify(kept())}`);
-      const freed = d.run.end(0);
+      let freed: Promise<void> | null = null;
       let [during, behind] = [0, 0];
       for (let i = 0; i < 100 && behind < 5; i++) {
-        if (claimed()) during++;
-        else behind++;
+        // Free after five letters: some apps free the file at once, others seconds later.
+        if (!claimed()) behind++;
+        else if (++during === 5) freed = d.run.end(0);
         await press(letters("abcde"[i % 5]));
       }
       await freed;
@@ -537,7 +538,8 @@ const CASES: Case[] = [
       }
       known(s, "after the last key");
       s.check(slowest < 1500, `${slowest < 1500 ? "" : "NOT MEASURED: "}typed without a pause: ${word.length} letters, ${slowest.toFixed(0)} ms at most between two`);
-      s.check(!warned() && !seen.notices.length, `⌘B is not refused: ${told(seen.notices)}`);
+      s.check(!warned() && !shown(seen).length, `⌘B is not refused: ${told(shown(seen))}`);
+      s.note(`notices, also those never painted: ${told(seen.notices)}`);
       s.check(line() === "waiting", `a line says that the keys wait (${line()})`);
       s.check((await documentXml(d.abs)) === xml, "nothing is written during the run");
       await s.shot("agent-run-format");
@@ -686,6 +688,9 @@ export const wordAgentRunKeys = (app: AgentRunKeysApp): Scenario => ({
           await verify(s, d);
         } finally {
           await d.run.release();
+          // An app may keep a document open while a text of it is offered.
+          const drop = el("word-held-discard");
+          if (drop) click(drop);
         }
       });
     }

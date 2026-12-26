@@ -81,6 +81,7 @@ export const SCENARIOS: ScenarioTable = {
   "x2d-sheets": () => import("amba-office-qa/scenarios/x2d-sheets"),
   "xlsx-big": () => import("amba-office-qa/scenarios/xlsx-big"),
   "xlsx-uncached": () => import("amba-office-qa/scenarios/xlsx-uncached"),
+  "w-agent-run-keys": () => import("./scenarios/w-agent-run-keys"),
   "w-bar-narrow": () => import("amba-office-qa/scenarios/w-bar-narrow"),
   "w-doc-edit-save": () => import("amba-office-qa/scenarios/w-doc-edit-save"),
   "w-doc-tables-lists": () => import("amba-office-qa/scenarios/w-doc-tables-lists"),
@@ -108,6 +109,7 @@ export const SCENARIOS: ScenarioTable = {
 
   dialogs: () => import("./scenarios/dialogs"),
   "everyday-edits": () => import("./scenarios/everyday-edits"),
+  "today": () => import("./scenarios/today"),
   "outside-change": () => import("./scenarios/outside-change"),
   "stale-version": () => import("./scenarios/stale-version"),
   "large-paste": () => import("./scenarios/large-paste"),
