@@ -123,6 +123,7 @@ export const SCENARIOS: ScenarioTable = {
   "first-look": () => import("./scenarios/first-look"),
   "word-everyday": () => import("./scenarios/word-everyday"),
   "deck-everyday": () => import("./scenarios/deck-everyday"),
+  "deck-chart-data": () => import("./scenarios/deck-chart-data"),
   "documents-close": () => import("./scenarios/documents-close"),
   locked: () => import("./scenarios/locked"),
 };
