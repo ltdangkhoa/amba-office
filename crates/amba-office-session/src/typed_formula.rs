@@ -8,8 +8,12 @@
 /// The stored form has no `;` but in braces, texts and names, so one elsewhere says that the
 /// formula is typed in the local form: it stands between arguments, and where the decimal sign is a
 /// comma, a comma in a number is that sign (`=IF(A1;1,5;2)` is `=IF(A1,1.5,2)`). Without a `;` a comma
-/// in a function stands between arguments (`=ROUND(1,5)`), and one outside every parenthesis is a
-/// decimal sign (`=A1*1,5`). A stored formula comes back as it is.
+/// in a call of a function stands between arguments (`=ROUND(1,5)`), and one outside every call is a
+/// decimal sign (`=A1*1,5`, `=A1*(1+0,5)`). A stored formula comes back as it is.
+///
+/// A point is never converted, as a stored formula that is opened again has points for its decimals:
+/// `=A1*1.000` is A1 times 1, also for a person who groups thousands with a point. Only decimals behind
+/// it say that its points group (`=A1*1.234,5` is `=A1*1234.5`).
 pub(crate) fn stored_formula(formula: &str, decimal_sign: char) -> String {
     let chars: Vec<char> = formula.chars().collect();
     let depths = code(&chars);
@@ -38,10 +42,12 @@ pub(crate) fn stored_formula(formula: &str, decimal_sign: char) -> String {
     out.into_iter().collect()
 }
 
-/// The number of parentheses around each character; `None` in a text, a quoted name, brackets and
+/// The number of calls of a function around each character; `None` in a text, a quoted name, brackets and
 /// braces, which are stored as they are typed.
 fn code(chars: &[char]) -> Vec<Option<usize>> {
     let mut depths = vec![None; chars.len()];
+    // For each open parenthesis whether it is a call.
+    let mut open = Vec::new();
     let mut depth = 0usize;
     let mut i = 0;
     while i < chars.len() {
@@ -51,8 +57,11 @@ fn code(chars: &[char]) -> Vec<Option<usize>> {
             '{' => i = after_braces(chars, i),
             c => {
                 match c {
-                    '(' => depth += 1,
-                    ')' => depth = depth.saturating_sub(1),
+                    '(' => {
+                        open.push(is_call(&chars[..i]));
+                        depth += usize::from(open.last() == Some(&true));
+                    }
+                    ')' => depth -= usize::from(open.pop() == Some(true)),
                     _ => {}
                 }
                 depths[i] = Some(depth);
@@ -61,6 +70,13 @@ fn code(chars: &[char]) -> Vec<Option<usize>> {
         }
     }
     depths
+}
+
+/// Whether a parenthesis behind `before` holds the arguments of a call: a name stands there, or the call
+/// that gives the function (`LAMBDA(x,x)(1,5)`).
+fn is_call(before: &[char]) -> bool {
+    let last = before.iter().rev().find(|c| !c.is_whitespace());
+    last.is_some_and(|&c| c.is_alphanumeric() || matches!(c, '_' | '.' | ')'))
 }
 
 /// A doubled quote closes one text and opens the next, which comes to the same.

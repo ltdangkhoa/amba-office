@@ -28,6 +28,7 @@ may break the API.
   | `=IF(A1>1;2;3)` | `IF(A1>1;2;3)` | `IF(A1>1,2,3)` |
   | `=IF(A1;1,5;2)` in Vietnamese | `IF(A1;1,5;2)` | `IF(A1,1.5,2)` |
   | `=A1*1,5` in Vietnamese | `A1*1,5` | `A1*1.5` |
+  | `=A1*(1+0,5)` in Vietnamese | `A1*(1+0,5)` | `A1*(1+0.5)` |
   | `=ROUND(1,5)` | `ROUND(1,5)` | the same: two arguments |
 
   A formula that a file already has with `;` is stored right when its cell is written again: typed, pasted or replaced.
