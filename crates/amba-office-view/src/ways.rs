@@ -284,7 +284,7 @@ impl TextModel {
                 return Err(e);
             }
             page = next;
-            let there = self.ordered(page);
+            let there = self.ordered(page, self.piece(from).story);
             lines = match dir {
                 Dir::Forward => Box::new(there),
                 Dir::Back => Box::new(there.rev()),

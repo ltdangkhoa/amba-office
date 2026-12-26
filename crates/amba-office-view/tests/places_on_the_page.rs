@@ -746,3 +746,39 @@ fn down_from_a_header_row_drawn_again_stays_in_its_text_column() {
         assert_eq!(m.step_line(second, BACK, x, TEXT).unwrap(), first);
     }
 }
+
+/// The keys stay in the text box they start in, and a page with thousands of boxes is answered in
+/// one pass over them: with a look at all lines for each line this takes minutes.
+#[test]
+fn a_page_of_very_many_text_boxes() {
+    const BOXES: u32 = 20_000;
+    let mut page = Page::default();
+    page.height = 800.0;
+    page.pieces = (0..BOXES)
+        .map(|n| {
+            let at = (n * 37 % BOXES) as f32 / 40.0;
+            let mut p = piece(n, at, at, 60.0, &["one", "two"]);
+            p.story = Story::TextBox(n);
+            p
+        })
+        .collect();
+    let mut model = TextModel::new(1);
+    model.set_page(0, page);
+    let links = model.links(0).unwrap();
+    for (n, piece) in links.pieces.iter().enumerate() {
+        let to = |line| To {
+            page: 0,
+            piece: n as u32,
+            line,
+        };
+        let [first, second] = &piece.lines[..] else {
+            panic!("two lines");
+        };
+        assert_eq!((first.previous, first.up.is_none()), (None, true));
+        assert_eq!((second.next, second.down.is_none()), (None, true));
+        assert_eq!(first.next.map(|l| l.0), Some(to(1)));
+        assert_eq!(second.previous.map(|l| l.0), Some(to(0)));
+        assert_eq!(first.down.as_ref().map(|l| l.first), Some(to(1)));
+        assert_eq!(second.up.as_ref().map(|l| l.first), Some(to(0)));
+    }
+}

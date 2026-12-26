@@ -85,13 +85,18 @@ impl Story {
         matches!(self, Story::Footnote(_) | Story::Endnote(_))
     }
 
+    /// One name for the texts a step goes on in: notes of a kind are one text to it.
+    pub(crate) fn steps_as(self) -> Story {
+        match self {
+            Story::Footnote(_) => Story::Footnote(0),
+            Story::Endnote(_) => Story::Endnote(0),
+            other => other,
+        }
+    }
+
     /// Whether a step goes from one to the other: they are the same, or two notes of a kind.
     pub(crate) fn goes_on_in(self, other: Story) -> bool {
-        match (self, other) {
-            (Story::Footnote(_), Story::Footnote(_)) => true,
-            (Story::Endnote(_), Story::Endnote(_)) => true,
-            _ => self == other,
-        }
+        self.steps_as() == other.steps_as()
     }
 
     pub(crate) fn is_header_or_footer(self) -> bool {

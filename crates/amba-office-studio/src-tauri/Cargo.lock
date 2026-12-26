@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "amba-office-view"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "android_system_properties"

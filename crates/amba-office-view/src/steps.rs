@@ -405,7 +405,9 @@ impl TextModel {
             if let Some(e) = self.missing_of(from.story, page, edge) {
                 return Err(e);
             }
-            let mut there = self.ordered(p).filter(|a| self.is_story_line(at, *a));
+            let mut there = self
+                .ordered(p, from.story)
+                .filter(|a| self.is_story_line(at, *a));
             let to = match dir {
                 Dir::Forward => there.next(),
                 Dir::Back => there.next_back(),
