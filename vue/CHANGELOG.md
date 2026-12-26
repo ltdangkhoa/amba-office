@@ -9,6 +9,8 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-26
+
 ### Fixed
 
 - Word: a format bar wider than the editor cut its right end off, and nothing led to what was there: page break, page
