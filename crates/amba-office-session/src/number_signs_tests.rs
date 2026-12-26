@@ -175,23 +175,25 @@ fn what_an_agent_reads_and_writes_does_not_know_the_signs_of_the_person() {
         { "ref": "B2", "value": "1,234" }, { "ref": "B3", "formula": "A1*1.5" },
     ] }]);
     let ops: Vec<Op> = serde_json::from_value(ops).unwrap();
+    // One file for all: a new one has the second it was made in.
+    let file = book();
     let mut answers = Vec::new();
     for name in ["en", "vi", "de-CH"] {
         // The person looks at the file first, and edits a cell of it.
-        let view = ViewWorkbook::from_bytes(book()).unwrap();
+        let view = ViewWorkbook::from_bytes(file.clone()).unwrap();
         let sheet = view.sheet("Data").unwrap();
         let table = view.style_table(at(name)).unwrap();
         assert_eq!(table.format_options().locale, at(name));
         typed(&view, &sheet, "Data", &[CellEdit::new(0, 0, "1")], at(name)).unwrap();
 
-        let mut wb = Package::open(book()).unwrap();
+        let mut wb = Package::open(file.clone()).unwrap();
         let said = apply_ops(&mut wb, &ops).unwrap().1;
         let after = wb.save().unwrap();
         let after_view = ViewWorkbook::from_bytes(after.clone()).unwrap();
         after_view.style_table(at(name)).unwrap();
         let changed = amba_office::xlsx::cell_diff::cell_diff_workbooks(&view, &after_view);
         let changed = changed.unwrap();
-        assert_eq!(changed, cell_diff(&book(), &after).unwrap());
+        assert_eq!(changed, cell_diff(&file, &after).unwrap());
         let mut again = Package::open(after.clone()).unwrap();
         let summary = again.inspect(Some(("Data", "A1:B4"))).unwrap();
         let cells = read::Workbook::from_bytes(after.clone()).unwrap();
