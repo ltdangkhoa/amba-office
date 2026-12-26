@@ -203,7 +203,7 @@ export const studioHost: QaHost = {
   pivotPanel: async (f, name) => commands.pivotFields(await idOf(f.path), f.sheet, name),
   refreshPivot: (f, name, base) => past(f, (id) => commands.refreshPivot(id, f.sheet, name, base)),
   refreshAllPivots: (timeout) => waitFor(() => document.querySelector<HTMLElement>("[data-testid='studio-pane']:not(.away) [data-testid='studio-refresh-pivots']:not(:disabled)"), "the button that refreshes the pivots", timeout).catch(() => null),
-  slideLayout: async (f, locale) => deckCommands.layout(await idOf(f.path), locale),
+  slideLayout: async (f, locale) => deckCommands.layout(await idOf(f.path), locale === undefined ? undefined : { language: locale, numbers: numbersOf(locale) }),
   chartData: async (f, slide, shapeId) => deckCommands.chart(await idOf(f.path), slide, shapeId),
   slideFormat: async (f, slide, shapeId, para, from, to) => deckCommands.format(await idOf(f.path), { slide, shapeId, cell: null, para }, from, to),
   /** Refused by the Rust side as another program's lock is, and read-only on the page. */

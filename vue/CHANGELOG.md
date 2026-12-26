@@ -44,7 +44,13 @@ may break the API. Changes up to 0.2.0 are in the
 - `PasswordPrompt` shows a note without a field when no password can open the file: an encryption that is not
   supported, a file that is damaged or over a limit.
 
-## [0.3.1] - 2026-12-26
+### Fixed
+
+- The menu of a cell has no "Edit cell" when the file is locked. It was there, greyed out.
+- Word: the [?] of the lock and of a notice is the help button of the other editors, for a mouse, a finger, the keyboard
+  and a screen reader. It was a text in brackets.
+
+## [0.3.2] - 2026-12-26
 
 ### Fixed
 
@@ -53,9 +59,11 @@ may break the API. Changes up to 0.2.0 are in the
   a sheet, at every width.
 - The menu, the colours and the table grid of a control near the right end of a bar open inside the editor.
 - Slides: the bar over a text stays inside the window, and has a second row in one that is narrower than the bar.
-- The menu of a cell has no "Edit cell" when the file is locked. It was there, greyed out.
-- Word: the [?] of the lock and of a notice is the help button of the other editors, for a mouse, a finger, the keyboard
-  and a screen reader. It was a text in brackets.
+
+## [0.3.1] - 2026-12-26
+
+### Fixed
+
 - Word: Enter behind text just typed under a format (⌘B and a word) no longer waits until the text and the format
   are written and laid out, which took a fifth of a second in a long document. The new paragraph is there at once, as
   behind plain text; text, format and split are written behind it in that order, and the pages are laid out once.
