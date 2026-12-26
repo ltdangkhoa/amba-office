@@ -6,10 +6,11 @@
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
+use crate::display::Image;
 use crate::opc::Parts;
 
-/// Image bytes by part: (media type, bytes).
-pub(crate) type Images = BTreeMap<String, (String, Vec<u8>)>;
+/// The pictures by part.
+pub(crate) type Images = BTreeMap<String, Image>;
 
 /// Largest JPEG decoded, in source pixels.
 const MAX_SOURCE_PIXELS: u64 = 40_000_000;
@@ -44,15 +45,13 @@ pub(crate) fn load(parts: &mut Parts, used: &BTreeMap<String, (f32, f32)>) -> Im
         } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
             mime = "image/jpeg";
         }
-        let entry = if mime == "image/jpeg" {
-            match jpeg_for_page(&bytes, *w, *h) {
-                Some(jpeg) => (mime.to_string(), jpeg),
-                None => (mime.to_string(), bytes),
-            }
-        } else {
-            (mime.to_string(), bytes)
+        let smaller = (mime == "image/jpeg").then(|| jpeg_for_page(&bytes, *w, *h));
+        let data = smaller.flatten().unwrap_or(bytes);
+        let image = Image {
+            mime: mime.to_string(),
+            data: data.into(),
         };
-        out.insert(part.clone(), entry);
+        out.insert(part.clone(), image);
     }
     out
 }
@@ -90,18 +89,18 @@ pub(crate) const FAILED_MIME: &str = "application/x-amba-metafile-failed";
 /// records need); a metafile that cannot be drawn keeps its reason for the placeholder.
 pub(crate) fn play_metafiles(images: &mut Images, fonts: &crate::text::FontLibrary) {
     use crate::metafile;
-    for (mime, bytes) in images.values_mut() {
+    for Image { mime, data: bytes } in images.values_mut() {
         if metafile::sniff(bytes).is_none() {
             continue;
         }
         match metafile::render(bytes, fonts, &metafile::Limits::default()) {
             Ok(r) => {
                 *mime = LIST_MIME.to_string();
-                *bytes = crate::display::encode(&r.list);
+                *bytes = crate::display::encode(&r.list).into();
             }
             Err(e) => {
                 *mime = FAILED_MIME.to_string();
-                *bytes = e.to_string().into_bytes();
+                *bytes = e.to_string().into_bytes().into();
             }
         }
     }

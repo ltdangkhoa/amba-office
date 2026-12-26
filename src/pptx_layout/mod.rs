@@ -624,7 +624,7 @@ fn paint_background(
             continue;
         };
         let img = match &fill {
-            Fill::Picture { rid, .. } => pkg.picture(part, rid).map(|p| b.image(&p.0, &p.1)),
+            Fill::Picture { rid, .. } => pkg.picture(part, rid).map(|p| b.shared_image(&p)),
             _ => None,
         };
         paint_fill(b, &Path::rect(page), page, &fill, img);

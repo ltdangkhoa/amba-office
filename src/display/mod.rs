@@ -102,8 +102,8 @@ pub use builder::DisplayListBuilder;
 pub use codec::{decode, encode};
 pub use model::{
     css_font, Affine, Anchor, Clip, DisplayList, FillRule, FontId, GlyphRun, HitRegion, Image,
-    ImageId, Item, LineCap, LineJoin, Link, LinkTarget, OutlineEntry, Path, PathCmd, Rect,
-    RunGlyph, Stroke,
+    ImageBytes, ImageId, Item, LineCap, LineJoin, Link, LinkTarget, OutlineEntry, Path, PathCmd,
+    Rect, RunGlyph, Stroke,
 };
 pub use raster::{paint, render_pixmap, render_png, MAX_PIXELS};
 

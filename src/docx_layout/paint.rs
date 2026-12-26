@@ -12,14 +12,14 @@ use crate::text::{DecorationKind, SpanKind};
 /// Draws picture `part` into `dest`, or a grey placeholder when its bytes are missing.
 pub(crate) fn draw_picture(b: &mut DisplayListBuilder, part: &str, dest: Rect, images: &Images) {
     match images.get(part) {
-        Some((mime, data)) if mime == super::images::LIST_MIME => {
-            if let Ok(list) = crate::display::decode(data) {
+        Some(i) if i.mime == super::images::LIST_MIME => {
+            if let Ok(list) = crate::display::decode(&i.data) {
                 b.draw_list(&list, dest);
             }
         }
-        Some((mime, _)) if mime == super::images::FAILED_MIME => grey_box(b, dest),
-        Some((mime, data)) => {
-            let id = b.image(mime, data);
+        Some(i) if i.mime == super::images::FAILED_MIME => grey_box(b, dest),
+        Some(i) => {
+            let id = b.shared_image(i);
             b.draw_image(id, dest, None);
         }
         None => grey_box(b, dest),

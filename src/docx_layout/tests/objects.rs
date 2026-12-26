@@ -150,7 +150,7 @@ fn jpeg_pictures_stay_jpeg_and_are_drawn() {
     assert_eq!(list.images.len(), 1);
     assert_eq!(list.images[0].mime, "image/jpeg");
     // Small enough at the size shown: the file's own bytes, not encoded again.
-    assert_eq!(list.images[0].data, tiny_jpeg());
+    assert_eq!(list.images[0].data[..], tiny_jpeg());
     let png = crate::display::render_png(list, super::fonts(), 1.0).unwrap();
     let img = tiny_skia::Pixmap::decode_png(&png).unwrap();
     let px = img
@@ -220,4 +220,14 @@ fn inline_picture_sits_on_the_baseline_inside_the_line() {
     assert!(d.place_of(1).unwrap().rect.y > dest.bottom());
     // No placeholder glyphs are drawn.
     assert!(rs.iter().all(|g| !g.text.contains('\u{FFFC}')));
+}
+
+#[test]
+fn the_pages_of_a_document_share_the_bytes_of_a_picture() {
+    let shown = format!("<w:p>{}</w:p>", picture(1, 40.0, 40.0));
+    let turn = r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#;
+    let d = doc(format!("{shown}{turn}{shown}"), vec![tiny_jpeg()]);
+    assert_eq!(d.pages.len(), 2);
+    let on = |page: usize| &d.pages[page].list.images[0].data;
+    assert!(on(0).shares(on(1)));
 }

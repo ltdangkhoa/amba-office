@@ -1,5 +1,7 @@
 //! The display list model: geometry, paint parameters, items and resource tables.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use super::{DisplayError, MAX_DEPTH};
@@ -468,7 +470,71 @@ pub struct Image {
     /// Media type, such as `image/png` or `image/jpeg`.
     pub mime: String,
     /// The encoded file bytes.
-    pub data: Vec<u8>,
+    pub data: ImageBytes,
+}
+
+/// The bytes of an [`Image`]. A clone shares them, so the pages of a document that draw one
+/// picture hold it once. They read as a `[u8]` and serialize as a `Vec<u8>` does.
+#[derive(Clone, Default)]
+pub struct ImageBytes(Arc<Vec<u8>>);
+
+impl ImageBytes {
+    /// Whether both are the same bytes in memory, not only equal ones.
+    pub fn shares(&self, other: &ImageBytes) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::ops::Deref for ImageBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl AsRef<[u8]> for ImageBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl From<Vec<u8>> for ImageBytes {
+    fn from(bytes: Vec<u8>) -> Self {
+        ImageBytes(Arc::new(bytes))
+    }
+}
+
+impl From<&[u8]> for ImageBytes {
+    fn from(bytes: &[u8]) -> Self {
+        bytes.to_vec().into()
+    }
+}
+
+impl PartialEq for ImageBytes {
+    fn eq(&self, other: &Self) -> bool {
+        self.shares(other) || self.0 == other.0
+    }
+}
+
+impl Eq for ImageBytes {}
+
+impl std::fmt::Debug for ImageBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl Serialize for ImageBytes {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.as_slice().serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for ImageBytes {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Vec::<u8>::deserialize(d).map(Into::into)
+    }
 }
 
 /// Everything needed to paint one page, slide or tile.

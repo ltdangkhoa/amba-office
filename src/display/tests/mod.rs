@@ -76,3 +76,28 @@ pub(super) fn count(
     }
     n
 }
+
+#[test]
+fn a_list_drawn_into_another_shares_its_pictures_and_equal_ones_are_one() {
+    let mut a = DisplayListBuilder::new(10.0, 10.0);
+    let id = a.image("image/png", b"bytes");
+    a.draw_image(id, Rect::new(0.0, 0.0, 5.0, 5.0), None);
+    let a = a.finish();
+    let mut b = DisplayListBuilder::new(10.0, 10.0);
+    b.draw_list(&a, Rect::new(0.0, 0.0, 10.0, 10.0));
+    assert_eq!(b.shared_image(&a.images[0]), ImageId(0));
+    assert_eq!(b.image("image/png", b"bytes"), ImageId(0));
+    assert_eq!(b.image("image/jpeg", b"bytes"), ImageId(1));
+    let b = b.finish();
+    assert!(b.images[0].data.shares(&a.images[0].data));
+    assert_eq!(b.images[1].data, a.images[0].data);
+    assert!(!b.images[1].data.shares(&a.images[0].data));
+}
+
+#[test]
+fn the_bytes_of_a_picture_are_written_as_a_list_of_numbers() {
+    let bytes = ImageBytes::from(vec![0, 7, 255]);
+    let json = serde_json::to_string(&bytes).unwrap();
+    assert_eq!(json, "[0,7,255]");
+    assert_eq!(serde_json::from_str::<ImageBytes>(&json).unwrap(), bytes);
+}

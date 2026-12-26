@@ -17,9 +17,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - `Locale::group()` gives an `Option<char>`: `None` for a person who groups nothing.
 - `SlideOptions` and `DeckPdfOptions` have a field `numbers`, the signs of numbers on charts; `None` takes
   those of the language.
+- `display::Image::data` is an `ImageBytes`: it reads as a `[u8]`, and `.into()` makes one of a `Vec<u8>`.
 
 ### Added
 
+- `DisplayListBuilder::shared_image` draws a picture of another list without copying its bytes.
 - 74 worksheet functions are calculated that had no value before. Where it is not certain what a spreadsheet
   answers (listed in the documentation of each module), a formula still has none.
   - Choosing and texts: `IFS`, `SWITCH`, `CHOOSE`, `TEXTJOIN`, `SUBSTITUTE`, `REPLACE`, `SEARCH`, `FIND`,
@@ -102,6 +104,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - Printing a sheet and writing it as PDF opens each font once, not for every cell: 5,000 rows of 8 columns take
   0.5 s where they took 1.5 s, and 0.7 s instead of 4.4 s without the feature `bundled-fonts`. Any other short text
   that is laid out with a large font is faster too.
+- The pages of a document, the slides of a deck and a PDF of them hold the bytes of a picture once, however many
+  pages show it. Each page had a copy.
 
 ### Fixed
 

@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use crate::verifier::xml::El;
 
+use crate::display::Image;
 use crate::opc::{Parts, Rel};
 use crate::pptx::media::sniff;
 use crate::xlsx::view::ViewWorkbook;
@@ -17,7 +18,7 @@ const MAX_PICTURE_BYTES: usize = 40 * 1024 * 1024;
 const MAX_CHART_BOOK_BYTES: usize = 40 * 1024 * 1024;
 
 /// A picture's media type and bytes.
-pub(crate) type Picture = Rc<(String, Vec<u8>)>;
+pub(crate) type Picture = Rc<Image>;
 
 pub(crate) struct Package {
     parts: Parts,
@@ -93,7 +94,10 @@ impl Package {
             .filter(|b| b.len() <= MAX_PICTURE_BYTES)
             .and_then(|bytes| {
                 let mime = mime(&target, &bytes)?;
-                Some(Rc::new((mime.to_string(), bytes)))
+                Some(Rc::new(Image {
+                    mime: mime.to_string(),
+                    data: bytes.into(),
+                }))
             });
         self.pictures.insert(target, p.clone());
         p

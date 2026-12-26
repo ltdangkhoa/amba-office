@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use sha2::{Digest, Sha256};
 
 use super::model::{
-    Affine, Anchor, Clip, DisplayList, FillRule, FontId, GlyphRun, HitRegion, Image, ImageId, Item,
-    Link, LinkTarget, OutlineEntry, Path, Rect, RunGlyph, Stroke,
+    Affine, Anchor, Clip, DisplayList, FillRule, FontId, GlyphRun, HitRegion, Image, ImageBytes,
+    ImageId, Item, Link, LinkTarget, OutlineEntry, Path, Rect, RunGlyph, Stroke,
 };
 use crate::color::Rgba;
 use crate::location::Location;
@@ -79,11 +79,7 @@ impl DisplayListBuilder {
             return self;
         }
         let fonts: Vec<FontId> = other.fonts.iter().map(|f| self.font(f)).collect();
-        let images: Vec<ImageId> = other
-            .images
-            .iter()
-            .map(|i| self.image(&i.mime, &i.data))
-            .collect();
+        let images: Vec<ImageId> = other.images.iter().map(|i| self.shared_image(i)).collect();
         self.push_clip_rect(dest);
         self.push_transform(Affine {
             a: dest.w / other.width,
@@ -165,6 +161,16 @@ impl DisplayListBuilder {
     /// The id of an image in the image table, adding it if these bytes with this media type
     /// are new.
     pub fn image(&mut self, mime: &str, data: &[u8]) -> ImageId {
+        self.add_image(mime, data, || data.into())
+    }
+
+    /// [`DisplayListBuilder::image`] for a picture that other lists draw too: the bytes are
+    /// shared with `image`, not copied.
+    pub fn shared_image(&mut self, image: &Image) -> ImageId {
+        self.add_image(&image.mime, &image.data, || image.data.clone())
+    }
+
+    fn add_image(&mut self, mime: &str, data: &[u8], own: impl FnOnce() -> ImageBytes) -> ImageId {
         let key = (mime.to_string(), Sha256::digest(data).into());
         if let Some(&id) = self.image_ids.get(&key) {
             return id;
@@ -172,7 +178,7 @@ impl DisplayListBuilder {
         let id = ImageId(self.list.images.len() as u32);
         self.list.images.push(Image {
             mime: mime.to_string(),
-            data: data.to_vec(),
+            data: own(),
         });
         self.image_ids.insert(key, id);
         id

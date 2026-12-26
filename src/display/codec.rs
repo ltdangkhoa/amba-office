@@ -624,7 +624,7 @@ pub fn decode(bytes: &[u8]) -> Result<DisplayList, DisplayError> {
         let len = r.count(u32::MAX, 1)?;
         images.push(Image {
             mime,
-            data: r.take(len)?.to_vec(),
+            data: r.take(len)?.into(),
         });
     }
 

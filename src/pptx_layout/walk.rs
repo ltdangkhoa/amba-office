@@ -247,7 +247,7 @@ impl<'p, 'c> Walker<'p, 'c> {
         rid: &str,
     ) -> Option<ImageId> {
         let pic = pkg.picture(part, rid)?;
-        Some(b.image(&pic.0, &pic.1))
+        Some(b.shared_image(&pic))
     }
 
     /// Draws a part's shape tree (`p:cSld/p:spTree`).
@@ -520,11 +520,11 @@ impl<'p, 'c> Walker<'p, 'c> {
         let Some(pic) = self.pkg.picture(&part, &rid) else {
             return false;
         };
-        let shown = if let Some(kind) = metafile::sniff(&pic.1) {
+        let shown = if let Some(kind) = metafile::sniff(&pic.data) {
             let limits = metafile::Limits::default();
-            Shown::Metafile(kind, metafile::render(&pic.1, self.fonts, &limits))
+            Shown::Metafile(kind, metafile::render(&pic.data, self.fonts, &limits))
         } else {
-            Shown::Image(self.b.image(&pic.0, &pic.1))
+            Shown::Image(self.b.shared_image(&pic))
         };
         let alpha = bf
             .child("blip")

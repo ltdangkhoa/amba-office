@@ -200,11 +200,7 @@ pub fn chosen_slides<'a>(
 /// to its box; fonts and images move to `b`'s tables. Hit regions are not copied; links are, moved and scaled with the slide.
 fn embed(b: &mut DisplayListBuilder, list: &DisplayList, x: f32, y: f32, scale: f32) {
     let font_ids: Vec<_> = list.fonts.iter().map(|f| b.font(f)).collect();
-    let image_ids: Vec<_> = list
-        .images
-        .iter()
-        .map(|i| b.image(&i.mime, &i.data))
-        .collect();
+    let image_ids: Vec<_> = list.images.iter().map(|i| b.shared_image(i)).collect();
     let base = b.depth();
     b.push_clip_rect(Rect::new(x, y, list.width * scale, list.height * scale));
     b.push_transform(Affine::translate(x, y).then_after(Affine::scale(scale, scale)));

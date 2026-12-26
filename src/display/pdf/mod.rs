@@ -529,7 +529,7 @@ impl<'a> Resources<'a> {
 
     fn image(&mut self, list: &'a DisplayList, id: u32) -> Option<usize> {
         let img = list.images.get(id as usize)?;
-        let key = (img.mime.as_str(), img.data.as_slice());
+        let key = (img.mime.as_str(), &img.data[..]);
         if let Some(i) = self.image_index.get(&key) {
             return *i;
         }

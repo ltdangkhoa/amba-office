@@ -752,11 +752,7 @@ impl<'a> SheetCtx<'a> {
 /// Copies `list` into `b` with its top-left corner at `(x, y)`, remapping fonts and images.
 fn embed(b: &mut DisplayListBuilder, list: &DisplayList, x: f32, y: f32) {
     let fonts: Vec<_> = list.fonts.iter().map(|f| b.font(f)).collect();
-    let images: Vec<_> = list
-        .images
-        .iter()
-        .map(|i| b.image(&i.mime, &i.data))
-        .collect();
+    let images: Vec<_> = list.images.iter().map(|i| b.shared_image(i)).collect();
     b.push_transform(Affine::translate(x, y));
     b.push_clip_rect(Rect::new(0.0, 0.0, list.width, list.height));
     for item in &list.items {

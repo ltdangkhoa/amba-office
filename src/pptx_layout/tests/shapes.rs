@@ -330,3 +330,24 @@ fn slides_rasterise_to_png() {
         "the ellipse in accent 1"
     );
 }
+
+#[test]
+fn the_slides_of_a_deck_share_the_bytes_of_a_picture() {
+    let pic = r#"<p:pic><p:nvPicPr><p:cNvPr id="4" name="Photo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdImg"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="2540000" cy="2540000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#;
+    let slide = || {
+        let mut s = SlideSpec::new(pic);
+        let rel = ["rIdImg", "image", "../media/image1.png"].map(String::from);
+        let [id, kind, target] = rel;
+        s.rels.push((id, kind, target));
+        s
+    };
+    let deck = DeckSpec {
+        parts: vec![("ppt/media/image1.png".into(), png())],
+        ..DeckSpec::default()
+    }
+    .with_slide(slide())
+    .with_slide(slide())
+    .layout();
+    let on = |i: usize| &deck.slides[i].list.images[0].data;
+    assert!(on(0).shares(on(1)));
+}

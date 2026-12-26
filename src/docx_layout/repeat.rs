@@ -8,7 +8,7 @@ use super::table::{MRow, MTable};
 use crate::display::repeats::{self, OBJECT};
 
 fn picture(images: &Images, part: &str) -> u64 {
-    repeats::picture(images.get(part).map_or(0, |(_, d)| d.len()))
+    repeats::picture(images.get(part).map_or(0, |i| i.data.len()))
 }
 
 fn geom(g: &Geom) -> u64 {
