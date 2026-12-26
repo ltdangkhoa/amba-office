@@ -59,6 +59,7 @@ may break the API. Changes up to 0.2.0 are in the
 - The numbers of a chart on a slide are shown and read with the person's signs, not by the language of the page.
 - The font size in the bars of sheets and slides has the person's decimal sign (`10,5`); both signs are read as before. So has the
   width or height at a dragged boundary, for a host that gives `useSheetResize` its new option `locale`.
+  The line spacings in the menu of a document have it too (`1,5`).
 - "My table has headers" is off for a first row of numbers with the person's signs too, such as `1.234.567` in Vietnamese.
 - `PasswordPrompt` shows a note without a field when no password can open the file: an encryption that is not
   supported, a file that is damaged or over a limit.
