@@ -19,6 +19,8 @@ may break the API. Changes up to 0.2.0 are in the
 
 ### Added
 
+- `WordPort.locale`, optional: with it the sizes in the Word bar and in its dialogs (page setup, paragraph, table) are shown and read
+  with the person's signs, and what is no number is marked. Without it they are as before.
 - `PasswordPrompt`: `name` shows the file's name, `autofocus` and `focus()` put the focus into the field, and
   `cancelled` is emitted on Cancel and Esc. `unlock` gets an `AbortSignal` as its second argument, aborted when
   the person cancels, and a slow check says that it is still working. Two texts more:

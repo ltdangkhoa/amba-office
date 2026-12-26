@@ -8,6 +8,7 @@
 import { reactive, ref, watch } from "vue";
 import { HelpTip } from "../help-tip";
 import { useWordPort } from "./port";
+import WordNumberField from "./WordNumberField.vue";
 import type { WordTextKey } from "./wordMessages";
 import { indentChange, indentForm, indentValid, type IndentForm } from "./paragraphIndent";
 import type { useWordFormat } from "./useWordFormat";
@@ -30,10 +31,6 @@ watch(
     Object.assign(form, start);
   },
 );
-
-function num(e: Event): number {
-  return Number.parseFloat((e.target as HTMLInputElement).value.replace(",", "."));
-}
 
 function close() {
   props.fmt.indentOpen.value = false;
@@ -62,11 +59,11 @@ async function submit() {
       <DialogDescription class="ao:sr-only!">{{ t("wpara_title") }}</DialogDescription>
       <label class="wpd-row">
         <span>{{ t("wpara_left") }}</span>
-        <input type="number" step="0.01" :value="form.left" data-testid="word-para-left" @input="form.left = num($event)" />
+        <WordNumberField v-model="form.left" :step="0.01" data-testid="word-para-left" />
       </label>
       <label class="wpd-row">
         <span>{{ t("wpara_right") }}</span>
-        <input type="number" step="0.01" :value="form.right" data-testid="word-para-right" @input="form.right = num($event)" />
+        <WordNumberField v-model="form.right" :step="0.01" data-testid="word-para-right" />
       </label>
       <label class="wpd-row">
         <span>{{ t("wpara_special") }}</span>
@@ -78,7 +75,7 @@ async function submit() {
       </label>
       <label v-if="form.special !== 'none'" class="wpd-row">
         <span>{{ t("wpara_by") }}</span>
-        <input type="number" min="0" step="0.01" :value="form.by" data-testid="word-para-by" @input="form.by = num($event)" />
+        <WordNumberField v-model="form.by" :min="0" :step="0.01" data-testid="word-para-by" />
       </label>
       <div class="ao:flex ao:justify-end ao:gap-2 ao:pt-1">
         <button type="button" class="wpd-btn" data-testid="word-para-cancel" @click="close">{{ t("sheet_pdf_cancel") }}</button>

@@ -3,7 +3,7 @@ import { groupCellMenu } from "amba-office-vue";
 import { cellMenuLabels } from "amba-office-vue/sheet";
 import type { WordPort, WordTextKey } from "amba-office-vue/word";
 import { computed, ref } from "vue";
-import { documentErrorText, isStudioError, sheetT, wordT } from "../i18n";
+import { documentErrorText, isStudioError, locale, sheetT, wordT } from "../i18n";
 import { isHeld, showWord } from "./devHook";
 import { useDocumentClosing } from "./documentClosing";
 import { dialog, ZoomCluster } from "./documentParts";
@@ -42,6 +42,7 @@ export function useWordPort(file: OpenFile, kept: () => boolean, errorText = doc
     errorText,
     isStale: (e) => isStudioError(e) && e.kind === "conflict",
     t: (key, params) => elsewhereText(file, key) ?? wordT(key, params),
+    locale: () => locale.value,
     // One person, one app: nobody else writes through the studio.
     useBusy: () => ({
       busy: computed(

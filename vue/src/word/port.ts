@@ -7,6 +7,7 @@
  * Every read and write goes to the file shown when it starts: the view asks `host()` for each
  * one and keeps none, so a write that waited never lands in the wrong file.
  */
+import type { OfficeLocale } from "amba-office-render";
 import { inject, provide, type Component, type InjectionKey, type Ref } from "vue";
 import type { DocumentClosing, DocumentDialog, DocumentFile, DocumentFonts, DocumentHostMark, DocumentMenuItem, DocumentMenuRequest, DocumentPlaceHistory, DocumentTarget, DocumentTargetResult, OwedText } from "../document/host";
 import type {
@@ -280,6 +281,11 @@ export interface WordPort<K extends string = string> {
   isStale(e: unknown): boolean;
   /** The host's texts. */
   t: (key: K, params?: Record<string, string | number>) => string;
+  /**
+   * How a person writes numbers: the sizes in the bar and in the dialogs are shown and read so. Without it the
+   * bar shows a point, and the dialogs have the browser's number fields.
+   */
+  locale?(): OfficeLocale;
   /** Whether another writer holds the file now. Call it in setup. */
   useBusy(): { busy: Ref<boolean> };
   closing: WordClosing;

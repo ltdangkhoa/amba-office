@@ -7,6 +7,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import { HelpTip } from "../help-tip";
 import { useWordPort } from "./port";
+import WordNumberField from "./WordNumberField.vue";
 import type { WordTextKey } from "./wordMessages";
 import type { DocxHeightRule } from "./types";
 import type { useWordTable } from "./useWordTable";
@@ -49,10 +50,6 @@ watch(dialog, (d) => {
   form.rule = "atLeast";
 });
 
-function num(e: Event): number {
-  return Number.parseFloat((e.target as HTMLInputElement).value.replace(",", "."));
-}
-
 async function submit() {
   const e = edit.value;
   if (!e || busy.value) return;
@@ -83,7 +80,7 @@ async function submit() {
       <label v-if="kind === 'col' || form.rule !== 'auto'" class="wts-row">
         <span>{{ t(kind === "col" ? "wtbl_size_col_n" : "wtbl_size_row_n", { n: subject }) }}</span>
         <span class="ao:flex ao:items-center ao:gap-1">
-          <input type="number" min="0.1" step="0.1" :value="form.cm" data-testid="word-table-size-value" @input="form.cm = num($event)" />
+          <WordNumberField v-model="form.cm" :min="0.1" :step="0.1" :invalid="!edit" data-testid="word-table-size-value" />
           <!-- i18n-ignore: the unit -->
           <span>cm</span>
         </span>
@@ -100,7 +97,6 @@ async function submit() {
 <style scoped>
 .wts-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
 .wts-row select, .wts-row input { background: var(--ao-color-muted); border: 1px solid var(--ao-color-border); border-radius: 6px; padding: 3px 6px; font-size: 13px; color: var(--ao-color-foreground); }
-.wts-row input[type="number"] { width: 72px; }
 .wts-btn { padding: 4px 14px; border-radius: 6px; border: 1px solid var(--ao-color-border); font-size: 13px; color: var(--ao-color-foreground); }
 .wts-btn.primary { background: var(--ao-color-foreground); color: var(--ao-color-card); border-color: transparent; }
 .wts-btn:disabled { opacity: 0.5; }

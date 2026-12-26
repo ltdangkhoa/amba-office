@@ -8,6 +8,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import { HelpTip } from "../help-tip";
 import { useWordPort } from "./port";
+import WordNumberField from "./WordNumberField.vue";
 import type { WordTextKey } from "./wordMessages";
 import type { DocxPageSetup, DocxPaperName } from "./types";
 import { matchPreset, PAGE_PRESETS, type PresetId } from "./pageSetupPresets";
@@ -48,10 +49,6 @@ function pickPreset(id: string) {
   const p = PAGE_PRESETS.find((x) => x.id === id);
   if (!p) return;
   Object.assign(form, { paper: p.paper, orientation: p.orientation, ...p.marginsMm });
-}
-
-function num(e: Event): number {
-  return Number.parseFloat((e.target as HTMLInputElement).value.replace(",", "."));
 }
 
 function setup(): DocxPageSetup {
@@ -105,9 +102,9 @@ async function submit() {
       <div v-if="form.paper === 'custom'" class="wps-row" data-testid="word-page-custom">
         <span>{{ t("wpage_size_mm") }}</span>
         <span class="ao:flex ao:items-center ao:gap-1">
-          <input type="number" min="25" step="0.1" :value="form.w" data-testid="word-page-w" @input="form.w = num($event)" />
+          <WordNumberField v-model="form.w" :min="25" :step="0.1" data-testid="word-page-w" />
           ×
-          <input type="number" min="25" step="0.1" :value="form.h" data-testid="word-page-h" @input="form.h = num($event)" />
+          <WordNumberField v-model="form.h" :min="25" :step="0.1" data-testid="word-page-h" />
         </span>
       </div>
 
@@ -125,7 +122,7 @@ async function submit() {
         <div class="wps-margins">
           <label v-for="[k, label] in MARGINS" :key="k">
             <span>{{ t(label) }}</span>
-            <input type="number" min="0" step="0.1" :value="form[k]" :data-testid="`word-page-margin-${k}`" @input="form[k] = num($event)" />
+            <WordNumberField v-model="form[k]" :min="0" :step="0.1" :data-testid="`word-page-margin-${k}`" />
           </label>
         </div>
       </div>
@@ -149,7 +146,6 @@ async function submit() {
 <style scoped>
 .wps-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
 .wps-row select, .wps-row input, .wps-margins input { background: var(--ao-color-muted); border: 1px solid var(--ao-color-border); border-radius: 6px; padding: 3px 6px; font-size: 13px; color: var(--ao-color-foreground); }
-.wps-row input[type="number"] { width: 72px; }
 .wps-margins { display: grid; grid-template-columns: repeat(2, auto); gap: 6px 12px; }
 .wps-margins label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; }
 .wps-seg { display: inline-flex; border: 1px solid var(--ao-color-border); border-radius: 6px; overflow: hidden; }

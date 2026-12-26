@@ -18,6 +18,8 @@
  */
 import { computed, getCurrentInstance, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
 import type { WordTextKey } from "./wordMessages";
+import { numbersOf } from "amba-office-render";
+import { withShownSizes } from "../lib/shownSizes";
 import { modKey, officeKey, pendingAfterMove, pendingWith, type FormatControl, type PendingFormat } from "../format-bar";
 import type { WordPort } from "./port";
 import type { DocxFormatChange, DocxFragmentInfo, DocxPageLayout, DocxRange, DocxRunFormat } from "./types";
@@ -44,7 +46,7 @@ export interface WordFormatOptions {
   editor: ReturnType<typeof useWordEditor>;
   /** Runs a write once typing is written (`useWordTyping.exclusive`). */
   exclusive: (job: () => Promise<unknown>) => Promise<unknown>;
-  port: Pick<WordPort, "file" | "host">;
+  port: Pick<WordPort, "file" | "host" | "locale">;
   layout: Ref<DocxPageLayout | null>;
   textOf: (page: number) => PageText | null;
   fragmentsOf: (page: number) => DocxFragmentInfo[];
@@ -145,7 +147,11 @@ export function useWordFormat(o: WordFormatOptions) {
   }
   watch(() => [o.port.file.key(), o.layout.value?.fileVersion, o.placeKey()], schedule, { immediate: true });
 
-  const controls = computed<FormatControl[]>(() => wordControls(format.value, o.t, modKey()));
+  const controls = computed<FormatControl[]>(() => {
+    const locale = o.port.locale?.();
+    const bar = wordControls(format.value, o.t, modKey());
+    return locale === undefined ? bar : withShownSizes(bar, numbersOf(locale).decimal);
+  });
 
   /** The range a run format applies to: the selection, the word around a caret or an empty
    * paragraph; null when a caret sits at a word's edge (the format then waits, see `apply`). */
