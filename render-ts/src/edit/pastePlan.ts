@@ -10,9 +10,9 @@
  */
 import type { CellRef } from "../grid/cellSource.js";
 import type { CellRect } from "../grid/geometry.js";
-import { inputOf } from "./cellInput.js";
+import { inputOf, ONE_GROUP } from "./cellInput.js";
 import type { PasteBlock, PasteBlockCell } from "./clipboardParse.js";
-import { clipboardChanged, clipboardLacksCopy, clipboardTextWanted, copyBeatsClipboard, gridCopyIsCurrent, markGridCopy } from "./gridClipboardOwner.js";
+import { clipboardChanged, clipboardGeneration, clipboardLacksCopy, clipboardTextWanted, copyBeatsClipboard, gridCopyIsCurrent, markGridCopy } from "./gridClipboardOwner.js";
 import { nameCopy, nameInHtml, writtenName } from "./gridClipboardHtml.js";
 import type { SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
 
@@ -37,13 +37,39 @@ export interface GridCopy {
 }
 
 let lastCopy: GridCopy | null = null;
+/** A number copied out of a text of the page, and `clipboardGeneration()` of then. */
+let lastNumber: { text: string; raw: number; at: number } | null = null;
 const norm = (t: string) => t.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
 
 export function rememberCopy(c: GridCopy | null) {
   lastCopy = c;
+  lastNumber = null;
   if (c) nameCopy(c.refs);
   if (c) markGridCopy();
   else clipboardChanged();
+}
+
+/**
+ * A text of the page itself went on the clipboard. When it is a number with the decimal sign of `locale`
+ * (a comma in Vietnamese, else a point) and without groups, a paste of the very same text is that number.
+ */
+export function rememberText(text: string, locale: string) {
+  rememberCopy(null);
+  const t = norm(text).trim();
+  const comma = /^vi/i.test(locale);
+  if (!(comma ? /^-?(?:0|[1-9]\d*)(?:,\d+)?$/ : /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/).test(t)) return;
+  lastNumber = { text: t, raw: Number(t.replace(",", ".")), at: clipboardGeneration() };
+}
+
+/**
+ * The cell of a pasted number that is the page's own text (`rememberText`); null for any other text. A
+ * table in the clipboard's `html` is of another program. Without one the same text may be too, once the
+ * window was left or something else was copied: a text that can be two numbers is then not taken for ours.
+ */
+export function blockFromOwnText(text: string | null, html?: string | null): PasteBlock | null {
+  if (!lastNumber || text === null || norm(text).trim() !== lastNumber.text || /<table[\s>]/i.test(html ?? "")) return null;
+  if (lastNumber.at !== clipboardGeneration() && ONE_GROUP.test(lastNumber.text)) return null;
+  return { rows: 1, cols: 1, cells: [[{ value: text, raw: lastNumber.raw }]], merges: [], styled: false };
 }
 
 /** The grid's last own copy, whatever the clipboard holds now (a cut remembers which copy it made). */

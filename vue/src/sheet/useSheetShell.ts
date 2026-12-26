@@ -9,7 +9,7 @@
  * reads them through a function.
  */
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
-import { canCut, DARK_HEADERS, goesOn, LIGHT_PALETTE, type CellRect, type FindAnswer, type FindMarks, type GridCell, type GridChart, type GridContext, type ListValidation, spillAt, wholeCalls } from "amba-office-render";
+import { canCut, DARK_HEADERS, goesOn, LIGHT_PALETTE, rememberText, type CellRect, type FindAnswer, type FindMarks, type GridCell, type GridChart, type GridContext, type ListValidation, spillAt, wholeCalls } from "amba-office-render";
 import type { CellReplacePort } from "../find";
 import type { SheetMenuItem, SheetShellPort, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import { useSheetEditGuard } from "./useSheetEditGuard";
@@ -379,6 +379,13 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     Object.defineProperty(e, "target", { value: scroller.value, configurable: true });
     return true;
   }
+  /** A number copied out of a formula has a point for its decimals, also in Vietnamese: a paste must not guess it. */
+  function copiedText(e: Event) {
+    const el = e.target;
+    if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) || !el.value.startsWith("=")) return;
+    const copied = el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+    if (copied) rememberText(copied, "en");
+  }
   function onPaste(e: ClipboardEvent) {
     // The field takes no pasted text: cells are pasted, or nothing.
     if (ofWaitingField(e)) e.preventDefault();
@@ -604,6 +611,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     },
     onKeyDown: (e: KeyboardEvent) => keys.onKeyDown(e, ofWaitingField(e)),
     onPaste,
+    copiedText,
     get copySelection() {
       return keys.copySelection;
     },

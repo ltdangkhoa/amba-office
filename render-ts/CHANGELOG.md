@@ -17,6 +17,8 @@ may break the API. Changes up to 0.3.0 are in the
   and format come from its own HTML. `12,345` for 12345 was pasted as 12.345 when the grid had copied that before.
   The HTML that `gridHtml` writes for the copy of `rememberCopy` carries a name for it, and `recallCopy` and `ownCopyFor` take the clipboard's HTML as a second
   argument.
+- `rememberText(text, locale)`, for a number copied out of a formula: a paste of the very same text is that number and guesses
+  nothing. `amba-office-vue` 0.3.1 calls it.
 - The statistics of a selection have the signs that cells have: `1,234.5` in every language but Vietnamese. With `de` they
   were German, beside cells in US English.
 

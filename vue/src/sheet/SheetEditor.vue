@@ -65,7 +65,7 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
 </script>
 
 <template>
-  <div :ref="shell.root" class="canvas-sheet-viewer ao:flex ao:flex-col ao:h-full" data-testid="canvas-sheet-viewer" @beforeinput="onBeforeInput" @input.capture="onInput">
+  <div :ref="shell.root" class="canvas-sheet-viewer ao:flex ao:flex-col ao:h-full" data-testid="canvas-sheet-viewer" @beforeinput="onBeforeInput" @input.capture="onInput" @copy="shell.copiedText" @cut="shell.copiedText">
     <slot name="bar"></slot>
     <SheetTopBar
       :coordinate="shell.coordinate.value"

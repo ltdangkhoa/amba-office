@@ -29,7 +29,7 @@ import { blockFromClipboard } from "./clipboardParse.js";
 import { IDLE_WAIT_MS, type EditPreview, type EditStep } from "./editHistory.js";
 import type { PasteTransport, SpreadsheetCutSource } from "./editTransport.js";
 import { gridCopyIsCurrent } from "./gridClipboardOwner.js";
-import { currentCopy, MAX_PASTE_CELLS, ownCopyFor, planPaste, sourceFromCopy, type GridCopy, type PasteSource } from "./pastePlan.js";
+import { blockFromOwnText, currentCopy, MAX_PASTE_CELLS, ownCopyFor, planPaste, sourceFromCopy, type GridCopy, type PasteSource } from "./pastePlan.js";
 import type { SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
 import { cellsLeft, cellsPlace, placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 
@@ -355,7 +355,7 @@ export function createPasteFlow(o: PasteFlowOptions): PasteFlow {
       const found: PasteSource | null = own
         ? sourceFromCopy(own, sameFile, valuesOnly)
         : (() => {
-            const block = blockFromClipboard(clip.html, clip.text, o.locale());
+            const block = blockFromOwnText(clip.text, clip.html) ?? blockFromClipboard(clip.html, clip.text, o.locale());
             return block ? { block } : null;
           })();
       if (!found || !found.block.rows || !found.block.cols) {

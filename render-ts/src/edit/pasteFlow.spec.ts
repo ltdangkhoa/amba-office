@@ -8,7 +8,7 @@ import { createEditHistory } from "./editHistory.js";
 import type { PasteTransport, SpreadsheetCutSource, SpreadsheetPasteResult } from "./editTransport.js";
 import { clipboardChanged } from "./gridClipboardOwner.js";
 import { gridHtml } from "./gridClipboardHtml.js";
-import { rememberCopy, type GridCopy } from "./pastePlan.js";
+import { rememberCopy, rememberText, type GridCopy } from "./pastePlan.js";
 import { createPasteFlow, cutRefusalKey, PASTE_EVENT_MS, readClipboardApi, type ClipboardData, type PasteFlowOptions } from "./pasteFlow.js";
 import type { SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
 
@@ -155,6 +155,17 @@ describe("the same text on the clipboard, from here or from another program", ()
   const NAMED = '<table><tr><td x:num="12345">12,345</td></tr></table>';
   beforeEach(() => rememberCopy(null));
   afterEach(() => rememberCopy(null));
+
+  it("a number copied out of a text of the page is that number, until something else may have been copied", async () => {
+    rememberText("1.234", "en");
+    expect(await pasted(null, "1.234")).toEqual([1.234]);
+    expect(await pasted('<table><tr><td x:num="1234">1.234</td></tr></table>', "1.234")).toEqual([1234]);
+    clipboardChanged();
+    expect(await pasted(null, "1.234")).toEqual(["1.234"]);
+    rememberText("1,234", "vi");
+    expect(await pasted(null, "1,234")).toEqual([1.234]);
+    for (const text of ["0912345678", "1,234", "A1*2"]) rememberText(text, "en"), expect(await pasted(null, text)).toEqual([text.startsWith("0") ? `'${text}` : text]);
+  });
 
   it("a grid copy is known by the name its HTML carries", async () => {
     const copied = () => ownCopy({ text: "12,345", refs: [[ref(1, 2, { kind: "number", value: 12.345 }, null, "12,345")]] });

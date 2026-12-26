@@ -250,6 +250,7 @@ export {
   ownCopyFor,
   recallCopy,
   rememberCopy,
+  rememberText,
   sourceFromCopy,
   type GridCopy,
   type PastePlan,
