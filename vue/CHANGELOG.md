@@ -35,8 +35,7 @@ may break the API. Changes up to 0.2.0 are in the
 - A formula may be typed with `;` between its arguments; the cell gets it with `,`.
 - A number in a cell is shown for editing and typed with the person's signs: 12.345 opens as `12,345` in Vietnamese
   (before `12.345`). A text that was typed before the signs changed is still written as it was meant.
-- The numbers of a chart on a slide are shown and read with the person's signs, as those of cells are: 12.345 is `12,345` in
-  Vietnamese, and `1.234` typed there is 1234 (before 1.234). A text that is no number is marked.
+- The numbers of a chart on a slide are shown and read with the person's signs, not by the language of the page.
 - The font size in the bars of sheets and slides has the person's decimal sign (`10,5`); both signs are read as before. So has the
   width or height at a dragged boundary, for a host that gives `useSheetResize` its new option `locale`.
 - "My table has headers" is off for a first row of numbers with the person's signs too, such as `1.234.567` in Vietnamese.

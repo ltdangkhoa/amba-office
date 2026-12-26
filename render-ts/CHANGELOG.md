@@ -29,11 +29,10 @@ may break the API. Changes up to 0.3.0 are in the
   `shortDateOf`, `plainNumberText`, `groupedNumberText` and `readTyped`, the reader the engine has too: one table of cases
   is read by the tests of both.
 - `CellEditor.writes(text)`: whether the open editor, committed, would write what `text` says with today's signs.
-- `rememberText(text, locale)`: a text of the page itself went on the clipboard. A paste of the very same text takes its
-  number and guesses nothing. Not so with a table beside it, and not for a text that can be two numbers (`12,345`) once the window was
-  left: these are read as text from outside.
-- `GridCopy.id`, `newCopyId()` and `GridHtmlInput.copy`, all optional to use: the HTML of a copy carries its name. `recallCopy` and
-  `ownCopyFor` take the clipboard's HTML as a second argument.
+- `rememberText` takes an `OfficeLocale` too, and knows a text by the signs of it.
+- `GridCopy.id`, `newCopyId()` and `GridHtmlInput.copy`: the name that the HTML of a copy carries. **A host that calls `gridHtml`
+  and `rememberCopy` itself gives both the same name**: `gridHtml` no longer finds it by the `refs` of the copy, as 0.4.1 did. Without
+  a name such HTML is taken for the grid's own only until something else is copied or the window is left.
 - `GridCopy.cells` and `shownCell`: a copy of several ranges keeps the values of its cells.
 - `storedFormula`: a typed formula with `;` between its arguments in the form of the file, as the engine does it.
   `CellEditor.input` gives that form.
@@ -43,15 +42,10 @@ may break the API. Changes up to 0.3.0 are in the
 - **A number is shown for editing, typed and read with the person's signs**: 12.345 opens as `12,345` in Vietnamese (before
   `12.345`), and `12,345` typed there is 12.345 (before 12345). Use it with the engine of the same release.
 - Statistics, filter rules, value lists and the short date follow those signs, not the language of the page.
-  A host that gives a tag alone sees the signs of Vietnamese for `vi`, and those of US English for every other one, as in cells:
-  statistics with `de` have `1,234.5` (before `1.234,5`). Pass `numbers` for others.
+  A host that gives a tag alone sees the signs of Vietnamese for `vi`, and those of US English for every other one.
+  Pass `numbers` for others.
 - `rawValue(ref, locale?)` writes a number with the person's signs: "Copy values only" of 12.345 is `12,345` in
   Vietnamese (before `12.345`, which is 12345 there). Without a locale it has a point as before.
-
-### Fixed
-
-- A cell copied in another program, whose text is that of the last copy in the grid, is pasted as what it is: its number
-  and format come from its own HTML.
 
 ### Deprecated
 
