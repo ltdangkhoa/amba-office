@@ -63,16 +63,27 @@ test, and do not leave it out for that system, unless what it asks for does not 
    one of `amba-office-session` too, since its API has types of the engine in it.
 2. **Changelogs.** `[Unreleased]` becomes the version and the date.
 3. **Tests.** The CI is green on that commit, and the two checks above were made on it.
-4. **Look at what is packed.** In a clean checkout: `cargo package --workspace --locked`, which also
-   compiles the packed crates, and `npm pack --dry-run` in `render-ts/` and `vue/`. crates.io has a
-   size limit, and the fonts are most of `amba-office`.
-5. **Publish,** in this order. Each asks for the ones before it:
-   1. `amba-office` and `amba-office-view`
-   2. `amba-office-session`
-   3. `amba-office-render`
-   4. `amba-office-vue`
-6. **Tag** the commit `v` and the version of `amba-office` and make a GitHub release from the
-   changelogs. If only another part is released, the tag has its name: `amba-office-vue-v0.3.1`.
+4. **To `main`.** Start the CI on the branch by hand (Actions, CI, "Run workflow"); once it is green for
+   that very commit, take `main` forward to it without a merge commit.
+5. **Pack and look.** Actions, Release, "Run workflow" on `main`, without *Publish*: the summary has the files
+   with their checksums and the text of the release. crates.io has a size limit, and the fonts are most
+   of `amba-office`. The same on your machine, in a clean checkout: `.github/scripts/release.sh pack <empty folder>`.
+6. **Publish.** The same with *Publish*. The run packs, waits for the approval of a maintainer, publishes what is not out
+   yet in the order the packages need, compares what the registries serve with the packed files, tags the
+   commit and makes the GitHub release from the changelogs. If it stops in between, run the failed jobs
+   again: nothing is published twice. The tag is `v` and the version of `amba-office`; if only another part is
+   released, it has its name: `amba-office-vue-v0.3.1`.
+
+### What the release workflow needs, once
+
+No token is stored anywhere: the registries trust `.github/workflows/release.yml`.
+
+- On GitHub: Settings, Environments, `release`, with *Required reviewers* and *Deployment branches*: only `main`.
+- On crates.io, for each crate: Settings, Trusted Publishing, GitHub: the owner and the name of the repository, the
+  workflow `release.yml`, the environment `release`. A new crate is published by hand the first time.
+- On npm, for each package: Settings, Trusted publishing, GitHub Actions: the same four, and *npm publish* among the
+  allowed actions. npm drops an entry that is not used within two days, so make it on the day of the first
+  release.
 
 A published version cannot be replaced. `cargo yank` and `npm deprecate` keep new users off a bad one;
 the way out is the next version.

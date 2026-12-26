@@ -1,0 +1,108 @@
+# Publishes what `main` has and the registries do not: started by hand, approved by a person, and only
+# for a commit whose CI is green. docs/MAINTAINING.md says how a release goes.
+#
+# No token is stored. crates.io and npm trust this file, in this repository, in the environment
+# `release` (trusted publishing). So its name and that of the environment must stay as they are.
+# The jobs that run code of dependencies (`pack`) and the one that may publish (`publish`) are apart.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish after the approval. Without it the files are only packed, to be looked at."
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    name: Check and pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      rust: ${{ steps.rust.outputs.version }}
+    steps:
+      - name: Only from main
+        if: inputs.publish && github.ref != 'refs/heads/main'
+        run: echo "::error::A release is published from main only" && exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The CI is green for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          green=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" -L 20 --json conclusion,url -q '[.[] | select(.conclusion == "success") | .url][0] // empty')
+          if [ -n "$green" ]; then echo "Green: $green"
+          elif [ "${{ inputs.publish }}" = true ]; then echo "::error::No green CI run for $GITHUB_SHA"; exit 1
+          else echo "::warning::No green CI run for $GITHUB_SHA: it could not be published"; fi
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: .github/scripts/release.sh pack files
+      - name: Show what would be published
+        run: |
+          { echo '### Packed'; echo '```'; cat files/SHA256; echo '```'; .github/scripts/release.sh notes; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files
+          path: files
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: pack
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files
+          path: ${{ runner.temp }}/files
+      # The cargo that packed: another one may pack to other bytes, and then nothing is published.
+      - run: rustup toolchain install ${{ needs.pack.outputs.rust }} --profile minimal && rustup default ${{ needs.pack.outputs.rust }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: crates
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - run: .github/scripts/release.sh publish "$RUNNER_TEMP/files"
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
+
+  github:
+    name: Tag and GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files
+          path: ${{ runner.temp }}/files
+      - run: .github/scripts/release.sh github "$RUNNER_TEMP/files"
+        env:
+          GH_TOKEN: ${{ github.token }}
