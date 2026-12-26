@@ -3,7 +3,8 @@
  * synthetic document. Every step FAILS on the code it was written for and passes once its bug
  * is fixed; the gate does not run QA scenarios, so these stay out of it.
  */
-import { byTestId, sleep, waitFor } from "../dom";
+import { barReach } from "../barReach";
+import { byTestId, sleep, testId, waitFor } from "../dom";
 import { openFromTree, projectWith } from "../files";
 import { clickCell, displayed, grid, version } from "../grid";
 import type { Harness } from "../harness";
@@ -122,8 +123,11 @@ const scenario: Scenario = {
       const k = wordView().scale.value;
       page.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, composed: true, button: 0, clientX: r.left + 200 * k, clientY: r.top + 42 * k }));
       await waitFor(() => wordView().stories.hfMode.value, "header/footer mode", 8000);
-      const ids = Array.from(document.querySelectorAll<HTMLElement>("[data-testid^='fb-']")).map((e) => `${e.dataset.testid} ${e.getAttribute("aria-label") ?? ""} ${e.title}`);
-      s.check(ids.some((x) => /page.?num|số trang/i.test(x)), `a page-number control among ${ids.length}`);
+      // The bar of this Word view: `bar()` would take the one of the sheet left open behind it.
+      const r2 = await barReach(await testId("office-format-bar", wordView().el, 3000));
+      const seen = [...r2.inline, ...r2.folded];
+      s.check(seen.includes("pageNumber"), `a page-number control among ${seen.length}`);
+      s.check(r2.lost.length === 0, `out of reach: ${r2.lost.join(", ") || "none"}`);
       await s.shot();
     });
 

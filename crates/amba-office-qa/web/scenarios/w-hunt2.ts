@@ -86,8 +86,6 @@ async function headers(j: Journey, abs: () => string) {
     return [/w:instr=" PAGE "/.test(x), /w:instr=" NUMPAGES "/.test(x)];
   };
   await j.act("wh2-hf2", "Bar ▸ Chèn số trang ▸ Trang X / Y at the end of the header line (header mode)", async () => {
-    const ids = Array.from(document.querySelectorAll<HTMLElement>("[data-testid^='fb-']")).map((e) => `${e.dataset.testid} ${e.getAttribute("aria-label") ?? ""} ${e.title}`);
-    if (!ids.some((x) => /page.?num|số trang/i.test(x))) throw new Error(`no page-number control in the bar (${ids.length} controls)`);
     await pickControl("pageNumber", "pageOfTotal");
   }, { waits: "pages", extra: async () => ((await pageFields()).every(Boolean) ? partHas(abs, "word/header1.xml", "Hà NộiTrang 1 / 1")() : "no PAGE and NUMPAGES fields in the header") });
   await j.act("wh2-hf2z", "⌘Z takes the page number back", () => key("z", { meta: true }), { noCaret: true, extra: async () => ((await pageFields()).some(Boolean) ? "the page number is still in the header" : null) });
