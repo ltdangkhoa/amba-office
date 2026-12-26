@@ -48,6 +48,9 @@ may break the API. Changes up to 0.2.0 are in the
 
 ### Fixed
 
+- The menu of a cell has no "Edit cell" when the file is locked. It was there, greyed out.
+- Word: the [?] of the lock and of a notice is the help button of the other editors, for a mouse, a finger, the keyboard
+  and a screen reader. It was a text in brackets.
 - Word: Enter behind text just typed under a format (⌘B and a word) no longer waits until the text and the format
   are written and laid out, which took a fifth of a second in a long document. The new paragraph is there at once, as
   behind plain text; text, format and split are written behind it in that order, and the pages are laid out once.

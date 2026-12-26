@@ -284,6 +284,20 @@ describe("SheetEditor with tools", () => {
     expect(t.shell.sel.isRange.value).toBe(false);
   });
 
+  it("the menu of a locked file has no row that only an edit could use", async () => {
+    const rows = async (locked: boolean) => {
+      const t = await open({ host: { locked: () => locked } });
+      await t.grid.trigger("keydown", { key: "F10", shiftKey: true });
+      const ids = t.seen.menus[0].items?.map((i) => i.id) ?? [];
+      w?.unmount();
+      return ids;
+    };
+    expect(await rows(false)).toContain("edit-cell");
+    const locked = await rows(true);
+    expect(locked).toContain("copy");
+    expect(locked).not.toContain("edit-cell");
+  });
+
   it("Shift+F10 opens the menu before any tool but the list validation", async () => {
     const { asked, keys } = noting("F10", "sortFilter");
     const extra = { id: "extra", label: "Extra", run: () => {} };

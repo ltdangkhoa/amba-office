@@ -1050,6 +1050,14 @@ Vietnamese for `vi` and of US English for every other one, in cells and in stati
 | `encryption` | yes | Password-protected `.docx`, `.xlsx`, `.pptx` and `.xlsb`: `encrypted`, and `preview::Document::open_with_password` for them. |
 | `test-support` | no | Test helpers for the AMBA app. Do not use it. |
 
+`amba-office-session` has the two font features too, on by default. A host with fonts of its own turns them off
+in both crates: one dependency that still asks for them brings them back.
+
+```toml
+amba-office = { version = "0.11", default-features = false, features = ["pdf", "legacy", "encryption"] }
+amba-office-session = { version = "0.2", default-features = false }
+```
+
 The licences of the fonts ask that their texts come with each copy, so an app that ships the fonts
 shows them: `amba_office::fonts::LICENCES` has names and texts, for the features in the build.
 

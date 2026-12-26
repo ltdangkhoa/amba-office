@@ -330,6 +330,7 @@ describe("a document in the studio", () => {
   it("is only shown when it is read-only, and says why it cannot be shown at all", async () => {
     const state = rust();
     await open({ readOnly: "disk" });
+    expect(by("word-locked-tip").attributes("data-help")).toMatch(/save a copy to edit/);
     await click(0, 5);
     if (by("word-type-input").exists()) await type("x");
     await wait(50);

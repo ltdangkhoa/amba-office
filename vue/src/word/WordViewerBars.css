@@ -53,11 +53,6 @@
   display: inline-flex;
 }
 
-.wpv-tip {
-  cursor: help;
-  font-weight: 600;
-}
-
 .wpv-notice {
   min-width: 0;
   overflow: hidden;

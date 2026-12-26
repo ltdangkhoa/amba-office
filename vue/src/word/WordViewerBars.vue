@@ -7,6 +7,7 @@
 import { computed, nextTick, ref } from "vue";
 import { Icon } from "../icon";
 import { OfficeFormatBar } from "../format-bar";
+import { HelpTip } from "../help-tip";
 import { useWordPort } from "./port";
 import type { WordTextKey } from "./wordMessages";
 import type { DocxPageLayout } from "./types";
@@ -141,12 +142,12 @@ defineExpose({ focusFind, focusReplace });
       <Icon icon="mdi:alert-outline" width="14" />
     </span>
     <span class="ao:grow" />
-    <span v-if="editor.notice.value" class="wpv-notice" :class="{ warn: editor.notice.value.warn }" role="status" data-testid="word-edit-notice">{{ t(editor.notice.value.text, editor.notice.value.params) }}<span v-if="editor.notice.value.tip" class="wpv-tip" :title="t(editor.notice.value.tip)" data-testid="word-edit-notice-tip"> [?]</span></span>
+    <span v-if="editor.notice.value" class="wpv-notice" :class="{ warn: editor.notice.value.warn }" role="status" data-testid="word-edit-notice">{{ t(editor.notice.value.text, editor.notice.value.params) }} <HelpTip v-if="editor.notice.value.tip" :text="t(editor.notice.value.tip)" testid="word-edit-notice-tip" side="bottom" /></span>
     <span v-if="writer" class="wpv-notice wpv-writer" role="status" :title="writer.text" data-testid="word-agent-wait" :data-state="writer.state">{{ writer.text }}</span>
-    <span v-if="editor.locked.value && !inHeader" class="wpv-edit" :title="t('office_locked_tip')" data-testid="word-locked">
+    <span v-if="editor.locked.value && !inHeader" class="wpv-edit" data-testid="word-locked">
       <Icon icon="mdi:lock-outline" width="14" />
       <span>{{ t("office_locked") }}</span>
-      <span class="wpv-tip"> [?]</span>
+      <HelpTip :text="t('office_locked_tip')" testid="word-locked-tip" side="bottom" />
     </span>
     <span v-else-if="editor.editable.value && !editor.locked.value && !writer" class="wpv-edit" :title="editor.readOnly.value ? t('canvas_edit_busy_tip') : t('word_edit_tip')" data-testid="word-edit-state">
       <Icon :icon="editor.readOnly.value ? 'mdi:lock-outline' : 'mdi:pencil-outline'" width="14" />

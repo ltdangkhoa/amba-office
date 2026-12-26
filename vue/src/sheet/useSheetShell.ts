@@ -432,7 +432,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
         find: (t) => find.open(t),
         edit: () => editor.open(),
         canEdit: canWrite,
-        hideEdit: () => file.sheetless() || legacy.value,
+        hideEdit: () => file.sheetless() || legacy.value || host.locked(),
       },
       emitPlace: (p) => host.placeChanged(p),
       emitMenu: (r) => host.openMenu(r),

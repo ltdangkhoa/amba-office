@@ -120,7 +120,7 @@ jobs:
       - run: cargo doc --locked --workspace --no-deps --all-features
 
   wasm:
-    name: wasm32 (amba-office-view)
+    name: small builds (view for wasm32, session without fonts)
     # The caret model also runs in a page. It has no dependencies, so a check is enough to see that
     # nothing of a desktop system has come in.
     if: github.event_name != 'schedule'
@@ -130,6 +130,8 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo check --locked -p amba-office-view --target wasm32-unknown-unknown
+      # Without the fonts, as a host with fonts of its own builds it. Only the library: the tests need them.
+      - run: cargo check --locked -p amba-office-session --lib --no-default-features
 
   studio:
     name: studio (amba-office-studio)

@@ -14,8 +14,15 @@ categories = ["filesystem"]
 [lib]
 name = "amba_office_session"
 
+[features]
+default = ["bundled-fonts", "fallback-fonts"]
+# The fonts of `amba-office` that are compiled in: twins of the usual Office fonts (about 7 MB), and Noto Sans
+# and Fira Mono (about 2.2 MB). A host that turns them off adds faces itself (`text::FontLibrary`).
+bundled-fonts = ["amba-office/bundled-fonts"]
+fallback-fonts = ["amba-office/fallback-fonts"]
+
 [dependencies]
-amba-office = { version = "0.11.0", path = "../.." }
+amba-office = { version = "0.11.0", path = "../..", default-features = false, features = ["encryption", "legacy", "pdf"] }
 # The caret model that the text of a page is handed to.
 amba-office-view = { version = "0.1.1", path = "../amba-office-view" }
 # Content hashes of file versions.

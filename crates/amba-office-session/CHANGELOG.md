@@ -15,6 +15,8 @@ may break the API.
 
 ### Added
 
+- Features `bundled-fonts` and `fallback-fonts`, both on by default: those of `amba-office`, which this crate always
+  brought in. Without them a program is about 9 MB smaller, and the host adds faces itself.
 - `CellEdit` and `PasteCell` have a field `numbers`: the signs a text was typed with, when they are not those of the
   call's locale. `None` reads it by the call's locale, and JSON without it is taken as before.
 - `CellEdit::pasted`: the text was pasted. **A host that writes a paste as edits must set it**, else `454,800` pasted under
