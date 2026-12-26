@@ -23,6 +23,10 @@ import { findLines, findPlace, placeIn, type Place } from "./typingPlace";
 import { caretOfOffset } from "./useWordEditView";
 import { paragraphTexts } from "./wordDoc";
 
+/** How often a file is asked again that says it is busy while nobody is known to have it, ms. */
+const RETRY_MS = 500;
+/** A wait shorter than this, ms, is not told. */
+const QUIET_MS = 500;
 /** After such a pause, ms, a key into a text that is not saved says so again. */
 const PAUSE_MS = 2000;
 
@@ -169,6 +173,8 @@ export function typingHeld(c: TypingHeldOptions) {
   let refused: { moves: number; at: number } | null = null;
   /** Writes that were refused as the file is busy, and are sent again. */
   let locks = 0;
+  /** A write has waited for so long that the page says so. */
+  const slow = ref(false);
   /** Set while a refused write waits for the file; ends the wait. */
   let wake: (() => void) | null = null;
   /** A kept text the user saves, on its way to the file; `off` once it was discarded. One without
@@ -194,17 +200,18 @@ export function typingHeld(c: TypingHeldOptions) {
       };
       const mine = () => end(true);
       const stops = [ed.readOnly, ed.fileBusy.busy].map((b) => watch(b, (r) => !r && end(true), { flush: "sync" }));
-      const stop = () => stops.forEach((f) => f());
+      // Nobody tells when a writer the host knows nothing of is done.
+      const again = setTimeout(() => !ed.fileBusy.busy.value && end(true), RETRY_MS);
+      const stop = () => (clearTimeout(again), stops.forEach((f) => f()));
       wake = mine;
       void deadline.then(() => end(false));
     });
   }
 
-  /** The notice of a write refused while no run was known to have the file. */
-  let unclaimed: typeof ed.notice.value = null;
   /** Sends one write; one refused because the file is busy again once it is free. Not sent (again)
-   * once `off` says so, nor when the paragraph of `s` is not certain any more. */
-  async function tried<T>(call: () => Promise<T | null>, off?: () => boolean, s?: Session): Promise<T | null> {
+   * once `off` says so, nor when the paragraph of `s` is not certain any more. `moved`: someone else changed the file
+   * meanwhile, and the caller says what becomes of that; `shown`: the pages have the change. */
+  async function tried<T>(call: () => Promise<T | null>, off?: () => boolean, s?: Session, moved?: (shown: boolean) => void): Promise<T | null> {
     const was = s && sure.lost(s);
     const [then, at] = [sent(), queued ?? backs];
     const over = () => at !== backs || !!off?.();
@@ -214,45 +221,50 @@ export function typingHeld(c: TypingHeldOptions) {
       return null;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let telling: ReturnType<typeof setTimeout> | undefined;
     let deadline: Promise<void> | null = null;
     let ended = false;
     let late = 0;
     let written = false;
     try {
       while (!over()) {
-        const others = refused;
+        const [others, notice] = [refused, ed.notice.value];
         const res = await (s?.aim && !s.owned ? ed.aims.as(s.aim, call) : call());
         if (res) {
           written = true;
           return res;
         }
         why = { reason: reasonOf(ed.refusal()), ...then };
+        if (late && why.reason === "conflict") moved?.(false);
         if (why.reason !== "busy" || c.leaving()) return null;
-        // The line on the other writer's run says it (`writer`), not a notice for every key.
-        if (ed.notice.value?.text === "canvas_edit_busy_notice") {
-          if (ed.fileBusy.busy.value) ed.notice.value = null;
-          else unclaimed = ed.notice.value;
-        }
+        // A line says it when that takes long (`writer`), not a notice for every key.
+        if (ed.notice.value !== notice && ed.notice.value?.text === "canvas_edit_busy_notice") ed.notice.value = null;
         refused = others;
         if (!late) locks += late = 1;
+        telling ??= setTimeout(() => (slow.value = true), QUIET_MS);
         deadline ??= new Promise<void>((r) => (timer = setTimeout(r, IDLE_WAIT_MS))).then(() => void (ended = true));
         // Asked once more at the end of the wait: the last answer may be seconds old by then, and Save would be
         // offered for a file that is still taken. While another writer has it that is known.
         if (ended || (!(await free(deadline)) && ed.fileBusy.busy.value) || over()) {
           why.waited = true;
-          if (!over() && ed.fileBusy.busy.value) ed.notify("canvas_edit_busy_notice", true);
+          if (!over()) ed.notify("canvas_edit_busy_notice", true);
+          // The keys behind it are taken: they wait anew, or go into the text that is kept.
+          refused = others;
           return null;
         }
         // The pages show another version by now: its paragraphs may be others.
         if (ed.baseVersion() !== then.base) {
           why.reason = "conflict";
-          ed.notify("canvas_edit_conflict", true);
+          if (moved) moved(true);
+          else ed.notify("canvas_edit_conflict", true);
           return null;
         }
       }
       return null;
     } finally {
       clearTimeout(timer);
+      clearTimeout(telling);
+      if (telling) slow.value = false;
       // Not when it was written in the end: nothing was refused then.
       if (late && !written) why.late = true;
       locks -= late;
@@ -548,7 +560,7 @@ export function typingHeld(c: TypingHeldOptions) {
     newPages();
   }
 
-  // A Tab, a format, a table or an undo does not wait: the notice says that the file is taken.
+  // Some actions do not wait (page setup, a header): the notice says that the file is taken.
   watch(ed.notice, (n) => n?.text === "canvas_edit_busy_notice" && ed.readOnly.value && (refused = { moves: ed.aims.moves(), at: Date.now() }), { flush: "sync" });
   /** Keys pressed right behind such an action are refused with it, or they would go where it was to take them
    * from: until the user pauses or puts the caret elsewhere. */
@@ -575,19 +587,16 @@ export function typingHeld(c: TypingHeldOptions) {
 
   /** What is typed while another writer has the file: "waiting" for its end, or "paused": it waited
    * too long and is kept, and no more is taken until the file is free. */
-  const writer = computed(() => {
-    if (!ed.fileBusy.busy.value) return null;
-    const h = held();
-    return h ? (h.reason === "busy" && h.waited ? "paused" : null) : waits.value ? "waiting" : null;
+  const writer = computed((): "waiting" | "paused" | null => {
+    const [h, busy] = [held(), ed.fileBusy.busy.value];
+    if (h) return busy && h.reason === "busy" && h.waited ? "paused" : null;
+    return slow.value || (busy && waits.value) ? "waiting" : null;
   });
   const paused = () => writer.value === "paused" && !!session.value?.owned;
   watch(
     ed.fileBusy.busy,
     (b) => {
       waits.value = b && c.unwritten.size > 0;
-      // The file refused a write before the page heard of the run: the line says it from now on.
-      if (waits.value && unclaimed && ed.notice.value === unclaimed) ed.notice.value = null;
-      unclaimed = null;
     },
     { flush: "sync" },
   );

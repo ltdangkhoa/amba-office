@@ -146,6 +146,14 @@ export function useWordPage(o: WordPageOptions) {
     }
   }
 
+  /** An action names its section by number: not carried out, which is said, once someone else has made or removed one. */
+  function sameSections(was: DocxPageLayout | null): boolean {
+    const count = (l: DocxPageLayout | null) => new Set(l?.pages.map((p) => p.section ?? 0)).size;
+    const same = !was || was === o.layout.value || count(was) === count(o.layout.value);
+    if (!same) ed.notify("canvas_edit_conflict", true);
+    return same;
+  }
+
   function closeDialog() {
     dialogOpen.value = false;
   }
@@ -153,7 +161,9 @@ export function useWordPage(o: WordPageOptions) {
   /** Writes `setup` (one undo step); the dialog closes when it went through. */
   async function apply(setup: DocxPageSetup): Promise<boolean> {
     let ok = false;
+    const was = o.layout.value;
     await o.exclusive(async () => {
+      if (!sameSections(was)) return;
       const res = await ed.writePageSetup(setup);
       if (!res) return;
       ok = true;
@@ -222,7 +232,9 @@ export function useWordPage(o: WordPageOptions) {
       return false;
     }
     let ok = false;
+    const was = o.layout.value;
     await o.exclusive(async () => {
+      if (!sameSections(was)) return;
       const aim = ed.aims.who();
       const { paragraph = null, offset = null } = o.caretPosition?.() ?? {};
       const res = await ed.writeHeaderFooter(kind, section, type);
@@ -243,7 +255,9 @@ export function useWordPage(o: WordPageOptions) {
     }
     const section = currentSection();
     let ok = false;
+    const was = o.layout.value;
     await o.exclusive(async () => {
+      if (!sameSections(was)) return;
       const res = await ed.writeTitlePage(section, on);
       if (!res) return;
       ok = true;

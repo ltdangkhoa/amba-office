@@ -83,11 +83,7 @@ export function useWordNotes(o: WordNotesOptions) {
 
   /** Inserts a note of `kind` at the caret; false when refused. */
   async function insert(kind: NoteKind): Promise<boolean> {
-    if (!ed.editable.value) return false;
-    if (ed.readOnly.value) {
-      ed.notify("canvas_edit_busy_notice", true);
-      return false;
-    }
+    if (ed.refuses()) return false;
     let ok = false;
     await o.exclusive(async () => {
       const pos = o.caretPosition();

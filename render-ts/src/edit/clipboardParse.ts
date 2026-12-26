@@ -270,11 +270,12 @@ function sheetsNumberFormat(td: Element): string | null {
   }
 }
 
-/** The cell's shown text: whitespace collapsed like a browser, `<br>` as a line break. */
+/** The cell's shown text: whitespace collapsed like a browser, `<br>` as a line break; as it is with `white-space: pre`. */
 function textOf(td: Element): string {
   const clone = td.cloneNode(true) as Element;
   for (const br of Array.from(clone.querySelectorAll("br"))) br.replaceWith("\u0000");
   for (const s of Array.from(clone.querySelectorAll("style, script"))) s.remove();
+  if (/(?:^|;)\s*white-space\s*:\s*pre\s*(?:;|$)/i.test(td.getAttribute("style") ?? "")) return (clone.textContent ?? "").replace(/\r\n?/g, "\n").replace(/\u0000/g, "\n");
   return (clone.textContent ?? "")
     .replace(/ /g, " ")
     .replace(/[ \t\r\n]+/g, " ")

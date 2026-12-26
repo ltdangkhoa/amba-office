@@ -14,28 +14,37 @@ export interface TypingUndoOptions extends Pick<TypingCore, "ed" | "session"> {
   goOn: () => void;
   /** No key, pause or write is still to be worked off. */
   quiet: () => boolean;
+  /** Runs a step; its writes wait for a busy file. */
+  act: (step: () => Promise<unknown>) => Promise<unknown>;
+  /** An action or an undo of the user is still to be worked off. */
+  asks: () => boolean;
+  /** Counts `job` as one until it is done. */
+  asked: <T>(job: () => Promise<T>) => Promise<T>;
   /** The writes asked for so far. */
   saves: () => Promise<unknown>;
 }
 
-export function typingUndo({ ed, session, held, enqueue, leave, stopped, acted, goOn, quiet, saves }: TypingUndoOptions) {
+export function typingUndo({ ed, session, held, enqueue, leave, stopped, acted, goOn, quiet, act, asks, asked, saves }: TypingUndoOptions) {
   /** What was typed is written first. */
   function replay(step: () => Promise<unknown>) {
     if (held.inTheWay(true)) return;
-    if (ed.fileBusy.busy.value) return ed.notify("canvas_edit_busy_notice", true);
+    if (ed.refuses()) return;
     acted();
-    void enqueue(async () => {
-      if (stopped()) return;
-      await leave();
-      if (held.inTheWay()) return;
-      session.value = null;
-      await step();
-    });
+    void asked(() =>
+      enqueue(async () => {
+        if (stopped()) return;
+        await leave();
+        if (held.inTheWay()) return;
+        session.value = null;
+        await act(step);
+      }),
+    );
   }
 
-  /** While text waits for the file, ⌘Z takes that back and nothing the file has. */
+  /** While text waits for the file, ⌘Z takes that back and nothing the file has. With an action among what waits it is
+   * a step like any other, in its turn. */
   function undo() {
-    if (!held.waits() || quiet()) return replay(ed.undo);
+    if (asks() || !held.waits() || quiet()) return replay(ed.undo);
     const top = () => ed.undoStack.value[ed.undoStack.value.length - 1];
     const [last, sent] = [top(), saves()];
     held.takeBack();
@@ -44,7 +53,7 @@ export function typingUndo({ ed, session, held, enqueue, leave, stopped, acted, 
       if (session.value) held.takeBack(true);
       goOn();
       await sent;
-      if (top() !== last) await ed.undo();
+      if (top() !== last) await act(ed.undo);
     });
   }
 

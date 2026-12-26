@@ -94,24 +94,15 @@ export function useWordImage(o: WordImageOptions) {
     },
   );
 
-  function blocked(): boolean {
-    if (!ed.editable.value) return true;
-    if (ed.readOnly.value) {
-      ed.notify("canvas_edit_busy_notice", true);
-      return true;
-    }
-    return false;
-  }
-
   /** Opens the picker ("Insert picture"). */
   function openPicker() {
-    if (blocked()) return;
+    if (ed.refuses()) return;
     picking.value = true;
   }
 
   /** Writes a picture at the caret and selects it once painted; false when refused. */
   async function insert(source: { path?: string; bytes?: number[] }, from?: Aim): Promise<boolean> {
-    if (blocked()) return false;
+    if (ed.refuses()) return false;
     let ok = false;
     await o.exclusive(async () => {
       const pos = o.caretPosition();
@@ -158,7 +149,7 @@ export function useWordImage(o: WordImageOptions) {
     if (!f || !ed.editable.value) return false;
     e.preventDefault();
     // Refused before the picture is read: the keys behind it come at once.
-    if (!blocked()) void paste(f);
+    if (!ed.refuses()) void paste(f);
     return true;
   }
 
@@ -201,7 +192,7 @@ export function useWordImage(o: WordImageOptions) {
 
   /** Writes the new width of picture `pic` of the pages `was` (one undo step). */
   async function resize(pic: WordPicture, widthPt: number, was = o.layout()): Promise<boolean> {
-    if (blocked() || Math.abs(widthPt - pic.rect.w) < 1) return false;
+    if (ed.refuses() || Math.abs(widthPt - pic.rect.w) < 1) return false;
     let ok = false;
     await o.exclusive(async () => {
       const at = followed(pic, was);
@@ -246,7 +237,7 @@ export function useWordImage(o: WordImageOptions) {
   async function removeSelected(): Promise<boolean> {
     const pic = current();
     const was = o.layout();
-    if (!pic || blocked()) return false;
+    if (!pic || ed.refuses()) return false;
     let ok = false;
     await o.exclusive(async () => {
       const at = followed(pic, was);

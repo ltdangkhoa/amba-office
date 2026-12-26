@@ -8,6 +8,7 @@
  * it for Enter and Backspace: `useWordTyping` asks `key` once what was typed is written), one
  * undo step each: undo restores the revision snapshot, redo runs the action again.
  */
+import { IDLE_WAIT_MS } from "amba-office-render";
 import type { WordPort } from "./port";
 import type { DocxListAction, DocxRange, DocxRunFormat } from "./types";
 import { errorOf } from "./editErrors";
@@ -24,7 +25,7 @@ export type Tried = <T>(call: () => Promise<T | null>) => Promise<T | null>;
  * not tell in time, which is said. */
 export type InList = boolean | "ask" | null;
 
-/** Longest wait for the format of a paragraph a key was pressed in, ms; how often a busy file is asked again meanwhile. */
+/** Longest wait for the format of a paragraph a key was pressed in, ms (a busy file is waited for as by a write); how often a busy file is asked again meanwhile. */
 const READ_MS = 3000;
 const AGAIN_MS = 100;
 
@@ -56,17 +57,16 @@ export function useWordList(o: WordListOptions) {
     return true;
   }
 
+  let waiting = 0; // levels asked for whose turn has not come
   /** Moves the selection's (or the caret's) list paragraphs one level in or out. */
   async function level(action: "indent" | "outdent"): Promise<boolean> {
-    if (!ed.canEdit.value) {
-      if (ed.fileBusy.busy.value || ed.readOnly.value) ed.notify("canvas_edit_busy_notice", true);
-      return false;
-    }
+    if (ed.refuses()) return false;
     let ok = false;
+    waiting++;
     await o.exclusive(async () => {
       const range = o.fmt.span();
       if (range && o.fmt.shown(range)) ok = await write(range, action);
-    });
+    }).finally(() => waiting--);
     return ok;
   }
 
@@ -74,7 +74,8 @@ export function useWordList(o: WordListOptions) {
   function handleKey(e: KeyboardEvent): boolean {
     if (!ed.editable.value || e.isComposing || e.key !== "Tab" || e.metaKey || e.ctrlKey || e.altKey) return false;
     const f = o.fmt.format.value;
-    const told = o.fmt.current();
+    // An action before it that waits may make it an item, or move it.
+    const told = !waiting && !o.fmt.asking?.() && o.fmt.current();
     if (told && (!f || !isItem(f))) return false;
     // As in Word, Tab moves the level only at an item's start or over several paragraphs;
     // elsewhere in the item it types a tab.
@@ -94,7 +95,7 @@ export function useWordList(o: WordListOptions) {
   const isItem = (f: DocxRunFormat | "none"): f is DocxRunFormat => f !== "none" && (f.list === "bullet" || f.list === "number");
 
   /** Says why a key is not carried out. */
-  const refused = (why: "canvas_edit_busy_notice" | "word_held_failed" | "word_edit_refused_caret") => (ed.notify(why, true), null);
+  const refused = (why: "canvas_edit_busy_notice" | "canvas_edit_conflict" | "word_held_failed" | "word_edit_refused_caret") => (ed.notify(why, true), null);
 
   /** The format of `range`, asked for now, of a busy file until it answers; "none" where the file never tells one (a
    * paragraph in a tracked insertion or a content control), "failed" when it could not be read, null when it does
@@ -115,7 +116,10 @@ export function useWordList(o: WordListOptions) {
       return null;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), READ_MS)));
+    const late = new Promise<null>((r) => {
+      const end = () => r(null);
+      timer = setTimeout(() => (busy || ed.fileBusy.busy.value ? (timer = setTimeout(end, IDLE_WAIT_MS - READ_MS)) : end()), READ_MS);
+    });
     const f = await Promise.race([read(), late]);
     over = true;
     clearTimeout(timer);
@@ -123,16 +127,20 @@ export function useWordList(o: WordListOptions) {
   }
 
   /** Tab in its turn, its paragraph's format asked for: false outside a list, null when it was not told or cannot be done now. */
-  async function tabHere(deeper: boolean): Promise<boolean | null> {
+  async function tabHere(deeper: boolean, turn = 0): Promise<boolean | null> {
     const range = o.fmt.span();
     const f = range && (await ask(range));
     if (!range) return refused("word_edit_refused_caret");
     if (f === "failed") return refused("word_held_failed");
     if (!f) return null;
     if (!isItem(f)) return false;
-    // A level does not wait for the other writer's run (`level`), nor go the keys behind it without it.
-    if (!ed.canEdit.value) return refused("canvas_edit_busy_notice");
-    if (!o.fmt.shown(range) || !moves(f, deeper)) return true;
+    if (ed.refuses()) return null;
+    if (!o.fmt.shown(range)) {
+      // Someone else's pages came while the file was asked: the caret went along to its paragraph, if that is there still.
+      const now = o.fmt.span();
+      return turn < 3 && now && now.fromText === range.fromText && now.toText === range.toText ? tabHere(deeper, turn + 1) : refused("canvas_edit_conflict");
+    }
+    if (!moves(f, deeper)) return true;
     return (await write(range, deeper ? "indent" : "outdent")) || ed.refusal()?.kind !== "busy" ? true : null;
   }
 

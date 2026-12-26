@@ -2,8 +2,8 @@
  * Keys pressed in a document while an agent's run has claimed the file (`qa_hold_file`, the claim a
  * running agent takes): every key is taken and waits, one line says so, and the text is written once
  * the run is over. When the run lasts longer than anyone waits, the text is offered and no more keys
- * are taken until the file is free. A text the run wrote is never replaced unasked. A key that cannot
- * wait (a format) is refused with a notice, and the letters right behind it with it.
+ * are taken until the file is free. A text the run wrote is never replaced unasked. A format
+ * waits like a letter, and the letters behind it get it.
  *
  * Every case has a file of its own. Judged is the file on the disk; of the page only test ids and
  * their state are read, never its words. A case counts only when the page knew of the claim while
@@ -513,49 +513,45 @@ const CASES: Case[] = [
     },
   },
   {
-    id: "ak-refused",
-    short: "⌘B and letters for 10 s during a run: refused together, and said so all the time",
-    text: "A format cannot wait. ⌘B is refused with a notice, and the letters typed on behind it for 10 s without a pause are refused with it. The notice stands there all that time. Nothing comes into the file, nothing is offered. After the run and a pause a letter counts again, and the notice is gone.",
+    id: "ak-format",
+    short: "⌘B and letters for 10 s during a run: all wait, and are written bold behind it",
+    text: "A format waits as a letter does. ⌘B is pressed during a run and letters are typed on behind it for 10 s without a pause. No notice comes, one line says that the keys wait, and nothing is offered. After the run every letter is in the file, bold, and the next one is written too.",
     fixture: "busy-keys-docx",
     async body(s, d) {
       await clickText(paraIndex(P1), 5);
       await settled();
       await d.run.begin();
+      const bold = (xml: string) => xml.match(/<w:b(\s*\/|\s+w:val="(1|true|on)")/g)?.length ?? 0;
       const xml = await documentXml(d.abs);
       const seen = watch();
       const warned = () => !!el("word-edit-notice")?.classList.contains("warn");
       fireKey("b", { meta: true });
       const t0 = performance.now();
-      await sleep(KEY_MS);
-      s.check(warned() && seen.notices.length === 1, `⌘B is refused with a notice: ${told(seen.notices)}`);
-      let [looks, gone, firstGone, typed, slowest] = [0, 0, 0, 0, 0];
-      const t = setInterval(() => {
-        looks++;
-        if (warned()) return;
-        gone++;
-        firstGone ||= performance.now() - t0;
-      }, 50);
-      for (let last = t0; performance.now() - t0 < TYPED_ON_MS; typed++) {
-        await press(letters("dam "[typed % 4]));
+      let [word, slowest] = ["", 0];
+      for (let last = t0; performance.now() - t0 < TYPED_ON_MS; ) {
+        const c = "dam "[word.length % 4];
+        await press(letters(c));
+        word += c;
         slowest = Math.max(slowest, performance.now() - last);
         last = performance.now();
       }
-      clearInterval(t);
       known(s, "after the last key");
-      s.check(slowest < 1500, `${slowest < 1500 ? "" : "NOT MEASURED: "}typed without a pause: ${typed} letters, ${slowest.toFixed(0)} ms at most between two`);
-      s.check(looks > 100 && !gone, `the notice stands there for all 10 s: missing at ${gone} of ${looks} looks${gone ? `, first after ${(firstGone / 1000).toFixed(1)} s` : ""}`);
-      s.check(!line(), `no line says that the letters wait (${line()})`);
-      await s.shot("agent-run-refused");
+      s.check(slowest < 1500, `${slowest < 1500 ? "" : "NOT MEASURED: "}typed without a pause: ${word.length} letters, ${slowest.toFixed(0)} ms at most between two`);
+      s.check(!warned() && !seen.notices.length, `⌘B is not refused: ${told(seen.notices)}`);
+      s.check(line() === "waiting", `a line says that the keys wait (${line()})`);
+      s.check((await documentXml(d.abs)) === xml, "nothing is written during the run");
+      await s.shot("agent-run-format");
       await d.run.end(0);
-      await settled();
+      const want = [`Trang${word}${TAIL}`, ...REST];
+      fileIs(s, await becomes(d, want), want, "every letter is written behind the run");
       await sleep(QUIET_MS);
-      s.check((await documentXml(d.abs)) === xml, `the file is as it was: ${show(await texts(d))}`);
+      const now = bold(await documentXml(d.abs));
+      s.check(now > bold(xml), `the letters are bold: ${bold(xml)} bold runs before, ${now} after`);
       s.check(!seen.offers, `nothing is offered: ${seen.offers}`);
       seen.stop();
       await press(letters("Z"));
-      s.check(!warned(), "the notice is gone when typing is taken again");
-      const want = [`TrangZ${TAIL}`, ...REST];
-      fileIs(s, await becomes(d, want), want, "a letter counts again");
+      const next = [`Trang${word}Z${TAIL}`, ...REST];
+      fileIs(s, await becomes(d, next), next, "a letter counts again");
     },
   },
   closeCase(false),

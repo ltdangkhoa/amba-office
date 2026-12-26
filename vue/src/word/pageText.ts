@@ -12,6 +12,8 @@ import { classOf as charClass, isAsk, letterUnder, lineUnder, nearest, placeOn, 
 /** The character an inline picture is in its paragraph's text: carets
  * and offsets count it, copied and searched text leaves it out. */
 export const OBJECT_CHAR = "\uFFFC";
+/** What stands for a note's number (U+FFF9) and for a picture in a paragraph's text: no part of what is copied. */
+export const withoutObjects = (text: string) => text.replace(/[\ufff9\ufffc]/g, "");
 
 export interface TextChar {
   ch: string;

@@ -55,6 +55,12 @@ describe("clipboard HTML", () => {
     expect(b.cells[1][1]?.style?.border?.left).toEqual({ style: "thin", color: "CCCCCC" });
   });
 
+  it("keeps the blanks, tabs and line breaks of a cell that says so", () => {
+    const table = (style: string) => `<table><tr><td${style}> a\tb  c<br> d </td><td>x</td></tr></table>`;
+    expect(blockFromClipboard(table(' style="white-space:pre"'), null, "en", true)!.cells[0][0]!.value).toBe(" a\tb  c\n d ");
+    expect(blockFromClipboard(table(' style="white-space:pre-wrap"'), null, "en", true)!.cells[0][0]!.value).toBe("a b c\nd");
+  });
+
   it("falls back to TSV without a table", () => {
     expect(blockFromClipboard("<p>no table</p>", "a\tb", "en")).toMatchObject({ rows: 1, cols: 2, styled: false });
     expect(blockFromClipboard(null, null, "en")).toBeNull();

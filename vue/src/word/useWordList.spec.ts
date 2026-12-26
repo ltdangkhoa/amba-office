@@ -14,7 +14,7 @@ function setup(list: DocxRunFormat["list"], listLevel: number | null, range: Doc
   const writeList = vi.fn().mockResolvedValue({ fileVersion: "v2", revisionId: "r1" });
   const push = vi.fn();
   const refusal = vi.fn();
-  const editor = { editable: ref(true), canEdit: ref(true), readOnly: ref(false), locked: ref(false), refusal, fileBusy: { busy: ref(false) }, notify: vi.fn(), writeList, push } as never;
+  const editor = { editable: ref(true), canEdit: ref(true), readOnly: ref(false), locked: ref(false), refuses: () => false, refusal, fileBusy: { busy: ref(false) }, notify: vi.fn(), writeList, push } as never;
   const fmt = { format: ref({ list, listLevel } as DocxRunFormat), shown: () => true, span: () => range, current: () => true, readAt: (r: DocxRange) => port.host().runFormat(r) } as never;
   const exclusive = (job: () => Promise<unknown>) => job();
   const l = useWordList({ editor, exclusive, fmt, port, tab: vi.fn() });
@@ -31,6 +31,7 @@ describe("useWordList", () => {
     expect(e.defaultPrevented).toBe(true);
     await vi.waitFor(() => expect(writeList).toHaveBeenCalledWith(RANGE, "indent"));
     await vi.waitFor(() => expect(push).toHaveBeenCalledWith({ kind: "list", range: RANGE, action: "indent", revisionId: "r1" }));
+    await new Promise((r) => setTimeout(r)); // its turn is over
     expect(l.handleKey(tab(true))).toBe(true);
     await vi.waitFor(() => expect(writeList).toHaveBeenCalledWith(RANGE, "outdent"));
   });

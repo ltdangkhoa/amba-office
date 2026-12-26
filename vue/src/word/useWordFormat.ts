@@ -23,6 +23,7 @@ import { withShownSizes } from "../lib/shownSizes";
 import { modKey, officeKey, pendingAfterMove, pendingWith, type FormatControl, type PendingFormat } from "../format-bar";
 import type { WordPort } from "./port";
 import type { DocxFormatChange, DocxFragmentInfo, DocxPageLayout, DocxRange, DocxRunFormat } from "./types";
+import type { Aim } from "./caretAim";
 import type { DocCaret } from "./caretNav";
 import type { PageText } from "./pageText";
 import { GONE, type Side } from "./ownTrail";
@@ -44,8 +45,10 @@ export const PENDING_COMMIT_MS = 450;
 
 export interface WordFormatOptions {
   editor: ReturnType<typeof useWordEditor>;
-  /** Runs a write once typing is written (`useWordTyping.exclusive`). */
-  exclusive: (job: () => Promise<unknown>) => Promise<unknown>;
+  /** Runs a write once typing is written (`useWordTyping.exclusive`); `own` false: it belongs to the text typed. */
+  exclusive: (job: () => Promise<unknown>, from?: Aim, own?: boolean) => Promise<unknown>;
+  /** The action the queue is at is asked for again on new pages (`useWordTyping.moved`). */
+  moved?: () => boolean;
   port: Pick<WordPort, "file" | "host" | "locale">;
   layout: Ref<DocxPageLayout | null>;
   textOf: (page: number) => PageText | null;
@@ -246,7 +249,7 @@ export function useWordFormat(o: WordFormatOptions) {
 
   /** Formats the text typed under the pending format `p` (as one undo step), once it is written. */
   async function commit(p: Waiting): Promise<void> {
-    await o.exclusive(() => writeTyped(p));
+    await o.exclusive(() => writeTyped(p), undefined, false);
   }
   /** The same, in the turn of an action; `keep`: where the caret stays. */
   async function writeTyped(p: Waiting, keep?: DocxRange): Promise<void> {
@@ -263,6 +266,11 @@ export function useWordFormat(o: WordFormatOptions) {
     landing = cur;
     const res = await ed.writeFormat(range, cur.change, keep).finally(() => (landing = null));
     if (res?.revisionId) ed.push({ kind: "format", range, action: cur.change, revisionId: res.revisionId });
+    if (res || !o.moved?.()) return;
+    // It is asked for again on the new pages.
+    written.delete(p);
+    written.delete(cur);
+    pending.value ??= cur;
   }
 
   /** The format that waits for typed text goes to the write chain, behind that text and before an Enter's split: the
@@ -295,10 +303,7 @@ export function useWordFormat(o: WordFormatOptions) {
 
   /** Writes `action` on the selection (or caret) as one edit and records its undo step. */
   async function apply(action: DocxFormatChange, run: boolean): Promise<boolean> {
-    if (!ed.canEdit.value) {
-      if (ed.fileBusy.busy.value || ed.readOnly.value) ed.notify("canvas_edit_busy_notice", true);
-      return false;
-    }
+    if (ed.refuses()) return false;
     let ok = false;
     await o.exclusive(async () => {
       let s = span();
@@ -370,5 +375,5 @@ export function useWordFormat(o: WordFormatOptions) {
       if (commitTimer) clearTimeout(commitTimer);
     });
 
-  return { format, pending, typed, take, flush, carry, controls, visible, disabled, run, apply, handleKey, refresh, span, shown, readAt, current, indentOpen };
+  return { format, pending, typed, take, flush, carry, controls, visible, disabled, run, apply, handleKey, refresh, span, shown, readAt, current, asking: () => asked.length > 0, indentOpen };
 }
