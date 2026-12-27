@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import { CHAR_W, fakeContext, fakeDocument } from "../word/word.testkit";
 import { linedPages } from "../word/wordLines.testkit";
+import type { OfficeState, OfficeStateDetails } from "./officeState";
 import { activeId, author, closeFile, error, file, files, notice, officeOf, saveCopy, t, tauri, toolbar, wait } from "./shellPort.testkit";
 
 const lists = vi.hoisted(() => new Map<number, unknown>());
@@ -15,6 +16,7 @@ vi.mock("amba-office-render", async (orig) => ({
   decodeDisplayList: (bytes: Uint8Array) => lists.get(bytes[0]),
 }));
 const { isDocument, loadPane } = await import("./panes");
+const { default: OfficeEditor } = await import("./OfficeEditor.vue");
 const { default: WordPane } = await import("./WordPane.vue");
 
 const NAME = "Plan.docx";
@@ -203,6 +205,21 @@ describe("a document in its pane", () => {
     await closeFile("f1");
     expect([state.text[1], files.length]).toEqual(["Second line!", 0]);
     expect(tauri.invoke).toHaveBeenCalledWith("plugin:amba-office|close", { id: "f1" });
+  });
+
+  it("is saved with its last words when the editor goes on to a file that is only shown", async () => {
+    const state = rust();
+    const one = (id: string) => ({ id, name: `${id}.docx`, folder: "Work", format: "docx", readOnly: null });
+    w = mount(OfficeEditor, { props: { file: one("first") }, attachTo: document.body });
+    const now = () => (w!.emitted("state")!.at(-1) as [OfficeState, OfficeStateDetails]);
+    await until(() => expect(by("word-pages-indicator").exists()).toBe(true));
+    await settle();
+    await click(0, 5);
+    // Not a moment between the last letter and the next file.
+    input().dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "!", bubbles: true, cancelable: true }));
+    await w.setProps({ file: one("second"), readOnly: true });
+    await until(() => expect([now()[0], now()[1].file?.id]).toEqual(["read-only", "second"]));
+    expect(state.edits).toEqual([expect.objectContaining({ kind: "type", text: "First! line" })]);
   });
 
   it("stays open with a text the file refuses, which stays in its place until it is saved or discarded", async () => {

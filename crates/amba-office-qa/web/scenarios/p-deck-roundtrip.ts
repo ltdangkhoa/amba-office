@@ -411,6 +411,7 @@ export const deckRoundtrip = (reader?: (h: Harness, at: { abs: string; step: Ste
     });
 
     await step("pdr-6", "Chèn → Bảng 3 × 4", "Open Chèn and click the 3 × 4 cell of the table grid: a 3-row, 4-column table is on slide 7.", async (s) => {
+      await toSlide(T.plan);
       await openInsert();
       const cell = await testId("slides-insert-table-3x4", viewer()!, 5000);
       cell.dispatchEvent(new PointerEvent("pointerenter", { bubbles: true, pointerType: "mouse" }));

@@ -149,7 +149,8 @@ node qa/run.mjs --scenario dialogs
   and the scenarios that any app with these editors can run.
 
 `qa/differences.ts` names the steps the studio skips, each with the reason; the report shows them as
-skipped. Some steps read a saved file with a second program too, one that converts workbooks and is
+skipped. `LEFT_OUT` there names the scenarios of `amba-office-qa` that the studio does not run, and why:
+a new one is registered or gets its reason, or `npm test` fails. Some steps read a saved file with a second program too, one that converts workbooks and is
 called as `program from to`. They are skipped unless you give its path:
 `--env STUDIO_QA_CONVERTER=/path/to/it`.
 

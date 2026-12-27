@@ -13,6 +13,7 @@
 import { sleep, waitFor } from "../dom";
 import { closeFile, openFromTree, projectWith } from "../files";
 import type { Harness } from "../harness";
+import { commandOf } from "../ipc";
 import { hostSpans, spanSummary } from "../officePerf";
 import { clickText, paraIndex, paraText, wordReady, wordView } from "../word";
 import { fireChar, fireKey, traceIpc } from "../wordFeel";
@@ -32,20 +33,27 @@ async function typeBurst(s: string, gap: number) {
   }
 }
 
-/** Host writes and revisions since the last call. */
-async function counts() {
+/** Writes and revisions since the last call. */
+export interface BurstCounts {
+  writes: number;
+  revisions: number;
+  /** Writes that went on in the revision of their burst. */
+  amended: number;
+}
+
+/** As the spans of the host tell them. */
+async function spanCounts(): Promise<BurstCounts> {
   const m = spanSummary(await hostSpans());
   return { writes: m["docx.edit"]?.n ?? 0, revisions: m["docx.edit.revision"]?.n ?? 0, amended: m["docx.edit.burst"]?.n ?? 0 };
 }
 
-/** Holds the next `docx_edit_paragraph` for `ms` before it reaches the host (the IPC transport is
+/** Holds the next `command` for `ms` before it reaches the host (the IPC transport is
  * `fetch`, as in `traceIpc`); `sent` tells when it was asked for. Call `off` when done. */
-function slowNextWrite(ms: number) {
+function slowNextWrite(command: string, ms: number) {
   const orig = window.fetch;
   const hold = { sent: false, off: () => void (window.fetch = orig) };
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!hold.sent && /\/docx_edit_paragraph(?:[/?#]|$)/.test(url)) {
+    if (!hold.sent && commandOf(input) === command) {
       hold.sent = true;
       await sleep(ms);
     }
@@ -66,6 +74,10 @@ async function reopen(p: number): Promise<string> {
 export interface BurstApp {
   /** The pause between two keys after which the editor starts a new undo step, ms. */
   pauseMs: number;
+  /** The command that writes typed text; `docx_edit_paragraph` when left out. */
+  editCommand?: string;
+  /** For an app whose host records no spans of its writes. */
+  counts?: () => Promise<BurstCounts>;
   /** `wb-quit`, for an app that asks its windows to write before it exits. */
   quitStep?: (h: Harness, at: { para: number; reopen: () => Promise<string> }) => Promise<unknown>;
 }
@@ -74,6 +86,7 @@ export const burstHistory = (o: BurstApp): Scenario => ({
   ref: "w-burst-history",
   title: "Word: one history entry per typing burst",
   async run(h: Harness) {
+    const counts = o.counts ?? spanCounts;
     let para = -1;
     const ok = await h.step("wb-0", "Open the report", "The 1-page synthetic report opens laid out.", async () => {
       await projectWith(h, "Word burst history", [["perf-docx-1", FILE]]);
@@ -144,7 +157,7 @@ export const burstHistory = (o: BurstApp): Scenario => ({
       await reveal(para);
       await clickText(para, 3);
       await settled();
-      const hold = slowNextWrite(1500);
+      const hold = slowNextWrite(o.editCommand ?? "docx_edit_paragraph", 1500);
       try {
         for (const ch of "SLOW") fireChar(ch);
         await waitFor(() => hold.sent, "the slow write asked for", 5000);

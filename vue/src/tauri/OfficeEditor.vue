@@ -104,11 +104,17 @@ async function open() {
 }
 void open();
 
+/** The file shown writes its last words before it goes. */
+let leaving = false;
+
 /** Another file: the old one goes first, unless something of it is not saved. */
 async function change() {
   const mine = ++asked;
   const before = current.value;
-  if (before && !(await before.office.canClose())) return;
+  leaving = true;
+  const goes = !before || (await before.office.canClose());
+  if (mine === asked) leaving = false;
+  if (!goes) return;
   if (mine !== asked || gone) return;
   current.value = null;
   void before?.office.leave();
@@ -122,7 +128,8 @@ watch(
     viewer.value = props.viewer;
   },
 );
-watch(viewOnly, (on) => current.value && (current.value.office.file.viewOnly = on));
+// Given with another file it is meant for that one, which gets it in `open`: the old one could not save any more.
+watch(viewOnly, (on) => current.value && !leaving && (current.value.office.file.viewOnly = on));
 
 onBeforeUnmount(() => (gone = true));
 // After its editor, which may still write.

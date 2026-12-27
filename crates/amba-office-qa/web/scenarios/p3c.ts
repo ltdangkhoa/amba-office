@@ -145,6 +145,7 @@ const scenario: Scenario = {
     });
 
     await h.step("p3c-4", "Shape menu \"Xoá\" deletes the shape", "Right-click the picture on slide 3 and choose \"Xoá\": the picture is gone from the slide in the file, the rest of the slide stays.", async (s) => {
+      await pickThumb(2);
       const pic = await picShape(2);
       s.must(!!pic, "slide 3 has its picture");
       const was = (await layout()).slides[2].shapes.length;

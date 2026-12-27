@@ -53,6 +53,15 @@ describe("ContextMenuList", () => {
     expect(row("copy").querySelector(".ctx-icon")).not.toBeNull();
   });
 
+  it("says which entries are chosen, and nothing of those that cannot be", async () => {
+    await w!.setProps({ items: [leaf("bold", { checked: true }), leaf("italic", { checked: false }), leaf("copy")] });
+    expect(["bold", "italic", "copy"].map((id) => [row(id).getAttribute("role"), row(id).getAttribute("aria-checked")])).toEqual([
+      ["menuitemcheckbox", "true"],
+      ["menuitemcheckbox", "false"],
+      ["menuitem", null],
+    ]);
+  });
+
   it("a disabled item with a hint shows why as its tooltip", () => {
     expect(row("hide").disabled).toBe(true);
     expect(row("hide").title).toBe("File .xls không hỗ trợ ẩn hoặc hiện sheet.");
