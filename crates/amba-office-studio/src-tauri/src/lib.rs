@@ -13,7 +13,9 @@ use serde::Serialize;
 use tauri::{
     AppHandle, Context, Emitter, Manager, RunEvent, Runtime, State, WebviewWindow, WindowEvent,
 };
-use tauri_plugin_amba_office::{Builder, Close, Limits, NumberLocale, OfficeExt, OpenedFiles};
+use tauri_plugin_amba_office::{
+    Builder, Close, Limits, Locale, NumberLocale, OfficeExt, OpenedFiles,
+};
 
 mod language;
 // The tests in the running app: debug builds only, and idle outside a QA run.
@@ -190,7 +192,10 @@ fn set_up(app: &AppHandle) -> std::result::Result<(), Box<dyn std::error::Error>
     qa::hook();
     // Where the studio has always kept them.
     let revisions = app.path().app_data_dir()?.join("revisions");
-    let office = Builder::new().revisions(revisions, Limits::default());
+    // The page says the person's signs with every call, so this is for a call that forgot them.
+    let office = Builder::new()
+        .revisions(revisions, Limits::default())
+        .locale(Locale::EnUs);
     app.plugin(office.build())?;
     let door = Arc::new(Door::default());
     app.manage(Arc::clone(&door));

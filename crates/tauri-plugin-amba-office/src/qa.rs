@@ -60,7 +60,7 @@ pub(crate) fn tile(row: u32, col: u32, took: Duration, bytes: usize) {
 /// The PDF of every sheet of an open file, by its own page setup, without a dialog and a file.
 pub fn pdf_bytes(office: &Office, id: &str, locale: Locale) -> Result<Vec<u8>, OfficeError> {
     let job = Job {
-        locale,
+        locale: Some(locale),
         ..Job::default()
     };
     printing::bytes(office, id, &job).map(|(pdf, _)| pdf)

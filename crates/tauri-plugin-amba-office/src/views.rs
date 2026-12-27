@@ -336,7 +336,10 @@ pub async fn stats_command(
     id: String,
     sheet: String,
     areas: Vec<CellArea>,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<SelectionStats, OfficeError> {
-    blocking(app, move |s| stats(s, &id, &sheet, &areas, locale)).await
+    blocking(app, move |s| {
+        stats(s, &id, &sheet, &areas, s.locale(locale))
+    })
+    .await
 }

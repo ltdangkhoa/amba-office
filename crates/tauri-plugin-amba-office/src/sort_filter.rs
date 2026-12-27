@@ -18,7 +18,8 @@ use crate::{blocking, App, Office, Result};
 /// How the person at the screen reads the cells: rules such as "this month" count from `today`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Reader {
-    pub locale: Locale,
+    #[serde(default)]
+    pub locale: Option<Locale>,
     pub today: Day,
 }
 
@@ -70,9 +71,12 @@ pub async fn sort_plan_command(
     sheet: String,
     selection: Rect,
     at: Cell,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<Option<SortPlan>> {
-    blocking(app, move |s| plan(s, &id, &sheet, selection, at, locale)).await
+    blocking(app, move |s| {
+        plan(s, &id, &sheet, selection, at, s.locale(locale))
+    })
+    .await
 }
 
 #[tauri::command(async, rename = "sort")]
@@ -106,7 +110,8 @@ pub fn values(
 ) -> Result<FilterValues> {
     sortable(s, id)?;
     let wb = s.session.workbook(&s.files.target(id)?)?;
-    let found = filter_values(&wb, sheet, table, col, reader.locale, reader.today);
+    let locale = s.locale(reader.locale);
+    let found = filter_values(&wb, sheet, table, col, locale, reader.today);
     Ok(found?)
 }
 
@@ -120,7 +125,8 @@ pub fn filter(
     base: &str,
 ) -> Result<Saved> {
     sortable(s, id)?;
-    let plan = |wb: &ViewWorkbook| filter_op(wb, sheet, table, action, reader.locale, reader.today);
+    let locale = s.locale(reader.locale);
+    let plan = |wb: &ViewWorkbook| filter_op(wb, sheet, table, action, locale, reader.today);
     let t = s.files.writable(id)?;
     let version = Version::from(base);
     // Worked out before the file is locked, on the version the page read. Whatever stands in the

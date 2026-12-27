@@ -130,9 +130,12 @@ pub async fn cell_format_command(
     id: String,
     sheet: String,
     at: Cell,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<CellFormat> {
-    blocking(app, move |s| cell_format(s, &id, &sheet, at, locale)).await
+    blocking(app, move |s| {
+        cell_format(s, &id, &sheet, at, s.locale(locale))
+    })
+    .await
 }
 
 #[tauri::command(async, rename = "number_preview")]
@@ -142,10 +145,10 @@ pub async fn number_preview_command(
     sheet: String,
     at: Cell,
     code: String,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<NumberPreview> {
     blocking(app, move |s| {
-        number_preview(s, &id, &sheet, at, &code, locale)
+        number_preview(s, &id, &sheet, at, &code, s.locale(locale))
     })
     .await
 }

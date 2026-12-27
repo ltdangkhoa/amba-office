@@ -8,7 +8,7 @@ use std::path::Path;
 
 use amba_office::display::pdf::{collect_missing_scripts, PdfOptions};
 use amba_office::edit_pptx::edit_pptx_bytes;
-use amba_office::numfmt::NumberLocale;
+use amba_office::numfmt::{Locale, NumberLocale};
 use amba_office::pptx::{apply::Inputs, neutral};
 use amba_office::pptx_layout::pdf::DeckPdfOptions;
 use amba_office_session::deck_objects::{ChartRead, TableGrid};
@@ -83,6 +83,19 @@ pub struct Reader {
     #[serde(default)]
     language: String,
     numbers: Option<NumberLocale>,
+}
+
+impl Reader {
+    /// `said`, or the locale of the calls that name none.
+    fn or_usual(s: &Office, said: Option<Reader>) -> Reader {
+        said.unwrap_or_else(|| match s.locale(None) {
+            Locale::EnUs => Reader::default(),
+            usual => Reader {
+                language: usual.tag().into(),
+                numbers: Some(usual.numbers()),
+            },
+        })
+    }
 }
 
 impl<'a> From<&'a Reader> for DeckLocale<'a> {
@@ -211,8 +224,11 @@ pub async fn deck_layout_command(
     id: String,
     locale: Option<Reader>,
 ) -> Result<DeckLayout> {
-    let locale = locale.unwrap_or_default();
-    blocking(app, move |s| layout(s, &id, &locale)).await
+    blocking(app, move |s| {
+        let locale = Reader::or_usual(s, locale);
+        layout(s, &id, &locale)
+    })
+    .await
 }
 
 /// The drawing as bytes, not JSON.
@@ -224,8 +240,10 @@ pub async fn deck_slide_command(
     version: String,
     locale: Option<Reader>,
 ) -> Result<Response> {
-    let locale = locale.unwrap_or_default();
-    let bytes = blocking(app, move |s| self::slide(s, &id, slide, &version, &locale));
+    let bytes = blocking(app, move |s| {
+        let locale = Reader::or_usual(s, locale);
+        self::slide(s, &id, slide, &version, &locale)
+    });
     bytes.await.map(Response::new)
 }
 
@@ -274,11 +292,11 @@ pub async fn deck_export_pdf_command<R: Runtime>(
     job: DeckJob,
     locale: Option<Reader>,
 ) -> Result<Option<Pdf>> {
-    let locale = locale.unwrap_or_default();
     blocking(app, move |s| {
         let source = s.files.target(&id)?;
         let mark = if job.notes { "-notes" } else { "" };
         let to = dialogs::save(&window, &source.path, "pdf", mark)?;
+        let locale = Reader::or_usual(s, locale);
         to.map(|to| export(s, &id, &job, &locale, &to)).transpose()
     })
     .await

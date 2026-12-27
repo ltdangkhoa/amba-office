@@ -49,6 +49,7 @@ permissions = [
   "allow-has-password",
   "allow-layout",
   "allow-licences",
+  "allow-locale",
   "allow-new-deck",
   "allow-notes",
   "allow-number-preview",

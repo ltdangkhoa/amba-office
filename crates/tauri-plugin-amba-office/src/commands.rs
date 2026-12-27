@@ -38,6 +38,12 @@ pub async fn save_copy_command<R: Runtime>(
     .await
 }
 
+/// The language and the signs of the calls that do not say them, for a page that shows numbers itself.
+#[tauri::command(async, rename = "locale")]
+pub async fn locale_command(app: App<'_>) -> Result<Locale> {
+    blocking(app, |s| Ok(s.locale(None))).await
+}
+
 #[tauri::command(async, rename = "close")]
 pub async fn close_command(app: App<'_>, id: String) -> Result<()> {
     blocking(app, move |s| {
@@ -64,12 +70,19 @@ pub async fn tile_command(
     id: String,
     sheet: Option<String>,
     area: Area,
-    locale: Locale,
+    locale: Option<Locale>,
     version: Option<String>,
 ) -> Result<Response> {
     let version = version.map(amba_office_session::Version::from);
     let bytes = blocking(app, move |s| {
-        views::tile(s, &id, sheet.as_deref(), area, locale, version.as_ref())
+        views::tile(
+            s,
+            &id,
+            sheet.as_deref(),
+            area,
+            s.locale(locale),
+            version.as_ref(),
+        )
     });
     bytes.await.map(Response::new)
 }
@@ -79,10 +92,10 @@ pub async fn charts_command(
     app: App<'_>,
     id: String,
     sheet: Option<String>,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<Arc<SheetCharts>> {
     blocking(app, move |s| {
-        views::charts(s, &id, sheet.as_deref(), locale)
+        views::charts(s, &id, sheet.as_deref(), s.locale(locale))
     })
     .await
 }
@@ -93,11 +106,11 @@ pub async fn find_command(
     id: String,
     sheet: Option<String>,
     query: String,
-    locale: Locale,
+    locale: Option<Locale>,
     page: FindPage,
 ) -> Result<FindMatches> {
     blocking(app, move |s| {
-        views::find(s, &id, sheet.as_deref(), &query, locale, &page)
+        views::find(s, &id, sheet.as_deref(), &query, s.locale(locale), &page)
     })
     .await
 }
@@ -117,10 +130,10 @@ pub async fn validation_list_command(
     id: String,
     sheet: String,
     at: Cell,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<Option<ValidationList>> {
     blocking(app, move |s| {
-        views::validation_list(s, &id, &sheet, at, locale)
+        views::validation_list(s, &id, &sheet, at, s.locale(locale))
     })
     .await
 }
@@ -132,10 +145,10 @@ pub async fn validation_list_accepts_command(
     sheet: String,
     at: Cell,
     value: String,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<Option<bool>> {
     blocking(app, move |s| {
-        views::validation_accepts(s, &id, &sheet, at, &value, locale)
+        views::validation_accepts(s, &id, &sheet, at, &value, s.locale(locale))
     })
     .await
 }
@@ -152,10 +165,10 @@ pub async fn edit_cells_command(
     sheet: String,
     cells: Vec<CellInput>,
     base: String,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<Edited> {
     blocking(app, move |s| {
-        edits::edit_cells(s, &id, &sheet, cells, &base, locale)
+        edits::edit_cells(s, &id, &sheet, cells, &base, s.locale(locale))
     })
     .await
 }

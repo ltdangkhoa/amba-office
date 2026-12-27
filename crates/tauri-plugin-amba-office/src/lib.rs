@@ -15,7 +15,7 @@
 //! when another program changed a file.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tauri::plugin::{Plugin, TauriPlugin};
@@ -101,7 +101,7 @@ mod word_tests;
 #[cfg(test)]
 mod xlsx_copy_tests;
 
-pub use amba_office::numfmt::NumberLocale;
+pub use amba_office::numfmt::{Locale, NumberLocale};
 pub use edits::Close;
 pub use error::{Kind, OfficeError, Refusal};
 pub use files::{FileInfo, ReadOnly};
@@ -120,6 +120,7 @@ const QUIT_WAIT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub struct Builder {
     allow: Option<open_path::Allow>,
+    locale: Option<Locale>,
     revisions: Option<(PathBuf, Limits)>,
 }
 
@@ -146,6 +147,14 @@ impl Builder {
         self
     }
 
+    /// The language and the signs of numbers and dates for the calls of the page that do not say them.
+    /// Without this they have the signs of this computer's region, and those of US English when the
+    /// computer does not say any.
+    pub fn locale(mut self, locale: Locale) -> Builder {
+        self.locale = Some(locale);
+        self
+    }
+
     /// Keeps the undo copies in `folder`, at most as many as `limits` says. The folder must hold nothing
     /// else: old copies in it are removed. Without this it is `amba-office/revisions` in the app's data
     /// folder.
@@ -160,6 +169,7 @@ impl Builder {
                 commands::open_dialog_command,
                 open_path::open_path_command,
                 commands::save_copy_command,
+                commands::locale_command,
                 commands::close_command,
                 commands::tabs_command,
                 commands::layout_command,
@@ -261,6 +271,7 @@ impl Builder {
                 };
                 let (mut office, signals) = Office::new(folder, limits);
                 office.allow = self.allow;
+                office.usual = self.locale.map(OnceLock::from).unwrap_or_default();
                 let office = Arc::new(office);
                 app.manage(Arc::clone(&office));
                 office::listen(app, &office, signals)?;

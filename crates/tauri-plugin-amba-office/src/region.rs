@@ -1,12 +1,21 @@
 //! How the person of this computer writes numbers and dates: the region of the system, which is a
 //! setting of its own beside the language. Each system is asked by a program it comes with.
 
-use amba_office::numfmt::{DateOrder, NumberLocale};
+use amba_office::numfmt::{DateOrder, Locale, NumberLocale};
 
-/// The signs of the system's region; `None` when it does not say them, and then those of US English
+/// The signs of the system's region, asked anew each time, so not on the main thread; `None` when it does not say them, and then those of US English
 /// count.
 pub fn system_numbers() -> Option<NumberLocale> {
     signs(&answer()?)
+}
+
+/// US English with the signs of the system's region.
+pub(crate) fn system_locale() -> Locale {
+    with_signs(system_numbers())
+}
+
+fn with_signs(numbers: Option<NumberLocale>) -> Locale {
+    numbers.map_or(Locale::EnUs, |n| Locale::EnUs.with_numbers(n))
 }
 
 /// What a program of the system prints.
@@ -140,6 +149,13 @@ mod tests {
         assert_eq!(read(".\n,\n%D\n"), Some(('.', Some(','), "m/d/yyyy")));
         assert_eq!(read(""), None);
         assert_eq!(read("\n\n\n"), None);
+    }
+
+    #[test]
+    fn a_computer_that_says_no_signs_has_those_of_us_english() {
+        assert_eq!(with_signs(None), Locale::EnUs);
+        let own = with_signs(signs(",\n.\ndd/MM/yyyy\n"));
+        assert_eq!((own.decimal(), own.tag()), (',', "en-US"));
     }
 
     #[test]

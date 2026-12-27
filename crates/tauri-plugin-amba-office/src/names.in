@@ -42,6 +42,7 @@
     "has_password",
     "layout",
     "licences",
+    "locale",
     "new_deck",
     "notes",
     "number_preview",

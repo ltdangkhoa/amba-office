@@ -101,10 +101,10 @@ pub async fn replace_find_command(
     sheet: String,
     find: String,
     options: Options,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<ReplaceMatches> {
     blocking(app, move |s| {
-        matches(s, &id, &sheet, &find, &options, locale)
+        matches(s, &id, &sheet, &find, &options, s.locale(locale))
     })
     .await
 }
@@ -116,10 +116,10 @@ pub async fn replace_command(
     sheet: String,
     replace: Replace,
     base: String,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<Replaced> {
     blocking(app, move |s| {
-        self::replace(s, &id, &sheet, &replace, &base, locale)
+        self::replace(s, &id, &sheet, &replace, &base, s.locale(locale))
     })
     .await
 }

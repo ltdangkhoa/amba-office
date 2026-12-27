@@ -171,9 +171,12 @@ pub async fn fill_preview_command(
     id: String,
     sheet: String,
     drag: Drag,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<FillPreview> {
-    blocking(app, move |s| fill_preview(s, &id, &sheet, drag, locale)).await
+    blocking(app, move |s| {
+        fill_preview(s, &id, &sheet, drag, s.locale(locale))
+    })
+    .await
 }
 
 // ─── Paste ───
@@ -303,9 +306,12 @@ pub async fn paste_command(
     sheet: String,
     block: Block,
     base: String,
-    locale: Locale,
+    locale: Option<Locale>,
 ) -> Result<Pasted> {
-    blocking(app, move |s| paste(s, &id, &sheet, &block, &base, locale)).await
+    blocking(app, move |s| {
+        paste(s, &id, &sheet, &block, &base, s.locale(locale))
+    })
+    .await
 }
 
 // ─── Rows, columns and cells ───

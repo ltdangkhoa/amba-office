@@ -2,9 +2,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
+use amba_office::numfmt::Locale;
 use amba_office_session::{Limits, Session, SessionEvent, SheetInfo, Target};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -15,7 +16,7 @@ use crate::files::{self, FileInfo, Files};
 use crate::open_path::Allow;
 use crate::store::{self, Store};
 use crate::watch::{Report, Watch};
-use crate::{ports, unlock};
+use crate::{ports, region, unlock};
 
 pub(crate) type Result<T> = std::result::Result<T, OfficeError>;
 
@@ -32,6 +33,9 @@ pub struct Office {
     pub(crate) tries: unlock::Tries,
     /// Which paths the page may open; `None`: no path.
     pub(crate) allow: Option<Allow>,
+    /// The language and the signs of a call that does not say them: the app's choice, or the
+    /// computer's, which is asked when it is first needed.
+    pub(crate) usual: OnceLock<Locale>,
     /// Wakes the watcher.
     wake: Sender<()>,
 }
@@ -64,6 +68,7 @@ impl Office {
             keys: unlock::Keys::default(),
             tries: unlock::Tries::default(),
             allow: None,
+            usual: OnceLock::new(),
             wake,
         };
         let signals = Signals {
@@ -83,6 +88,11 @@ impl Office {
     pub(crate) fn forget(&self, t: &Target) {
         self.watch.stop(&t.path);
         self.session.close(t);
+    }
+
+    /// `said`, or the usual one. The first time it may take a moment, so not on the main thread.
+    pub(crate) fn locale(&self, said: Option<Locale>) -> Locale {
+        said.unwrap_or_else(|| *self.usual.get_or_init(region::system_locale))
     }
 
     pub(crate) fn close(&self, id: &str) {

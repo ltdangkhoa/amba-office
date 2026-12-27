@@ -23,8 +23,9 @@ pub struct Job {
     pub sheets: PrintSheets,
     /// `None` prints by the page setup of the file.
     pub overrides: Option<PrintOverrides>,
-    /// How the person reads numbers and dates.
-    pub locale: Locale,
+    /// How the person reads numbers and dates; `None`: as in the other calls that do not say it.
+    #[serde(default)]
+    pub locale: Option<Locale>,
 }
 
 /// A PDF that is on the disk.
@@ -36,19 +37,24 @@ pub struct Pdf {
     pub missing_scripts: Vec<String>,
 }
 
-fn options(t: &Target, job: &Job) -> amba_office::xlsx::print::PrintOptions {
-    print_options(job.overrides.as_ref(), job.locale, &name_of(Some(&t.path)))
+fn options(s: &Office, t: &Target, job: &Job) -> amba_office::xlsx::print::PrintOptions {
+    print_options(
+        job.overrides.as_ref(),
+        s.locale(job.locale),
+        &name_of(Some(&t.path)),
+    )
 }
 
 pub fn layout(s: &Office, id: &str, job: &Job) -> Result<PrintLayout> {
     let t = s.files.target(id)?;
-    Ok(s.session.print_layout(&t, &job.sheets, &options(&t, job))?)
+    Ok(s.session
+        .print_layout(&t, &job.sheets, &options(s, &t, job))?)
 }
 
 /// The page `page`, from 0, as an encoded drawing.
 pub fn page(s: &Office, id: &str, job: &Job, page: usize) -> Result<Vec<u8>> {
     let t = s.files.target(id)?;
-    let options = options(&t, job);
+    let options = options(s, &t, job);
     Ok(s.session.print_page(&t, &job.sheets, &options, page)?)
 }
 
@@ -73,7 +79,7 @@ pub fn bytes(s: &Office, id: &str, job: &Job) -> Result<(Vec<u8>, Vec<String>)> 
     let t = s.files.target(id)?;
     let (pdf, missing) = collect_missing_scripts(|| {
         s.session
-            .print_pdf(&t, &job.sheets, &options(&t, job))
+            .print_pdf(&t, &job.sheets, &options(s, &t, job))
             .map_err(OfficeError::from)
     });
     Ok((pdf?, missing))

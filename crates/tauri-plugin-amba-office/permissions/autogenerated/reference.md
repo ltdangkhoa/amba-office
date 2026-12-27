@@ -48,6 +48,7 @@ allows it in Rust (`Builder::allow`).
 - `allow-has-password`
 - `allow-layout`
 - `allow-licences`
+- `allow-locale`
 - `allow-new-deck`
 - `allow-notes`
 - `allow-number-preview`
@@ -1193,6 +1194,32 @@ Enables the licences command without any pre-configured scope.
 <td>
 
 Denies the licences command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office:allow-locale`
+
+</td>
+<td>
+
+Enables the locale command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office:deny-locale`
+
+</td>
+<td>
+
+Denies the locale command without any pre-configured scope.
 
 </td>
 </tr>
