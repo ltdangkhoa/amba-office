@@ -17,7 +17,7 @@ import type { WordTextKey } from "./wordMessages";
 
 export interface WordToolsOptions {
   editor: ReturnType<typeof useWordEditor>;
-  typing: Pick<ReturnType<typeof useWordTyping>, "undo" | "redo" | "composition">;
+  typing: Pick<ReturnType<typeof useWordTyping>, "undo" | "redo" | "canUndo" | "canRedo" | "composition">;
   /** Keys go to the pages: undo waits for what is typed. */
   typingOn: () => boolean;
   fmt: ReturnType<typeof useWordFormat>;
@@ -75,10 +75,11 @@ export function useWordTools(o: WordToolsOptions) {
     });
 
   const home = (): ToolCommand[][] => [
-    // As the keys: they wait for a write on its way, so they are there while the file is busy too.
+    // As the keys: they wait for a write on its way, so they are there while the file is busy too. Grey only when
+    // it is certain that there is nothing to undo or redo.
     [
-      { kind: "button", id: "undo", icon: "mdi:undo", label: office("tool_undo"), shortcut: mac ? "⌘Z" : "Ctrl+Z", fold: false },
-      { kind: "button", id: "redo", icon: "mdi:redo", label: office("tool_redo"), shortcut: mac ? "⌘⇧Z" : "Ctrl+Y", fold: false },
+      { kind: "button", id: "undo", icon: "mdi:undo", label: office("tool_undo"), shortcut: mac ? "⌘Z" : "Ctrl+Z", disabled: !o.typing.canUndo.value, fold: false },
+      { kind: "button", id: "redo", icon: "mdi:redo", label: office("tool_redo"), shortcut: mac ? "⌘⇧Z" : "Ctrl+Y", disabled: !o.typing.canRedo.value, fold: false },
     ],
     ...HOME.map(take),
   ];

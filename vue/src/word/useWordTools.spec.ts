@@ -13,7 +13,7 @@ function tools(over: { locked?: boolean; busy?: boolean; inTable?: boolean; chan
   const on = { typingOn: over.typingOn ?? true, zoomElsewhere: false };
   const o = {
     editor: { undo: vi.fn(), redo: vi.fn() },
-    typing: { undo: vi.fn(), redo: vi.fn(), composition: ref("") },
+    typing: { undo: vi.fn(), redo: vi.fn(), canUndo: ref(true), canRedo: ref(true), composition: ref("") },
     typingOn: () => on.typingOn,
     fmt: { visible: ref(!over.locked), disabled: ref(!!over.busy), controls: ref(wordControls(null, t as never, "⌘")), run: vi.fn() },
     table: { shown: ref(!!over.inTable), controls: ref(tableControls(menuState(null), t as never, true)), run: vi.fn() },
@@ -66,6 +66,14 @@ describe("the tabs of the Word toolbar", () => {
     on.typingOn = false;
     run("undo");
     expect(o.editor.undo).toHaveBeenCalledOnce();
+  });
+
+  it("undo and redo are grey while there is nothing for them", () => {
+    const { o, tabs } = tools();
+    const off = () => tabs.value[0].controls.filter((c) => c.kind !== "separator" && c.disabled).map((c) => c.id).filter((id) => /do$/.test(id));
+    expect(off()).toEqual([]);
+    o.typing.canUndo.value = o.typing.canRedo.value = false;
+    expect(off()).toEqual(["undo", "redo"]);
   });
 
   it("sends each command where it is done", () => {

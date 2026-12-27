@@ -20,12 +20,13 @@ may break the API. Changes up to 0.2.0 are in the
 
 - `OfficeToolTabs`, a toolbar with tabs for every editor, and `ToolbarSetup`: a host hides, moves and adds commands by id. The
   Word editor takes it as `toolbar` of its port.
-- Word: buttons for undo and redo, for footnote, endnote and comment, and for the usual edits of a table.
+- Word: buttons for undo and redo (grey while there is nothing to undo or redo), for footnote, endnote and comment, and for the usual edits of a table.
 - Format bar: `fold` of a control says what goes into the "more" menu first, `testid` replaces its test id, a `custom` control can
   bring its `component`, and with `named` the menu is a list with the names of the commands.
 
 ### Fixed
 
+- Word: the menu of number styles has an icon of its own; it showed two arrows side by side.
 - Notices and [?] tips name the keys of the person's own system: ⌘Z on a Mac, Ctrl+Z elsewhere. Many said ⌘ everywhere. A text
   is written with the Mac's signs (`⌘Z`, `⌥⌘M`) and shown in the other form where it has to be. `WordEditor` and `SlideEditor`
   do so for a host's own texts too; a sheet host with its own `text` passes them through the new `systemKeys(text)`.

@@ -395,6 +395,24 @@ describe.each(KINDS)("Word page view: keys while the file is being written (%s)"
     expect(all()).toEqual(["Phần 1", "[italic Doanh] thu ", "Đoạn cuối"]);
   });
 
+  it("the undo button is grey until something is typed, lit while it waits for the file, and grey again with nothing left", async () => {
+    const lit = () => ["fb-undo", "fb-redo"].map((id) => !(wrapper!.find(`[data-testid='${id}']`).element as HTMLButtonElement).disabled);
+    expect(lit()).toEqual([false, false]);
+    await click(1, 5);
+    await tick(1000);
+    expect(lit()).toEqual([false, false]);
+    take();
+    await key("Enter");
+    await tick(300);
+    expect(lit()[0]).toBe(true);
+    free();
+    await tick(15_000);
+    expect(lit()).toEqual([true, false]);
+    await undo();
+    await tick(2000);
+    expect(lit()).toEqual([false, true]);
+  });
+
   it("the page says after half a second that something waits, and that is gone with the wait", async () => {
     await select(1, 0, 5);
     take();

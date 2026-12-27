@@ -103,7 +103,7 @@ export function wordControls(f: DocxRunFormat | null, t: T, mod: string): Format
     {
       kind: "menu",
       id: "numberKind",
-      icon: "mdi:menu-down",
+      icon: "mdi:order-numeric-ascending",
       label: t("wfmt_number_kinds"),
       options: NUMBER_KINDS.map(([value, label]) => ({ value, label, active: f?.list === "number" && f.numberKind === value })),
       disabled: !!f && !f.canNumber,
