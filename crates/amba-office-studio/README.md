@@ -142,7 +142,7 @@ node qa/run.mjs --scenario dialogs
   `app.log`. The command ends with 0 when no step failed. Git ignores the folder.
 - **The scenarios** are listed in `qa/scenarios.ts`, by name: `x-` for sheets, `w` for documents, `p`
   and `slide` for decks, and the studio's own at the end. Start with `dialogs`, `everyday-edits`,
-  `word-everyday`, `deck-everyday` and `locked` (files with a password). Run one at a time.
+  `word-everyday`, `deck-everyday`, `locked` (files with a password) and `viewer` (files without our bars). Run one at a time.
 - `--no-build` uses the app that is already built, `--steps id,id` runs only some steps, and `--port`
   changes the port of the page server (1451). The other options are in the
   [README of `amba-office-qa`](../amba-office-qa/README.md), the crate with the harness, the fixtures

@@ -1,6 +1,6 @@
 /** The open files and the notice line. Each file has an `OfficeEditor`, which saves it and says how it is. */
 import { listen } from "@tauri-apps/api/event";
-import { canCloseAll, officeErrorText, openFiles as chooseFiles, type CellPlace, type OfficeApp, type OfficeFile, type OfficeNotice, type OfficeState, type OfficeStateDetails, type OpenedFiles } from "amba-office-vue/tauri";
+import { canCloseAll, officeErrorText, openFiles as chooseFiles, type CellPlace, type OfficeApp, type OfficeFile, type OfficeNotice, type OfficeState, type OfficeStateDetails, type OfficeView, type OfficeViewer, type OpenedFiles } from "amba-office-vue/tauri";
 import type { OfficeDebug } from "amba-office-vue/tauri/internal";
 import { computed, nextTick, reactive, ref, shallowRef } from "vue";
 import { language, startLanguage, startNumbers } from "../i18n";
@@ -18,6 +18,7 @@ export interface OpenFile extends OfficeFile {
 interface Editor {
   canClose(): Promise<boolean>;
   saveCopy(): Promise<string | null>;
+  readonly view: OfficeView | null;
 }
 
 export const files = reactive<OpenFile[]>([]);
@@ -29,7 +30,12 @@ export const started = ref(false);
 /** What the tests in the running app look into; in dev builds only. */
 export const debug = shallowRef<OfficeDebug>();
 
+/** The files, by id, that a test shows without the bars of the editor. */
+export const viewers = reactive(new Map<string, OfficeViewer>());
+
 const editors = new Map<string, Editor>();
+/** The handle a test drives such a file with. */
+export const viewOf = (id: string) => editors.get(id)?.view ?? null;
 /** The editor of the file `id` is on the page, or gone. */
 export function setEditor(id: string, editor: Editor | null) {
   if (editor) editors.set(id, editor);

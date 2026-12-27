@@ -131,4 +131,5 @@ export const SCENARIOS: ScenarioTable = {
   "deck-chart-data": () => import("./scenarios/deck-chart-data"),
   "documents-close": () => import("./scenarios/documents-close"),
   locked: () => import("./scenarios/locked"),
+  viewer: () => import("./scenarios/viewer"),
 };

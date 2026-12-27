@@ -6,7 +6,7 @@ import { useWords } from "amba-office-vue/tauri/internal";
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import FileTabs from "./FileTabs.vue";
 import { author, AUTHOR_LENGTH, signature } from "./host/author";
-import { activeFile, activeId, app, debug, files, notice, openFiles, saveCopy, sayError, setEditor, start, started } from "./host/files";
+import { activeFile, activeId, app, debug, files, notice, openFiles, saveCopy, sayError, setEditor, start, started, viewers } from "./host/files";
 import { theme, THEMES } from "./host/theme";
 import { chooseLanguage, language, LANGUAGES, locale, t, type Language } from "./i18n";
 
@@ -90,6 +90,7 @@ async function showAbout() {
       :app="app"
       settings="studio"
       :debug="debug"
+      :viewer="viewers.get(f.id)"
       @state="(state, details) => Object.assign(f, { state, details })"
       @attention="activeId = f.id"
     />
