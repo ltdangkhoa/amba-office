@@ -2,11 +2,12 @@
 
 `OfficeEditor` of `amba-office-vue/tauri` takes a file and shows its editor: a spreadsheet, a Word document or a slide
 deck. Every change is saved into the file. A page without Vue calls [`mountOffice`](#without-vue). The Rust side is the plugin
-[`tauri-plugin-amba-office`](../../crates/tauri-plugin-amba-office/README.md); both must be of the same version of this
-repository.
+[`tauri-plugin-amba-office`](../../crates/tauri-plugin-amba-office/README.md). Take both from the same release: plugin 0.1
+goes with `amba-office-vue` 0.5.
 
 ```sh
 npm install amba-office-vue amba-office-render vue reka-ui @tauri-apps/api
+cargo add tauri-plugin-amba-office --manifest-path src-tauri/Cargo.toml
 ```
 
 ```vue

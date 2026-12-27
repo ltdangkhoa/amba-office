@@ -76,6 +76,8 @@ fn main() -> Result<(), SessionError> {
   them.
 - **Printing.** A PDF of the chosen sheets, the pages of a print preview, and the choices of a
   print dialog saved as the file's page setup.
+- **Huge files.** Limits on the pages, the slides, the unpacked text and the time of a read, for an app that
+  sets them. The reads of a file that nobody shows any more can be ended.
 - **One lock per file.** Two writers in one process take turns, whatever path they used to
   reach the file.
 - **Atomic writes.** A reader sees the old file or the new one, never half of one.

@@ -3,7 +3,8 @@
 **Ready Vue 3 parts for an Office editor:** format bar, formula bar, sheet tabs, find and replace,
 AutoFilter and sort, pivot views, notes, for a grid built on
 [amba-office-render](https://www.npmjs.com/package/amba-office-render) and the
-[amba-office](https://crates.io/crates/amba-office) crate. Built on [Reka UI](https://reka-ui.com).
+[amba-office](https://crates.io/crates/amba-office) crate. Built on [Reka UI](https://reka-ui.com). The whole sheet, Word and slide editors are in it too;
+in a Tauri app they need [a file path and a plugin](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/TAURI.md).
 
 ![amba-office-vue component map around a host grid](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/vue-parts.svg)
 
@@ -79,7 +80,9 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 ## Compatibility
 
 Vue 3.5+, Reka UI 2.10+. amba-office-render is a peer dependency; only the
-entries `/sheet`, `/word`, `/slides` and `/tauri` import it. `@tauri-apps/api` is needed for `/tauri` alone. Use it with the amba-office crate 0.12.
+entries `/sheet`, `/word`, `/slides` and `/tauri` import it. `@tauri-apps/api` is needed for `/tauri` alone.
+Use it with amba-office-render 0.6 and the amba-office crate 0.12; `/tauri` needs the crate
+[tauri-plugin-amba-office](https://crates.io/crates/tauri-plugin-amba-office) 0.1.
 
 ## License
 
