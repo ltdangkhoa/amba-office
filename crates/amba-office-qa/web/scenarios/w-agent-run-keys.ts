@@ -689,7 +689,7 @@ export const wordAgentRunKeys = (app: AgentRunKeysApp): Scenario => ({
         } finally {
           await d.run.release();
           // An app may keep a document open while a text of it is offered.
-          const drop = el("word-held-discard");
+          const drop = byTestId("word-held-discard");
           if (drop) click(drop);
         }
       });
