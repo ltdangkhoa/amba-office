@@ -9,97 +9,93 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+What a host changes is in [Moving to 0.12](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-012).
+
 ### Breaking
 
-- Needs the version of `amba-office-render` that is released with this one: update both together. With an older one a selection or an
-  open edit in a large sheet can lose its cells from memory, and right-click › Format has no Underline.
-- Word: the two bars over the pages are one toolbar with tabs: Home, Insert, Page, View, and Table while the caret is in a table.
-  A host that looks up controls in the page finds them under the same ids, those of other tabs hidden; the test id
-  `office-format-bar` is the row under the tabs now, each tab's bar is `tool-bar-<tab>`, and the class `wpv-toolbar` is gone.
-- Slides: the bar over the slides is a toolbar with tabs too: Home, Insert, Slide, View, and Shape and Table with the
-  selection. The text format commands are in Home, grey while no text is being typed; the bar that floated over the text
-  (test id `slide-format-bar`) and the Insert menu (`slides-insert`, `slides-insert-menu`) are gone. What was in that menu
-  is in the Insert tab under its old test ids. The class `sdv-toolbar` is gone.
-- One [?] at the right end of the tabs (test id `tool-tabs-help`) has the help of the open tab and of the editor. The slides' own
-  (`slides-help`) is gone, and with `SheetToolbar` the one in the formula row (`canvas-edit-help`) is too.
-- Texts more, for a host that brings all of them: `tool_*` in `OfficeMessages`, `word_review_markup` in `WordMessages`, and
-  `slides_insert_table_rows`, `slides_insert_table_cols` and `slides_table_help` in `SlideMessages`, which has no
-  `slides_fmt_label` any more; and `sheet_tool_*` in `SheetMessages`.
+- Needs `amba-office-render` 0.6: update both together.
+- Word: the two bars over the pages are one toolbar with the tabs Home, Insert, Page, View, and Table while the caret is in a
+  table. The controls keep their test ids; those of the tabs that are not open are in the page and hidden. The test id
+  `office-format-bar` is the row under the tabs now, or `word-view-bar` for a file that cannot be edited; the bar of each tab is
+  `tool-bar-<tab>`.
+- Slides: the bar over the slides is such a toolbar too, with Home, Insert, Slide, View, and Shape and Table with the
+  selection. The text format commands are in Home, and grey while no text is being typed. The bar that floated over the text
+  and the Insert menu are gone; what was in that menu is in the Insert tab under its old test ids.
+- One [?] at the right end of the tabs (test id `tool-tabs-help`) has the help of the open tab and of the editor. It replaces
+  those of the Word and slide editors, and with the new `SheetToolbar` the one in the formula row.
+- Test ids that are gone: `slide-format-bar`, `slides-insert`, `slides-insert-menu`, `slides-insert-off`, `slides-help`; `fb-help`
+  in the Word and slide editors; `canvas-edit-help` with `SheetToolbar`. Classes that are gone: `wpv-toolbar`, `wpv-sep`,
+  `sdv-toolbar`, `sdv-sep`, `sdv-off`, `slide-format-bar` and `sim-*`.
+- In context menus an entry that can be chosen, such as bold, has the role `menuitemcheckbox` and `aria-checked`. It was a
+  `menuitem` like the others.
+- `WordMessages`, `SlideMessages` and `SheetMessages` have more keys, for a host that brings all texts: `word_review_markup`;
+  `slides_insert_table_rows`, `slides_insert_table_cols`, `slides_table_help`; and four with `sheet_tool_`. `slides_fmt_label`
+  is gone. `OfficeMessages` has new keys with `tool_`, which are shown in English where a language lacks them.
 
 ### Added
 
-- `amba-office-vue/tauri`, for apps with the plugin `tauri-plugin-amba-office`: `OfficeEditor` takes a file path and
-  shows the editor of the file, which is loaded when it is needed. It saves, asks for a password, hears of other programs
-  and closes the file. Its texts are in English, Vietnamese, Japanese and Korean. `guardWindow()` keeps the window open while something is not saved. One page of
-  [guide](docs/TAURI.md).
-- `mountOffice(element, props)` of that entry: the same editor for a page without Vue, with `update`, `canClose`, `saveCopy`,
-  `focus` and `unmount`. A whole small app, with Vue and without, is in
-  [`examples/tauri-editor`](https://github.com/ltdangkhoa/amba-office/tree/main/examples/tauri-editor).
-- `OfficeEditor`: `toolbar` hides, moves and adds commands for each kind of file, `{ sheet, word, slides }`, also while one is open.
-- With a plugin that was built without PDF output, the older formats or files with a password, that editor has no PDF
-  export, or says that this app does not open such a file.
-- `dist/tauri.css`, the stylesheet of that entry.
-- Slides: a long deck shows its first slides while the rest is read. A host offers it with `firstSlides` among its
-  `SlideReads`, whose answer has `partial` set; the deck is edited once all slides are there. A slide, a place or a text asked for
-  beyond the first ones is shown when it comes.
-- `amba-office-vue/tauri` says in its four languages when a file is over a limit of the app, with the numbers, or took too
-  long to read.
-- Word: a document whose first pages came but not the rest says why, and is not left as a part.
-- `viewer`, an option of the three ports and a prop of `OfficeEditor`: the file is only shown, without any bar, and no call that
-  writes is made. `{ navigator: true }` keeps the sheet tabs, the slide strip or the side panel. [Guide](docs/COMPONENTS.md#viewer).
+- **`amba-office-vue/tauri`, editors for an app with the plugin `tauri-plugin-amba-office`** ([guide](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/TAURI.md)):
+  - `OfficeEditor` takes a file path and shows the editor of the file, which is loaded when it is needed. It saves, asks for a
+    password, notices the changes of other programs and closes the file. Its texts are in English, Vietnamese, Japanese and Korean.
+  - `mountOffice(element, props)` is the same editor for a page without Vue.
+  - `guardWindow()` keeps the window open while something is not saved.
+  - `toolbar` hides, moves and adds commands for each kind of file. `viewer` only shows the file.
+  - A file over a limit of the app, or of a kind that the plugin was built without, is named as such.
+  - The stylesheet of this entry is `dist/tauri.css`. It alone needs `@tauri-apps/api`, an optional peer dependency.
+  - A small app with it, with Vue and without, is
+    [`examples/tauri-editor`](https://github.com/ltdangkhoa/amba-office/tree/main/examples/tauri-editor).
+- `viewer`, an option of the three ports: the file is only shown, without any bar, and no call that writes is made.
+  `{ navigator: true }` keeps the sheet tabs, the slide strip or the side panel. [Guide](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#viewer).
 - `view`, a handle on every editor for an app with bars of its own: zoom, sheets or pages or slides, and find, with `onChange`.
-- `--ao-sheet-*` variables for the headers, lines and selection of the grid. Without them it looks as before.
-- `@tauri-apps/api` is an optional peer dependency. Only the new entry needs it.
-- `provideOfficeI18n` takes its messages also as a ref or a getter, for texts that are loaded later.
-- `OfficeToolTabs`, a toolbar with tabs for every editor, and `ToolbarSetup`: a host hides, moves and adds commands by id. The
-  Word and slide editors take it as `toolbar` of their ports.
+- `OfficeToolTabs`, a toolbar with tabs, and `ToolbarSetup`, with which a host hides, moves and adds commands by id. The Word
+  and slide editors take it as `toolbar` of their ports.
 - Sheets: `useSheetTools` and `SheetToolbar`, a toolbar with the tabs Home, Insert, Data and View, and Chart with a chart
-  selected. A host gives it the shell and its tools, and hides, moves and adds commands with `toolbar` of the shell's port.
-  A bar of the host's own keeps working.
+  selected. `toolbar` of the shell's port changes it. A bar of the host's own keeps working.
+- Sheets: `--ao-sheet-*` variables for the headers, lines and selection of the grid. Without them it looks as before.
 - Slides: buttons for undo and redo, for new, duplicate, delete and move of slides, for the layout, and for what the
   right-click menus of a shape and a table have.
-- Word: buttons for undo and redo (grey while there is nothing to undo or redo), for footnote, endnote and comment, and for the usual edits of a table.
+- Slides: a long deck shows its first slides while the rest is read, for a host that offers `firstSlides` among its `SlideReads`.
+  The deck is edited once all slides are there.
+- Word: buttons for undo and redo, for footnote, endnote and comment, and for the usual edits of a table.
 - Format bar: `fold` of a control says what goes into the "more" menu first, `testid` replaces its test id, a `custom` control can
-  bring its `component`, a menu's option its `testid`, and with `named` the menu is a list with the names of the commands.
+  bring its `component`, a menu's option its `testid`, and `required: true` takes "Automatic" out of a colour control. With
+  `named` the "more" menu is a list with the names of the commands.
+- `provideOfficeI18n` takes its messages also as a ref or a getter, for texts that are loaded later.
+- `systemKeys(text)`: a text with the Mac's signs (`⌘Z`, `⌥⌘M`) as the person's own system names the keys (`Ctrl+Z`, `Ctrl+Alt+M`).
 
 ### Changed
 
 - The editors hold less memory in the page, most of all with `viewer`. Nothing looks different.
-  - Word: a page taller than the window has a canvas only for what is seen and half a window to a window above and below, most of it on the side a fast scroll goes to.
-    All canvases of the pages have 24 megapixels at most, or twice the window where that is more. With pages of Letter size at 200 % in a
-    window of 1200 × 800 on a screen of ratio 2 that is 14 megapixels instead of 55.
+  - Word: a page taller than the window has a canvas only for what is seen and a part above and below. All canvases of the
+    pages have 24 megapixels at most, or twice the window where that is more. Pages of Letter size at 200 % in a window of
+    1200 × 800 on a screen of ratio 2 take 14 megapixels instead of 55.
   - Word and slides: decoded pictures of pages that are not on screen are kept up to 24 megapixels, those seen last.
-  - Slides: decoded slides are kept up to 64 MB; one that went is asked for again when the view comes near it.
+  - Slides: decoded slides are kept up to 64 MB. One that went is asked for again when the view comes near it.
   - Sheets: about 32 MB of cells are kept, 16 MB with `viewer`; it was 64 MB. Cells on screen, a selection of up to 10,000 cells
     and those around a text that is not written stay. `useSheetGrid` takes `viewing` and `inUse` for this.
   - A closed sheet lets go of what it painted last and of its measured texts.
+- Texts, tooltips and right-click menus name the keys of the person's own system: ⌘C on a Mac, Ctrl+C elsewhere. Many said ⌘
+  everywhere. This goes for a host's own texts too, where they come from `provideOfficeI18n` or the ports of the Word and slide
+  editors: write the Mac's signs only, as `⌘Z / Ctrl+Z` would name the key twice. A sheet host with its own `text` calls
+  `systemKeys` itself.
 
 ### Fixed
 
-- Context menus: a screen reader hears which entry is chosen, such as the layout of a slide or bold in a document. Only the
-  check mark said so.
-- An app type-checks whatever strict options it has: the package brings declaration files (`types/`), and the app's compiler no
-  longer reads our sources, which gave errors with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and
-  `noPropertyAccessFromIndexSignature`. Plain `tsc` works too. The code is the sources as before.
-- Sheets: in a page without a CSS reset the formula row had a frame 3 px thick; it has a thin line below and nothing else.
-- Word: the menu of number styles has an icon of its own; it showed two arrows side by side.
+- An app type-checks whatever strict options it has. The package brings declaration files (`types/`); before, the app's
+  compiler read our sources, which gave errors with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and
+  `noPropertyAccessFromIndexSignature`. Plain `tsc` works too.
+- Context menus: a screen reader hears which entry is chosen, such as the layout of a slide. Only the check mark said so.
 - Word: ⌘Z and ⇧⌘Z behind a Tab, a format or a list level while another writer has the file for longer than a write waits.
-  What was taken back was offered again, and Save could write the next letter over the text of the next cell. The undo now
-  counts in what is offered, and never takes back an earlier step of the file instead.
+  What was taken back was offered again, and Save could write the next letter over the text of the next cell.
 - Word: keys pressed right before the editor goes away, behind ⌘Z or a format and an arrow key or Tab, were written where the caret
   stood before. They go where the caret was moved to.
-- Word: behind a Tab in the last cell of a table, whose row is not added while a text is not saved, letters typed in cells
-  counted from there could be saved into a wrong cell. They can only be copied.
-- Notices and [?] tips name the keys of the person's own system: ⌘Z on a Mac, Ctrl+Z elsewhere. Many said ⌘ everywhere. A text
-  is written with the Mac's signs (`⌘Z`, `⌥⌘M`) and shown in the other form where it has to be. `WordEditor` and `SlideEditor`
-  do so for a host's own texts too; a sheet host with its own `text` passes them through the new `systemKeys(text)`.
-  The tooltip of Indent less in slides says Shift+Tab on Windows and Linux.
-- The right-click menus of cells and shapes and the tooltips of Find in Word and slides name the keys of the person's
-  system: Ctrl+C on Windows and Linux, ⌘C on a Mac. They said ⌘ everywhere.
-- Sheets: the tooltip of Filter says ⇧⌘L on a Mac. It said Ctrl+Shift+L everywhere.
-- Slides: the font colour menu no longer offers "Automatic", which did nothing. A colour control of the format bar
-  takes `required: true` for this.
+- Word: letters typed behind a Tab in the last cell of a table could be saved into a wrong cell while the new row was not
+  added yet. They can only be copied now.
+- Word: a document whose first pages came but not the rest says why, and is not left as a part.
+- Word: the menu of number styles has an icon of its own; it showed two arrows side by side.
 - Sheets: right-click › Format has Underline too, beside Bold and Italic.
+- Sheets: in a page without a CSS reset the formula row had a frame 3 px thick. It has a thin line below.
+- Slides: the font colour menu no longer offers "Automatic", which did nothing.
 
 ## [0.4.0] - 2026-12-27
 

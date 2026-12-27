@@ -8,24 +8,24 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
-`tauri-plugin-amba-office` in the repository has the files of an app on Tauri 2 that shows the editors. It is
-the Rust side of `amba-office-studio`, which now uses it. Not on crates.io yet. An app names the folders whose files its page may open in one line
-(`allow_folder`), and can leave out PDF output, the older formats and files with a password.
+Nothing here breaks code written for 0.11. What a host changes in the session and the npm packages is in
+[Moving to 0.12](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-012). New beside the engine is the crate
+[`tauri-plugin-amba-office`](https://github.com/ltdangkhoa/amba-office/blob/main/crates/tauri-plugin-amba-office/README.md): the Rust side of the editors in an app on Tauri 2.
 
 ### Added
 
 - `stop::Stop` gives up a read: with a deadline or a `preview::Cancel` token, what its `run` reads or lays out ends soon after
-  either says so. `stop::stopped()` tells a cache not to keep what was read.
+  the time is over or the token is cancelled. `stop::stopped()` tells a cache not to keep what was read.
 - `gauge::document_xml_bytes` and `gauge::deck_slides` tell how large a Word file or a deck is inside before it is read. The
   bytes are counted while unpacking, so a package that declares less than it has is found out.
 - `pptx_layout::layout_pptx_first` draws the first slides of a deck without reading the others.
 
 ### Changed
 
-- A deck of many slides is drawn in time that grows with its slides: the directory of the package was read again for each
-  part. The 2,000 slides that are drawn of a deck of 4,000 took 4.1 s and take 0.3 s.
-- Laying out a Word file takes less memory: its XML is parsed once and dropped while it is read. The peak of a file with 16 MB
-  of text went from 1,280 to 1,140 MB, that of its first pages from 250 to 195 MB.
+- A deck of many slides is drawn faster: the time grows with the number of slides and no longer with its square. The first
+  2,000 slides of a deck of 4,000, which is as many as are drawn, took 4.1 s and take 0.3 s.
+- Laying out a Word file takes less memory. The peak of a file with 16 MB of text went from 1,280 to 1,140 MB, that of
+  its first pages from 250 to 195 MB.
 
 ## [0.11.0] - 2026-12-27
 

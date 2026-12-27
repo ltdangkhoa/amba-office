@@ -10,25 +10,27 @@ may break the API.
 
 ### Breaking
 
-- Features `pdf`, `legacy` and `encryption`, all on by default. A host with `default-features = false` had the three
-  without asking and now names those it wants.
+- PDF output, the older formats and files with a password are now the features `pdf`, `legacy` and `encryption`, all on by
+  default. **A host with `default-features = false` names those it wants**; before, it had the three without asking.
+- Needs `amba-office` 0.12, whose types are in this API: update both together.
 
 ### Added
 
-- A build without one of the three is smaller and has the same functions. What needs it is refused, and the file stays
-  as it is: PDF output with the code `pdf_not_in_build`; `.xls`, `.xlsb`, `.doc` and `.ppt` with `legacy_not_in_build`;
-  a protected `.xlsx`, `.docx`, `.pptx` or `.xlsb` with `encryption_not_in_build`. A protected file is still recognised
-  and never written over without its password unasked. `left_out()` names the features a build is without.
+- A build without one of the three features is smaller and has the same functions. What needs the feature is refused, and the
+  file stays as it is: PDF output with the code `pdf_not_in_build`; `.xls`, `.xlsb`, `.doc` and `.ppt` with
+  `legacy_not_in_build`; a protected `.xlsx`, `.docx`, `.pptx` or `.xlsb` with `encryption_not_in_build`. A protected file is
+  still recognised, and is not written over by one without a password unless the person agreed. `left_out()` names the
+  features a build is without.
 - Limits on what a file holds, none by default: `Limits::document_xml_bytes` (code `document_too_large`),
-  `document_pages` (`document_too_long`), `deck_slides` (`deck_too_long`) and `read_time`, after which a read for a viewer
+  `document_pages` (`document_too_long`), `deck_slides` (`deck_too_long`), and `read_time`, after which a read for a viewer
   ends (`read_timeout`). `SessionError::Invalid` has the numbers in `over`, also for `too_large`.
 - `Session::cancel_reads` ends the reads of a file whose viewer is gone, those of background threads too. They answer
   `SessionError::Cancelled` and leave nothing in a cache. `close` does not do it by itself. Writes, what they read, and a PDF
   that is being made go on to their end.
 - `Session::with_workbook` reads something from a workbook as one read that `cancel_reads` and `read_time` end.
 - `Session::deck_layout_first` answers with the first slides of a deck (`DeckLayout::partial` is set) while a thread draws the
-  rest, as `document_layout` does with pages. Callers that ask for the same deck meanwhile share one drawing.
-- `pdf` has the options of a PDF, and `unlock` the types `Format`, `Key` and `Limits`, under one name in every build.
+  rest, as `document_layout` does with pages.
+- `pdf` has the options of a PDF, and `unlock` the types `Format`, `Key` and `Limits`, under the same names in every build.
 
 ## [0.2.0] - 2026-12-27
 
