@@ -15,11 +15,12 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
-- A workbook with many lookups in long ranges is recalculated in time. `VLOOKUP`, `MATCH`, `XLOOKUP` and `XMATCH` with an exact
-  match, and `SUMIF`, `COUNTIF`, `AVERAGEIF`, `SUMIFS` and the like with an equal value, read a column once, not once for each
-  formula; a sum asked for again is not added up again. Criteria ranges of several columns count, too. In a ledger of 148,000 formulas over ranges of 12,000 rows most
-  formulas kept their old value after an edit, marked to be calculated later. All of them get the new one now, and the
-  calculation takes less than a second instead of the 5 seconds it may take. The values are the same as before.
+- A workbook with very many lookups in long ranges is recalculated much faster. `VLOOKUP`, `MATCH`, `XLOOKUP` and `XMATCH` with an
+  exact match, and `SUMIF`, `COUNTIF`, `AVERAGEIF`, `SUMIFS` and the like with an equal value, read a column once, not once for
+  each formula, also in criteria ranges of several columns; a sum asked for again is not added up again. In a test workbook of
+  170,000 formulas the calculation ran into its limit of 5 seconds after an edit, and tens of thousands of formulas kept their
+  old value, marked to be calculated later. Now it takes about a second, and all of them get the new one. The values are the
+  same as before.
 
 ## [0.12.0] - 2026-12-27
 
