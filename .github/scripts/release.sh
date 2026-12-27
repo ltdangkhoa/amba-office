@@ -12,8 +12,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 REPO=ltdangkhoa/amba-office
-# In the order of publishing: each needs the ones before it. The Tauri plugin is published by hand (docs/MAINTAINING.md).
-PACKAGES="amba-office amba-office-view amba-office-session amba-office-render amba-office-vue"
+# In the order of publishing: each needs the ones before it.
+PACKAGES="amba-office amba-office-view amba-office-session amba-office-tauri amba-office-render amba-office-vue"
 
 die() { echo "STOP: $*" >&2; exit 1; }
 dir_of() {
@@ -24,6 +24,8 @@ dir_of() {
     *) echo "crates/$1" ;;
   esac
 }
+# The Tauri plugin belongs to the workspace of the studio, so cargo finds it only by its manifest.
+which_crate() { if [ "$1" = amba-office-tauri ]; then echo "--manifest-path crates/$1/Cargo.toml"; else echo "-p $1"; fi; }
 is_npm() { [ "$1" = amba-office-render ] || [ "$1" = amba-office-vue ]; }
 version_of() {
   if is_npm "$1"; then jq -er .version "$(dir_of "$1")/package.json"
@@ -55,11 +57,16 @@ changelog_of() {
 }
 
 plan() {
-  local p v last found=
+  local p v last found= engine=
   last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null) || die "no release tag here: fetch the tags"
   for p in $PACKAGES; do
     v=$(version_of "$p"); [ -n "$v" ] || die "no version of $p"
     if [ -z "$(sum_out "$p" "$v")" ]; then
+      case $p in amba-office | amba-office-session) engine=1 ;; esac
+      # cargo packs it only against versions that crates.io has.
+      if [ "$p" = amba-office-tauri ] && [ -n "$engine" ]; then
+        echo "$p $v waits for the crates before it: release once more when they are out" >&2; continue
+      fi
       section "$(changelog_of "$p")" "$v" | grep -q '[^[:space:]]' || die "the changelog of $p has nothing for $v"
       echo "$p $v"; found=1
     elif [ "$p" != amba-office ] && ! git diff --quiet "$last" -- "$(dir_of "$p")/src" "$(dir_of "$p")/dist"; then
@@ -87,13 +94,16 @@ pack() {
     if is_npm "$p"; then
       (cd "$(dir_of "$p")" && npm pack --ignore-scripts --pack-destination "$out")
       node .github/scripts/check-package.mjs "$out/$(file_of "$p" "$v")"
+    elif [ "$p" = amba-office-tauri ]; then
+      # shellcheck disable=SC2046
+      CARGO_TARGET_DIR=$target cargo package --locked $(which_crate "$p")
     else crates+=(-p "$p"); fi
   done <<< "$list"
   if [ ${#crates[@]} -gt 0 ]; then
     # In one command, so that they are compiled against each other and not against the last release.
     CARGO_TARGET_DIR=$target cargo package --locked "${crates[@]}"
-    cp "$target"/package/*.crate "$out/"
   fi
+  if ls "$target"/package/*.crate > /dev/null 2>&1; then cp "$target"/package/*.crate "$out/"; fi
   rm -rf "$target"
   echo "$list" > "$out/PLAN"
   (cd "$out" && while read -r p v; do shasum -a 256 "$(file_of "$p" "$v")"; done < PLAN > SHA256)
@@ -125,10 +135,11 @@ publish() {
     if is_npm "$p"; then
       case $v in *-*) npm publish "$f" --ignore-scripts --access public --tag next ;; *) npm publish "$f" --ignore-scripts --access public ;; esac
     else
+      # shellcheck disable=SC2046
       # cargo packs again when it publishes. Nothing is compiled: `pack` did that with the same bytes.
-      CARGO_TARGET_DIR=$target cargo package --locked --no-verify -p "$p"
+      CARGO_TARGET_DIR=$target cargo package --locked --no-verify $(which_crate "$p")
       cmp "$target/package/$p-$v.crate" "$f" || die "$p packs to other bytes than before"
-      CARGO_TARGET_DIR=$target cargo publish --locked --no-verify -p "$p"
+      CARGO_TARGET_DIR=$target cargo publish --locked --no-verify $(which_crate "$p")
     fi
     i=0
     while out=$(sum_out "$p" "$v"); [ -z "$out" ]; do
