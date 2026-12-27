@@ -36,9 +36,9 @@ async function show(next: string) {
 ```
 
 A whole app to copy, with this and with `mountOffice`, is
-[`examples/tauri-editor`](../../examples/tauri-editor/README.md). An app with its Vue page is 167 lines to write, one with its
-page without Vue 154, blank lines not counted. Most are the usual settings of npm, TypeScript, Vite, Cargo and Tauri; the
-part about the editor is 19 lines of `App.vue` or 10 of `plain.ts`, and the 16 of `main.rs`.
+[`examples/tauri-editor`](../../examples/tauri-editor/README.md). An app with its Vue page is 168 lines to write, one with its
+page without Vue 155, blank lines not counted. Most are the usual settings of npm, TypeScript, Vite, Cargo and Tauri; the
+part about the editor is 19 lines of `App.vue` or 10 of `plain.ts`, and the 17 of `main.rs`.
 
 Besides, the app needs:
 
@@ -47,6 +47,8 @@ Besides, the app needs:
   let office = tauri_plugin_amba_office::Builder::new().allow_folder("/home/kim/Documents");
   tauri::Builder::default().plugin(office.build())
   ```
+- **`tauri_plugin_amba_office::lean_memory();`** as the first line of `main`: without it macOS keeps the memory of closed
+  files ([why](../../crates/tauri-plugin-amba-office/README.md#memory-on-a-mac)).
 - **Permissions** for the window: `core:default`, `amba-office:default`, and for `guardWindow` also
   `core:window:allow-destroy`.
 - **A height** for the editor; it fills the element it is in. The colours are the `--ao-*` variables, dark below
