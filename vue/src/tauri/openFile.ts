@@ -10,6 +10,8 @@ export interface OfficeFile {
   format: string;
   /** Why it is read-only: its format, or the disk does not allow writing. */
   readOnly: "format" | "disk" | null;
+  /** The parts that the plugin was built without; not there when it has them all. */
+  leftOut?: ("pdf" | "legacy" | "encryption")[];
 }
 
 /** A cell, from 0, on a sheet by its name. */

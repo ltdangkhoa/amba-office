@@ -51,6 +51,30 @@ describe("the PDF of a workbook", () => {
   });
 });
 
+describe("a plugin that was built without some parts", () => {
+  it("without PDF output there is no entry for it", async () => {
+    rust(() => undefined);
+    const ids = async (leftOut?: OpenFile["leftOut"]) => {
+      files.splice(0);
+      return (await open(file({ leftOut }))).tools.menuItems!().map((i) => i.id);
+    };
+    const pdf = (all: string[]) => all.filter((id) => /pdf/i.test(id));
+    expect(pdf(await ids())).toHaveLength(1);
+    expect(pdf(await ids(["legacy", "encryption"]))).toHaveLength(1);
+    expect(pdf(await ids(["pdf"]))).toEqual([]);
+  });
+
+  it.each(["legacy", "encryption"])("says that this app does not open the file, and asks for no password (%s)", async (part) => {
+    const code = `${part}_not_in_build` as "legacy_not_in_build" | "encryption_not_in_build";
+    rust((cmd) => (cmd === "plugin:amba-office|tabs" ? Promise.reject(error(code)) : undefined));
+    const w = mount(SheetPane, { props: { office: officeOf(file()), shown: true }, attachTo: document.body });
+    await wait();
+    expect(w.find("[data-testid='office-password-prompt']").exists()).toBe(false);
+    expect(w.find(".pane-state").text()).toBe(t(`error_${code}`));
+    w.unmount();
+  });
+});
+
 describe("cleaning a workbook", () => {
   it("is offered for a bloated one only, keeps the grid read-only meanwhile, and is one step to undo", async () => {
     let done = (_: object) => {};

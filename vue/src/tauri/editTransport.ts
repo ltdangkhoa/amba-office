@@ -36,7 +36,7 @@ function reader(locale: OfficeLocale): Reader {
 
 export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "errorText" | "signature">): SheetEditTransport {
   const { file, t, signature } = office;
-  const { id, format } = file;
+  const { id, format, leftOut } = file;
   const worded = wordedBy(office);
   /** Typed dates and numbers are read in this language. */
   const usual = () => office.locale.value;
@@ -104,11 +104,14 @@ export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "er
     edit.refreshPivot = (sheet, name, base) => worded(commands.refreshPivot(id, sheet, name, base), pivotRefused);
     edit.printLayout = (sheets, overrides, locale) => worded(commands.printLayout(id, { sheets, overrides: overrides ?? null, locale }));
     edit.printPage = (sheets, overrides, locale, page) => worded(commands.printPage(id, { sheets, overrides, locale }, page));
-    // The page knows no path: the name of the file is what the person reads.
-    edit.exportPdf = async (sheets, overrides, locale) => {
-      const done = await worded(commands.exportPdf(id, { sheets, overrides, locale }));
-      return done && { path: done.name, missingScripts: done.missingScripts };
-    };
+    // Without it the editor has no entry and no dialog for a PDF.
+    if (!leftOut?.includes("pdf")) {
+      // The page knows no path: the name of the file is what the person reads.
+      edit.exportPdf = async (sheets, overrides, locale) => {
+        const done = await worded(commands.exportPdf(id, { sheets, overrides, locale }));
+        return done && { path: done.name, missingScripts: done.missingScripts };
+      };
+    }
     edit.savePageSetup = (sheets, overrides, base) => worded(commands.pageSetup(id, sheets, overrides, base));
     edit.tidyInfo = () => worded(commands.tidyInfo(id));
     edit.tidy = (base, own) => worded(commands.tidy(id, own, base));

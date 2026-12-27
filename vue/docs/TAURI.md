@@ -37,11 +37,17 @@ async function show(next: string) {
 
 Besides, the app needs:
 
-- **The plugin**, with an `allow` that says which paths the page may open. Without it no path opens.
+- **The plugin**, with the folders whose files the page may open. Without one no path opens:
+  ```rust
+  let office = tauri_plugin_amba_office::Builder::new().allow_folder("/home/kim/Documents");
+  tauri::Builder::default().plugin(office.build())
+  ```
 - **Permissions** for the window: `core:default`, `amba-office:default`, and for `guardWindow` also
   `core:window:allow-destroy`.
 - **A height** for the editor; it fills the element it is in. The colours are the `--ao-*` variables, dark below
   `data-theme="dark"` or `.dark`. Menus take the font of the page.
+- **Less, if you like.** A plugin without its features `pdf`, `legacy` or `encryption` makes a smaller app. The editor then
+  has no PDF export, or says that this app does not open such a file.
 - **Vite** with `@vitejs/plugin-vue`, `optimizeDeps: { exclude: ["amba-office-vue", "amba-office-render"] }` and
   `resolve: { dedupe: ["vue", "reka-ui"] }`. An editor is loaded when a file first needs it.
 
