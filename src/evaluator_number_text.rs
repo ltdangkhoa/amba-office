@@ -18,6 +18,9 @@ const MONTHS: [&str; 12] = [
 ];
 
 /// Whether a spreadsheet may read `text` as a number of some kind in some region. In doubt it may.
+///
+/// Never one without a digit: `-`, `/`, `.` and `%` part or mark the digits of an amount, a date or a
+/// time in every region, and are none themselves. A month's name needs a day or a year beside it.
 pub(super) fn may_be_number(text: &str) -> bool {
     let text = text.trim().to_lowercase();
     if !text.contains(|c: char| c.is_ascii_digit()) {
