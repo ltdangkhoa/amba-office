@@ -16,7 +16,7 @@ the published crates and packages with exact versions, and hold no copy of the c
 | `crates/amba-office-session/` | open files, locks, safe writes, undo | crate `amba-office-session` |
 | `render-ts/` | canvas viewers and the parts of a grid without a framework | npm `amba-office-render` |
 | `vue/` | the sheet, Word and slide editors, and their parts | npm `amba-office-vue` |
-| `crates/tauri-plugin-amba-office/` | the files of an app on Tauri 2: commands, undo copies, the watch for outside changes | not yet |
+| `crates/tauri-plugin-amba-office/` | the files of an app on Tauri 2: commands, undo copies, the watch for outside changes | crate `tauri-plugin-amba-office`, [by hand](#the-tauri-plugin) for now |
 | `crates/amba-office-studio/` | an example app | never |
 
 The root is a workspace with the crates in `crates/`. The studio is a workspace of its own, with a
@@ -55,10 +55,10 @@ test, and do not leave it out for that system, unless what it asks for does not 
 
    | Version of | Also in |
    |---|---|
-   | `amba-office` | `crates/amba-office-session/Cargo.toml`, `crates/tauri-plugin-amba-office/Cargo.toml`, the studio's `src-tauri/Cargo.toml`, `README.md`, the pairing lines in the READMEs of `render-ts/` and `vue/` |
+   | `amba-office` | `crates/amba-office-session/Cargo.toml`, `crates/tauri-plugin-amba-office/Cargo.toml`, the studio's `src-tauri/Cargo.toml`, `README.md`, `docs/INTEGRATING.md`, the pairing lines in the READMEs of `render-ts/` and `vue/` |
    | `amba-office-view` | `crates/amba-office-session/Cargo.toml` |
-   | `amba-office-session` | `crates/tauri-plugin-amba-office/Cargo.toml`, the studio's `src-tauri/Cargo.toml` |
-   | `tauri-plugin-amba-office` | the studio's `src-tauri/Cargo.toml`, `examples/tauri-editor/src-tauri/Cargo.toml` |
+   | `amba-office-session` | `crates/tauri-plugin-amba-office/Cargo.toml`, the studio's `src-tauri/Cargo.toml`, `docs/INTEGRATING.md` |
+   | `tauri-plugin-amba-office` | the studio's `src-tauri/Cargo.toml`, `examples/tauri-editor/src-tauri/Cargo.toml`, the pairing lines in `README.md`, its own README, `vue/README.md` and `vue/docs/TAURI.md` |
    | `amba-office-render` | its `package-lock.json`, `RENDER_VERSION` in `render-ts/src/grid/formatVersion.ts`, `peerDependencies` in `vue/package.json` |
    | `amba-office-vue` | its `package-lock.json` |
 
@@ -88,6 +88,33 @@ No token is stored anywhere: the registries trust `.github/workflows/release.yml
 - On npm, for each package: Settings, Trusted publishing, GitHub Actions: the same four, and *npm publish* among the
   allowed actions. npm drops an entry that is not used within two days, so make it on the day of the first
   release.
+
+### The Tauri plugin
+
+`tauri-plugin-amba-office` is not in the release workflow yet: crates.io can only trust a workflow for a crate that exists.
+Its first version is published by hand, right after the release of the other packages, since it needs `amba-office` and
+`amba-office-session` on crates.io. In a clean checkout of the release's tag:
+
+```bash
+cargo publish --locked --dry-run --manifest-path crates/tauri-plugin-amba-office/Cargo.toml
+cargo login    # with a token made for this: it may publish new crates and expires soon
+cargo publish --locked --manifest-path crates/tauri-plugin-amba-office/Cargo.toml
+cargo logout
+```
+
+`--dry-run` compiles the packed crate and uploads nothing. Then delete the token on crates.io, and set up Trusted
+Publishing for the crate as [above](#what-the-release-workflow-needs-once).
+
+For the second version, add the crate to the list in `.github/scripts/release.sh`:
+
+```bash
+PACKAGES="amba-office amba-office-view amba-office-session tauri-plugin-amba-office amba-office-render amba-office-vue"
+```
+
+The line alone is not enough. The plugin belongs to the workspace of the studio, so `cargo package` and `cargo publish` in
+`pack` and `publish` find it only with `--manifest-path crates/tauri-plugin-amba-office/Cargo.toml`, in a call of its own. And it
+cannot be packed before the versions of the engine and the session that it asks for are on crates.io: when those are new too,
+release the plugin in a second run.
 
 A published version cannot be replaced. `cargo yank` and `npm deprecate` keep new users off a bad one;
 the way out is the next version.

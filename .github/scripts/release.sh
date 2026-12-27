@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 REPO=ltdangkhoa/amba-office
-# In the order of publishing: each needs the ones before it.
+# In the order of publishing: each needs the ones before it. The Tauri plugin is published by hand (docs/MAINTAINING.md).
 PACKAGES="amba-office amba-office-view amba-office-session amba-office-render amba-office-vue"
 
 die() { echo "STOP: $*" >&2; exit 1; }
@@ -35,7 +35,7 @@ file_of() { if is_npm "$1"; then echo "$1-$2.tgz"; else echo "$1-$2.crate"; fi; 
 sum_out() {
   local body code url
   body=$(mktemp)
-  if is_npm "$1"; then url=https://registry.npmjs.org/$1/$2; else url=https://index.crates.io/am/ba/$1; fi
+  if is_npm "$1"; then url=https://registry.npmjs.org/$1/$2; else url=https://index.crates.io/${1:0:2}/${1:2:2}/$1; fi
   code=$(curl -sSL -m 60 --retry 3 -H 'Cache-Control: no-cache' -o "$body" -w '%{http_code}' "$url") || die "no answer for $1"
   case $code in
     200) if is_npm "$1"; then jq -er .dist.integrity "$body"; else jq -r --arg v "$2" 'select(.vers == $v) | .cksum' "$body"; fi ;;
