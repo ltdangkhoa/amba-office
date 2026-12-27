@@ -9,6 +9,11 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
+### Fixed
+
+- `gridHtml` writes one `<col span>` for neighbouring columns of one width, and no widths when more than 1,000 would be left:
+  the time WebKit takes for a copy grows with the square of their number, over five seconds for a whole row.
+
 ## [0.6.0] - 2026-12-27
 
 ### Breaking

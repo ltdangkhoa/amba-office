@@ -50,15 +50,31 @@ function styleOf(ref: CellRef | null): string {
   return css.join(";");
 }
 
-/** The range as HTML (a `<table>`), merges clipped to the range. */
+/** The most columns that HTML lets one `<col>` stand for. */
+const MAX_SPAN = 1000;
+/** More `<col>` than this are left out: the time WebKit takes for a copy grows with their square. */
+const MAX_COL_TAGS = 1000;
+
+/** The widths as `<colgroup>`, one `<col>` for neighbours of one width; empty when there are too many. */
+function colgroup(widths: number[]): string {
+  const out: string[] = [];
+  for (let at = 0; at < widths.length; ) {
+    let end = at + 1;
+    while (end < widths.length && end - at < MAX_SPAN && widths[end] === widths[at]) end++;
+    if (out.length === MAX_COL_TAGS) return "";
+    out.push(`<col${end - at > 1 ? ` span="${end - at}"` : ""} style="width:${widths[at]}px">`);
+    at = end;
+  }
+  return `<colgroup>${out.join("")}</colgroup>`;
+}
+
+/** The range as HTML (a `<table>`), merges clipped to the range. More than 1,000 different widths in a row are left out. */
 export function gridHtml(i: GridHtmlInput): string {
   const cols = Array.from({ length: i.lastCol - i.firstCol + 1 }, (_, j) => i.firstCol + j);
   const firstRow = i.rows[0];
   const lastRow = i.rows[i.rows.length - 1];
   const clip = (m: Merge) => ({ r0: Math.max(m.firstRow, firstRow), r1: Math.min(m.lastRow, lastRow), c0: Math.max(m.firstCol, i.firstCol), c1: Math.min(m.lastCol, i.lastCol) });
-  const out: string[] = [`<meta charset="utf-8"><table${i.copy ? ` data-grid-copy="${esc(i.copy)}"` : ""} style="border-collapse:collapse"><colgroup>`];
-  for (const c of cols) out.push(`<col style="width:${Math.round(i.colPx(c))}px">`);
-  out.push("</colgroup><tbody>");
+  const out: string[] = [`<meta charset="utf-8"><table${i.copy ? ` data-grid-copy="${esc(i.copy)}"` : ""} style="border-collapse:collapse">`, colgroup(cols.map((c) => Math.round(i.colPx(c)))), "<tbody>"];
   i.rows.forEach((row, ri) => {
     out.push("<tr>");
     cols.forEach((col, ci) => {
