@@ -6,7 +6,14 @@ export function reachable(el: HTMLElement): boolean {
   const r = el.getBoundingClientRect();
   if (!r.width || !r.height) return false;
   const y = r.top + r.height / 2;
-  return [r.left + 2, r.left + r.width / 2, r.right - 2].every((x) => el.contains(document.elementFromPoint(x, y)));
+  // A grey button may let the pointer through: whether it is cut off or covered is asked as if it did not.
+  const was = el.style.pointerEvents;
+  if (el.matches(":disabled")) el.style.pointerEvents = "auto";
+  try {
+    return [r.left + 2, r.left + r.width / 2, r.right - 2].every((x) => el.contains(document.elementFromPoint(x, y)));
+  } finally {
+    el.style.pointerEvents = was;
+  }
 }
 
 const name = (el: HTMLElement) => (el.dataset.testid ?? "").slice(3);

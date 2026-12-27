@@ -4,7 +4,7 @@
  * title and section layouts, the template theme,
  * multi-level bullets, a table, a native chart, a picture under a shape, a group, notes on slides
  * 1, 3 and 6) and a small PNG (`pic-png`) are put in a project and edited through the real UI
- * only: double-click typing, Tab, the floating format bar (⌘B, size, colour, centre), Chèn
+ * only: double-click typing, Tab, the format commands of the toolbar (⌘B, size, colour, centre), Chèn
  * (picture, table, chart), a table cell, ⌘[ and the selection box (move, resize), the notes
  * pane, the strip (⌘D, ⌥↑, Delete), ⌘Z / ⌘⇧Z; then the table menu (insert and delete rows
  * and columns), the caret crossing paragraphs and Enter / F2 on a selected shape. Every edit writes the file (the editor has no
@@ -19,7 +19,7 @@ import { click, frames, press, sleep, testId, waitFor } from "../dom";
 import { closeFile, fileBytes, officeVerify, openFromTree, projectWith, zipNames, zipPart } from "../files";
 import type { Harness, StepContext } from "../harness";
 import { hostCan } from "../host";
-import { fileSlides, inView, openInsert, pickThumb, stripKey, stripShows, viewer, written } from "../slides";
+import { fileSlides, inView, isOn, openInsert, pickThumb, stripKey, stripShows, viewer, written } from "../slides";
 import type { Scenario } from "../scenario";
 
 const FILE = "desk/AnPhat-Q4.pptx";
@@ -370,7 +370,7 @@ export const deckRoundtrip = (reader?: (h: Harness, at: { abs: string; step: Ste
       const ta = await typeOn(await lineOf(T.bullets, (l) => l.text.trim() === T.bullets));
       select(ta, 0, ta.value.length);
       await sleep(200);
-      await waitFor(() => control("bold"), "the format bar", 5000);
+      await waitFor(() => isOn("fb-bold"), "the format commands to be enabled", 5000);
       boldAttr = control("bold")?.getAttribute("aria-pressed") === "true" ? 'b="0"' : 'b="1"';
       press("b", { meta: true }, ta);
       await until(T.bullets, (x) => paragraphs(x).some((q) => q.text === T.bullets && q.runs.every((r) => r.rpr.includes(boldAttr))), "bold");

@@ -63,7 +63,7 @@ const scenario: Scenario = {
       const ok = await h.step("chart-1", "A chart on the slide", "Open a deck and choose the column chart from Insert: the file has a chart, and it is selected.", async (s) => {
         await openFromTree(FILE);
         await stripShows(SLIDES);
-        click(await viewTestId("slides-insert"));
+        click(await viewTestId("slides-insert-chart"));
         click(await viewTestId("slides-insert-chart-column"));
         now = await written(abs, now, SLIDES, "the chart");
         s.check((await saved(abs)).length === 2, "the chart in the file has two series");

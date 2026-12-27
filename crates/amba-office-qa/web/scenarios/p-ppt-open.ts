@@ -11,7 +11,7 @@ import { onTop } from "../xls";
 import { fileBytes, openFromTree, projectWith, sameBytes } from "../files";
 import type { Harness } from "../harness";
 import { hostCan } from "../host";
-import { inView, stripShows, texts, thumbs, viewTestId, viewer } from "../slides";
+import { insertIsGrey, inView, stripShows, texts, thumbs, viewTestId, viewer } from "../slides";
 import type { Scenario } from "../scenario";
 
 const PPT = "desk/Bao cao cu.ppt";
@@ -64,11 +64,11 @@ export const pptOpen = (read?: (abs: string, part: string) => Promise<{ content:
       for (const cell of ["Tên", "Số", "Táo", "12"]) s.check(t3.includes(cell), `table cell ${cell} (${t3.join(" | ")})`);
     });
 
-    await h.step("p-ppt-4", "Chèn tắt, ⌘D báo, file giữ nguyên", "Nút Chèn bị tắt; nhấn ⌘D trong khung slide hiện thông báo nhắc lưu bản sao .pptx, dải .ppt vẫn còn và file .ppt trên đĩa giữ nguyên từng byte (sửa .ppt được kiểm trong p-ppt-edit-save).", async (s) => {
+    await h.step("p-ppt-4", "Chèn tắt, ⌘D báo, file giữ nguyên", "Các nút trong thẻ Chèn bị tắt; nhấn ⌘D trong khung slide hiện thông báo nhắc lưu bản sao .pptx, dải .ppt vẫn còn và file .ppt trên đĩa giữ nguyên từng byte (sửa .ppt được kiểm trong p-ppt-edit-save).", async (s) => {
       const before = await fileBytes(abs);
       const root = viewer()!;
       root.focus();
-      s.check(!!(inView("slides-insert") as HTMLButtonElement | null)?.disabled, "Chèn is disabled");
+      s.check(insertIsGrey(), "every command of Chèn is disabled");
       press("d", { meta: true }, root);
       await sleep(400);
       const shown = inView("slides-edit-notice")?.textContent ?? "";

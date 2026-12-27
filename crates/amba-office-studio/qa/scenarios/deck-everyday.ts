@@ -1,6 +1,6 @@
 import { byTestId, click, press, testId, waitFor } from "amba-office-qa/dom";
 import { fileBytes, openFromTree, projectWith, sameBytes } from "amba-office-qa/files";
-import { fileSlides, inView, stripShows, viewTestId } from "amba-office-qa/slides";
+import { fileSlides, isOn, stripShows, viewTestId } from "amba-office-qa/slides";
 import type { Scenario } from "amba-office-qa/scenario";
 import { files } from "../../src/host/files";
 import { leave, notesText, openText, selectIn, slideRuns, slideShows, slideText, typeIn, typing, undo } from "../deck";
@@ -55,8 +55,8 @@ const scenario: Scenario = {
 
     await h.step("deck-3", "Format", "Select the first two words of the title and press ⌘I: only they are italic in the file.", async (s) => {
       const box = typing() ?? (await openText(TYPED));
-      // The bar comes with a text that is open.
-      await waitFor(() => inView("office-format-bar"), "the format bar");
+      // The format commands are grey until a text is open.
+      await waitFor(() => isOn("fb-bold") && isOn("fb-italic"), "the format commands to be enabled");
       // The titles of this deck are bold already.
       await selectIn(box, 0, "Kế hoạch".length);
       press("i", { meta: true }, box);

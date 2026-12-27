@@ -64,6 +64,11 @@ export const inView = (id: string) => viewer()?.querySelector<HTMLElement>(`[dat
 export function viewTestId(id: string, timeout = 10_000): Promise<HTMLElement> {
   return waitFor(() => inView(id), `[data-testid=${id}] in the slide view`, timeout);
 }
+/** A command of the toolbar on screen is there and can be used, or is there and grey. False without it. */
+export const isOn = (id: string) => (inView(id) as HTMLButtonElement | null)?.disabled === false;
+export const isGrey = (id: string) => (inView(id) as HTMLButtonElement | null)?.disabled === true;
+/** What the Insert tab offers for the slide, grey as a whole. */
+export const insertIsGrey = () => ["slides-insert-table", "slides-insert-chart", "slides-add-textbox"].every(isGrey);
 /** Shows what can be inserted: the toolbar's Insert tab with the table grid and the chart kinds open. */
 export async function openInsert() {
   click(await viewTestId("tool-tab-insert", 5000));
