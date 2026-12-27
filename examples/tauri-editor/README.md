@@ -15,7 +15,7 @@ cargo run --manifest-path src-tauri/Cargo.toml
 The app may open the files in `files/` and no others: `allow_folder` in [`main.rs`](src-tauri/src/main.rs) says so. They are
 copies, which `pack.mjs` makes anew each time.
 
-In an app of your own there is no `pack.mjs`: `npm install` brings the two packages, and `cargo add tauri-plugin-amba-office`
+In an app of your own there is no `pack.mjs`: `npm install` brings the two packages, and `cargo add amba-office-tauri`
 in `src-tauri` the plugin. This sample is built from the repository, so [`Cargo.toml`](src-tauri/Cargo.toml) has the plugin by its path.
 
 `package-lock.json` has no `integrity` for the two packed files, because they change with every change of a package. When

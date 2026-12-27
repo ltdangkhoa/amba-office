@@ -34,7 +34,7 @@ What a host changes is in [Moving to 0.12](https://github.com/ltdangkhoa/amba-of
 
 ### Added
 
-- **`amba-office-vue/tauri`, editors for an app with the plugin `tauri-plugin-amba-office`** ([guide](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/TAURI.md)):
+- **`amba-office-vue/tauri`, editors for an app with the plugin `amba-office-tauri`** ([guide](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/TAURI.md)):
   - `OfficeEditor` takes a file path and shows the editor of the file, which is loaded when it is needed. It saves, asks for a
     password, notices the changes of other programs and closes the file. Its texts are in English, Vietnamese, Japanese and Korean.
   - `mountOffice(element, props)` is the same editor for a page without Vue.

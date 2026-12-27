@@ -20,7 +20,7 @@ const FILE = { id: "f1", name: "Budget.xlsx", folder: "Work", format: "xlsx", re
 const NOTE = { place: "Jan!A1", row: 0, col: 0, author: "Ann", text: "why?", at: null, byAgent: false, done: false, replies: [] };
 /** What a viewer may ask the plugin. */
 const READS = ["locale", "has_password", "font_faces", "tabs", "layout", "tile", "notes", "charts", "spills", "pivots", "tidy_info", "print_layout"];
-const written = () => [...new Set(tauri.invoke.mock.calls.map(([c]) => String(c).replace("plugin:amba-office|", "")))].filter((c) => !READS.includes(c));
+const written = () => [...new Set(tauri.invoke.mock.calls.map(([c]) => String(c).replace("plugin:amba-office-tauri|", "")))].filter((c) => !READS.includes(c));
 
 interface Shell {
   sel: { select(row: number, col: number): void };
@@ -29,7 +29,7 @@ interface Shell {
 }
 async function open(props: Record<string, unknown> = {}) {
   const state = rust((command) => {
-    const name = command.replace("plugin:amba-office|", "");
+    const name = command.replace("plugin:amba-office-tauri|", "");
     if (name === "tabs") return Promise.resolve({ sheets: ["Jan", "Feb"].map((sheet) => ({ name: sheet, state: "visible", tabColor: null, chart: false })), activeTab: 0 });
     if (name === "notes") return Promise.resolve({ comments: [NOTE], links: [] });
     if (["close", "has_password"].includes(name)) return Promise.resolve();
@@ -107,7 +107,7 @@ describe("the component", () => {
     await vi.waitFor(() => expect(e.parts()).toEqual([true, true, true]));
     await wait(60);
     expect(e.w.emitted("state")!.at(-1)![0]).toBe("saved");
-    expect(tauri.invoke.mock.calls.filter(([c]) => c === "plugin:amba-office|close")).toEqual([]);
+    expect(tauri.invoke.mock.calls.filter(([c]) => c === "plugin:amba-office-tauri|close")).toEqual([]);
   });
 
   it("keeps its View bar with `read-only`", async () => {

@@ -15,9 +15,9 @@ const sentTo = (command: string) => tauri.invoke.mock.calls.filter(([c]) => c ==
 describe("the PDF of a workbook", () => {
   const asked = async (exported: () => Promise<unknown>) => {
     rust((cmd) => {
-      if (cmd === "plugin:amba-office|print_layout") return Promise.resolve(LAYOUT);
-      if (cmd === "plugin:amba-office|print_page") return Promise.reject(error("print"));
-      return cmd === "plugin:amba-office|export_pdf" ? exported() : undefined;
+      if (cmd === "plugin:amba-office-tauri|print_layout") return Promise.resolve(LAYOUT);
+      if (cmd === "plugin:amba-office-tauri|print_page") return Promise.reject(error("print"));
+      return cmd === "plugin:amba-office-tauri|export_pdf" ? exported() : undefined;
     });
     const e = await open();
     e.tools.menuItems!().find((i) => i.id === "export-pdf" || /pdf/i.test(i.id))!.run!();
@@ -29,7 +29,7 @@ describe("the PDF of a workbook", () => {
   it("goes where the save dialog said, and the notice names it", async () => {
     const e = await asked(async () => ({ name: "Report.pdf", missingScripts: [] }));
     await e.pdf.exportPdf();
-    expect(sentTo("plugin:amba-office|export_pdf")).toEqual([{ id: "f1", job: { sheets: { kind: "named", names: ["Jan"] }, overrides: {}, locale: { language: "en", numbers: NUMBERS_EN_US } } }]);
+    expect(sentTo("plugin:amba-office-tauri|export_pdf")).toEqual([{ id: "f1", job: { sheets: { kind: "named", names: ["Jan"] }, overrides: {}, locale: { language: "en", numbers: NUMBERS_EN_US } } }]);
     expect(notice.value).toMatchObject({ text: t("pdf_saved", { name: "Report.pdf" }), warn: false });
     expect(e.pdf.open.value).toBe(false);
   });
@@ -66,7 +66,7 @@ describe("a plugin that was built without some parts", () => {
 
   it.each(["legacy", "encryption"])("says that this app does not open the file, and asks for no password (%s)", async (part) => {
     const code = `${part}_not_in_build` as "legacy_not_in_build" | "encryption_not_in_build";
-    rust((cmd) => (cmd === "plugin:amba-office|tabs" ? Promise.reject(error(code)) : undefined));
+    rust((cmd) => (cmd === "plugin:amba-office-tauri|tabs" ? Promise.reject(error(code)) : undefined));
     const w = mount(SheetPane, { props: { office: officeOf(file()), shown: true }, attachTo: document.body });
     await wait();
     expect(w.find("[data-testid='office-password-prompt']").exists()).toBe(false);
@@ -80,9 +80,9 @@ describe("cleaning a workbook", () => {
     let done = (_: object) => {};
     let info = { ...INFO, bloated: false };
     const state = rust((cmd) => {
-      if (cmd === "plugin:amba-office|tidy_info") return Promise.resolve(info);
-      if (cmd === "plugin:amba-office|undo") return Promise.resolve({ fileVersion: `v${++state.version}`, revisionId: "back", recalculated: 0 });
-      if (cmd === "plugin:amba-office|tidy") return new Promise((resolve) => (done = resolve));
+      if (cmd === "plugin:amba-office-tauri|tidy_info") return Promise.resolve(info);
+      if (cmd === "plugin:amba-office-tauri|undo") return Promise.resolve({ fileVersion: `v${++state.version}`, revisionId: "back", recalculated: 0 });
+      if (cmd === "plugin:amba-office-tauri|tidy") return new Promise((resolve) => (done = resolve));
       return undefined;
     });
     const e = await open();
@@ -101,11 +101,11 @@ describe("cleaning a workbook", () => {
     expect(e.tidy.phase.value).toBe("verifying");
     done({ fileVersion: `v${++state.version}`, revisionId: "clean", removedCells: 4000, removedStyles: 890, bytesBefore: 9, bytesAfter: 5 });
     await running;
-    expect(sentTo("plugin:amba-office|tidy")).toEqual([{ id: "f1", own: false, base: "v1" }]);
+    expect(sentTo("plugin:amba-office-tauri|tidy")).toEqual([{ id: "f1", own: false, base: "v1" }]);
     expect(e.shell.editor.readOnly.value).toBe(false);
     expect(e.shell.editor.undoStack.value).toHaveLength(1);
     await e.shell.editor.undo();
-    expect(sentTo("plugin:amba-office|undo")).toEqual([{ id: "f1", revision: "clean", base: "v2" }]);
+    expect(sentTo("plugin:amba-office-tauri|undo")).toEqual([{ id: "f1", revision: "clean", base: "v2" }]);
   });
 });
 
@@ -113,7 +113,7 @@ describe("a damaged file", () => {
   it("is said to be repaired once a save wrote it anew", async () => {
     let repaired = true;
     rust((cmd) => {
-      if (cmd !== "plugin:amba-office|repaired") return undefined;
+      if (cmd !== "plugin:amba-office-tauri|repaired") return undefined;
       const now = repaired;
       repaired = false;
       return Promise.resolve(now);
@@ -135,17 +135,17 @@ describe("the .xlsx copy of an older file", () => {
   const old = (over: Partial<OpenFile> = {}) => files.push(file({ name: "Old.xls", format: "xls", ...over }));
 
   it("opens where the file was shown", async () => {
-    rust((cmd) => (cmd === "plugin:amba-office|copy_as_xlsx" ? Promise.resolve({ file: COPY, macrosDropped: false }) : undefined));
+    rust((cmd) => (cmd === "plugin:amba-office-tauri|copy_as_xlsx" ? Promise.resolve({ file: COPY, macrosDropped: false }) : undefined));
     old();
     const at = { sheet: "Feb", row: 2, col: 3 };
     await Promise.all([copyAsXlsx("f1", at), copyAsXlsx("f1", at)]);
-    expect(sentTo("plugin:amba-office|copy_as_xlsx")).toHaveLength(1);
+    expect(sentTo("plugin:amba-office-tauri|copy_as_xlsx")).toHaveLength(1);
     expect(files.map((f) => [f.name, f.startAt])).toEqual([["Old.xls", undefined], ["Old.xlsx", at]]);
     expect(notice.value).toMatchObject({ text: t("copy_saved", { name: "Old.xlsx" }), warn: false });
   });
 
   it("warns that the macros are left out", async () => {
-    rust((cmd) => (cmd === "plugin:amba-office|copy_as_xlsx" ? Promise.resolve({ file: COPY, macrosDropped: true }) : undefined));
+    rust((cmd) => (cmd === "plugin:amba-office-tauri|copy_as_xlsx" ? Promise.resolve({ file: COPY, macrosDropped: true }) : undefined));
     old();
     await copyAsXlsx("f1");
     expect(notice.value).toMatchObject({ text: t("copy_without_macros", { name: "Old.xlsx" }), warn: true });
@@ -153,7 +153,7 @@ describe("the .xlsx copy of an older file", () => {
 
   it("asks before it leaves the password out, and writes nothing without a yes", async () => {
     rust((cmd, args) => {
-      if (cmd !== "plugin:amba-office|copy_as_xlsx") return undefined;
+      if (cmd !== "plugin:amba-office-tauri|copy_as_xlsx") return undefined;
       return (args as { unprotected: boolean }).unprotected ? Promise.resolve({ file: COPY, macrosDropped: false }) : Promise.reject(error("crypto_copy_unprotected", "invalid"));
     });
     old();
@@ -163,7 +163,7 @@ describe("the .xlsx copy of an older file", () => {
       expect(dialog()!.textContent).toContain(t("copy_unprotected_message"));
       await answer(said);
       await copied;
-      expect(sentTo("plugin:amba-office|copy_as_xlsx").map((a) => a.unprotected)).toEqual(sent);
+      expect(sentTo("plugin:amba-office-tauri|copy_as_xlsx").map((a) => a.unprotected)).toEqual(sent);
     }
     expect(files).toHaveLength(2);
   });
@@ -177,8 +177,8 @@ describe("a file with a password", () => {
     const secret = `made-up ${Math.random()}`;
     const logs = (["log", "info", "warn", "error", "debug"] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
     rust((cmd, args) => {
-      if (cmd === "plugin:amba-office|tabs") return locked ? Promise.reject(error("password", "invalid")) : Promise.resolve(TABS);
-      if (cmd !== "plugin:amba-office|unlock") return undefined;
+      if (cmd === "plugin:amba-office-tauri|tabs") return locked ? Promise.reject(error("password", "invalid")) : Promise.resolve(TABS);
+      if (cmd !== "plugin:amba-office-tauri|unlock") return undefined;
       const { password } = args as { password: string };
       if (password !== secret) return Promise.reject(error("crypto_wrong_password", "invalid"));
       locked = false;
@@ -202,7 +202,7 @@ describe("a file with a password", () => {
       expect(prompt().exists()).toBe(false);
       expect(w.find("[data-testid='sheet-tab']").text()).toBe("Jan");
       // It went to the one command that needs it, and nowhere else.
-      const others = tauri.invoke.mock.calls.filter(([c]) => c !== "plugin:amba-office|unlock");
+      const others = tauri.invoke.mock.calls.filter(([c]) => c !== "plugin:amba-office-tauri|unlock");
       const left = [document.documentElement.outerHTML, JSON.stringify(others), JSON.stringify([f, files, notice.value]), JSON.stringify(logs.flatMap((l) => l.mock.calls.map(String)))];
       for (const place of left) expect(place).not.toContain(secret);
     } finally {
@@ -212,7 +212,7 @@ describe("a file with a password", () => {
   });
 
   it("only says so when this type cannot be unlocked", async () => {
-    rust((cmd) => (cmd === "plugin:amba-office|tabs" ? Promise.reject(error("crypto_unsupported", "invalid")) : undefined));
+    rust((cmd) => (cmd === "plugin:amba-office-tauri|tabs" ? Promise.reject(error("crypto_unsupported", "invalid")) : undefined));
     const w = mount(SheetPane, { props: { office: officeOf(file()), shown: true }, attachTo: document.body });
     await wait();
     expect(w.find("[data-testid='office-password-prompt']").exists()).toBe(false);

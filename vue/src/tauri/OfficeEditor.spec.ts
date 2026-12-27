@@ -57,7 +57,7 @@ function plugin() {
     return made;
   };
   const call = async (cmd: string, args: Record<string, unknown> = {}) => {
-    const name = cmd.replace("plugin:amba-office|", "");
+    const name = cmd.replace("plugin:amba-office-tauri|", "");
     return Object.hasOwn(answers, name) ? answers[name](args) : fileOf(args.id as string).run(cmd, args);
   };
   tauri.invoke.mockImplementation(call);
@@ -80,7 +80,7 @@ async function type(e: Editor, text: string) {
   e.shell().editor.open(text);
   await e.shell().editor.commit("down");
 }
-const calls = (name: string) => tauri.invoke.mock.calls.filter(([c]) => c === `plugin:amba-office|${name}`).map(([, args]) => args);
+const calls = (name: string) => tauri.invoke.mock.calls.filter(([c]) => c === `plugin:amba-office-tauri|${name}`).map(([, args]) => args);
 
 beforeEach(() => {
   const { ctx } = fakeContext();

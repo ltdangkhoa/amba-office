@@ -169,13 +169,13 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -p amba-office-studio -p tauri-plugin-amba-office -p amba-office-qa --check
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -p amba-office-studio -p amba-office-tauri -p amba-office-qa --check
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
       # The plugin as another app may have it: without the fonts, PDF output, the older formats and passwords.
-      - run: cargo check --locked --manifest-path src-tauri/Cargo.toml -p tauri-plugin-amba-office --no-default-features
+      - run: cargo check --locked --manifest-path src-tauri/Cargo.toml -p amba-office-tauri --no-default-features
       - name: The permissions of the plugin are those its build script makes
-        run: test -z "$(git status --porcelain -- ../tauri-plugin-amba-office/permissions)"
+        run: test -z "$(git status --porcelain -- ../amba-office-tauri/permissions)"
       # A use of the tests that a release would have does not resolve here.
       - run: cargo check --locked --release --manifest-path src-tauri/Cargo.toml
 
@@ -200,7 +200,7 @@ jobs:
       - run: npm run build
 
   plugin-windows:
-    name: plugin (windows-latest, tauri-plugin-amba-office)
+    name: plugin (windows-latest, amba-office-tauri)
     # The Rust tests of the plugin where paths have drive letters and links need a right. A test that
     # could not make a link says SKIPPED in the log. No page is built.
     if: github.event_name != 'schedule'
@@ -212,7 +212,7 @@ jobs:
         with:
           key: plugin
           workspaces: crates/amba-office-studio/src-tauri
-      - run: cargo test --locked --no-fail-fast --manifest-path crates/amba-office-studio/src-tauri/Cargo.toml -p tauri-plugin-amba-office
+      - run: cargo test --locked --no-fail-fast --manifest-path crates/amba-office-studio/src-tauri/Cargo.toml -p amba-office-tauri
 
   render-ts:
     name: render-ts (amba-office-render)

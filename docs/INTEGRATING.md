@@ -1068,7 +1068,7 @@ change. The changelogs have the reasons.
 | Your own cell menu from `EditOps` | Add a label for `fmt_underline`. |
 | Your own bar over a sheet | Nothing: it stays. The new `SheetToolbar` can take its place. |
 
-**An app on Tauri 2** can leave its own commands and ports out: `tauri-plugin-amba-office` has the files, and `OfficeEditor` of
+**An app on Tauri 2** can leave its own commands and ports out: `amba-office-tauri` has the files, and `OfficeEditor` of
 `amba-office-vue/tauri` takes a path and shows the editor ([guide](../vue/docs/TAURI.md)).
 
 ## Moving to 0.11

@@ -12,4 +12,4 @@ export function invoke<T>(cmd: string, ...rest: [args?: InvokeArgs, options?: In
 }
 
 /** Calls the command `cmd` of the plugin that has the files. Only here is it known by its full name. */
-export const office = <T>(cmd: string, ...rest: [args?: InvokeArgs, options?: InvokeOptions]) => invoke<T>(`plugin:amba-office|${cmd}`, ...rest);
+export const office = <T>(cmd: string, ...rest: [args?: InvokeArgs, options?: InvokeOptions]) => invoke<T>(`plugin:amba-office-tauri|${cmd}`, ...rest);

@@ -1,7 +1,7 @@
 /** The commands an app sends, read from the requests of Tauri's IPC transport. */
 
 /** What stands before a command of the plugin that comes with the editors. */
-const PLUGIN = "plugin:amba-office|";
+const PLUGIN = "plugin:amba-office-tauri|";
 
 /**
  * The command that a `fetch` of `ipc://localhost/<command>` asks for; "" when it is no such request.

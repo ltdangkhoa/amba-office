@@ -15,7 +15,7 @@ import { pathToFileURL } from "node:url";
 
 const STUDIO = join(import.meta.dirname, "..");
 const SOURCES = join(STUDIO, "src-tauri/src");
-const PLUGIN = join(STUDIO, "../tauri-plugin-amba-office/src");
+const PLUGIN = join(STUDIO, "../amba-office-tauri/src");
 const CRATE = join(STUDIO, "../amba-office-qa/src/lib.rs");
 const GATE = '#[cfg(all(debug_assertions, feature = "qa"))]';
 /** Words only the tests put into a program. */

@@ -32,7 +32,7 @@ describe("pictures", () => {
     const [name] = picker.emitted("pick")![0] as [string];
     await host()!.insertPicture(2, name, "v1");
     await host()!.replaceImage(1, 90, name, "v1");
-    expect(calls("plugin:amba-office|deck_insert_picture").map(([, args]) => args)).toEqual([
+    expect(calls("plugin:amba-office-tauri|deck_insert_picture").map(([, args]) => args)).toEqual([
       { id: "f1", slide: 2, shapeId: null, bytes: [1, 2, 3], base: "v1" },
       { id: "f1", slide: 1, shapeId: 90, bytes: [1, 2, 3], base: "v1" },
     ]);

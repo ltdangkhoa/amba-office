@@ -31,5 +31,5 @@ it("a call with nothing to leave out passes the very same arguments, bytes too",
 
 it("a command of the plugin is called by its full name", async () => {
   await office("tabs", { id: "f1" });
-  expect(invoke.mock.lastCall).toEqual(["plugin:amba-office|tabs", { id: "f1" }]);
+  expect(invoke.mock.lastCall).toEqual(["plugin:amba-office-tauri|tabs", { id: "f1" }]);
 });

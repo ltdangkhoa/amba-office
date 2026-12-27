@@ -9,41 +9,41 @@ const CELL = { row: 1, col: 0, value: 1, style: 0 };
 const COLUMN = { axis: "col", index: 0, start: 40, size: 64 } as const;
 /** The other kinds of write, with the command each one sends. */
 const WRITES: [string, (e: Editor) => unknown][] = [
-  ["plugin:amba-office|fill", (e) => e.shell.fill.fill(A1, { ...A1, lastRow: 3 }, false)],
-  ["plugin:amba-office|change_lines", (e) => e.structure.run({ axis: "rows", at: 0, count: 1, action: "insert" })],
-  ["plugin:amba-office|shift_cells", (e) => {
+  ["plugin:amba-office-tauri|fill", (e) => e.shell.fill.fill(A1, { ...A1, lastRow: 3 }, false)],
+  ["plugin:amba-office-tauri|change_lines", (e) => e.structure.run({ axis: "rows", at: 0, count: 1, action: "insert" })],
+  ["plugin:amba-office-tauri|shift_cells", (e) => {
     e.structure.handleKey(new KeyboardEvent("keydown", { key: "-", metaKey: true }));
     return e.structure.confirm();
   }],
-  ["plugin:amba-office|clear", (e) => {
+  ["plugin:amba-office-tauri|clear", (e) => {
     e.shell.sel.selectRect({ ...A1, lastRow: 2 });
     return e.cells.clearContents();
   }],
-  ["plugin:amba-office|edit_note", (e) => {
+  ["plugin:amba-office-tauri|edit_note", (e) => {
     e.cells.openComment();
     return e.cells.saveComment("why");
   }],
-  ["plugin:amba-office|refresh_pivot", (e) => e.pivots.pivot.refresh(null)],
-  ["plugin:amba-office|change_sheets", (e) => e.shell.tabs.rename("Jan", "June")],
-  ["plugin:amba-office|format", (e) => e.bar.run("bold")],
-  ["plugin:amba-office|resize", (e) => e.resize.resizeTo(COLUMN, 100)],
-  ["plugin:amba-office|default_size", (e) => {
+  ["plugin:amba-office-tauri|refresh_pivot", (e) => e.pivots.pivot.refresh(null)],
+  ["plugin:amba-office-tauri|change_sheets", (e) => e.shell.tabs.rename("Jan", "June")],
+  ["plugin:amba-office-tauri|format", (e) => e.bar.run("bold")],
+  ["plugin:amba-office-tauri|resize", (e) => e.resize.resizeTo(COLUMN, 100)],
+  ["plugin:amba-office-tauri|default_size", (e) => {
     e.shell.sel.selectRect({ ...A1, lastRow: SHEET_ROWS - 1, lastCol: SHEET_COLS - 1 });
     return e.resize.resizeTo(COLUMN, 100);
   }],
-  ["plugin:amba-office|freeze", (e) => e.freeze.freezeFirstRow()],
-  ["plugin:amba-office|sort", (e) => e.sort.run({ range: { ...A1, lastRow: 3 }, keyCol: 0, descending: false, header: true })],
-  ["plugin:amba-office|filter", (e) => e.filter.toggle()],
-  ["plugin:amba-office|replace", (e) => {
+  ["plugin:amba-office-tauri|freeze", (e) => e.freeze.freezeFirstRow()],
+  ["plugin:amba-office-tauri|sort", (e) => e.sort.run({ range: { ...A1, lastRow: 3 }, keyCol: 0, descending: false, header: true })],
+  ["plugin:amba-office-tauri|filter", (e) => e.filter.toggle()],
+  ["plugin:amba-office-tauri|replace", (e) => {
     e.shell.find.query.value = "old";
     return e.replace.replaceAll();
   }],
-  ["plugin:amba-office|change_table", (e) => e.shell.editor.tables.design.create({ ...A1, lastRow: 3 }, true)],
-  ["plugin:amba-office|accept_numbers", async (e) => {
+  ["plugin:amba-office-tauri|change_table", (e) => e.shell.editor.tables.design.create({ ...A1, lastRow: 3 }, true)],
+  ["plugin:amba-office-tauri|accept_numbers", async (e) => {
     if (!e.numberCheck.open.value) await e.numberCheck.run();
     return e.numberCheck.accept("all");
   }],
-  ["plugin:amba-office|paste", (e) => e.shell.paste.onPaste(pasted("7"))],
+  ["plugin:amba-office-tauri|paste", (e) => e.shell.paste.onPaste(pasted("7"))],
 ];
 
 /** The calls that change the file. A new call goes here or into `READS`: whoever adds it says which it is. */
@@ -91,7 +91,7 @@ describe("shellPort", () => {
     tauri.invoke.mockResolvedValue(around);
     const port = (over: Partial<OpenFile>) => shellPort({ ...PORT, file: file(over) });
     expect(await port({}).region("Jan", 2, 1)).toEqual(around);
-    expect(tauri.invoke.mock.calls).toEqual([["plugin:amba-office|region", { id: "f1", sheet: "Jan", at: { row: 2, col: 1 } }]]);
+    expect(tauri.invoke.mock.calls).toEqual([["plugin:amba-office-tauri|region", { id: "f1", sheet: "Jan", at: { row: 2, col: 1 } }]]);
     expect(await port({ format: "csv", readOnly: "format" }).region("x", 2, 1)).toBeNull();
   });
 
@@ -110,7 +110,7 @@ describe("shellPort", () => {
 /** An older file in the editor; `made` runs when its .xlsx copy is made. */
 async function older(made: () => void) {
   const COPY = { id: "f2", name: "Old.xlsx", folder: "Work", format: "xlsx", readOnly: null };
-  const state = rust((cmd) => (cmd === "plugin:amba-office|copy_as_xlsx" ? (made(), Promise.resolve({ file: COPY, macrosDropped: false })) : undefined));
+  const state = rust((cmd) => (cmd === "plugin:amba-office-tauri|copy_as_xlsx" ? (made(), Promise.resolve({ file: COPY, macrosDropped: false })) : undefined));
   const old = file({ name: "Old.xls", format: "xls" });
   files.push(old);
   const e = await open(old);
@@ -364,7 +364,7 @@ describe("useTyping", () => {
   it("closing waits for a width that waits for a typed text", async () => {
     const done: string[] = [];
     const state = rust((command) => {
-      if (command !== "plugin:amba-office|resize") return undefined;
+      if (command !== "plugin:amba-office-tauri|resize") return undefined;
       done.push("width");
       return Promise.resolve({ fileVersion: "v2", revisionId: "r9", cols: [], rows: [] });
     });
@@ -505,7 +505,7 @@ describe("closing", () => {
     ok = true;
     await closeFile("f1");
     expect(files).toHaveLength(0);
-    expect(tauri.invoke).toHaveBeenCalledWith("plugin:amba-office|close", { id: "f1" });
+    expect(tauri.invoke).toHaveBeenCalledWith("plugin:amba-office-tauri|close", { id: "f1" });
     release();
   });
 

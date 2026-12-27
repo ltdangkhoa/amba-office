@@ -1,5 +1,5 @@
 //! Office Studio: opens, edits and saves spreadsheets, Word documents and slide decks with
-//! `tauri-plugin-amba-office`, without an account and without a network.
+//! `amba-office-tauri`, without an account and without a network.
 //!
 //! The plugin has the files and every command that reads or writes them. Here are the window, how it
 //! closes, the menu of the Mac, and what the page asks at its start: the files of the command line and
@@ -9,12 +9,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use amba_office_tauri::{Builder, Close, Limits, Locale, NumberLocale, OfficeExt, OpenedFiles};
 use serde::Serialize;
 use tauri::{
     AppHandle, Context, Emitter, Manager, RunEvent, Runtime, State, WebviewWindow, WindowEvent,
-};
-use tauri_plugin_amba_office::{
-    Builder, Close, Limits, Locale, NumberLocale, OfficeExt, OpenedFiles,
 };
 
 mod language;
@@ -56,7 +54,7 @@ fn studio_startup(window: WebviewWindow) -> Startup {
     Startup {
         opened: window.office().open_for(window.as_ref(), &named),
         language: language::system_language(),
-        numbers: tauri_plugin_amba_office::system_numbers(),
+        numbers: amba_office_tauri::system_numbers(),
     }
 }
 
@@ -364,10 +362,10 @@ mod tests {
         let app = app.build(context()).unwrap();
         let page = tauri::WebviewWindowBuilder::new(&app, "main", Default::default());
         let page = page.build().unwrap();
-        let licences = call(&page, "plugin:amba-office|licences").unwrap();
+        let licences = call(&page, "plugin:amba-office-tauri|licences").unwrap();
         let licences: Vec<serde_json::Value> = licences.deserialize().unwrap();
         assert!(!licences.is_empty());
-        let e = call(&page, "plugin:amba-office|none").err().unwrap();
+        let e = call(&page, "plugin:amba-office-tauri|none").err().unwrap();
         assert!(e.contains("not allowed") || e.contains("not found"), "{e}");
         let e = call(&page, "plugin:dialog|open").err().unwrap();
         assert!(e.contains("not allowed") || e.contains("not found"), "{e}");

@@ -1,16 +1,16 @@
 [package]
-name = "tauri-plugin-amba-office"
+name = "amba-office-tauri"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
 description = "Opens, edits and saves spreadsheets, Word documents and slide decks in a Tauri app: the Rust side of the amba-office editors, with undo copies and a watch for changes of other programs."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ltdangkhoa/amba-office"
-documentation = "https://docs.rs/tauri-plugin-amba-office"
+documentation = "https://docs.rs/amba-office-tauri"
 readme = "README.md"
 keywords = ["tauri", "xlsx", "docx", "pptx", "office"]
 categories = ["gui"]
-links = "tauri-plugin-amba-office"
+links = "amba-office-tauri"
 # One build with the studio, its first user. Never in the workspace of the root: the tests of the engine
 # must not build Tauri.
 workspace = "../amba-office-studio/src-tauri"

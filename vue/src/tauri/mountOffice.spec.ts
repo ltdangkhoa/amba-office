@@ -29,7 +29,7 @@ beforeEach(() => {
   element.textContent = "Loading …";
   rust((command, args = {}) => {
     const { path, id } = args as { path: string; id: string };
-    switch (command.replace("plugin:amba-office|", "")) {
+    switch (command.replace("plugin:amba-office-tauri|", "")) {
       case "open_path": {
         if (path.includes("missing")) return Promise.reject(error("not_found"));
         opened.push(path);
@@ -102,5 +102,5 @@ it("says why a file does not open", async () => {
   mount({ path: "/a/missing.xlsx", onError });
   await until(() => expect(onError).toHaveBeenCalledWith({ code: "not_found", message: element.querySelector("[role=alert]")?.textContent }));
   expect([await office!.canClose(), await office!.saveCopy()]).toEqual([true, null]);
-  expect(tauri.invoke.mock.calls.some(([c]) => c === "plugin:amba-office|save_copy")).toBe(false);
+  expect(tauri.invoke.mock.calls.some(([c]) => c === "plugin:amba-office-tauri|save_copy")).toBe(false);
 });

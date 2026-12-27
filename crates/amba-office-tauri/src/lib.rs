@@ -2,10 +2,10 @@
 //! the editors of `amba-office-vue`, writes every edit into the file and keeps a copy to undo it with.
 //!
 //! ```no_run
-//! tauri::Builder::default().plugin(tauri_plugin_amba_office::Builder::new().build());
+//! tauri::Builder::default().plugin(amba_office_tauri::Builder::new().build());
 //! ```
 //!
-//! The capability of the window needs `"amba-office:default"`. The [`Builder`] and what it takes are the
+//! The capability of the window needs `"amba-office-tauri:default"`. The [`Builder`] and what it takes are the
 //! interface of this crate; the commands belong to the page's side of the same version and may change
 //! with it.
 //!
@@ -145,7 +145,7 @@ impl Builder {
     /// come from the system's dialogs and from [`Office::open`].
     ///
     /// ```no_run
-    /// let office = tauri_plugin_amba_office::Builder::new().allow_folder("/home/kim/Documents");
+    /// let office = amba_office_tauri::Builder::new().allow_folder("/home/kim/Documents");
     /// ```
     ///
     /// `folder` is absolute; a relative one opens nothing. It may be a link, and it may be made later: each
@@ -171,7 +171,7 @@ impl Builder {
     /// ```no_run
     /// # fn main() -> std::io::Result<()> {
     /// let mine = std::fs::canonicalize("/home/kim/Documents")?;
-    /// let office = tauri_plugin_amba_office::Builder::new()
+    /// let office = amba_office_tauri::Builder::new()
     ///     .allow(move |path| path.starts_with(&mine));
     /// # Ok(()) }
     /// ```
@@ -239,7 +239,7 @@ impl Builder {
     }
 
     pub fn build<R: Runtime>(self) -> TauriPlugin<R> {
-        tauri::plugin::Builder::new("amba-office")
+        tauri::plugin::Builder::new("amba-office-tauri")
             .invoke_handler(pages::own_files(tauri::generate_handler![
                 commands::open_dialog_command,
                 open_path::open_path_command,

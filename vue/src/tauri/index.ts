@@ -1,5 +1,5 @@
 /**
- * Editors of files in a Tauri app, over the plugin `tauri-plugin-amba-office`: `OfficeEditor` takes a file and shows
+ * Editors of files in a Tauri app, over the plugin `amba-office-tauri`: `OfficeEditor` takes a file and shows
  * its editor, and `mountOffice` does so on a page without Vue. The guide is docs/TAURI.md.
  */
 import { commands, type OpenedFiles } from "./commands";

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use tauri_plugin_amba_office::{lean_memory, Builder};
+use amba_office_tauri::{lean_memory, Builder};
 
 /// The one folder the page may open files from. The page asks for it.
 #[tauri::command]

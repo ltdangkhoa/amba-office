@@ -39,29 +39,29 @@ const calls = (command: string) => tauri.invoke.mock.calls.filter(([name]) => na
 
 async function answer(command: string, args: { id: string; slide: number; edit: DeckEdit; base: string; revision: string }): Promise<unknown> {
   if (command === "studio_startup") return { opened: { files: rust.opened, failed: [] }, language: "en" };
-  if (command === "plugin:amba-office|deck_layout") {
+  if (command === "plugin:amba-office-tauri|deck_layout") {
     await rust.layout();
     const deck = fakeDeck([{ title: rust.title, body: ["Growth"], picture: true }, { title: "Next" }], versionOf());
     tauri.lists = deck.lists;
     return deck.layout;
   }
-  if (command === "plugin:amba-office|tabs") return (await rust.layout(), { sheets: [{ name: "Jan", state: "visible", tabColor: null, chart: false }], activeTab: 0 });
-  if (command === "plugin:amba-office|deck_slide") return new Uint8Array([args.slide]);
-  if (command === "plugin:amba-office|deck_layouts") return { layouts: [], slideLayouts: [1, 1] };
-  if (command === "plugin:amba-office|deck_format") return { bold: false, italic: false, underline: false, strike: false, size: 24, color: null, font: "Arial", align: "left", bullet: false, level: 0 };
-  if (command === "plugin:amba-office|save_copy") return { ...DECK, id: "f2", name: "Plan copy.pptx" };
-  if (command !== "plugin:amba-office|deck_edit" && command !== "plugin:amba-office|undo") return undefined;
+  if (command === "plugin:amba-office-tauri|tabs") return (await rust.layout(), { sheets: [{ name: "Jan", state: "visible", tabColor: null, chart: false }], activeTab: 0 });
+  if (command === "plugin:amba-office-tauri|deck_slide") return new Uint8Array([args.slide]);
+  if (command === "plugin:amba-office-tauri|deck_layouts") return { layouts: [], slideLayouts: [1, 1] };
+  if (command === "plugin:amba-office-tauri|deck_format") return { bold: false, italic: false, underline: false, strike: false, size: 24, color: null, font: "Arial", align: "left", bullet: false, level: 0 };
+  if (command === "plugin:amba-office-tauri|save_copy") return { ...DECK, id: "f2", name: "Plan copy.pptx" };
+  if (command !== "plugin:amba-office-tauri|deck_edit" && command !== "plugin:amba-office-tauri|undo") return undefined;
   await rust.write();
   if (args.base !== versionOf()) throw error("conflict", "conflict", { currentVersion: versionOf() });
   const before = rust.title;
   const revisionId = `r${++rust.version}`;
-  if (command === "plugin:amba-office|undo") rust.title = rust.undo.get(args.revision)!;
+  if (command === "plugin:amba-office-tauri|undo") rust.title = rust.undo.get(args.revision)!;
   else {
     rust.edits.push(args.edit);
     if (args.edit.kind === "text" && args.edit.at.shapeId === 2) rust.title = args.edit.text;
   }
   rust.undo.set(revisionId, before);
-  return { fileVersion: versionOf(), revisionId, ...(command === "plugin:amba-office|deck_edit" && args.edit.kind === "text" ? { previous: before, text: args.edit.text, paragraphs: 1 } : {}) };
+  return { fileVersion: versionOf(), revisionId, ...(command === "plugin:amba-office-tauri|deck_edit" && args.edit.kind === "text" ? { previous: before, text: args.edit.text, paragraphs: 1 } : {}) };
 }
 
 let w: VueWrapper | null = null;
@@ -128,30 +128,30 @@ describe("a deck in the studio", () => {
     await open();
     expect(by("slides-indicator").text()).toContain("1");
     // The first slides are asked for. Here they are the whole deck, which is not read again.
-    expect(calls("plugin:amba-office|deck_layout").map(([, args]) => args)).toEqual([{ id: "f1", first: 12, locale: { language: "en", numbers: NUMBERS_EN_US } }]);
+    expect(calls("plugin:amba-office-tauri|deck_layout").map(([, args]) => args)).toEqual([{ id: "f1", first: 12, locale: { language: "en", numbers: NUMBERS_EN_US } }]);
     expect(w!.find("[data-testid='studio-state']").text()).toContain(t("saved"));
-    expect(calls("plugin:amba-office|tabs")).toEqual([]);
+    expect(calls("plugin:amba-office-tauri|tabs")).toEqual([]);
   });
 
   it("shows the first slides of a long deck, then asks for the whole layout", async () => {
     let read = () => {};
     const whole = new Promise<void>((done) => (read = done));
     tauri.invoke.mockImplementation(async (command: string, args: Parameters<typeof answer>[1] & { first?: number }) => {
-      if (command === "plugin:amba-office|deck_layout" && !args.first) await whole;
+      if (command === "plugin:amba-office-tauri|deck_layout" && !args.first) await whole;
       const got = await answer(command, args);
-      if (command !== "plugin:amba-office|deck_layout" || !args.first) return got;
+      if (command !== "plugin:amba-office-tauri|deck_layout" || !args.first) return got;
       const deck = got as ReturnType<typeof fakeDeck>["layout"];
       return { ...deck, slideCount: 1, slides: deck.slides.slice(0, 1), texts: deck.texts.filter((x) => x.slide < 1), partial: 2 };
     });
     const shown = () => Number(by("slides-thumbs").attributes("data-slide-count"));
     await open();
     const locale = { language: "en", numbers: NUMBERS_EN_US };
-    expect(calls("plugin:amba-office|deck_layout").map(([, args]) => args)).toEqual([{ id: "f1", first: 12, locale }, { id: "f1", locale }]);
+    expect(calls("plugin:amba-office-tauri|deck_layout").map(([, args]) => args)).toEqual([{ id: "f1", first: 12, locale }, { id: "f1", locale }]);
     expect(shown()).toBe(1);
     read();
     await settle();
     expect(shown()).toBe(2);
-    expect(calls("plugin:amba-office|deck_layout")).toHaveLength(2);
+    expect(calls("plugin:amba-office-tauri|deck_layout")).toHaveLength(2);
   });
 
   it("writes typed text, and undoes it", async () => {
@@ -162,7 +162,7 @@ describe("a deck in the studio", () => {
     expect(rust.edits).toEqual([{ kind: "text", at: { slide: 1, shapeId: 2, cell: null, para: 0 }, text: "Results 2027" }]);
     await by("slide-deck-viewer").trigger("keydown", { key: "z", metaKey: true });
     await settle();
-    expect(calls("plugin:amba-office|undo")[0][1]).toEqual({ id: "f1", revision: "r2", base: "v2" });
+    expect(calls("plugin:amba-office-tauri|undo")[0][1]).toEqual({ id: "f1", revision: "r2", base: "v2" });
     expect(rust.title).toBe("Results");
   });
 
@@ -196,7 +196,7 @@ describe("a deck in the studio", () => {
     await type("Mine");
     await input().trigger("blur");
     await settle();
-    expect(calls("plugin:amba-office|deck_edit")[0][1].base).toBe("v7");
+    expect(calls("plugin:amba-office-tauri|deck_edit")[0][1].base).toBe("v7");
   });
 
   it("only shows a file the disk protects", async () => {
@@ -257,8 +257,8 @@ describe("a deck in the studio", () => {
     const secret = `made-up ${Math.random()}`;
     const known = tauri.invoke.getMockImplementation()!;
     tauri.invoke.mockImplementation(async (command: string, args: { password: string }) => {
-      if (command === "plugin:amba-office|has_password") return !locked;
-      if (command !== "plugin:amba-office|unlock") return known(command, args);
+      if (command === "plugin:amba-office-tauri|has_password") return !locked;
+      if (command !== "plugin:amba-office-tauri|unlock") return known(command, args);
       if (args.password !== secret) throw error("invalid", "crypto_wrong_password");
       locked = false;
     });
@@ -278,8 +278,8 @@ describe("a deck in the studio", () => {
     expect(w!.find(".pane-password").exists()).toBe(false);
     expect(by("studio-file-lock").attributes("aria-label")).toBe(t("has_password"));
     expect(w!.find(".office-pane")!.element.contains(document.activeElement)).toBe(true);
-    expect(calls("plugin:amba-office|unlock_cancel")).toEqual([]);
-    const others = tauri.invoke.mock.calls.filter(([c]) => c !== "plugin:amba-office|unlock");
+    expect(calls("plugin:amba-office-tauri|unlock_cancel")).toEqual([]);
+    const others = tauri.invoke.mock.calls.filter(([c]) => c !== "plugin:amba-office-tauri|unlock");
     expect(JSON.stringify([document.documentElement.outerHTML, others, files, notice.value])).not.toContain(secret);
   });
 
@@ -292,7 +292,7 @@ describe("a deck in the studio", () => {
     const known = tauri.invoke.getMockImplementation()!;
     let refusal = "crypto_wrong_password";
     tauri.invoke.mockImplementation((command: string, args: object) =>
-      command === "plugin:amba-office|unlock" ? new Promise<void>((done, fail) => (answerTry = () => (why ? fail(error("invalid", refusal)) : done()))) : known(command, args),
+      command === "plugin:amba-office-tauri|unlock" ? new Promise<void>((done, fail) => (answerTry = () => (why ? fail(error("invalid", refusal)) : done()))) : known(command, args),
     );
     /** Neither seen nor reached (the page's test browser keeps `inert` as text): the format bar, the formula bar, the grid and the sheets with their "+". */
     const editor = () => [by("canvas-sheet-viewer").isVisible(), !by("canvas-sheet-viewer").element.closest("[inert='true']")];
@@ -343,14 +343,14 @@ describe("a deck in the studio", () => {
       throw error("invalid", "password");
     };
     const known = tauri.invoke.getMockImplementation()!;
-    tauri.invoke.mockImplementation((command: string, args: object) => (command === "plugin:amba-office|unlock" ? new Promise(() => {}) : known(command, args)));
+    tauri.invoke.mockImplementation((command: string, args: object) => (command === "plugin:amba-office-tauri|unlock" ? new Promise(() => {}) : known(command, args)));
     await open();
     await by("office-password-input").setValue("slow");
     await by("office-password-prompt").trigger("submit");
     await by("office-password-input").trigger("keydown", { key: "Escape" });
     await settle();
-    const [[, { attempt }]] = calls("plugin:amba-office|unlock") as [string, { attempt: number }][];
-    expect(calls("plugin:amba-office|unlock_cancel")).toEqual([["plugin:amba-office|unlock_cancel", { id: "f1", attempt }]]);
+    const [[, { attempt }]] = calls("plugin:amba-office-tauri|unlock") as [string, { attempt: number }][];
+    expect(calls("plugin:amba-office-tauri|unlock_cancel")).toEqual([["plugin:amba-office-tauri|unlock_cancel", { id: "f1", attempt }]]);
     expect(by("office-password-locked").exists()).toBe(true);
   });
 
@@ -378,7 +378,7 @@ describe("closing a deck", () => {
     expect(rust.title).toBe("Last words");
     expect(files).toEqual([]);
     await settle();
-    expect(calls("plugin:amba-office|close")).toHaveLength(1);
+    expect(calls("plugin:amba-office-tauri|close")).toHaveLength(1);
   });
 
   it("stays open with a text the file refuses now, and shows it: the editor has let it go", async () => {
@@ -503,7 +503,7 @@ describe("closing a deck", () => {
     await type("In the copy");
     await saveCopy("f1");
     const order = tauri.invoke.mock.calls.map(([name]) => name).filter((name) => /edit|copy/.test(name));
-    expect(order).toEqual(["plugin:amba-office|deck_edit", "plugin:amba-office|save_copy"]);
+    expect(order).toEqual(["plugin:amba-office-tauri|deck_edit", "plugin:amba-office-tauri|save_copy"]);
     expect(activeId.value).toBe("f2");
   });
 });

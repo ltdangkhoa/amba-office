@@ -17,15 +17,15 @@ async function open(over: Parameters<typeof file>[0] = {}, format?: object) {
   const sent: { at: object; edit: object }[] = [];
   let [write, notes] = [async () => {}, [NOTE]];
   const state = rust((cmd, args) => {
-    if (cmd === "plugin:amba-office|tabs") return Promise.resolve({ sheets: ["Jan", "Feb"].map((name) => ({ name, state: "visible", tabColor: null, chart: false })), activeTab: 0 });
-    if (cmd === "plugin:amba-office|notes") return Promise.resolve({ comments: (args as { sheet: string }).sheet === "Jan" ? notes : [], links: [] });
-    if (cmd === "plugin:amba-office|cell_format" && format) return Promise.resolve(format);
-    if (cmd === "plugin:amba-office|edit_note")
+    if (cmd === "plugin:amba-office-tauri|tabs") return Promise.resolve({ sheets: ["Jan", "Feb"].map((name) => ({ name, state: "visible", tabColor: null, chart: false })), activeTab: 0 });
+    if (cmd === "plugin:amba-office-tauri|notes") return Promise.resolve({ comments: (args as { sheet: string }).sheet === "Jan" ? notes : [], links: [] });
+    if (cmd === "plugin:amba-office-tauri|cell_format" && format) return Promise.resolve(format);
+    if (cmd === "plugin:amba-office-tauri|edit_note")
       return write().then(() => {
         sent.push(args as (typeof sent)[number]);
         return { fileVersion: `v${++state.version}`, revisionId: `r${sent.length}`, recalculated: 0 };
       });
-    if (cmd === "plugin:amba-office|close") return Promise.resolve();
+    if (cmd === "plugin:amba-office-tauri|close") return Promise.resolve();
     return undefined;
   });
   files.push(file({ name: NAME, ...over }));

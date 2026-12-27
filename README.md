@@ -27,11 +27,11 @@ One component shows a file and saves every change into it; a plugin has the file
 
 ```sh
 npm install amba-office-vue amba-office-render vue reka-ui @tauri-apps/api
-cargo add tauri-plugin-amba-office --manifest-path src-tauri/Cargo.toml
+cargo add amba-office-tauri --manifest-path src-tauri/Cargo.toml
 ```
 
 ```rust,ignore
-let office = tauri_plugin_amba_office::Builder::new().allow_folder("/home/kim/Documents");
+let office = amba_office_tauri::Builder::new().allow_folder("/home/kim/Documents");
 tauri::Builder::default().plugin(office.build()) // … .run(…)
 ```
 
@@ -39,7 +39,7 @@ tauri::Builder::default().plugin(office.build()) // … .run(…)
 <OfficeEditor path="/home/kim/Documents/Budget.xlsx" style="height: 90vh" />
 ```
 
-The window needs the permission `amba-office:default`, and the page the four stylesheets that the guide names. A page
+The window needs the permission `amba-office-tauri:default`, and the page the four stylesheets that the guide names. A page
 without Vue calls `mountOffice`.
 
 ## Install
@@ -90,7 +90,7 @@ fn main() -> Result<(), String> {
 | 🖼️ | Preview | Thumbnail, page count, PDF with real text; bytes in, pixels out | [preview](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#preview-in-a-file-browser) |
 | 🕰️ | Legacy binaries | xls, doc, ppt edited through an OOXML twin, saved in their own format | [the model](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#the-model-edit-gate-save) |
 | 🧯 | Limits | Hostile files are errors, not crashes: size limits on every package | [limits](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#limits) |
-| 🗂️ | Crates beside it | [amba-office-session](https://crates.io/crates/amba-office-session) (open files, locks, safe writes, undo), [amba-office-view](https://crates.io/crates/amba-office-view) (the caret in a page of text), [tauri-plugin-amba-office](https://crates.io/crates/tauri-plugin-amba-office) (the files of a Tauri app) | [session](https://github.com/ltdangkhoa/amba-office/blob/main/crates/amba-office-session/README.md) · [view](https://github.com/ltdangkhoa/amba-office/blob/main/crates/amba-office-view/README.md) · [plugin](https://github.com/ltdangkhoa/amba-office/blob/main/crates/tauri-plugin-amba-office/README.md) |
+| 🗂️ | Crates beside it | [amba-office-session](https://crates.io/crates/amba-office-session) (open files, locks, safe writes, undo), [amba-office-view](https://crates.io/crates/amba-office-view) (the caret in a page of text), [amba-office-tauri](https://crates.io/crates/amba-office-tauri) (the files of a Tauri app) | [session](https://github.com/ltdangkhoa/amba-office/blob/main/crates/amba-office-session/README.md) · [view](https://github.com/ltdangkhoa/amba-office/blob/main/crates/amba-office-view/README.md) · [plugin](https://github.com/ltdangkhoa/amba-office/blob/main/crates/amba-office-tauri/README.md) |
 | 🧩 | UI packages | [amba-office-render](https://www.npmjs.com/package/amba-office-render) (canvas, headless editing), [amba-office-vue](https://www.npmjs.com/package/amba-office-vue) (Vue parts and whole editors) | [render](https://github.com/ltdangkhoa/amba-office/blob/main/render-ts/README.md) · [vue](https://github.com/ltdangkhoa/amba-office/blob/main/vue/README.md) |
 
 ## More
@@ -108,7 +108,7 @@ fn main() -> Result<(), String> {
   ([policy](https://github.com/ltdangkhoa/amba-office/blob/main/docs/POLICY.md)).
 - **MSRV:** Rust 1.89. Pure Rust in every feature combination, no C library.
 - **Pairs with** amba-office-render 0.6 and amba-office-vue 0.5 (same tile format), amba-office-session 0.3 and
-  tauri-plugin-amba-office 0.1.
+  amba-office-tauri 0.1.
 
 ## Contributing
 

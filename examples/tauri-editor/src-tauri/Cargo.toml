@@ -12,7 +12,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-amba-office = { version = "0.1.0", path = "../../../crates/tauri-plugin-amba-office" }
+amba-office-tauri = { version = "0.1.0", path = "../../../crates/amba-office-tauri" }
 
 # On its own: the workspace of the repository's root must not build Tauri.
 [workspace]

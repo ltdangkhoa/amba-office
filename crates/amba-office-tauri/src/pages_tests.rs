@@ -38,7 +38,7 @@ fn allowed() -> Resolved {
             webviews: all(),
             scope_id: None,
         };
-        (format!("plugin:amba-office|{name}"), vec![allowed])
+        (format!("plugin:amba-office-tauri|{name}"), vec![allowed])
     };
     Resolved {
         allowed_commands: include!("names.in").iter().map(one).collect(),
@@ -87,7 +87,7 @@ fn call(window: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result<V
         false => "tauri://localhost",
     };
     let request = InvokeRequest {
-        cmd: format!("plugin:amba-office|{cmd}"),
+        cmd: format!("plugin:amba-office-tauri|{cmd}"),
         callback: CallbackFn(0),
         error: CallbackFn(1),
         url: url.parse().unwrap(),

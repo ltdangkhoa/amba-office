@@ -11,9 +11,9 @@ async function sheet(over = {}, opened: () => Promise<unknown> = async () => {})
   const sent: object[] = [];
   const links: string[] = [];
   const state = rust((cmd, args) => {
-    if (cmd === "plugin:amba-office|notes") return Promise.resolve({ comments: [NOTE], links: [WEB, PLACE] });
-    if (cmd === "plugin:amba-office|open_link") return links.push((args as { address: string }).address), opened();
-    if (cmd !== "plugin:amba-office|edit_note") return undefined;
+    if (cmd === "plugin:amba-office-tauri|notes") return Promise.resolve({ comments: [NOTE], links: [WEB, PLACE] });
+    if (cmd === "plugin:amba-office-tauri|open_link") return links.push((args as { address: string }).address), opened();
+    if (cmd !== "plugin:amba-office-tauri|edit_note") return undefined;
     sent.push(args);
     return Promise.resolve({ fileVersion: `v${++state.version}`, revisionId: `r${sent.length}`, recalculated: 0 });
   });

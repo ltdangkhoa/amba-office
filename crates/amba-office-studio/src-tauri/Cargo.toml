@@ -21,14 +21,14 @@ tauri-build = { version = "2", features = [] }
 default = ["qa"]
 # The tests in the running app (`qa/`). Every use of it needs debug assertions too, so a release has
 # none of it.
-qa = ["dep:amba-office", "dep:amba-office-qa", "dep:amba-office-session", "tauri-plugin-amba-office/qa"]
+qa = ["dep:amba-office", "dep:amba-office-qa", "dep:amba-office-session", "amba-office-tauri/qa"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tauri = { version = "2", features = [] }
 # The files, and every command that reads or writes them.
-tauri-plugin-amba-office = { version = "0.1.0", path = "../../tauri-plugin-amba-office" }
+amba-office-tauri = { version = "0.1.0", path = "../../amba-office-tauri" }
 tracing = "0.1"
 tracing-subscriber = "0.3"
 # For the tests in the running app only: they look into the files.
@@ -42,7 +42,7 @@ amba-office-qa = { path = "../../amba-office-qa", optional = true }
 tauri = { version = "2", features = ["test"] }
 
 [workspace]
-members = ["../../amba-office-qa", "../../tauri-plugin-amba-office"]
+members = ["../../amba-office-qa", "../../amba-office-tauri"]
 
 # As in the root of the repository: laying out pages is slow without it.
 [profile.dev.package."*"]

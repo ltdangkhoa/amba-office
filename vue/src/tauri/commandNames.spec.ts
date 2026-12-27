@@ -7,7 +7,7 @@ const read = (path: string) => readFileSync(join(import.meta.dirname, path), "ut
 const names = (text: string, name: RegExp) => new Set([...text.matchAll(name)].map(([, n]) => n));
 
 it("every command the page calls is one of the plugin", () => {
-  const known = names(read("../../../crates/tauri-plugin-amba-office/src/names.in"), /"(\w+)"/g);
+  const known = names(read("../../../crates/amba-office-tauri/src/names.in"), /"(\w+)"/g);
   const called = names(read("commands.ts") + read("deckCommands.ts"), /\boffice<[^"]*>\(\s*"(\w+)"/g);
   expect(called.size).toBeGreaterThan(80);
   expect([...called].filter((name) => !known.has(name))).toEqual([]);

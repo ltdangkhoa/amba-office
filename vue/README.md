@@ -82,7 +82,7 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 Vue 3.5+, Reka UI 2.10+. amba-office-render is a peer dependency; only the
 entries `/sheet`, `/word`, `/slides` and `/tauri` import it. `@tauri-apps/api` is needed for `/tauri` alone.
 Use it with amba-office-render 0.6 and the amba-office crate 0.12; `/tauri` needs the crate
-[tauri-plugin-amba-office](https://crates.io/crates/tauri-plugin-amba-office) 0.1.
+[amba-office-tauri](https://crates.io/crates/amba-office-tauri) 0.1.
 
 ## License
 

@@ -2,12 +2,12 @@
 
 `OfficeEditor` of `amba-office-vue/tauri` takes a file and shows its editor: a spreadsheet, a Word document or a slide
 deck. Every change is saved into the file. A page without Vue calls [`mountOffice`](#without-vue). The Rust side is the plugin
-[`tauri-plugin-amba-office`](../../crates/tauri-plugin-amba-office/README.md). Take both from the same release: plugin 0.1
+[`amba-office-tauri`](../../crates/amba-office-tauri/README.md). Take both from the same release: plugin 0.1
 goes with `amba-office-vue` 0.5.
 
 ```sh
 npm install amba-office-vue amba-office-render vue reka-ui @tauri-apps/api
-cargo add tauri-plugin-amba-office --manifest-path src-tauri/Cargo.toml
+cargo add amba-office-tauri --manifest-path src-tauri/Cargo.toml
 ```
 
 ```vue
@@ -45,12 +45,12 @@ Besides, the app needs:
 
 - **The plugin**, with the folders whose files the page may open. Without one no path opens:
   ```rust
-  let office = tauri_plugin_amba_office::Builder::new().allow_folder("/home/kim/Documents");
+  let office = amba_office_tauri::Builder::new().allow_folder("/home/kim/Documents");
   tauri::Builder::default().plugin(office.build())
   ```
-- **`tauri_plugin_amba_office::lean_memory();`** as the first line of `main`: without it macOS keeps the memory of closed
-  files ([why](../../crates/tauri-plugin-amba-office/README.md#memory-on-a-mac)).
-- **Permissions** for the window: `core:default`, `amba-office:default`, and for `guardWindow` also
+- **`amba_office_tauri::lean_memory();`** as the first line of `main`: without it macOS keeps the memory of closed
+  files ([why](../../crates/amba-office-tauri/README.md#memory-on-a-mac)).
+- **Permissions** for the window: `core:default`, `amba-office-tauri:default`, and for `guardWindow` also
   `core:window:allow-destroy`.
 - **A height** for the editor; it fills the element it is in. The colours are the `--ao-*` variables, dark below
   `data-theme="dark"` or `.dark`. Menus take the font of the page.

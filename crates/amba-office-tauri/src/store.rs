@@ -30,7 +30,7 @@ const MB: u64 = 1024 * 1024;
 /// How many undo copies are kept: 200 and 500 MB of a file, 2 GB in all, unless the app says otherwise.
 ///
 /// ```
-/// use tauri_plugin_amba_office::Limits;
+/// use amba_office_tauri::Limits;
 ///
 /// let few = Limits::default().with_copies(20).with_total_bytes(100 << 20);
 /// assert_eq!(few.file_bytes, Limits::default().file_bytes);

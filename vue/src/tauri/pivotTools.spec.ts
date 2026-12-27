@@ -22,10 +22,10 @@ const PANEL = {
 async function sheet(write: () => Promise<unknown> = async () => {}, listed: object = LISTED, over = {}) {
   const sent: [string, object][] = [];
   const state = rust((cmd, args) => {
-    if (cmd === "plugin:amba-office|pivots") return Promise.resolve({ fileVersion: `v${state.version}`, pivots: [listed] });
-    if (cmd === "plugin:amba-office|pivot_fields") return Promise.resolve({ fileVersion: `v${state.version}`, panel: PANEL });
-    if (cmd === "plugin:amba-office|sort_plan") return Promise.resolve({ range: { ...A1, lastRow: 3, lastCol: 1 }, header: true, headers: ["Region", "Amount"] });
-    if (!/^plugin:amba-office\|(create|edit|refresh)_pivot$/.test(cmd)) return undefined;
+    if (cmd === "plugin:amba-office-tauri|pivots") return Promise.resolve({ fileVersion: `v${state.version}`, pivots: [listed] });
+    if (cmd === "plugin:amba-office-tauri|pivot_fields") return Promise.resolve({ fileVersion: `v${state.version}`, panel: PANEL });
+    if (cmd === "plugin:amba-office-tauri|sort_plan") return Promise.resolve({ range: { ...A1, lastRow: 3, lastCol: 1 }, header: true, headers: ["Region", "Amount"] });
+    if (!/^plugin:amba-office-tauri\|(create|edit|refresh)_pivot$/.test(cmd)) return undefined;
     sent.push([cmd, args]);
     return write().then(() => ({ fileVersion: `v${++state.version}`, revisionId: `r${sent.length}`, recalculated: 0, sheet: "Feb", name: "PivotTable2" }));
   });
@@ -40,7 +40,7 @@ describe("pivot tables", () => {
     const e = await sheet();
     e.item("pivot-refresh")!.run!();
     await wait();
-    expect(e.sent).toEqual([["plugin:amba-office|refresh_pivot", { id: "f1", sheet: "Jan", name: "PivotTable1", base: "v1" }]]);
+    expect(e.sent).toEqual([["plugin:amba-office-tauri|refresh_pivot", { id: "f1", sheet: "Jan", name: "PivotTable1", base: "v1" }]]);
     expect(e.shell.editor.undoStack.value).toHaveLength(1);
     e.pivots.pivot.fileAction()!.run();
     await wait();
@@ -52,8 +52,8 @@ describe("pivot tables", () => {
   it("the button for all of them comes with the list, and stays while the file is written and read again", async () => {
     let listed = () => {};
     const state = rust((cmd) => {
-      if (cmd === "plugin:amba-office|pivots") return new Promise((done) => (listed = () => done({ fileVersion: `v${state.version}`, pivots: [LISTED] })));
-      if (cmd === "plugin:amba-office|refresh_pivot") return Promise.resolve({ fileVersion: `v${++state.version}`, revisionId: "r1", recalculated: 0 });
+      if (cmd === "plugin:amba-office-tauri|pivots") return new Promise((done) => (listed = () => done({ fileVersion: `v${state.version}`, pivots: [LISTED] })));
+      if (cmd === "plugin:amba-office-tauri|refresh_pivot") return Promise.resolve({ fileVersion: `v${++state.version}`, revisionId: "r1", recalculated: 0 });
       return undefined;
     });
     const e = await open(file());
@@ -94,7 +94,7 @@ describe("pivot tables", () => {
     const { dialog, confirm } = e.pivots.create;
     expect(dialog.value).toMatchObject({ sheet: "Jan", headers: ["Region", "Amount"] });
     await confirm({ rows: ["Region"], cols: [], filters: [], values: [{ field: "Amount", agg: "sum" }], group: null, at: null } as never);
-    expect(e.sent[0]).toMatchObject(["plugin:amba-office|create_pivot", { id: "f1", pivot: { source: "Jan!A1:B4", rows: ["Region"], at: null }, base: "v1" }]);
+    expect(e.sent[0]).toMatchObject(["plugin:amba-office-tauri|create_pivot", { id: "f1", pivot: { source: "Jan!A1:B4", rows: ["Region"], at: null }, base: "v1" }]);
     expect(e.shell.editor.undoStack.value).toHaveLength(1);
     await wait();
     expect(e.pivots.fields.state.value).not.toBeNull();
@@ -112,7 +112,7 @@ describe("pivot tables", () => {
     expect(e.sent).toEqual([]);
     expect(e.pivots.waits()).toBe(true);
     expect(await e.typing.finish()).toBe(true);
-    expect(e.sent).toMatchObject([["plugin:amba-office|edit_pivot", { pivot: { sheet: "Jan", name: "PivotTable1", rows: ["Region"], totals: false }, base: "v1" }]]);
+    expect(e.sent).toMatchObject([["plugin:amba-office-tauri|edit_pivot", { pivot: { sheet: "Jan", name: "PivotTable1", rows: ["Region"], totals: false }, base: "v1" }]]);
     expect(e.shell.editor.undoStack.value).toHaveLength(1);
     fails = true;
     totals();

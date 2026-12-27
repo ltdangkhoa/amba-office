@@ -20,12 +20,12 @@ use amba_office_session::{
     legacy_sheet, lock, Actor, Amendment, BusyGuard, BusyPhase, Hash, Holder, NewRevision,
     RevisionId, RevisionInfo, RevisionStore, StoreError,
 };
+use amba_office_tauri::qa::{self as plugin, Hooks};
+use amba_office_tauri::OfficeExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, WebviewWindow};
-use tauri_plugin_amba_office::qa::{self as plugin, Hooks};
-use tauri_plugin_amba_office::OfficeExt;
 
 type Answer<T> = Result<T, String>;
 

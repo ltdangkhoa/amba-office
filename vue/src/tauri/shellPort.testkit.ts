@@ -111,18 +111,18 @@ export function rust(more: (command: string, args: object) => Promise<unknown> |
   tauri.invoke.mockImplementation(async (command: string, args: { sheet: string; cells: CellInput[]; base: string }) => {
     const own = more(command, args);
     if (own) return own;
-    if (command === "plugin:amba-office|layout")
+    if (command === "plugin:amba-office-tauri|layout")
       return { lastRow: 9, lastCol: 9, defaultRowHeight: 15, defaultColWidth: 9, rowsHiddenByDefault: false, rows: [], cols: [], frozen: null, showGridLines: true, merges: [], sheetIndex: 0, fileVersion: `v${state.version}` };
-    if (command === "plugin:amba-office|charts") return { charts: [] };
-    if (command === "plugin:amba-office|spills") return [];
-    if (command === "plugin:amba-office|notes") return { comments: [], links: [] };
-    if (command === "plugin:amba-office|pivots") return { fileVersion: `v${state.version}`, pivots: [] };
-    if (command === "plugin:amba-office|filters") return { sheet: null, tables: [] };
-    if (command === "plugin:amba-office|replace_find") return { cells: [0, 0], total: 1, truncated: false };
-    if (command === "plugin:amba-office|check_numbers") return NUMBERS;
-    if (command === "plugin:amba-office|validation_list") return state.rule;
-    if (command === "plugin:amba-office|validation_list_accepts") return state.check().then(() => false);
-    if (command !== "plugin:amba-office|edit_cells") throw error("read");
+    if (command === "plugin:amba-office-tauri|charts") return { charts: [] };
+    if (command === "plugin:amba-office-tauri|spills") return [];
+    if (command === "plugin:amba-office-tauri|notes") return { comments: [], links: [] };
+    if (command === "plugin:amba-office-tauri|pivots") return { fileVersion: `v${state.version}`, pivots: [] };
+    if (command === "plugin:amba-office-tauri|filters") return { sheet: null, tables: [] };
+    if (command === "plugin:amba-office-tauri|replace_find") return { cells: [0, 0], total: 1, truncated: false };
+    if (command === "plugin:amba-office-tauri|check_numbers") return NUMBERS;
+    if (command === "plugin:amba-office-tauri|validation_list") return state.rule;
+    if (command === "plugin:amba-office-tauri|validation_list_accepts") return state.check().then(() => false);
+    if (command !== "plugin:amba-office-tauri|edit_cells") throw error("read");
     await state.write();
     if (args.base !== `v${state.version}`) throw error("conflict", "conflict");
     state.version++;

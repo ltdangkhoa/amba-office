@@ -15,9 +15,9 @@ async function sheet(write: () => Promise<unknown> = async () => {}, opened: () 
   const sent: [string, object][] = [];
   const links: string[] = [];
   const state = rust((cmd, args) => {
-    if (cmd === "plugin:amba-office|open_link") return links.push((args as { address: string }).address), opened();
-    if (cmd === "plugin:amba-office|undo") return Promise.resolve({ fileVersion: `v${++state.version}`, revisionId: "u1" });
-    if (cmd !== "plugin:amba-office|change_object" && cmd !== "plugin:amba-office|edit_chart") return undefined;
+    if (cmd === "plugin:amba-office-tauri|open_link") return links.push((args as { address: string }).address), opened();
+    if (cmd === "plugin:amba-office-tauri|undo") return Promise.resolve({ fileVersion: `v${++state.version}`, revisionId: "u1" });
+    if (cmd !== "plugin:amba-office-tauri|change_object" && cmd !== "plugin:amba-office-tauri|edit_chart") return undefined;
     sent.push([cmd, args]);
     return write().then(() => ({ fileVersion: `v${++state.version}`, revisionId: `r${sent.length}`, recalculated: 0 }));
   });
@@ -44,7 +44,7 @@ describe("pictures, shapes and charts", () => {
     expect(e.tools.drawing!()?.anchor).toBe(0);
     e.press("Delete");
     await wait();
-    expect(e.sent).toEqual([["plugin:amba-office|change_object", { id: "f1", sheet: "Jan", anchor: 0, change: { kind: "delete" }, base: "v1" }]]);
+    expect(e.sent).toEqual([["plugin:amba-office-tauri|change_object", { id: "f1", sheet: "Jan", anchor: 0, change: { kind: "delete" }, base: "v1" }]]);
     expect(e.shell.editor.undoStack.value).toHaveLength(1);
     await e.shell.editor.undo();
     expect(e.shell.editor.undoStack.value).toHaveLength(0);
@@ -59,7 +59,7 @@ describe("pictures, shapes and charts", () => {
     expect(ids()[0]).toBe("chart-title");
     e.bar.run("chart-type", "line");
     await wait();
-    expect(e.sent).toEqual([["plugin:amba-office|edit_chart", { id: "f1", sheet: "Jan", anchor: 1, edit: { op: "set_chart_type", type: "line" }, base: "v1" }]]);
+    expect(e.sent).toEqual([["plugin:amba-office-tauri|edit_chart", { id: "f1", sheet: "Jan", anchor: 1, edit: { op: "set_chart_type", type: "line" }, base: "v1" }]]);
   });
 
   it("a change that fails while the file closes keeps it open, and says why", async () => {
@@ -95,7 +95,7 @@ describe("pictures, shapes and charts", () => {
     add[0].run!();
     expect(e.drawings.link.dialog.value).toMatchObject({ anchor: 0, hasLink: false });
     await e.drawings.link.save({ mode: "url", url: "https://example.com", sheet: "", cell: "", name: "", tooltip: "" });
-    expect(e.sent).toEqual([["plugin:amba-office|change_object", { id: "f1", sheet: "Jan", anchor: 0, change: { kind: "link", link: { url: "https://example.com" } }, base: "v1" }]]);
+    expect(e.sent).toEqual([["plugin:amba-office-tauri|change_object", { id: "f1", sheet: "Jan", anchor: 0, change: { kind: "link", link: { url: "https://example.com" } }, base: "v1" }]]);
   });
 
   it("links of an old format are greyed out", async () => {

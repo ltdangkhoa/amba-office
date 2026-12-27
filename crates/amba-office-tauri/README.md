@@ -1,4 +1,4 @@
-# tauri-plugin-amba-office
+# amba-office-tauri
 
 Spreadsheets, Word documents and slide decks in a [Tauri 2](https://tauri.app) app. This plugin is the Rust side of
 the editors of [`amba-office-vue`](https://www.npmjs.com/package/amba-office-vue): it opens the files, reads them for the page, writes every edit
@@ -14,14 +14,14 @@ The page's side is `OfficeEditor` of `amba-office-vue/tauri`: a file path in, an
 In `src-tauri`; version 0.1 goes with `amba-office-vue` 0.5:
 
 ```sh
-cargo add tauri-plugin-amba-office
+cargo add amba-office-tauri
 ```
 
 ```rust,no_run
-use tauri_plugin_amba_office::Builder;
+use amba_office_tauri::Builder;
 
 fn main() {
-    tauri_plugin_amba_office::lean_memory();
+    amba_office_tauri::lean_memory();
     let office = Builder::new().allow_folder("/home/kim/Documents");
     let app = tauri::Builder::default().plugin(office.build());
     // … .run(tauri::generate_context!())
@@ -32,10 +32,10 @@ fn main() {
 The capability of the window lets the page call it:
 
 ```json
-{ "identifier": "main", "windows": ["main"], "permissions": ["core:default", "amba-office:default"] }
+{ "identifier": "main", "windows": ["main"], "permissions": ["core:default", "amba-office-tauri:default"] }
 ```
 
-The page calls a command as `invoke("plugin:amba-office|tabs", { id })`. The commands belong to the page's side of the same
+The page calls a command as `invoke("plugin:amba-office-tauri|tabs", { id })`. The commands belong to the page's side of the same
 release and may change with it. What stays stable is the `Builder` and what it takes.
 
 ## Which files open
@@ -100,7 +100,7 @@ for a sheet and 300 MB for a document or a deck.
 
 ```rust,no_run
 # use std::time::Duration;
-let office = tauri_plugin_amba_office::Builder::new()
+let office = amba_office_tauri::Builder::new()
     .max_file_bytes(100 * 1024 * 1024)
     .max_document_xml_bytes(16 * 1024 * 1024)
     .max_pages(2_000)
@@ -136,7 +136,7 @@ and the check of the numbers.
 | `qa` | off | hooks for tests in a running app; nothing of it exists without debug assertions |
 
 ```toml
-tauri-plugin-amba-office = { version = "0.1", default-features = false, features = ["bundled-fonts", "fallback-fonts"] }
+amba-office-tauri = { version = "0.1", default-features = false, features = ["bundled-fonts", "fallback-fonts"] }
 ```
 
 An app without one of `pdf`, `legacy` and `encryption` is written as before. The page hides the PDF export, and says of a

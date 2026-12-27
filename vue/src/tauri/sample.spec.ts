@@ -21,8 +21,8 @@ it("stand in the guide as they are checked", () => {
 function nothingThere() {
   const opened: unknown[] = [];
   tauri.invoke.mockImplementation(async (command: string, args: { path: string }) => {
-    if (command === "plugin:amba-office|locale") return "vi-VN";
-    if (command !== "plugin:amba-office|open_path") return undefined;
+    if (command === "plugin:amba-office-tauri|locale") return "vi-VN";
+    if (command !== "plugin:amba-office-tauri|open_path") return undefined;
     opened.push(args.path);
     throw { kind: "failed", code: "not_found", message: "not there", currentVersion: null };
   });

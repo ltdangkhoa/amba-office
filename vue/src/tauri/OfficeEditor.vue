@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * One spreadsheet, Word document or slide deck: a file path in, an editor out. It opens the file through the plugin
- * `tauri-plugin-amba-office`, saves every change into it, and frees it when it goes. Ask `canClose()` before it goes: a text
+ * `amba-office-tauri`, saves every change into it, and frees it when it goes. Ask `canClose()` before it goes: a text
  * that is still typed is saved then.
  */
 import { languageOf, numbersOf, type NumberLocale, type OfficeLocale } from "amba-office-render";

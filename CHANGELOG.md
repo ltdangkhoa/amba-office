@@ -10,7 +10,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 Nothing here breaks code written for 0.11. What a host changes in the session and the npm packages is in
 [Moving to 0.12](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-012). New beside the engine is the crate
-[`tauri-plugin-amba-office`](https://github.com/ltdangkhoa/amba-office/blob/main/crates/tauri-plugin-amba-office/README.md): the Rust side of the editors in an app on Tauri 2.
+[`amba-office-tauri`](https://github.com/ltdangkhoa/amba-office/blob/main/crates/amba-office-tauri/README.md): the Rust side of the editors in an app on Tauri 2.
 
 ### Added
 

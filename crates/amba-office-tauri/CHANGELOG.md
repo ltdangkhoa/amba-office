@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `tauri-plugin-amba-office` are documented in this file.
+All notable changes to `amba-office-tauri` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this crate
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version
@@ -14,7 +14,7 @@ The first version. It goes with `amba-office-vue` 0.5.
 ### Added
 
 - `Builder`, the plugin for Tauri 2: spreadsheets, Word documents and slide decks are opened, shown, edited and saved for
-  the page's `OfficeEditor`. The window needs the permission `amba-office:default`.
+  the page's `OfficeEditor`. The window needs the permission `amba-office-tauri:default`.
 - Files open by the system's dialogs, by the app (`Office::open`, and `Office::open_for` for one window), and by a path from
   the page in the folders of `allow_folder` or where a rule of the app (`allow`) says yes. Without these two no path opens.
 - A page reads, changes and closes only the files that it opened or that the app opened for it.

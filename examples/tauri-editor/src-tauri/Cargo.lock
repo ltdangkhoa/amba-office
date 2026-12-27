@@ -123,12 +123,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "amba-office-tauri"
+version = "0.1.0"
+dependencies = [
+ "amba-office",
+ "amba-office-session",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tracing",
+ "uuid",
+ "zip",
+]
+
+[[package]]
 name = "amba-office-tauri-editor"
 version = "0.0.0"
 dependencies = [
+ "amba-office-tauri",
  "tauri",
  "tauri-build",
- "tauri-plugin-amba-office",
 ]
 
 [[package]]
@@ -4297,24 +4315,6 @@ dependencies = [
  "serde_json",
  "tauri-utils",
  "walkdir",
-]
-
-[[package]]
-name = "tauri-plugin-amba-office"
-version = "0.1.0"
-dependencies = [
- "amba-office",
- "amba-office-session",
- "chrono",
- "serde",
- "serde_json",
- "tauri",
- "tauri-plugin",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tracing",
- "uuid",
- "zip",
 ]
 
 [[package]]
