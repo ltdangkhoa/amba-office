@@ -4,7 +4,9 @@ import { click, frames, waitFor } from "amba-office-qa/dom";
 import { grid } from "amba-office-qa/grid";
 import type { Harness } from "amba-office-qa/harness";
 import type { QaDocument, QaFile, QaFixture, QaHost, QaLayout, QaPlace } from "amba-office-qa/host";
+import type { Scenario } from "amba-office-qa/scenario";
 import { wordView } from "amba-office-qa/word";
+import { defaultMessages, type OfficeMessageKey } from "amba-office-vue";
 import { sheetMessages, sheetText, type SheetTextKey } from "amba-office-vue/sheet";
 import { slideMessages, slideText, type SlideTextKey } from "amba-office-vue/slides";
 import { wordMessages, wordText, type WordTextKey } from "amba-office-vue/word";
@@ -26,7 +28,8 @@ const quiet = new Map<string, string>();
 
 const absolute = (rel: string) => `${root}/${rel}`;
 const shownAs = (rel: string) => absolute(rel).split("/").slice(-2).join("/");
-const openFile = (rel: string) => files.find((f) => `${f.folder}/${f.name}` === shownAs(rel));
+const shownName = (f: { folder: string; name: string }) => `${f.folder}/${f.name}`;
+const openFile = (rel: string) => files.find((f) => shownName(f) === shownAs(rel));
 
 /** The tab of the open file `rel`. */
 export const tabOf = (rel: string) =>
@@ -59,7 +62,7 @@ export async function answer(id: "studio-open" | "studio-save-copy", chosen: str
 }
 
 /** Answers the next dialog. */
-async function willChoose(chosen: string[] | null) {
+export async function willChoose(chosen: string[] | null) {
   await invoke("qa_dialog_answer", { paths: chosen?.map(absolute) ?? null });
   chosen?.forEach((rel) => rels.set(shownAs(rel), rel));
 }
@@ -105,7 +108,7 @@ async function bringForward(rel: string) {
 }
 
 /** The id of `rel`. A file that is not open counts as open from now on, for the commands only. */
-async function idOf(rel: string): Promise<string> {
+export async function idOf(rel: string): Promise<string> {
   const shown = openFile(rel);
   if (shown) return shown.id;
   const id = await invoke<string>("qa_target", { path: absolute(rel) });
@@ -127,7 +130,7 @@ async function closeFile(rel: string, timeout = 120_000) {
 }
 
 /** A write past the page's editor: the page is told as it is about another program's change. */
-async function past<T extends { fileVersion: string }>(f: QaDocument, write: (id: string) => Promise<T>): Promise<T> {
+export async function past<T extends { fileVersion: string }>(f: QaDocument, write: (id: string) => Promise<T>): Promise<T> {
   const id = await idOf(f.path);
   const done = await write(id);
   wroteElsewhere(id, done.fileVersion);
@@ -158,6 +161,8 @@ export const studioHost: QaHost = {
     return { project: { id: "" }, dir: root, abs: absolute };
   },
   async openFile(rel) {
+    // The studio shows no pictures: a person who leaves a document for one closes it.
+    if (/\.png$/.test(rel)) return void (activeFile.value && (await closeFile(rels.get(shownName(activeFile.value))!)));
     if (tabOf(rel)) return bringForward(rel);
     await answer("studio-open", [rel]);
     await soon(() => !!tabOf(rel)?.classList.contains("active"), `${rel} to open`, 30_000);
@@ -247,7 +252,21 @@ export const studioHost: QaHost = {
       if (key in sheetMessages) said.push(sheetText(key as SheetTextKey, undefined, own.sheet));
       if (key in wordMessages) said.push(wordText(key as WordTextKey, undefined, own.word));
       if (key in slideMessages) said.push(slideText(key as SlideTextKey, undefined, own.slides));
+      if (key in defaultMessages.en) said.push(own.parts?.[key as OfficeMessageKey] ?? defaultMessages.en[key as OfficeMessageKey]!);
       return said;
     });
   },
 };
+
+/** A scenario whose files have Vietnamese numbers, with the studio in that language while it runs. */
+export const inVietnamese = (scenario: Scenario): Scenario => ({
+  ...scenario,
+  async run(h) {
+    const before = studioHost.setLanguage("vi");
+    try {
+      await scenario.run(h);
+    } finally {
+      studioHost.setLanguage(before);
+    }
+  },
+});
