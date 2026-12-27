@@ -20,6 +20,8 @@ describe("the studio's texts", () => {
     for (const [key, text] of Object.entries(texts)) {
       expect(text?.trim(), key).toBeTruthy();
       expect(text, key).not.toMatch(/amba/i);
+      // A key is named for every system: "⌘Z / Ctrl+Z".
+      expect(text!.split("Ctrl").length, key).toBeGreaterThanOrEqual(text!.split("⌘").length);
       expect(placeholders(text!), key).toEqual(placeholders(english[key]!));
     }
   };

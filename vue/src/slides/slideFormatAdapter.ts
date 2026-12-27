@@ -71,7 +71,7 @@ export function slideControls(f: SlideFormatReadout | null, t: T, mod: string): 
     { kind: "separator", id: "sep-para" },
     ...ALIGN.map(([a, icon, key]): FormatControl => ({ kind: "toggle", id: `align:${a}`, icon, label: t(key), active: f?.align === a })),
     { kind: "toggle", id: "bullets", icon: "mdi:format-list-bulleted", label: t("wfmt_bullets"), active: !!f?.bullet },
-    { kind: "button", id: "indentLess", icon: "mdi:format-indent-decrease", label: t("wfmt_indent_less"), shortcut: "⇧⇥", disabled: !f?.level },
+    { kind: "button", id: "indentLess", icon: "mdi:format-indent-decrease", label: t("wfmt_indent_less"), shortcut: mod === "⌘" ? "⇧⇥" : "Shift+Tab", disabled: !f?.level },
     { kind: "button", id: "indentMore", icon: "mdi:format-indent-increase", label: t("wfmt_indent_more"), disabled: (f?.level ?? 0) >= MAX_LEVEL },
   ];
 }

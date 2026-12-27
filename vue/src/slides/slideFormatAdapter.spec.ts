@@ -40,6 +40,12 @@ describe("slide format adapter", () => {
     expect(slideAction("font", `${"a".repeat(63)}😀`, base)).toEqual({ font: "a".repeat(63) });
   });
 
+  it("names the key of Indent less in the system's own way", () => {
+    const less = (mod: string) => slideControls(base, t, mod).find((c) => c.id === "indentLess");
+    expect(less("⌘")).toMatchObject({ shortcut: "⇧⇥" });
+    expect(less("Ctrl+")).toMatchObject({ shortcut: "Shift+Tab" });
+  });
+
   it("offers in the font colour menu only what changes the text: colours, not Automatic", async () => {
     const bar = mount(OfficeFormatBar, { props: { controls: slideControls(base, t, "⌘"), label: "Format" }, attachTo: document.body });
     await bar.find("[data-testid='fb-fontColor']").trigger("click");
