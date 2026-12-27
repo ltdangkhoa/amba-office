@@ -6,6 +6,7 @@
 import { cellA1, rememberCopy, type CellWaiting, type SheetTab } from "amba-office-render";
 import { groupCellMenu } from "../context-menu";
 import { cellMenuLabels, type SheetCellActions, type SheetEditTransport, type SheetMenuRequest, type SheetShell, type SheetShellPort, type SheetTextKey, type SheetTextParams } from "../sheet";
+import { SHEET_READS } from "../sheet/sheetEditPorts";
 import { computed, ref, watch } from "vue";
 import { commands } from "./commands";
 import { editTransport } from "./editTransport";
@@ -79,6 +80,7 @@ export function shellPort(o: {
     mac: /mac/i.test(navigator.platform),
     dark: () => dark.value,
     placeKey: (place) => JSON.stringify(place),
+    viewer: office.viewer,
     lockShownElsewhere: () => !file.viewOnly,
     // Unknown until the sheets are: the change makes the grid read the sheet, whichever list came first.
     fileVersion: () => (o.ready() ? (file.outside ?? "first") : undefined),
@@ -105,29 +107,7 @@ const CHECK_WAIT = 2000;
 
 const later = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** The calls that write nothing. Every other one is a write, so one that is new is counted without a word here. */
-export const READS: Partial<Record<keyof SheetEditTransport, true>> = {
-  listAccepts: true,
-  listPivots: true,
-  numberCheck: true,
-  pivotPanel: true,
-  planSort: true,
-  previewFill: true,
-  previewNumberFormat: true,
-  previewSheetDelete: true,
-  printLayout: true,
-  printPage: true,
-  readCellFormat: true,
-  readFilters: true,
-  readFilterValues: true,
-  readNotes: true,
-  readSelectionStats: true,
-  readSpills: true,
-  readValidationList: true,
-  replaceFind: true,
-  sheetTabs: true,
-  tidyInfo: true,
-};
+export { SHEET_READS as READS };
 
 /**
  * Sees to it that nothing typed into one editor is lost. The port's `edit` goes through
@@ -166,7 +146,7 @@ export function useTyping(office: Office) {
   /** Something typed or pasted is not in the file yet: it is written, or its check (`validate`) runs. */
   const writing = () => resizing() || pivotWaits() || shell.editor.checking.value || shell.editor.commits.value > 0 || saving();
 
-  /** `edit` with every write counted, and every failed one: all its calls but the `READS`. */
+  /** `edit` with every write counted, and every failed one: all its calls but the `SHEET_READS`. */
   function watchWrites(edit: SheetEditTransport): SheetEditTransport {
     const counted =
       <A extends unknown[], T>(write: (...args: A) => Promise<T>) =>
@@ -180,7 +160,7 @@ export function useTyping(office: Office) {
         );
         return done;
       };
-    const calls = Object.entries(edit).map(([name, call]) => [name, typeof call === "function" && !(name in READS) ? counted(call as () => Promise<unknown>) : call]);
+    const calls = Object.entries(edit).map(([name, call]) => [name, typeof call === "function" && !(name in SHEET_READS) ? counted(call as () => Promise<unknown>) : call]);
     return Object.fromEntries(calls) as SheetEditTransport;
   }
 

@@ -93,6 +93,7 @@ export function slidePort(office: Office, o: { closing: DocumentClosing; watchWr
     PicturePicker: pictures?.PicturePicker ?? null,
     ZoomCluster: zoomCluster(office),
     barEnd: null,
+    viewer: office.viewer,
     drop: null,
     extras: () => ({ marks: ref([]), flashedSlides: ref([]), menuItems: () => [], history: { view: ref(null), close: () => {}, undo: () => {} } }),
     debug: debug?.slides,

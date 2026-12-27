@@ -148,7 +148,7 @@ function focus() {
   if (editor.editing.value) shell.editorView.input.value?.focus({ preventScroll: true });
   else shell.focusGrid();
 }
-defineExpose({ focus });
+defineExpose({ focus, get view() { return shut.value ? null : shell.view; } });
 onMounted(() => props.shown && focus());
 watch(
   () => props.shown,

@@ -4,6 +4,7 @@
  */
 import type { NumberLocale, OfficeLocale } from "amba-office-render";
 import { reactive, type AppContext, type Ref } from "vue";
+import type { OfficeViewer } from "../document/viewer";
 import type { SheetQuestions } from "../sheet/sheetQuestions";
 import { commands } from "./commands";
 import type { OfficeDebug } from "./debug";
@@ -39,6 +40,8 @@ export interface OfficeOptions {
   /** What the names of the kept choices, such as the zoom, start with. */
   settings: string;
   debug?: OfficeDebug;
+  /** The file is only shown, without bars (`viewer` of the editors' ports). */
+  viewer?: () => OfficeViewer | undefined;
   /** Shows a notice in the editor. */
   notice(notice: OfficeNotice): void;
   /** Something failed. `text`: in the person's words. */
@@ -47,7 +50,7 @@ export interface OfficeOptions {
   attention(): void;
 }
 
-export interface Office extends Words, Pick<OfficeOptions, "locale" | "dark" | "settings" | "debug"> {
+export interface Office extends Words, Pick<OfficeOptions, "locale" | "dark" | "settings" | "debug" | "viewer"> {
   file: OpenFile;
   signature(): string;
   say(key: EditorTextKey, params?: TextParams, warn?: boolean, tip?: EditorTextKey): void;
@@ -204,6 +207,7 @@ export function createOffice(o: OfficeOptions): Office {
     dark: o.dark,
     settings: o.settings,
     debug: o.debug,
+    viewer: o.viewer,
     signature: () => o.author()?.trim() || t("author_default"),
     say,
     sayError,

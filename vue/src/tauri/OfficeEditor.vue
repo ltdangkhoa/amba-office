@@ -6,6 +6,7 @@
  */
 import { languageOf, numbersOf, type NumberLocale, type OfficeLocale } from "amba-office-render";
 import { computed, getCurrentInstance, onBeforeUnmount, onUnmounted, ref, shallowRef, useTemplateRef, watch, type Component } from "vue";
+import type { OfficeView, OfficeViewer } from "../document/viewer";
 import { HelpTip } from "../help-tip";
 import { provideOfficeI18n } from "../i18n";
 import { commands } from "./commands";
@@ -35,6 +36,8 @@ const props = withDefaults(
     locale?: OfficeLocale;
     /** The file is only shown. */
     readOnly?: boolean;
+    /** The file is only shown, without any bar of ours: the app has its own and drives the file with `view`. */
+    viewer?: OfficeViewer;
     /** False: it stays as it is, beside the page, while another editor is in front. */
     shown?: boolean;
     /** Words to use in place of ours. */
@@ -55,6 +58,8 @@ const emit = defineEmits<{
   error: [error: { message: string; code?: string }];
   /** The editor could not close, or not save a copy, and says why: bring it to the front. */
   attention: [];
+  /** The handle for zoom, pages and find, once there is one and after each change of it; null while there is none. */
+  view: [view: OfficeView | null];
 }>();
 
 usePluginFonts();
@@ -86,6 +91,10 @@ let gone = false;
 /** Counts the files asked for: only the newest is shown. */
 let asked = 0;
 
+/** As the editor shown has it: the prop waits until what is typed is saved. */
+const viewer = shallowRef(props.viewer);
+const viewOnly = () => !!props.readOnly || !!viewer.value;
+
 const context = getCurrentInstance()?.appContext;
 const start = (file: OfficeFile) =>
   createOffice({
@@ -99,6 +108,7 @@ const start = (file: OfficeFile) =>
     app: () => props.app ?? {},
     settings: props.settings,
     debug: props.debug,
+    viewer: () => viewer.value,
     notice: (n) => (notice.value = n),
     failed: (message, code) => emit("error", { message, code }),
     attention: () => emit("attention"),
@@ -118,7 +128,7 @@ async function open() {
     }
     const pane = await loadPane(office.file);
     if (mine === asked && !gone) {
-      office.file.viewOnly = !!props.readOnly;
+      office.file.viewOnly = viewOnly();
       office.markPassword();
       return void (current.value = { office, pane });
     }
@@ -144,9 +154,13 @@ async function change() {
 }
 watch([() => props.path, () => props.file?.id], change);
 watch(
-  () => !!props.readOnly,
-  (on) => current.value && (current.value.office.file.viewOnly = on),
+  () => props.viewer,
+  async (now) => {
+    if (!!now !== !!viewer.value && !((await current.value?.office.canClose()) ?? true)) return;
+    viewer.value = props.viewer;
+  },
 );
+watch(viewOnly, (on) => current.value && (current.value.office.file.viewOnly = on));
 
 onBeforeUnmount(() => (gone = true));
 // After its editor, which may still write.
@@ -157,7 +171,12 @@ const state = computed<OfficeState>(() => (current.value ? stateOf(current.value
 const details = computed(() => detailsOf(state.value, current.value?.office.file ?? null, words));
 watch([state, () => JSON.stringify(details.value)], () => emit("state", state.value, details.value), { immediate: true });
 
-const pane = useTemplateRef<{ focus(): void }>("pane");
+const pane = useTemplateRef<{ focus(): void; view: OfficeView | null }>("pane");
+const view = computed(() => pane.value?.view ?? null);
+watch(view, (now, _, onGone) => {
+  emit("view", now);
+  if (now) onGone(now.onChange(() => emit("view", now)));
+});
 defineExpose({
   /** Saves what is typed. False when something is left that would be lost; the editor then says what. */
   canClose: async (): Promise<boolean> => (await current.value?.office.canClose()) ?? true,
@@ -165,6 +184,10 @@ defineExpose({
   saveCopy: async (): Promise<string | null> => (await current.value?.office.saveCopy()) ?? null,
   /** Puts the keys into the file. */
   focus: () => pane.value?.focus(),
+  /** Zoom, pages (sheets, slides) and find of the file shown; null while none is. */
+  get view(): OfficeView | null {
+    return view.value;
+  },
 });
 </script>
 
@@ -182,7 +205,7 @@ defineExpose({
       <span>{{ notice.text }}<HelpTip v-if="notice.tip" :text="notice.tip" side="bottom" /></span>
       <button type="button" class="office-button" data-testid="office-notice-close" @click="notice = null">{{ words.t("close") }}</button>
     </div>
-    <component :is="current.pane" v-if="current" ref="pane" :key="current.office.file.id" :office="current.office" :shown="shown" />
+    <component :is="current.pane" v-if="current" ref="pane" :key="`${current.office.file.id} ${!!viewer}`" :office="current.office" :shown="shown" />
     <div v-else class="office-pane">
       <p v-if="failureText" class="pane-state" role="alert">{{ failureText }}</p>
     </div>
