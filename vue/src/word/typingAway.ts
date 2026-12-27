@@ -8,10 +8,12 @@ import type { Aim } from "./caretAim";
 import type { DocxPageLayout } from "./types";
 import { caretX } from "./caretNav";
 import { movedOffset } from "./ownTrail";
+import { allTables, cellOfParagraph } from "./tableTarget";
 import { cellSpot } from "./typedKeys";
 import { typedCaret, type DrawnPage, type TypedLine } from "./typedPage";
 import type { typingAim } from "./typingAim";
 import type { TypingHeld } from "./typingHeld";
+import type { TakenAt } from "./typingTaken";
 import { cpLength, stepGrapheme, stepWordIn } from "./typingModel";
 import type { Session, TypingCore } from "./typingSession";
 import { caretOfOffset } from "./useWordEditView";
@@ -40,10 +42,12 @@ function lastIn(l: TypedLine, text: string): number {
   return i;
 }
 
-export function typingAway(core: Pick<TypingCore, "o" | "ed" | "touch" | "paraFrags">, held: Pick<TypingHeld, "kept" | "placed" | "others">, aiming: Pick<ReturnType<typeof typingAim>, "typed" | "at" | "nav" | "run">, pageFor: (page: number) => DrawnPage | null) {
+export function typingAway(core: Pick<TypingCore, "o" | "ed" | "touch" | "paraFrags">, held: Pick<TypingHeld, "kept" | "placed" | "others" | "missed" | "caretAt">, aiming: Pick<ReturnType<typeof typingAim>, "typed" | "at" | "nav" | "run">, pageFor: (page: number) => DrawnPage | null) {
   const { o, ed } = core;
   /** The way of the caret since it left the text of `s`, or since a click. */
   let way: Way | null = null;
+  /** The caret is in a row that was not added: its cell there, and how many it would have. */
+  let row: { aim: Aim; col: number; cols: number } | null = null;
   /** The column ↑ and ↓ keep in the kept text. */
   let goal: { s: Session; caret: number; x: number } | null = null;
 
@@ -120,18 +124,43 @@ export function typingAway(core: Pick<TypingCore, "o" | "ed" | "touch" | "paraFr
     return !to || (!!from && from.table === to.table && from.col === to.col && from.colSpan === to.colSpan);
   }
 
-  /** The caret goes out of the kept text: the page has it, where that text was typed. */
-  function leave(s: Session) {
+  /** The page has the caret, at `at` of the pages shown; null: that is not known. */
+  function toPage(at: At | null) {
     const l = o.layout.value;
-    const offset = held.placed(s) && l ? movedOffset(s.text, s.saved, s.caret) : null;
-    way = { ...begun(s), trail: offset === null ? null : [{ at: { paragraph: s.paragraph, offset }, dir: 0 }] };
     if (ed.aims.current()) {
-      const c = l && offset !== null ? caretOfOffset(l, s.paragraph, offset, o.textOf, o.fragmentsOf) : null;
+      const c = l && at ? caretOfOffset(l, at.paragraph, at.offset, o.textOf, o.fragmentsOf) : null;
       if (c && c !== "missing") ed.aims.quietly(() => o.setCaret(c));
       else o.dropCaret?.();
       ed.pendingCaret.value = null;
-    } else ed.aims.who().place = l && offset !== null ? { paragraph: s.paragraph, offset, version: l.fileVersion } : null;
-    Object.assign(s, { owned: false, aim: undefined, left: undefined, range: null });
+    } else ed.aims.who().place = l && at ? { ...at, version: l.fileVersion } : null;
+  }
+
+  /** Where the caret of `s` is on the page, which does not have its text. */
+  function onPage(s: Session): At | null {
+    const offset = held.placed(s) ? movedOffset(s.text, s.saved, s.caret) : null;
+    return offset === null ? null : { paragraph: s.paragraph, offset };
+  }
+
+  const gone = { owned: false, aim: undefined, left: undefined, range: null };
+  /** The caret goes out of the kept text: the page has it, where that text was typed. */
+  function leave(s: Session) {
+    const at = onPage(s);
+    way = { ...begun(s), trail: at && [{ at, dir: 0 }] };
+    toPage(at);
+    Object.assign(s, gone);
+    core.touch();
+  }
+
+  /** An undo leaves the caret in the kept text, or at another place of the pages. */
+  function toCaret(s: Session, to: "kept" | TakenAt | null) {
+    if (to) row = null;
+    if (to === "kept") {
+      toPage(onPage(s));
+      return enter(s, s.caret);
+    }
+    way = begun(s);
+    toPage(to && to.l === o.layout.value ? { paragraph: to.paragraph, offset: to.offset } : null);
+    Object.assign(s, gone);
     core.touch();
   }
 
@@ -187,23 +216,40 @@ export function typingAway(core: Pick<TypingCore, "o" | "ed" | "touch" | "paraFr
     goal = { s, caret: s.caret, x };
   }
 
-  /** Tab and ⇧Tab in a table: `job` moves the caret to another cell (false: it did not). */
-  async function tab(job: () => Promise<boolean>): Promise<void> {
+  /** Tab and ⇧Tab in a table: `job` moves the caret to another cell (false: it would add a row, which is not done; null:
+   * it did nothing). `late`: pressed before the text was kept, so the keys behind it were meant for that row. */
+  async function tab(job: () => Promise<boolean | null>, back: boolean, late: boolean): Promise<void> {
     const s = held.kept()!;
     const had = aiming.typed() === s;
+    // Where the caret stays, so does the selection.
+    const all = !had || !!s.range;
     if (had) leave(s);
     const w = walked(s);
     w.trail = null;
-    let moved = false;
+    if (row?.aim === w.aim && !had) {
+      row.col += back ? -1 : 1;
+      if (row.col === row.cols) (row.col = 0), held.missed(false);
+      return;
+    }
+    let moved: boolean | null = null;
+    const from = held.caretAt();
     await aiming.run(async () => (moved = await job()));
+    if (moved === false && late) {
+      held.missed(had, from);
+      const table = from && allTables(from.l);
+      const last = table && cellOfParagraph(table, from.paragraph);
+      row = last ? { aim: w.aim, col: 0, cols: table[last.table].cells.filter((c) => c.row === last.cell.row).length } : null;
+      // Counted from the last cell, the next Tab would lead to a cell the user did not mean.
+      toPage(null);
+    }
     // A cell begins where it does, whatever was typed in the one before.
     w.others = held.others(w.aim);
     // The first cell has none before it: the caret stayed.
-    if (moved && inside(s)) enter(s, had ? s.caret : cpLength(s.text), !had);
+    if (moved && inside(s)) enter(s, all ? cpLength(s.text) : s.caret, all);
   }
 
   /** Whether a letter typed now is told its place by the page: no key went on from a place the page does not show. */
   const certain = () => !way || way.aim !== ed.aims.who() || sure(way);
 
-  return { key, tab, certain };
+  return { key, tab, certain, toCaret };
 }

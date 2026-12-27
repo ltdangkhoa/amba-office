@@ -18,6 +18,7 @@ import { cellSpot, joinPlaces, sameSpot, typedPlaces, type CellSpot, type KeySpo
 import { newTexts, originOf, writeTexts, type NewText } from "./typedWrite";
 import type { JoinMark, Session, TypingCore } from "./typingSession";
 import { changedSpan } from "./textChange";
+import { caretEnd, typingTaken, type TakenAt } from "./typingTaken";
 import { cameFrom, storyFrom, typingSure } from "./typingSure";
 import { findLines, findPlace, placeIn, type Place } from "./typingPlace";
 import { caretOfOffset } from "./useWordEditView";
@@ -127,6 +128,9 @@ export function worthKeeping(base: string, text: string, reason: HeldReason): bo
   return !!plain(cpSlice(text, from, to));
 }
 
+/** Where in `saved` stood what `text` has in its place: the end of that. */
+const typedAt = (saved: string, text: string) => cpLength(saved) - (cpLength(text) - changedSpan(saved, text, -1).to);
+
 interface Sending {
   off: boolean;
   s?: Session;
@@ -140,6 +144,8 @@ export interface TypingHeldOptions {
   untaken: Set<TypedKey>;
   /** Where the next key goes on the page: its pages and its paragraph there (`typingAim`). */
   at: () => { l: DocxPageLayout; paragraph: number; from?: number; to?: number } | null;
+  /** Puts the caret into the kept text `s`, or to a place beside it (null: that is not known). */
+  toCaret: (s: Session, at: "kept" | TakenAt | null) => void;
   /** Whether the caret is where it would be if the pages had all that is typed (`typingAway`). */
   certain: () => boolean;
   /** Forgets the keys waiting in the input queue. */
@@ -156,6 +162,10 @@ export function typingHeld(c: TypingHeldOptions) {
   /** Typed at another place before it was known that the text before it is not saved. */
   let behind: TypedKey[] = [];
   const later = () => typedPlaces(behind);
+  /** The undo steps of what is kept, and of the text on its way. */
+  const taken = typingTaken();
+  /** Times a write was given up as the file stayed busy. */
+  let waitedOut = 0;
   /** When the last key went into the kept text. */
   let lastKey = 0;
   let loosed = 0;
@@ -247,6 +257,7 @@ export function typingHeld(c: TypingHeldOptions) {
         // offered for a file that is still taken. While another writer has it that is known.
         if (ended || (!(await free(deadline)) && ed.fileBusy.busy.value) || over()) {
           why.waited = true;
+          waitedOut++;
           if (!over()) ed.notify("canvas_edit_busy_notice", true);
           // The keys behind it are taken: they wait anew, or go into the text that is kept.
           refused = others;
@@ -297,8 +308,10 @@ export function typingHeld(c: TypingHeldOptions) {
     // The pages had the file's texts, and another one there: they changed before it was typed.
     const foreign = !root.held && !was && (lost === null || (!!w.layout && w.current && !w.layout.partial));
     if (root !== cur) Object.assign(root, { links: [], fields: undefined, breaks: [] });
+    const first = !root.held;
     Object.assign(root, { text, caret, owned: cur.owned, aim: cur.aim, range: null, before: undefined, going: undefined, cut: false, burst: undefined, origin: undefined, made: undefined, via: undefined, joined: undefined });
     if (copy) root.saved = "";
+    if (first) taken.keep(root, typedAt(root.saved, text));
     if (!root.held) lastKey = Date.now();
     const { aim, cell } = root.held ?? { aim: cur.aim, cell: was && w.layout ? cellSpot(w.layout, root.paragraph) : undefined };
     root.held = { aim, cell, reason: w.reason, waited: w.waited, known: w.known, base: w.base, was, place: copy || foreign ? { state: "gone" } : null };
@@ -331,7 +344,9 @@ export function typingHeld(c: TypingHeldOptions) {
   function passedOver(reason: HeldReason): boolean {
     if (c.leaving() || !typedPlaces(c.untaken).some((p) => p.text)) return false;
     c.giveUp();
-    loose(reason);
+    const s = loose(reason);
+    // The next ⌘Z but those of the letters is that of the key that was not carried out.
+    if (s) taken.missed(s, behind, false);
     return true;
   }
 
@@ -361,6 +376,7 @@ export function typingHeld(c: TypingHeldOptions) {
 
   /** A text of its own with no paragraph to go to. */
   function holdLoose(text: string, w: Refusal = why, owned = false, of: Pick<Held, "aim" | "cell"> = {}) {
+    taken.clear();
     keep({ paragraph: session.value?.paragraph ?? 0, saved: "", text, caret: cpLength(text), range: null, links: [], breaks: [], owned, aim: ed.aims.who(), held: { ...of, reason: w.reason, waited: w.waited, known: w.known, was: null, place: { state: "gone" } } });
   }
 
@@ -445,6 +461,28 @@ export function typingHeld(c: TypingHeldOptions) {
     if (s.held?.place?.state !== "same" || later().length) return drop();
     release(s);
     c.unwritten.delete(s);
+  }
+
+  /** The page's caret, at the end of what is selected; null: not known. */
+  function caretAt(): TakenAt | null {
+    const at = c.at();
+    return at && at.to !== undefined ? { l: at.l, paragraph: at.paragraph, offset: at.to } : null;
+  }
+
+  /** ⌘Z or ⇧⌘Z (`back` false) pressed at `spot` before the text was kept: its step goes, or comes back. A text that is
+   * taken back takes the keys still in the queue, which waited as long as it did; without any it is gone. */
+  function step(back: boolean, spot: KeySpot) {
+    const s = session.value;
+    const done = s?.held && taken.go(s, behind, back, spot);
+    if (!s || !done) return;
+    behind = done.behind;
+    if (done.caret !== undefined) c.toCaret(s, done.caret);
+    touch();
+    void c.enqueue(() => {
+      if (session.value !== s || !s.held || worthKeeping(s.saved, s.text, s.held.reason)) return;
+      drop();
+      newPages();
+    });
   }
 
   /** Whether a kept text is in the way of another action; says so. `saving`: also one that waits to
@@ -540,7 +578,7 @@ export function typingHeld(c: TypingHeldOptions) {
     let root = cur;
     for (let s: Session | undefined | null = cur; s; s = s.joined && !s.joined.done ? s.joined.from : s.made && !s.made.done ? s.made.from : null) root = s;
     const l = o.layout.value;
-    const typed = owed && !owed.copy ? cpLength(owed.root.saved) - (cpLength(owed.text) - changedSpan(owed.root.saved, owed.text, -1).to) : root?.caret;
+    const typed = owed && !owed.copy ? typedAt(owed.root.saved, owed.text) : root?.caret;
     const paragraph = root && sure.shownAt(root);
     const text = l && paragraph != null ? paragraphTexts(l).get(paragraph)?.text : undefined;
     const at = l && !cur?.held && paragraph != null && text !== undefined ? caretOfOffset(l, paragraph, Math.min(typed ?? 0, cpLength(text)), o.textOf, o.fragmentsOf) : null;
@@ -636,6 +674,22 @@ export function typingHeld(c: TypingHeldOptions) {
     rescue,
     locate,
     edited,
+    /** A key that begins a burst is about to change `s`. */
+    began(s: Session) {
+      if (s.held) taken.more(s, behind);
+      else taken.began(owedParagraph(s, s.text, caretEnd(s)), !lacking(s));
+    },
+    /** An action behind a kept text is not carried out; `inside`: the caret was in that text. */
+    missed(inside = !!session.value?.owned, at?: TakenAt | null) {
+      if (held()) taken.missed(session.value!, behind, inside, at);
+    },
+    /** The action pressed at `spot` was not carried out, and is no undo step. */
+    stays: (spot: KeySpot) => taken.stays(spot),
+    /** Letters the page does not show were typed right before an action at `spot`. */
+    typedAt: (spot: KeySpot) => !!taken.before(spot),
+    caretAt,
+    step,
+    waitedOut: () => waitedOut,
     inTheWay,
     held,
     /** The kept text. */
@@ -662,8 +716,9 @@ export function typingHeld(c: TypingHeldOptions) {
     /** A key of another place, pressed before the text was kept. */
     also(key: TypedKey) {
       const at = c.at();
-      const first = !!at && !behind.some((k) => sameSpot(k.at, key.at)) && !c.core.blocked.has(at.l.fileVersion);
-      behind.push({ ...key, cell: at ? cellSpot(at.l, at.paragraph) : undefined, origin: first && c.certain() ? originOf(at.l, at) : undefined });
+      const mine = session.value ? taken.also(session.value, behind, key, caretAt()) : key;
+      const first = !!at && !behind.some((k) => sameSpot(k.at, mine.at)) && !c.core.blocked.has(at.l.fileVersion);
+      behind.push({ ...mine, cell: at ? cellSpot(at.l, at.paragraph) : undefined, origin: first && c.certain() ? originOf(at.l, at) : undefined });
       touch();
     },
     /** What is owed when the view goes: `text`, not written, and what was typed behind it. */
@@ -683,6 +738,7 @@ export function typingHeld(c: TypingHeldOptions) {
     },
     reset() {
       behind = [];
+      taken.clear();
       if (sending) sending.off = true;
       sending = null;
     },
