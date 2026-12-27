@@ -17,7 +17,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 - A workbook with many lookups in long ranges is recalculated in time. `VLOOKUP`, `MATCH`, `XLOOKUP` and `XMATCH` with an exact
   match, and `SUMIF`, `COUNTIF`, `AVERAGEIF`, `SUMIFS` and the like with an equal value, read a column once, not once for each
-  formula; a sum asked for again is not added up again. In a ledger of 148,000 formulas over ranges of 12,000 rows most
+  formula; a sum asked for again is not added up again. Criteria ranges of several columns count, too. In a ledger of 148,000 formulas over ranges of 12,000 rows most
   formulas kept their old value after an edit, marked to be calculated later. All of them get the new one now, and the
   calculation takes less than a second instead of the 5 seconds it may take. The values are the same as before.
 

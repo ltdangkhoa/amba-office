@@ -1,6 +1,6 @@
-//! Recalculation of a workbook with many lookups in long ranges: ten sheets with 148,517 formulas at
+//! Recalculation of a workbook with many lookups in long ranges: ten sheets with 180,000 formulas at
 //! full size. The shape is that of a ledger: every line finds an account and an article, and sums
-//! its own account over the whole ledger.
+//! its own account over the whole ledger. A summary sums codes that stand in several columns.
 //!
 //! The times at full size, to be read by a person:
 //! `cargo test --release --lib recalc_large -- --ignored --nocapture`.
@@ -37,7 +37,7 @@ impl Sheet<'_> {
     fn formula(&mut self, row: usize, col: u16, f: String) {
         self.n.all += 1;
         self.n.vlookup += usize::from(f.contains("VLOOKUP("));
-        self.n.sumif += usize::from(f.contains("SUMIF("));
+        self.n.sumif += usize::from(f.contains("SUMIF"));
         self.grid
             .set_plain_formula(row, usize::from(col) + 1, format!("={f}"));
         let f = Formula::new(f).set_result(OLD);
@@ -151,7 +151,7 @@ fn ledger(part: usize) -> (Vec<u8>, Vec<SheetGrid>, Counts) {
             s.formula(r, 2, format!("CONCATENATE(B{r},\" (\",A{r},\")\")"));
         }
     });
-    for d in 1..=4 {
+    for d in 1..=2 {
         add(&format!("Part{d}"), &mut |s| {
             for i in 0..3_300 / part {
                 let r = i + 2;
@@ -174,6 +174,40 @@ fn ledger(part: usize) -> (Vec<u8>, Vec<SheetGrid>, Counts) {
             }
         });
     }
+    // Codes in several columns, and in as many behind them the amounts.
+    let codes = 1_000 / part.min(4);
+    add("Costs", &mut |s| {
+        for i in 0..codes {
+            for c in 0..5 {
+                article(s, i + 2, c, i * 5 + usize::from(c));
+                s.number(i + 2, 5 + c, 1 + (i * 7 + usize::from(c)) % 90);
+            }
+        }
+    });
+    add("Summary", &mut |s| {
+        for i in 0..9_835 / part {
+            let r = i + 2;
+            // Every line asks for another code; half of them are found.
+            article(s, r, 0, i);
+            // The sums reach as far as the codes do: from the column given to the four behind it.
+            for (col, to) in [(1, "F"), (2, "J"), (3, "F")]
+                .into_iter()
+                .take(if i < 9_448 / part { 3 } else { 2 })
+            {
+                let f = format!(
+                    "SUMIF(Costs!$A$2:$E${},$A{r},Costs!$F$2:${to}${})",
+                    codes + 1,
+                    codes + 1
+                );
+                s.formula(r, col, f);
+            }
+            let f = match i % 2 {
+                0 => format!("SUMIF(Ledger!$G$2:$G${last},A{r}&\"\",Ledger!$J$2:$J${last})"),
+                _ => format!("SUMIFS(Ledger!$J$2:$J${last},Ledger!$G$2:$G${last},LEFT(A{r},7),Ledger!$B$2:$B${last},\">0\")"),
+            };
+            s.formula(r, 4, f);
+        }
+    });
     (wb.save_to_buffer().unwrap(), grids, n)
 }
 

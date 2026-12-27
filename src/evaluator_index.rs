@@ -11,11 +11,11 @@
 //! - It lives for one pass over one sheet. An array that spills changes cells that were empty: the
 //!   indexes of the sheet begin anew.
 //! - A lookup takes from it the first cell that equals the value looked for, by the rule of
-//!   [`compare`](super::parser::compare). A conditional sum takes from it the rows that *may* meet a
-//!   criterion, and tests each of them as the scan does.
+//!   [`compare`](super::parser::compare). A conditional sum takes from it the cells that *may* meet a
+//!   criterion, from an index for each column of its block, and tests each of them as the scan does.
 //!
 //! Left to the scan: wildcards, approximate matches, lookups along a row, criteria with an order, `<>`,
-//! dates, errors and empty cells, blocks of several columns, ranges of [`MIN_ROWS`] rows or fewer and
+//! dates, errors and empty cells, ranges of [`MIN_ROWS`] rows or fewer and
 //! those asked for only [`ASKED_BEFORE`] times.
 
 use std::cmp::Ordering;
@@ -34,6 +34,9 @@ const MAX_INDEXED: usize = 1_000_000;
 
 /// The first cell of a column range: row and column, from 1.
 type Start = (usize, usize);
+
+/// A cell of a block: row and column, from 0.
+pub(super) type At = (u32, u32);
 
 /// A number as a key, in ascending order. Never NaN, and 0 for -0.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -142,23 +145,15 @@ impl Column {
         }
     }
 
-    /// The rows that may equal `want`, ascending.
-    fn all(&self, want: &Wanted) -> Vec<u32> {
+    /// The rows that may equal `want`, in lists that are ascending each.
+    fn all(&self, want: &Wanted) -> Vec<&[u32]> {
         match want {
-            Wanted::Number(n) => {
-                let texts = equal_to(&self.number_texts, *n);
-                let lists: Vec<_> = equal_to(&self.numbers, *n)
-                    .chain(texts)
-                    .map(Vec::as_slice)
-                    .collect();
-                let mut rows = lists.concat();
-                if lists.len() > 1 {
-                    rows.sort_unstable();
-                }
-                rows
-            }
-            Wanted::Text(t) => self.texts.get(*t).cloned().unwrap_or_default(),
-            Wanted::Bool(b) => self.bools[usize::from(*b)].clone(),
+            Wanted::Number(n) => equal_to(&self.numbers, *n)
+                .chain(equal_to(&self.number_texts, *n))
+                .map(Vec::as_slice)
+                .collect(),
+            Wanted::Text(t) => self.texts.get(*t).map(Vec::as_slice).into_iter().collect(),
+            Wanted::Bool(b) => vec![&self.bools[usize::from(*b)]],
         }
     }
 }
@@ -331,14 +326,14 @@ impl SheetGrid {
     }
 
     /// Takes the index of the `rows` cells from `start` down out of its place, to be put back with
-    /// [`Self::put_column`]. `None` when the range is to be scanned; `more`: how many times it is
-    /// scanned beyond [`ASKED_BEFORE`].
+    /// [`Self::put_column`]. `None` when the range is to be scanned: until it was asked for `before`
+    /// times.
     fn take_column(
         &mut self,
         target: &Option<String>,
         start: Start,
         rows: usize,
-        more: usize,
+        before: usize,
     ) -> Option<Column> {
         if rows <= MIN_ROWS || !self.index.is_on() {
             return None;
@@ -349,7 +344,7 @@ impl SheetGrid {
         }
         let asked = sheet.asked.entry(start).or_default();
         *asked += 1;
-        (*asked > ASKED_BEFORE + more).then(Column::default)
+        (*asked > before).then(Column::default)
     }
 
     fn put_column(&mut self, target: &Option<String>, start: Start, column: Column) {
@@ -395,7 +390,7 @@ impl SheetGrid {
         if matches!(want, Val::Num(n) if n.is_nan()) {
             return Some(Looked::From(0));
         }
-        let Some(mut column) = self.take_column(target, start, rows, 0) else {
+        let Some(mut column) = self.take_column(target, start, rows, ASKED_BEFORE) else {
             return Some(Looked::From(0));
         };
         let lower = match want {
@@ -432,7 +427,7 @@ impl SheetGrid {
         rows: usize,
         want: &Val,
     ) -> Option<Option<Option<usize>>> {
-        let Some(mut column) = self.take_column(target, start, rows, 0) else {
+        let Some(mut column) = self.take_column(target, start, rows, ASKED_BEFORE) else {
             return Some(None);
         };
         let paid = self.read_on(target, start, &mut column, rows, |_| false);
@@ -448,29 +443,42 @@ impl SheetGrid {
         })
     }
 
-    /// Whether none of the `rows` cells from `start` down waits for a value or has an error that is not
-    /// sure, and the rows that may equal `want`, if that is given. `None` when the range is to be
-    /// scanned or the budget is spent. `more`: see [`Self::take_column`].
-    pub(super) fn rows_like(
+    /// Whether none of the cells of a block waits for a value or has an error that is not sure, and those
+    /// that may equal `want`, if that is given, row by row. `None` when the block is to be scanned or the
+    /// budget is spent. `size`: its rows and columns; `more`: how many times it is scanned beyond
+    /// [`ASKED_BEFORE`].
+    pub(super) fn cells_like(
         &mut self,
         target: &Option<String>,
         start: Start,
-        rows: usize,
+        (rows, cols): (usize, usize),
         want: Option<&Wanted>,
         more: usize,
-    ) -> Option<Option<Vec<u32>>> {
-        let mut column = self.take_column(target, start, rows, more)?;
-        let paid = self.read_on(target, start, &mut column, rows, |_| false);
-        let clean = column.rows >= rows && column.unsure.is_none_or(|at| at >= rows);
-        let found = want.filter(|_| clean).map(|want| {
-            let mut found = column.all(want);
-            found.truncate(found.partition_point(|r| (*r as usize) < rows));
-            found
-        });
-        self.put_column(target, start, column);
-        paid?;
-        self.index.answered(1, found.is_some());
-        clean.then_some(found)
+    ) -> Option<Option<Vec<At>>> {
+        let mut found = Vec::new();
+        for c in 0..cols {
+            let start = (start.0, start.1 + c);
+            // The first column counts for the block.
+            let before = if c == 0 { ASKED_BEFORE + more } else { 0 };
+            let mut column = self.take_column(target, start, rows, before)?;
+            let paid = self.read_on(target, start, &mut column, rows, |_| false);
+            let clean = column.rows >= rows && column.unsure.is_none_or(|at| at >= rows);
+            if let Some(want) = want.filter(|_| clean) {
+                for list in column.all(want) {
+                    let inside = list.iter().take_while(|r| (**r as usize) < rows);
+                    found.extend(inside.map(|r| (*r, c as u32)));
+                }
+            }
+            self.put_column(target, start, column);
+            paid?;
+            if !clean {
+                return None;
+            }
+        }
+        // As the scan goes: the order in which numbers are added shows in the last digits of a sum.
+        found.sort_unstable();
+        self.index.answered(1, want.is_some());
+        Some(want.map(|_| found))
     }
 }
 

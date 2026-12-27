@@ -257,7 +257,7 @@ fn question(rng: &mut Rng, r: usize, other: &str) -> String {
         _ => format!("A{}", 2 + rng.below(90)),
     };
     let (key, second, values) = (range("A", "A"), range("B", "B"), range("C", "C"));
-    match rng.below(18) {
+    match rng.below(22) {
         0..=2 => format!(
             "=VLOOKUP({want},{},{},0)",
             range("A", "C"),
@@ -288,12 +288,61 @@ fn question(rng: &mut Rng, r: usize, other: &str) -> String {
             criterion(rng)
         ),
         16 => format!("=MAXIFS({values},{second},{})", criterion(rng)),
+        17..=20 => block_question(rng, &sheet, first, last),
         // In a plain formula it is the cell of the own row that is looked for.
         _ => format!(
             "=VLOOKUP($A$2:$A$200,{},{},0)+0*{r}",
             range("A", "C"),
             1 + rng.below(3)
         ),
+    }
+}
+
+/// A conditional sum over a block of 2 to 6 columns. The values are given as a block that is smaller, as
+/// large or larger, and may reach into the columns of the formulas that ask.
+fn block_question(rng: &mut Rng, sheet: &str, first: usize, last: usize) -> String {
+    let name = |c: usize| ["A", "B", "C", "D", "E", "F", "G", "H"][c];
+    let (from, cols) = ([0, 0, 1][rng.below(3)], 2 + rng.below(5));
+    let to = (from + cols - 1).min(6);
+    let block = format!("{sheet}${}${first}:${}${last}", name(from), name(to));
+    let at = [0, 1, 3, 3, 5][rng.below(5)];
+    let values = match rng.below(5) {
+        0 => format!("{sheet}{}{first}", name(at)),
+        1 => format!("{sheet}{}{first}:{}{last}", name(at), name(at)),
+        2 => format!("{sheet}{}{first}:{}{}", name(at), name(at + 1), first + 7),
+        3 => format!(
+            "{sheet}{}3:{}{}",
+            name(at),
+            name((at + to - from).min(7)),
+            last + 1
+        ),
+        _ => format!("{sheet}{}{first}:H400", name(at)),
+    };
+    let criterion = |rng: &mut Rng| match rng.below(4) {
+        0 => rng.pick(CRITERIA).to_string(),
+        1 => format!("A{}&\"\"", 2 + rng.below(90)),
+        _ => format!("A{}", 2 + rng.below(12)),
+    };
+    // The block of the same shape two rows further down.
+    let other = format!(
+        "{sheet}{}{}:{}{}",
+        name(from),
+        first + 2,
+        name(to),
+        last + 2
+    );
+    let equal = format!("{sheet}{}{first}:{}{last}", name(1), name(1 + to - from));
+    match rng.below(8) {
+        0 => format!("=COUNTIF({block},{})", criterion(rng)),
+        1 => format!("=AVERAGEIF({block},{},{values})", criterion(rng)),
+        2 => format!("=SUMIF({block},{})", criterion(rng)),
+        3 => format!(
+            "=SUMIFS({equal},{block},{},{other},{})",
+            criterion(rng),
+            criterion(rng)
+        ),
+        4 => format!("=MINIFS({equal},{block},{})", criterion(rng)),
+        _ => format!("=SUMIF({block},{},{values})", criterion(rng)),
     }
 }
 
@@ -307,12 +356,12 @@ fn workbook(seed: u64) -> Vec<SheetGrid> {
         .map(|(name, other)| {
             let mut g = SheetGrid::named(name);
             for r in 1..=90 {
-                for c in 1..=3 {
+                for c in 1..=6 {
                     fill(&mut g, r, c, &mut rng, mixed, other);
                 }
             }
             for r in 1..=90 {
-                for c in 5..=6 {
+                for c in 8..=9 {
                     let f = question(&mut rng, r, other);
                     match rng.below(2) {
                         0 => g.set_plain_formula(r, c, f),
@@ -544,6 +593,31 @@ fn a_column_is_read_once_however_often_it_is_asked() {
     // Three columns, each scanned twice and read once more; the four sums; a few steps for a formula.
     let most = 3 * (ASKED_BEFORE + 1) * rows + 4 * 2 * rows + asks * 20;
     assert!(steps < most, "{steps} steps, more than {most}");
+}
+
+#[test]
+fn a_block_is_read_once_and_added_up_in_the_order_of_the_scan() {
+    let (rows, cols, asks) = (400, 5, 500);
+    let mut g = SheetGrid::named("S");
+    for r in 1..=rows {
+        for c in 1..=cols {
+            g.set_text(r, c, format!("k{}", (r * 3 + c) % 40));
+            // Numbers whose sum depends on the order.
+            let n = 10f64.powi((r * 7 + c * 5) as i32 % 17) / 3.0;
+            g.set_number(r, c + cols, if (r + c) % 2 == 0 { n } else { -n });
+        }
+    }
+    for r in 1..=asks {
+        let f = format!("=SUMIF($A$1:$E$400,\"K{}\",$F$1:$F$400)", r % 40);
+        g.set_formula(r, 12, f, None);
+    }
+    let by_scan = evaluated(vec![g.clone()], true);
+    let by_index = evaluated(vec![g], false);
+    assert_eq!(outcome(&by_scan[0]), outcome(&by_index[0]));
+    let steps = by_index[0].budget.steps;
+    // The block is scanned twice and read once; each of 40 sums takes 50 cells, a criterion and a value.
+    let most = (ASKED_BEFORE + 1) * rows * cols + 40 * 50 * 2 + asks * 3;
+    assert!(steps <= most, "{steps} steps, more than {most}");
 }
 
 #[test]
