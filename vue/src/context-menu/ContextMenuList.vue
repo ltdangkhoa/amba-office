@@ -173,7 +173,8 @@ const ICON = `ao:text-muted-foreground ${ON_BLUE}`;
       <div v-if="item.separatorBefore" class="ao:h-px ao:my-[2px] ao:bg-border/60" role="separator"></div>
       <button
         type="button"
-        role="menuitem"
+        :role="item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'"
+        :aria-checked="item.checked"
         :class="[ROW, openId === item.id ? ROW_OPEN : ROW_REST]"
         :data-item-id="item.id"
         :data-action="item.id"

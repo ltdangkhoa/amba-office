@@ -58,6 +58,8 @@ may break the API. Changes up to 0.2.0 are in the
 
 - `OfficeEditor`: another file and `readOnly` given in one go. The old document or deck was locked before its last words were
   saved, so they were lost from it and the other file did not open. The lock waits for the file it is meant for.
+- Context menus: a screen reader hears which entry is chosen, such as the layout of a slide or bold in a document. Only the
+  check mark said so.
 - An app type-checks whatever strict options it has: the package brings declaration files (`types/`), and the app's compiler no
   longer reads our sources, which gave errors with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and
   `noPropertyAccessFromIndexSignature`. Plain `tsc` works too. The code is the sources as before.
