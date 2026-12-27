@@ -23,7 +23,9 @@ may break the API.
   `document_pages` (`document_too_long`), `deck_slides` (`deck_too_long`) and `read_time`, after which a read for a viewer
   ends (`read_timeout`). `SessionError::Invalid` has the numbers in `over`, also for `too_large`.
 - `Session::cancel_reads` ends the reads of a file whose viewer is gone, those of background threads too. They answer
-  `SessionError::Cancelled` and leave nothing in a cache. `close` does not do it by itself.
+  `SessionError::Cancelled` and leave nothing in a cache. `close` does not do it by itself. Writes, what they read, and a PDF
+  that is being made go on to their end.
+- `Session::with_workbook` reads something from a workbook as one read that `cancel_reads` and `read_time` end.
 - `Session::deck_layout_first` answers with the first slides of a deck (`DeckLayout::partial` is set) while a thread draws the
   rest, as `document_layout` does with pages. Callers that ask for the same deck meanwhile share one drawing.
 - `pdf` has the options of a PDF, and `unlock` the types `Format`, `Key` and `Limits`, under one name in every build.

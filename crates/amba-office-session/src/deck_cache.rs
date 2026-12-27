@@ -294,8 +294,8 @@ impl DeckCache {
     fn checked_package(&self, path: &Path) -> Result<Vec<u8>, SessionError> {
         let bytes = read_package(path)?;
         if let Some(max) = self.limits.deck_slides.map(u64::from) {
-            // What cannot be counted cannot be drawn either, which says why.
-            let slides = gauge::deck_slides(&bytes).unwrap_or(0);
+            // What cannot be counted is not drawn either.
+            let slides = gauge::deck_slides(&bytes).map_err(unreadable)?;
             if slides > max {
                 return Err(SessionError::over(
                     "deck_too_long",

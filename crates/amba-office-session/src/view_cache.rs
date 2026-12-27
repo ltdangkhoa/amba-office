@@ -176,6 +176,7 @@ impl ViewCache {
             }
         }
         let drawn = Arc::new(draw()?);
+        go_on()?;
         let mut list = self.charts.lock().unwrap_or_else(|p| p.into_inner());
         list.retain(|(k, w, _)| !(k.path == key.path && (w == which || *k != key)));
         list.insert(0, (key, which.to_string(), drawn.clone()));
@@ -285,6 +286,23 @@ impl ViewCache {
         let weak = Arc::downgrade(wb);
         self.live_heads()
             .retain(|(w, i, _)| !(*i == index && Weak::ptr_eq(w, &weak)));
+    }
+
+    /// Drops the heads of the workbook at `path`: their whole reads are given up, so the next layout
+    /// starts one of its own.
+    pub(crate) fn drop_heads(&self, path: &Path) {
+        let of_path: Vec<Weak<ViewWorkbook>> = {
+            let entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+            let of_path = entries.iter().filter(|(k, _)| k.path == path);
+            of_path
+                .filter_map(|(_, e)| match e {
+                    Entry::Workbook(wb) => Some(Arc::downgrade(wb)),
+                    Entry::Csv(_) => None,
+                })
+                .collect()
+        };
+        self.live_heads()
+            .retain(|(w, _, _)| !of_path.iter().any(|o| Weak::ptr_eq(o, w)));
     }
 
     /// The heads list, without those of workbooks no longer in the cache.

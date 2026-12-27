@@ -19,6 +19,7 @@ use amba_office::preview::{
 };
 use amba_office::xlsx::paint::paint_cell;
 
+use crate::reads::go_on;
 use crate::sheet::{kind_of, unreadable, Kind};
 use crate::view_cache::ViewCache;
 use crate::{SessionError, SheetRef};
@@ -118,7 +119,12 @@ impl Finds {
         }
     }
 
-    /// The answer to `ask`, with at most `max` cells.
+    /// The token that ends the search `ask` belongs to.
+    pub(crate) fn token_of(&self, ask: &FindAsk<'_>) -> Cancel {
+        ask.search_id.map_or_else(Cancel::new, |id| self.token(id))
+    }
+
+    /// The answer to `ask`, with at most `max` cells. `limits` has the search's token.
     pub(crate) fn find(
         &self,
         views: &ViewCache,
@@ -126,11 +132,8 @@ impl Finds {
         sheet: SheetRef<'_>,
         ask: &FindAsk<'_>,
         max: usize,
+        limits: &Limits,
     ) -> Result<FindMatches, SessionError> {
-        let token = ask.search_id.map_or_else(Cancel::new, |id| self.token(id));
-        if token.is_cancelled() {
-            return Err(SessionError::Cancelled);
-        }
         let kind = kind_of(path, "Find is")?;
         let limit = ask.limit.unwrap_or(max).min(max);
         let query = ask.query.trim();
@@ -143,7 +146,7 @@ impl Finds {
                 sheet,
                 &FindAsk { query, ..*ask },
                 limit,
-                &token,
+                limits,
             )?
         };
         Ok(match fast {
@@ -172,27 +175,26 @@ impl Finds {
         sheet: SheetRef<'_>,
         ask: &FindAsk<'_>,
         limit: usize,
-        token: &Cancel,
+        limits: &Limits,
     ) -> Result<Option<Page>, SessionError> {
+        // A search that was given up is not one the fast find cannot do.
+        let refused = || go_on().map(|()| None);
         let Ok(wb) = views.get(path) else {
-            return Ok(None);
+            return refused();
         };
         let Ok(index) = sheet.index_in(&wb) else {
-            return Ok(None);
+            return refused();
         };
         let (Ok(sheet), Ok(table)) = (wb.sheet_at(index), wb.style_table(ask.locale)) else {
-            return Ok(None);
+            return refused();
         };
-        let limits = Limits::default().with_cancel(token);
         let mut finder = lock(&self.finder);
-        if token.is_cancelled() {
-            return Err(SessionError::Cancelled);
-        }
+        go_on()?;
         let opts = FindOptions::default().with_look_in(LookIn::Both);
-        match finder.sheet_find_page(&sheet, &table, ask.query, opts, ask.from, limit, &limits) {
+        match finder.sheet_find_page(&sheet, &table, ask.query, opts, ask.from, limit, limits) {
             Ok(FindPage { cells, next, .. }) => Ok(Some((cells, next))),
             Err(PreviewError::Cancelled) => Err(SessionError::Cancelled),
-            Err(_) => Ok(None),
+            Err(_) => refused(),
         }
     }
 }
@@ -251,6 +253,9 @@ fn scan(
     if kind == Kind::Csv {
         let view = views.get_csv(path)?;
         'rows: for (row, rec) in view.rows(0..u32::MAX) {
+            if row.is_multiple_of(1024) {
+                go_on()?;
+            }
             for (col, text) in rec.iter().enumerate() {
                 if !text.is_empty() && !m.test(row, col as u32, [text.as_str()]) {
                     break 'rows;
@@ -262,7 +267,10 @@ fn scan(
     let wb = views.get(path)?;
     let sheet = wb.sheet_at(sheet.index_in(&wb)?).map_err(unreadable)?;
     let table = wb.style_table(locale).map_err(unreadable)?;
-    for cell in sheet.cells_in(0..u32::MAX, 0..u32::MAX) {
+    for (n, cell) in sheet.cells_in(0..u32::MAX, 0..u32::MAX).enumerate() {
+        if n.is_multiple_of(1024) {
+            go_on()?;
+        }
         if cell.value.is_empty() && cell.formula.is_none() {
             continue;
         }

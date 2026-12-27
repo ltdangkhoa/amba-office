@@ -191,7 +191,8 @@ impl Session {
     /// [`SessionEvent::SheetReady`] brings the whole geometry. The event comes once for each
     /// read, however often the geometry is asked meanwhile, and may come before this returns. It
     /// comes once more when cells of the sheet then turn out to show a value that may be out of
-    /// date, for a sheet that was whole at once too: the cells are to be asked for again.
+    /// date, for a sheet that was whole at once too: the cells are to be asked for again. None comes
+    /// of a read that [`cancel_reads`](Session::cancel_reads) ended.
     pub fn layout(&self, t: &Target, sheet: SheetRef<'_>) -> Result<SheetInfo, SessionError> {
         // From the start: a file closed before the thread runs is not read by it.
         let reading = self.reading(&t.path);
@@ -213,11 +214,16 @@ impl Session {
     /// Reads what is missing of a sheet that was answered `whole` or with its head, and says so.
     fn read_rest(&self, path: &Path, rest: &PendingSheet, whole: bool, reading: &Reading) {
         let ready = || {
+            let layout = sheet::complete(&self.inner.views, rest, reading);
+            // Whoever closed the file is gone, and one that opened it again has a read of its own.
+            if matches!(layout, Err(SessionError::Cancelled)) {
+                return;
+            }
             self.emit(SessionEvent::SheetReady {
                 path: path.to_path_buf(),
                 version: rest.version.clone(),
                 sheet: rest.index as u32,
-                layout: sheet::complete(&self.inner.views, rest, reading).map(Box::new),
+                layout: layout.map(Box::new),
             });
         };
         if !whole {
@@ -337,9 +343,16 @@ impl Session {
         ask: &FindAsk<'_>,
     ) -> Result<FindMatches, SessionError> {
         let max = self.inner.limits.find_matches;
-        self.inner
-            .finds
-            .find(&self.inner.views, &t.path, sheet, ask, max)
+        let finds = &self.inner.finds;
+        // The search's own token: closing the file ends the search.
+        let token = finds.token_of(ask);
+        let reading = self.reading_with(&t.path, token.clone());
+        reading.run_until(|deadline| {
+            let limits = amba_office::preview::Limits::default()
+                .with_cancel(&token)
+                .with_deadline(deadline);
+            finds.find(&self.inner.views, &t.path, sheet, ask, max, &limits)
+        })
     }
 
     /// Stops the search `id` (its running page and any later one). `release` also drops what is
@@ -361,7 +374,7 @@ impl Session {
         }
         let views = &self.inner.views;
         let which = format!("{sheet:?}\u{0}{locale:?}");
-        views.charts(&t.path, &which, || {
+        let draw = || {
             let wb = views.get(&t.path)?;
             charts::draw(
                 &wb,
@@ -369,7 +382,9 @@ impl Session {
                 self.inner.ports.fonts.fonts(),
                 locale,
             )
-        })
+        };
+        self.reading(&t.path)
+            .run(|| views.charts(&t.path, &which, draw))
     }
 
     /// The list rule on a cell (`row`, `col`, from 0) with the values it offers, numbers and
@@ -383,12 +398,12 @@ impl Session {
         col: u32,
         locale: Locale,
     ) -> Result<Option<ValidationList>, SessionError> {
-        match self.rules_of(t)? {
+        self.reading(&t.path).run(|| match self.rules_of(t)? {
             Some(wb) => wb
                 .validation_list_in(sheet, row, col, locale)
                 .map_err(sheet::unreadable),
             None => Ok(None),
-        }
+        })
     }
 
     /// Whether `value`, typed into a cell, is in the cell's list rule. The whole source is
@@ -403,21 +418,21 @@ impl Session {
         value: &str,
         locale: Locale,
     ) -> Result<Option<bool>, SessionError> {
-        match self.rules_of(t)? {
+        self.reading(&t.path).run(|| match self.rules_of(t)? {
             Some(wb) => wb
                 .validation_list_contains_in(sheet, row, col, value, locale)
                 .map_err(sheet::unreadable),
             None => Ok(None),
-        }
+        })
     }
 
     /// The ranges that the dynamic-array formulas of a sheet fill, in file order; empty for
     /// files other than `.xlsx` and `.xlsm`.
     pub fn spill_ranges(&self, t: &Target, sheet: &str) -> Result<Vec<SpillRange>, SessionError> {
-        match self.rules_of(t)? {
+        self.reading(&t.path).run(|| match self.rules_of(t)? {
             Some(wb) => wb.spill_ranges(sheet).map_err(sheet::unreadable),
             None => Ok(Vec::new()),
-        }
+        })
     }
 
     /// The workbook at `t` when its format is one whose list rules and spills are read.
@@ -434,8 +449,25 @@ impl Session {
     /// file is unchanged and read again when it is not. The answer is one state of the file and
     /// never changes; ask again rather than keep it. Not for `.csv` and `.tsv` files
     /// ([`csv_view`](crate::csv_view)).
+    ///
+    /// [`cancel_reads`](Session::cancel_reads) and [`Limits::read_time`] end the opening, not what is
+    /// then done with the workbook, which reads each sheet when it is first asked for:
+    /// [`with_workbook`](Session::with_workbook) is for that. A change is planned in
+    /// [`plan_and_apply`](Session::plan_and_apply), whose reads nothing ends.
     pub fn workbook(&self, t: &Target) -> Result<Arc<ViewWorkbook>, SessionError> {
-        self.inner.views.get(&t.path)
+        self.reading(&t.path).run(|| self.inner.views.get(&t.path))
+    }
+
+    /// What `read` answers of the workbook at `t`: [`workbook`](Session::workbook) and all that is
+    /// read from it, as one read for a viewer that [`cancel_reads`](Session::cancel_reads) and
+    /// [`Limits::read_time`] end. Not for what a write relies on.
+    pub fn with_workbook<T, E: From<SessionError>>(
+        &self,
+        t: &Target,
+        read: impl FnOnce(&Arc<ViewWorkbook>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let get = || Ok(read(&self.inner.views.get(&t.path)?));
+        self.reading(&t.path).run(get)?
     }
 
     /// The open files, for app writers that do not go through the session yet.

@@ -324,17 +324,18 @@ impl DocumentCache {
         let Some(max) = self.limits.document_xml_bytes else {
             return Ok(());
         };
-        match gauge::document_xml_bytes(package, max) {
-            Ok(size) if size > max => Err(SessionError::over(
+        // What cannot be measured is not read either.
+        let size = gauge::document_xml_bytes(package, max).map_err(unreadable)?;
+        if size > max {
+            return Err(SessionError::over(
                 "document_too_large",
                 format!("the text of the document is larger than {max} bytes"),
                 max,
                 // One more is where the count ends.
                 (size > max.saturating_add(1)).then_some(size),
-            )),
-            // What cannot be measured cannot be laid out either, which says why.
-            _ => Ok(()),
+            ));
         }
+        Ok(())
     }
 
     /// Refuses a layout that was cut at the most pages the host shows.

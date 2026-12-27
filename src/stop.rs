@@ -33,6 +33,7 @@ pub struct Stop {
 
 /// Why a read was given up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Stopped {
     /// Its token was cancelled.
     Cancelled,

@@ -312,3 +312,175 @@ fn a_read_that_waits_for_its_thread_is_cancelled_too() {
     drop(reading);
     assert!(session.reads().list().is_empty());
 }
+
+/// `package` with `from` as `to` in its root relationships.
+fn with_target(package: Vec<u8>, from: &str, to: &str) -> Vec<u8> {
+    let mut p = amba_office::verifier::package::Package::open(package).unwrap();
+    let rels = p.read_str("_rels/.rels").unwrap();
+    assert!(rels.contains(from), "{rels}");
+    p.write("_rels/.rels", rels.replace(from, to).into_bytes());
+    p.save().unwrap()
+}
+
+#[test]
+fn the_limits_hold_however_the_main_part_is_named() {
+    let limits = Limits::default()
+        .with_document_xml_bytes(1_000)
+        .with_deck_slides(2);
+    let ask = LayoutAsk::new(false);
+    let laid = |bytes| {
+        let d = Desk::with("a.docx", bytes, limits.clone());
+        d.session.document_layout(&d.target, &ask).map(drop)
+    };
+    let dots = with_target(text(200), "word/document.xml", "./word/document.xml");
+    assert_eq!(over(laid(dots)).0, "document_too_large");
+    let drawn = |bytes| {
+        let d = Desk::with("a.pptx", bytes, limits.clone());
+        d.session.deck_layout(&d.target, "en").map(drop)
+    };
+    let from = "ppt/presentation.xml";
+    let dots = with_target(deck(5), from, "x/../ppt/presentation.xml");
+    assert_eq!(over(drawn(dots)).0, "deck_too_long");
+
+    // What cannot be measured is refused as what it is, a damaged file.
+    let damaged = |r| assert!(matches!(r, Err(SessionError::Open(_))), "{r:?}");
+    damaged(laid(with_target(text(1), "word/document.xml", "gone.xml")));
+    damaged(drawn(with_target(deck(1), from, "gone.xml")));
+}
+
+/// What the `SheetReady` events so far brought.
+fn ready(d: &Desk) -> Vec<Result<bool, SessionError>> {
+    let events = d.host.events.lock().unwrap();
+    let layout = |e: &SessionEvent| match e {
+        SessionEvent::SheetReady { layout, .. } => {
+            Some(layout.as_ref().map(|l| l.complete).map_err(Clone::clone))
+        }
+        _ => None,
+    };
+    events.iter().filter_map(layout).collect()
+}
+
+#[test]
+fn a_sheet_that_is_opened_again_hears_nothing_of_the_old_read() {
+    let d = Desk::new("a.xlsx", sheet(100_000));
+    for close in [true, false] {
+        d.host.events.lock().unwrap().clear();
+        let first = d.session.layout(&d.target, SheetRef::First).unwrap();
+        assert!(!first.complete);
+        d.session.cancel_reads(&d.target);
+        if close {
+            d.session.close(&d.target);
+        }
+        let again = d.session.layout(&d.target, SheetRef::First).unwrap();
+        assert!(!again.complete);
+        wait("the reads end", || d.session.reads().list().is_empty());
+        assert_eq!(ready(&d), [Ok(true)], "closed: {close}");
+        d.session.close(&d.target);
+    }
+}
+
+#[test]
+fn a_document_and_a_deck_that_are_opened_again_are_read_whole() {
+    let ask = LayoutAsk::new(false);
+    let d = Desk::new("a.docx", text(3_000));
+    let whole = d.session.document_layout(&d.target, &ask).unwrap();
+    let again = |d: &Desk| {
+        d.session.cancel_reads(&d.target);
+        d.session.close(&d.target);
+    };
+    again(&d);
+    for _ in 0..2 {
+        let first = d.session.document_layout(&d.target, &ask.first(2)).unwrap();
+        assert!(first.partial.is_some());
+        again(&d);
+    }
+    let first = d.session.document_layout(&d.target, &ask.first(2)).unwrap();
+    assert!(first.partial.is_some());
+    let rest = d.session.document_layout(&d.target, &ask).unwrap();
+    assert_eq!(rest.pages, whole.pages);
+
+    let d = Desk::new("a.pptx", deck(40));
+    let first = || d.session.deck_layout_first(&d.target, 2, true, "en");
+    for _ in 0..2 {
+        assert!(first().unwrap().partial.is_some());
+        again(&d);
+    }
+    assert!(first().unwrap().partial.is_some());
+    let rest = d.session.deck_layout(&d.target, "en").unwrap();
+    assert_eq!((rest.partial, rest.slides.len()), (None, 40));
+}
+
+#[test]
+fn every_read_for_a_viewer_ends_in_time_and_no_write_does() {
+    let locale = amba_office::numfmt::Locale::EnUs;
+    let none = Limits::default().with_read_time(Duration::ZERO);
+    let d = Desk::with("a.xlsx", sheet(100), none);
+    let (s, t) = (&d.session, &d.target);
+    let ended = |what: &str, r: Result<(), SessionError>| {
+        assert_eq!(over(r).0, "read_timeout", "{what}");
+    };
+    let (sheets, options) = (crate::print::PrintSheets::All, Default::default());
+    ended("workbook", s.workbook(t).map(drop));
+    ended("charts", s.charts(t, SheetRef::First, locale).map(drop));
+    let ask = crate::FindAsk::new("7", locale);
+    ended("find", s.find(t, SheetRef::First, &ask).map(drop));
+    ended(
+        "list",
+        s.validation_list(t, "Sheet1", 0, 0, locale).map(drop),
+    );
+    let accepts = s.validation_accepts(t, "Sheet1", 0, 0, "1", locale);
+    ended("accepts", accepts.map(drop));
+    ended("spills", s.spill_ranges(t, "Sheet1").map(drop));
+    ended("print", s.print_layout(t, &sheets, &options).map(drop));
+    ended("page", s.print_page(t, &sheets, &options, 0).map(drop));
+    ended("tidy", s.tidy_info(&d.path).map(drop));
+    // A PDF that was asked for is made, and a change reads what it needs.
+    if crate::left_out().is_empty() {
+        s.print_pdf(t, &sheets, &options).unwrap();
+    }
+    let base = d.version();
+    let meta = WriteMeta::new(&Actor::Owner, "grid");
+    let plan = |wb: &amba_office::xlsx::view::ViewWorkbook| {
+        let sheet = wb.sheet_at(0).map_err(crate::sheet::unreadable)?;
+        assert!(sheet.cell(99, 0).is_some());
+        let setup = crate::print::PrintOverrides {
+            paper_size: Some(9),
+            ..Default::default()
+        };
+        crate::print::plan_page_setup(wb, &["Sheet1".into()], &setup)
+    };
+    s.plan_and_apply(t, &base, Default::default(), &meta, plan)
+        .unwrap();
+}
+
+#[test]
+fn a_search_and_a_look_at_the_workbook_end_with_the_viewer() {
+    let gone = Some(SessionError::Cancelled);
+    let locale = amba_office::numfmt::Locale::EnUs;
+    let d = Desk::new("a.xlsx", sheet(60_000));
+    let ask = crate::FindAsk::new("no such text", locale);
+    let find = || d.session.find(&d.target, SheetRef::First, &ask);
+    assert_eq!(cancelled(&d, find), gone);
+    let charts = || d.session.charts(&d.target, SheetRef::First, locale);
+    assert_eq!(cancelled(&d, charts), gone);
+    let look = || {
+        d.session.with_workbook(&d.target, |wb| {
+            let sheet = wb.sheet_at(0).map_err(crate::sheet::unreadable)?;
+            Ok::<_, SessionError>(sheet.cell(0, 0).is_some())
+        })
+    };
+    assert_eq!(cancelled(&d, look), gone);
+    assert_eq!(look(), Ok(true));
+}
+
+#[test]
+fn two_pages_of_one_search_are_two_reads() {
+    let (session, _host) = host_session(Limits::default());
+    let t = Target::without_revisions("a.xlsx");
+    let token = Cancel::new();
+    let one = session.reading_with(&t.path, token.clone());
+    let two = session.reading_with(&t.path, token);
+    drop(one);
+    session.cancel_reads(&t);
+    assert_eq!(two.run(|| Ok(())), Err(SessionError::Cancelled));
+}

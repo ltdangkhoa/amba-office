@@ -279,7 +279,9 @@ impl Session {
     }
 
     /// The PDF of the chosen sheets, drawn with the fonts of [`Ports::fonts`](crate::Ports::fonts).
-    /// Its text can be selected. A job without a page is refused.
+    /// Its text can be selected. A job without a page is refused. It is made to its end: neither
+    /// [`cancel_reads`](Session::cancel_reads) nor [`Limits::read_time`](crate::Limits::read_time)
+    /// ends it.
     pub fn print_pdf(
         &self,
         t: &Target,
@@ -299,8 +301,11 @@ impl Session {
         sheets: &PrintSheets,
         options: &PrintOptions,
     ) -> Result<PrintLayout, SessionError> {
-        let wb = self.printable(t, "the print preview")?;
-        let plans = workbook_plans(&wb, &sheets.into(), options).map_err(not_printed)?;
+        let plan = || {
+            let wb = self.printable(t, "the print preview")?;
+            workbook_plans(&wb, &sheets.into(), options).map_err(not_printed)
+        };
+        let plans = self.reading(&t.path).run(plan)?;
         let sheets: Vec<PrintedSheet> = plans.into_iter().map(printed).collect();
         Ok(PrintLayout {
             total: sheets.iter().map(|s| s.pages).sum(),
@@ -317,10 +322,12 @@ impl Session {
         options: &PrintOptions,
         page: usize,
     ) -> Result<Vec<u8>, SessionError> {
-        let wb = self.printable(t, "the print preview")?;
         let fonts = self.ports().fonts.fonts();
-        let list = workbook_page(&wb, &sheets.into(), options, fonts, page).map_err(not_printed)?;
-        Ok(amba_office::display::encode(&list))
+        self.reading(&t.path).run(|| {
+            let wb = self.printable(t, "the print preview")?;
+            let list = workbook_page(&wb, &sheets.into(), options, fonts, page);
+            Ok(amba_office::display::encode(&list.map_err(not_printed)?))
+        })
     }
 }
 

@@ -30,6 +30,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::edit::Format;
 use crate::error::read_error;
+use crate::reads::go_on;
 use crate::sheet::unreadable;
 use crate::write::{port, same_version, Made};
 use crate::{
@@ -383,11 +384,16 @@ impl Session {
     /// What [`tidy`](Session::tidy) would remove from the workbook at `path`, and whether that
     /// is worth it.
     pub fn tidy_info(&self, path: &Path) -> Result<TidyInfo, SessionError> {
+        self.reading(path).run(|| self.look_for_tidy(path))
+    }
+
+    fn look_for_tidy(&self, path: &Path) -> Result<TidyInfo, SessionError> {
         let wb = self.views().get(path)?;
         let (mut same, mut own) = (0u64, 0u64);
         let table = wb.style_table(Default::default()).map_err(unreadable)?;
         for (i, _, _) in worksheets(&wb) {
             let s = wb.sheet_at(i).map_err(unreadable)?;
+            go_on()?;
             let rule = Rule::of(&s, &table);
             for c in s.cells_in(0..u32::MAX, 0..16_384) {
                 if !c.value.is_empty() || c.formula.is_some() {
