@@ -15,8 +15,9 @@
     "skipLibCheck": true,
     "noEmit": true,
     "paths": {
-      "amba-office-render": ["../render-ts/src/index.ts"]
+      "amba-office-render": ["../render-ts/src/index.ts"],
+      "amba-office-vue/tauri": ["./src/tauri/index.ts"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "docs/**/*.vue", "vitest.config.ts"]
 }

@@ -4,8 +4,9 @@ Spreadsheets, Word documents and slide decks in a [Tauri 2](https://tauri.app) a
 the editors of [`amba-office-vue`](../../vue/README.md): it opens the files, reads them for the page, writes every edit
 into the file and keeps a copy to undo it with. The page draws and never touches the disk.
 
-It is not on crates.io yet. [`amba-office-studio`](../amba-office-studio/README.md) in this repository is an app on top of
-it; the page's side is still in that app (`src/host`).
+It is not on crates.io yet. The page's side is `OfficeEditor` of `amba-office-vue/tauri`: a file path in, an editor out
+([guide](../../vue/docs/TAURI.md)). [`amba-office-studio`](../amba-office-studio/README.md) in this repository is an app on top
+of both.
 
 ## Add it
 

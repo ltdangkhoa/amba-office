@@ -63,6 +63,7 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 | 📗 | `SheetEditor`, `useSheetShell` (`amba-office-vue/sheet`) | The whole spreadsheet editor over one host port, with slots for your own tools | [sheet editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#sheet-editor) |
 | 📘 | `WordEditor` (`amba-office-vue/word`) | The whole Word editor over one host port | [Word editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/WORD.md) |
 | 📙 | `SlideEditor` (`amba-office-vue/slides`) | The whole slide editor over one host port | [slide editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/SLIDES.md) |
+| 🖥️ | `OfficeEditor` (`amba-office-vue/tauri`) | In a Tauri app: a file path in, an editor out | [Tauri app](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/TAURI.md) |
 | 🧮 | `useSheetGrid` (`amba-office-vue/sheet`) | The canvas grid's controller: layout, tiles, scroll, zoom, paint loop, behind a host port | [grid controller](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#grid-controller) |
 | 🌗 | Theme | Every colour and size is a `--ao-*` variable, light and dark | [theme](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#theme) |
 
@@ -75,7 +76,7 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 ## Compatibility
 
 Vue 3.5+, Reka UI 2.10+. amba-office-render is a peer dependency; only the
-entries `/sheet`, `/word` and `/slides` import it. Use it with the amba-office crate 0.11.
+entries `/sheet`, `/word`, `/slides` and `/tauri` import it. `@tauri-apps/api` is needed for `/tauri` alone. Use it with the amba-office crate 0.11.
 
 ## License
 

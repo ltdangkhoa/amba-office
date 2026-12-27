@@ -104,9 +104,9 @@ the window or press Ctrl-C to stop. The page is served on port 1450.
 | Folder | Holds |
 |---|---|
 | `src-tauri/src` | the window and how it closes, the menu, the files of the command line; the files themselves, their reads, writes and undo copies are in [`tauri-plugin-amba-office`](../tauri-plugin-amba-office/README.md) |
-| `src/host` | the page's side of the commands: ports for the grid and the editors, what is typed, fonts, theme |
-| `src` | the page |
-| `specs` | the tests of the editors in their panes: they use a test kit from the source of `amba-office-vue`, which the package does not deliver |
+| `src` | the page: the window's bar, the file tabs, and an `OfficeEditor` of [`amba-office-vue/tauri`](../../vue/docs/TAURI.md) for each file |
+| `src/host` | the open files, the author, the theme, and what the tests in the running app look into |
+| `specs` | the tests of the page with a deck and a workbook: they use a test kit from the source of `amba-office-vue`, which the package does not deliver |
 | `scripts` | packing, starting, and the checks that nothing is imported from outside and that a release has nothing of the tests |
 | `qa` | the tests in the running app: the runner, the page's side and the scenarios |
 
