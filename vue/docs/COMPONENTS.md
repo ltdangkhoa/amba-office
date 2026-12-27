@@ -64,7 +64,8 @@ npm install amba-office-vue amba-office-render vue reka-ui
 ```
 
 The package ships TypeScript and `.vue` sources (`src/`); a bundler with the Vue plugin (Vite,
-`@vitejs/plugin-vue`) compiles them. Or vendor `src/` and `dist/` into your project.
+`@vitejs/plugin-vue`) compiles them. Its types are declaration files (`types/`), so your strict
+compiler options do not count for our sources, and plain `tsc` reads them too. Or vendor `src/` and `dist/` into your project.
 
 ## Use
 
@@ -837,6 +838,7 @@ the compiled sheet, so `--color-primary` there is `--ao-color-primary`).
 ```sh
 npm ci
 npm run typecheck   # vue-tsc --noEmit
+npm run build:types # types/, the declaration files; `npm pack` runs it too
 npm test            # vitest run (jsdom)
 npm run build:css   # rebuild dist/amba-office-vue.css after changing classes or the theme
 npm run check:css   # fails if the committed sheet is stale (CI runs it)

@@ -50,6 +50,9 @@ may break the API. Changes up to 0.2.0 are in the
 
 ### Fixed
 
+- An app type-checks whatever strict options it has: the package brings declaration files (`types/`), and the app's compiler no
+  longer reads our sources, which gave errors with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and
+  `noPropertyAccessFromIndexSignature`. Plain `tsc` works too. The code is the sources as before.
 - Sheets: in a page without a CSS reset the formula row had a frame 3 px thick; it has a thin line below and nothing else.
 - Word: the menu of number styles has an icon of its own; it showed two arrows side by side.
 - Word: ⌘Z and ⇧⌘Z behind a Tab, a format or a list level while another writer has the file for longer than a write waits.
