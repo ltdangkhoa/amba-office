@@ -8,7 +8,14 @@
 /// Twenty workbooks opened one after another left an app at 1,440 MB without it and at 100 MB with it, and
 /// opened as fast.
 ///
-/// An app that sets the variable itself, to any value, is left as it is.
+/// An app that sets the variable itself, to any value, is left as it is. So is one in the App Sandbox,
+/// which the system may end when it starts itself again. Such an app names the variable in its `Info.plist`,
+/// for the starts from the Finder and the Dock:
+///
+/// ```xml
+/// <key>LSEnvironment</key>
+/// <dict><key>MallocSpaceEfficient</key><string>1</string></dict>
+/// ```
 pub fn lean_memory() {
     #[cfg(target_os = "macos")]
     macos::start_again();
@@ -23,9 +30,12 @@ mod macos {
     const SETTING: &str = "MallocSpaceEfficient";
     /// Set for the second start, which then never leads to a third.
     const TRIED: &str = "AMBA_OFFICE_LEAN_MEMORY";
+    /// The system sets it for an app in the App Sandbox.
+    const SANDBOX: &str = "APP_SANDBOX_CONTAINER_ID";
 
     pub fn start_again() {
-        if !wanted(env::var_os(SETTING).is_some(), env::var_os(TRIED).is_some()) {
+        let has = |name| env::var_os(name).is_some();
+        if !wanted(has(SETTING), has(TRIED), has(SANDBOX)) {
             return;
         }
         let Ok(program) = env::current_exe() else {
@@ -43,15 +53,22 @@ mod macos {
         tracing::warn!("the app keeps the memory of closed files: {error}");
     }
 
-    pub fn wanted(set: bool, tried: bool) -> bool {
-        !set && !tried
+    pub fn wanted(set: bool, tried: bool, sandboxed: bool) -> bool {
+        !set && !tried && !sandboxed
     }
 
     #[test]
     fn an_app_starts_again_once_at_most() {
-        assert!(wanted(false, false));
-        assert!(!wanted(true, false));
-        assert!(!wanted(false, true));
-        assert!(!wanted(true, true));
+        assert!(wanted(false, false, false));
+        assert!(!wanted(true, false, false));
+        assert!(!wanted(false, true, false));
+        assert!(!wanted(true, true, false));
+    }
+
+    #[test]
+    fn an_app_in_the_sandbox_never_starts_again() {
+        for (set, tried) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert!(!wanted(set, tried, true));
+        }
     }
 }
