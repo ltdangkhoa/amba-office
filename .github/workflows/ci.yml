@@ -120,25 +120,33 @@ jobs:
       - run: cargo doc --locked --workspace --no-deps --all-features
 
   wasm:
-    name: small builds (view for wasm32, session without fonts)
+    name: small builds (view for wasm32, session with less)
     # The caret model also runs in a page. It has no dependencies, so a check is enough to see that
     # nothing of a desktop system has come in.
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo check --locked -p amba-office-view --target wasm32-unknown-unknown
-      # Without the fonts, as a host with fonts of its own builds it. Only the library: the tests need them.
-      - run: cargo check --locked -p amba-office-session --lib --no-default-features
+      # The session with nothing it can do without, then with one of `pdf`, `legacy` and `encryption` left
+      # out. Only the library: most tests need them all.
+      - name: The session with fewer features
+        run: |
+          for features in "" legacy,encryption pdf,encryption pdf,legacy; do
+            echo "features: $features"
+            cargo clippy --locked -p amba-office-session --lib --no-default-features --features "$features" -- -D warnings
+          done
+      # What such a build refuses.
+      - run: cargo test --locked -p amba-office-session --no-default-features --test left_out
 
   studio:
     name: studio (amba-office-studio)
     # The example app: its page on the packages as npm would deliver them, with the specs of the
     # page, and its Rust side, with the plugin that has its files and the QA crate of its scenarios. Nothing is started: the scenarios
-    # need a Mac with a window server. Linux only; the files it writes go through
-    # amba-office-session, which the test job runs on three systems.
+    # need a Mac with a window server. Linux only; the plugin has a job for Windows below, and the files it
+    # writes go through amba-office-session, which the test job runs on three systems.
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
@@ -164,12 +172,27 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -p amba-office-studio -p tauri-plugin-amba-office -p amba-office-qa --check
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
-      # The plugin as another app may have it: without the fonts.
+      # The plugin as another app may have it: without the fonts, PDF output, the older formats and passwords.
       - run: cargo check --locked --manifest-path src-tauri/Cargo.toml -p tauri-plugin-amba-office --no-default-features
       - name: The permissions of the plugin are those its build script makes
         run: test -z "$(git status --porcelain -- ../tauri-plugin-amba-office/permissions)"
       # A use of the tests that a release would have does not resolve here.
       - run: cargo check --locked --release --manifest-path src-tauri/Cargo.toml
+
+  plugin-windows:
+    name: plugin (windows-latest, tauri-plugin-amba-office)
+    # The Rust tests of the plugin where paths have drive letters and links need a right. A test that
+    # could not make a link says SKIPPED in the log. No page is built.
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: plugin
+          workspaces: crates/amba-office-studio/src-tauri
+      - run: cargo test --locked --no-fail-fast --manifest-path crates/amba-office-studio/src-tauri/Cargo.toml -p tauri-plugin-amba-office
 
   render-ts:
     name: render-ts (amba-office-render)
