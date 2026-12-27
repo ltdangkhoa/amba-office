@@ -9,6 +9,10 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+### Fixed
+
+- Slides: the arrow beside "Export PDF" lay 2 px over the button, so a click at its right edge opened the options.
+
 ## [0.5.0] - 2026-12-27
 
 What a host changes is in [Moving to 0.12](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-012).

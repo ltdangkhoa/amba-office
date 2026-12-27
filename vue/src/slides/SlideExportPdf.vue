@@ -112,7 +112,6 @@ function run() {
 
 .sep-caret {
   width: 16px;
-  margin-left: -2px;
 }
 
 .sep-menu {
