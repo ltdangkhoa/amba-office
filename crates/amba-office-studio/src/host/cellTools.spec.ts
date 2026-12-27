@@ -41,7 +41,6 @@ describe("the format bar", () => {
     const e = await open();
     e.bar.run("bold");
     await wait(10);
-    expect(e.bar.disabled.value).toBe(false);
     for (const [id, value] of [["italic"], ["painter"], ["number", "custom"], ["sort", "asc"], ["filter"]]) {
       e.shell.notice.value = null;
       e.bar.run(id, value);
@@ -64,12 +63,6 @@ describe("the format bar", () => {
     await wait();
     expect(e.bar.format.painter.value).toBeNull();
     expect(sent).toHaveLength(0);
-  });
-
-  it("shows the zoom alone for a file that is not edited", async () => {
-    formats();
-    const e = await open(file({ format: "csv", readOnly: "format" }));
-    expect(e.bar.controls.value.map((c) => c.id)).toEqual(["zoom"]);
   });
 });
 
@@ -267,13 +260,11 @@ describe("sort and filter", () => {
   }
   const items = (e: Editor) => e.tools.menuItems!().map((i) => i.id);
 
-  it("are in the cell menu, after clearing and tables and before the frozen panes, and in the bar before the styles", async () => {
+  it("are in the cell menu, after clearing and tables and before the frozen panes", async () => {
     sheet();
     const e = await open();
     const ids = items(e);
     expect(ids.slice(ids.indexOf("clear-contents"), ids.findIndex((id) => id.startsWith("freeze")))).toEqual(["clear-contents", "comment", "link", "table-create", "sort-asc", "sort-desc", "sort-custom", "filter-toggle"]);
-    const bar = e.bar.controls.value.map((c) => c.id);
-    expect(bar.slice(bar.indexOf("sep-sort"), bar.indexOf("sep-styles") + 1)).toEqual(["sep-sort", "sort", "filter", "sep-styles"]);
   });
 
   it("are not offered for a format that cannot be sorted", async () => {
@@ -281,7 +272,6 @@ describe("sort and filter", () => {
     for (const over of [{ format: "xls" }, { format: "csv", readOnly: "format" }] as const) {
       const e = await open(file(over));
       expect(items(e).filter((id) => /sort|filter/.test(id))).toEqual([]);
-      expect(e.bar.controls.value.map((c) => c.id)).not.toContain("sep-sort");
       close();
     }
   });

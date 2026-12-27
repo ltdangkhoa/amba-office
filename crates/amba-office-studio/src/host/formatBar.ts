@@ -1,13 +1,11 @@
-/** The bar over the grid: undo, redo, zoom, the selected chart, the formats of the selected cells, sort and filter. */
+/** The formats of the selected cells for the toolbar and the cell menu, and what a press on a format, chart, sort or filter command does. */
 import type { SheetTab } from "amba-office-render";
-import { modKey, type FormatControl } from "amba-office-vue";
 import { useSheetFormat, type SheetShell, type SheetTextKey, type SheetTextParams } from "amba-office-vue/sheet";
 import { computed } from "vue";
-import { locale, sheetT, t } from "../i18n";
+import { locale, sheetT } from "../i18n";
 
-/** Controls of another tool in the bar. `runBar` is false for a control that is not its own. */
+/** Another tool in the toolbar. `runBar` is false for a control that is not its own. */
 interface BarTool {
-  barControls: () => FormatControl[];
   runBar: (id: string, value?: string) => boolean;
 }
 
@@ -31,27 +29,6 @@ export function useFormatBar(shell: SheetShell<SheetTab>, [chart, sortFilter]: [
     notify,
   });
 
-  const controls = computed<FormatControl[]>(() => {
-    const zoom: FormatControl = { kind: "custom", id: "zoom", label: t("zoom") };
-    if (!format.visible.value) return [zoom];
-    const formats = [...format.controls.value];
-    const styles = formats.findIndex((c) => c.id === "sep-styles");
-    // `disabled` below holds for these too, and `run` says why nothing happens during a write.
-    formats.splice(styles < 0 ? formats.length : styles, 0, ...sortFilter.barControls().map((c) => ({ ...c, disabled: false })));
-    const mod = modKey();
-    return [
-      { kind: "button", id: "undo", icon: "mdi:undo", label: t("undo"), shortcut: `${mod}Z`, disabled: !editor.undoStack.value.length },
-      { kind: "button", id: "redo", icon: "mdi:redo", label: t("redo"), shortcut: mod === "⌘" ? "⇧⌘Z" : "Ctrl+Y", disabled: !editor.redoStack.value.length },
-      { kind: "separator", id: "sep-history" },
-      zoom,
-      { kind: "separator", id: "sep-zoom" },
-      ...chart.barControls(),
-      ...formats,
-    ];
-  });
-  /** Not while a write runs: the bar would flicker with each one. */
-  const disabled = computed(() => !format.visible.value || editor.readOnly.value || !!editor.editing.value);
-
   function run(id: string, value?: string) {
     if (id === "undo") return void editor.undo();
     if (id === "redo") return void editor.redo();
@@ -65,5 +42,5 @@ export function useFormatBar(shell: SheetShell<SheetTab>, [chart, sortFilter]: [
     if (format.painter.value) void format.run("painter");
   }
 
-  return { format, controls, disabled, run, letGo };
+  return { format, run, letGo };
 }

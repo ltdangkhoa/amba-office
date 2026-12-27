@@ -4,8 +4,8 @@
  * tiles, scroll, zoom and undo steps are kept.
  */
 import { cellA1, numberCodeProblem, statText, type SheetTab, type StatKey, type StatsResult } from "amba-office-render";
-import { AutoFilterLayer, CellReplaceBar, ContextMenu, Icon, NoteDialog, NoteLayer, NumberFormatDialog, OfficeFormatBar, PivotCreateDialog, PivotFieldPanel, ResizeGuide, SelectionStatsBar, SortDialog, StructureDialog, ZoomControl } from "amba-office-vue";
-import { ComputedValueChip, delayedFlag, SheetDrawingLinkDialog, SheetEditor, SheetNumberCheckBar, SheetPdfDialog, SheetSpillOutline, SheetTidyDialog, SheetTidyProgress, SheetValidationList, useSheetComputedNote, useSheetFrozenView, useSheetShell, useSheetStats, type SheetMenuRequest } from "amba-office-vue/sheet";
+import { AutoFilterLayer, CellReplaceBar, ContextMenu, NoteDialog, NoteLayer, NumberFormatDialog, PivotCreateDialog, PivotFieldPanel, ResizeGuide, SelectionStatsBar, SortDialog, StructureDialog } from "amba-office-vue";
+import { ComputedValueChip, delayedFlag, SheetDrawingLinkDialog, SheetEditor, SheetNumberCheckBar, SheetPdfDialog, SheetSpillOutline, SheetTidyDialog, SheetTidyProgress, SheetToolbar, SheetValidationList, useSheetComputedNote, useSheetFrozenView, useSheetShell, useSheetStats, useSheetTools, type SheetMenuRequest } from "amba-office-vue/sheet";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useCellTools } from "./host/cellTools";
 import { commands } from "./host/commands";
@@ -102,10 +102,14 @@ const { tools, validation, spill, cutBoxes, structure, sort, filter, replace, nu
 watch(tidy.running, (on) => (cleaning.value = on), { flush: "sync" });
 shell.attach(tools);
 const note = useSheetComputedNote(shell);
-const { grid, sel, zoom, editor } = shell;
+const { grid, sel, editor } = shell;
 /** The sheets that print: those with cells that are shown. */
 const pdfSheets = computed(() => shell.tabs.tabs.value.filter((s) => s.state === "visible" && !s.chart).map((s) => s.name));
-const refreshAll = pivots.refreshAll;
+const toolbar = useSheetTools({
+  shell, sort, filter, numberCheck, pdf, tidy,
+  menuItems: tools.menuItems, format: bar.format, chart: drawings.chart, refreshPivots: pivots.refreshAll,
+  testids: { find: "studio-find", checkNumbers: "studio-check-numbers", exportPdf: "studio-export-pdf", tidy: "studio-tidy", refreshPivots: "studio-refresh-pivots" },
+});
 const { customCode, previewCode, applyCustom, closeCustom } = bar.format;
 
 watch(() => file.outside, readTabs, { immediate: true });
@@ -179,35 +183,7 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
     <p v-else-if="shut" class="pane-state" role="alert">{{ tabsError }}</p>
     <SheetEditor class="pane-editor" :shell="shell" :has-chips="!!note" :inert="shut" :style="shut ? { visibility: 'hidden' } : undefined">
       <template #bar>
-        <div class="pane-bar">
-          <OfficeFormatBar fit :controls="bar.controls.value" :disabled="bar.disabled.value" @run="bar.run" @done="shell.focusGrid()">
-            <template #control-zoom><ZoomControl :pct="zoom.pct.value" :options="zoom.options.value" @set="zoom.set" /></template>
-          </OfficeFormatBar>
-          <button type="button" class="button icon" :title="t('find')" :aria-label="t('find')" data-testid="studio-find" @click="shell.find.open()">
-            <Icon icon="mdi:magnify" width="16" aria-hidden="true" />
-          </button>
-          <button
-            v-if="numberCheck.checkable()"
-            type="button"
-            class="button icon"
-            :title="t('check_numbers')"
-            :aria-label="t('check_numbers')"
-            :disabled="numberCheck.running.value"
-            data-testid="studio-check-numbers"
-            @click="numberCheck.run()"
-          >
-            <Icon icon="mdi:calculator-variant-outline" width="16" aria-hidden="true" />
-          </button>
-          <button v-if="pdf.offered()" type="button" class="button icon" :title="sheetT('sheet_pdf_export')" :aria-label="sheetT('sheet_pdf_export')" data-testid="studio-export-pdf" @click="pdf.show()">
-            <Icon icon="mdi:file-pdf-box" width="16" aria-hidden="true" />
-          </button>
-          <button v-if="tidy.offered()" type="button" class="button icon" :title="sheetT('canvas_tidy_tip', tidy.counts())" :aria-label="sheetT('canvas_tidy')" :disabled="tidy.disabled.value" data-testid="studio-tidy" @click="tidy.ask()">
-            <Icon icon="mdi:broom" width="16" aria-hidden="true" />
-          </button>
-          <button v-if="refreshAll" type="button" class="button icon" :title="refreshAll.title" :aria-label="t('refresh_pivots')" :disabled="refreshAll.disabled" data-testid="studio-refresh-pivots" @click="refreshAll.run()">
-            <Icon icon="mdi:table-refresh" width="16" aria-hidden="true" />
-          </button>
-        </div>
+        <SheetToolbar :tools="toolbar" />
       </template>
       <template #chips><ComputedValueChip v-if="note" :note="note" /></template>
       <template #dialogs-first>

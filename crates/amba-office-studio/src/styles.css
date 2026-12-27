@@ -182,15 +182,6 @@ textarea {
   min-height: 0;
 }
 
-.pane-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  padding-right: 8px;
-  border-bottom: 1px solid var(--ao-color-border);
-}
-
 /* The corner of a cell whose saved result differs from a fresh calculation. */
 .number-mark {
   position: absolute;
@@ -199,12 +190,6 @@ textarea {
   background: var(--ao-color-warning);
   clip-path: polygon(0 0, 100% 0, 0 100%);
   pointer-events: auto;
-}
-
-/* It gives way to the buttons beside it, and puts what does not fit into its menu. */
-.pane-bar .office-format-bar {
-  flex: 1;
-  border-bottom: 0;
 }
 
 .button.icon {

@@ -50,13 +50,13 @@ describe("pictures, shapes and charts", () => {
     expect(e.shell.editor.undoStack.value).toHaveLength(0);
   });
 
-  it("a chart has its tools in its own menu and at the front of the bar", async () => {
+  it("a chart has its tools in its own menu and in the toolbar", async () => {
     const e = await sheet();
-    const ids = () => e.bar.controls.value.map((c) => c.id);
-    expect(ids().filter((id) => id.startsWith("chart-"))).toEqual([]);
+    const ids = () => e.drawings.chart.barControls().map((c) => c.id);
+    expect(ids()).toEqual([]);
     const [x, y] = e.at(CHART);
     expect(e.tools.objectMenu!({ x, y })!.map((i) => i.id)).toContain("chart-title-menu");
-    expect(ids()[ids().indexOf("sep-zoom") + 1]).toBe("chart-title");
+    expect(ids()[0]).toBe("chart-title");
     e.bar.run("chart-type", "line");
     await wait();
     expect(e.sent).toEqual([["studio_edit_chart", { id: "f1", sheet: "Jan", anchor: 1, edit: { op: "set_chart_type", type: "line" }, base: "v1" }]]);
