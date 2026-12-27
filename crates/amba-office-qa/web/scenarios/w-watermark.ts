@@ -6,7 +6,7 @@
  * letters are drawn half transparent inside a rotation.
  */
 import type { Item } from "amba-office-render";
-import { sleep, waitFor } from "../dom";
+import { frames, sleep, waitFor } from "../dom";
 import { openFromTree, projectWith } from "../files";
 import type { Harness } from "../harness";
 import { wordReady, wordView } from "../word";
@@ -43,12 +43,21 @@ const scenario: Scenario = {
       const solid = itemsOf(0).filter((i) => (i.kind === "fillRect" || i.kind === "fillPath") && i.color >>> 8 === SILVER && (i.color & 0xff) === 0xff);
       s.check(solid.length === 0, `no opaque silver fill on page 1 (${solid.length}: ${JSON.stringify(solid.slice(0, 2)).slice(0, 200)})`);
       const page = wordView().el.querySelector<HTMLElement>('.wpv-page[data-page="0"] .word-page')!;
+      // A tall page has a canvas only near the window: its middle is brought there first.
+      const body = wordView().el.querySelector<HTMLElement>('[data-testid="word-pages-body"]')!;
+      const high = page.getBoundingClientRect().height;
+      body.scrollTop = Math.max(0, high / 2 - body.clientHeight / 2);
+      await frames(3);
       const cv = page.querySelector("canvas");
       const ctx = cv?.getContext("2d");
       s.must(!!cv && !!ctx, "page 1 has a painted canvas");
+      const box = cv!.getBoundingClientRect();
+      const above = box.top - page.getBoundingClientRect().top;
       const dark: string[] = [];
       for (let f = 0.42; f <= 0.58; f += 0.02) {
-        const px = ctx!.getImageData(Math.round(cv!.width * 0.02), Math.round(cv!.height * f), 1, 1).data;
+        const y = Math.round(((high * f - above) / box.height) * cv!.height);
+        s.must(y >= 0 && y < cv!.height, `the canvas has the page's height ${f.toFixed(2)}`);
+        const px = ctx!.getImageData(Math.round(cv!.width * 0.02), y, 1, 1).data;
         if (Math.min(px[0], px[1], px[2]) < 240) dark.push(`${f.toFixed(2)}:${Array.from(px).join(",")}`);
       }
       s.check(dark.length === 0, `white at the page's left edge across the middle${dark.length ? ` (not white: ${dark.join(" ")})` : ""}`);
