@@ -2,14 +2,17 @@
 /** The window: open and save a copy, language and theme, the open files, and one editor each. */
 import { HelpTip, provideOfficeI18n } from "amba-office-vue";
 import { fontLicences, OfficeEditor } from "amba-office-vue/tauri";
+import { useWords } from "amba-office-vue/tauri/internal";
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import FileTabs from "./FileTabs.vue";
 import { author, AUTHOR_LENGTH, signature } from "./host/author";
-import { activeFile, activeId, app, debug, files, notice, openFiles, saveCopy, setEditor, start, started } from "./host/files";
+import { activeFile, activeId, app, debug, files, notice, openFiles, saveCopy, sayError, setEditor, start, started } from "./host/files";
 import { theme, THEMES } from "./host/theme";
-import { chooseLanguage, editorTexts, errorText, language, LANGUAGES, locale, officeTexts, t, type Language } from "./i18n";
+import { chooseLanguage, language, LANGUAGES, locale, t, type Language } from "./i18n";
 
-provideOfficeI18n(language, officeTexts);
+// The tips of the window are parts of the package.
+const words = useWords(() => language.value, () => undefined);
+provideOfficeI18n(words.language, () => ({ [words.language.value]: words.texts.value.parts ?? {} }));
 onMounted(start);
 
 /** One dialog at a time. */
@@ -45,7 +48,7 @@ async function showAbout() {
     licences.value = await fontLicences();
   } catch (e) {
     licences.value = [];
-    notice.value = { text: errorText(e), warn: true };
+    await sayError(e);
   }
 }
 </script>
@@ -84,7 +87,6 @@ async function showAbout() {
       :author="signature"
       :language="language"
       :locale="locale"
-      :text="editorTexts"
       :app="app"
       settings="studio"
       :debug="debug"

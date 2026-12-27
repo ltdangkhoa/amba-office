@@ -1,9 +1,9 @@
 /** The open files and the notice line. Each file has an `OfficeEditor`, which saves it and says how it is. */
 import { listen } from "@tauri-apps/api/event";
-import { canCloseAll, openFiles as chooseFiles, type CellPlace, type OfficeApp, type OfficeFile, type OfficeNotice, type OfficeState, type OfficeStateDetails, type OpenedFiles } from "amba-office-vue/tauri";
+import { canCloseAll, officeErrorText, openFiles as chooseFiles, type CellPlace, type OfficeApp, type OfficeFile, type OfficeNotice, type OfficeState, type OfficeStateDetails, type OpenedFiles } from "amba-office-vue/tauri";
 import type { OfficeDebug } from "amba-office-vue/tauri/internal";
 import { computed, nextTick, reactive, ref, shallowRef } from "vue";
-import { errorText, startLanguage, startNumbers } from "../i18n";
+import { language, startLanguage, startNumbers } from "../i18n";
 import { closeReady, startup } from "./window";
 
 export interface OpenFile extends OfficeFile {
@@ -36,7 +36,9 @@ export function setEditor(id: string, editor: Editor | null) {
   else editors.delete(id);
 }
 
-const sayError = (e: unknown) => void (notice.value = { text: errorText(e), warn: true });
+export async function sayError(e: unknown) {
+  notice.value = { text: await officeErrorText(e, language.value), warn: true };
+}
 
 function show(file: OfficeFile, startAt?: CellPlace) {
   const known = files.find((f) => f.id === file.id);
@@ -51,20 +53,20 @@ export const app: OfficeApp = {
   openCopy: show,
 };
 
-function showAll(opened: OpenedFiles) {
+async function showAll(opened: OpenedFiles) {
   notice.value = null;
   opened.files.forEach((f) => show(f));
   if (opened.failed.length) {
-    const reasons = opened.failed.map((f) => `${f.name}: ${errorText(f.error)}`);
+    const reasons = await Promise.all(opened.failed.map(async (f) => `${f.name}: ${await officeErrorText(f.error, language.value)}`));
     notice.value = { text: reasons.join("\n"), warn: true };
   }
 }
 
 export async function openFiles() {
   try {
-    showAll(await chooseFiles());
+    await showAll(await chooseFiles());
   } catch (e) {
-    sayError(e);
+    await sayError(e);
   }
 }
 
@@ -87,12 +89,12 @@ export async function start() {
   try {
     if (import.meta.env.DEV) debug.value = (await import("./devHook")).debug;
     await listen("studio-closing", async () => closeReady(await canCloseAll()));
-    const { opened, language, numbers } = await startup();
-    startLanguage(language);
+    const { opened, language: system, numbers } = await startup();
+    startLanguage(system);
     startNumbers(numbers);
-    showAll(opened);
+    await showAll(opened);
   } catch (e) {
-    sayError(e);
+    await sayError(e);
   } finally {
     started.value = true;
   }

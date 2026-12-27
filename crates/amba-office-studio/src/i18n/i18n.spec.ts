@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { defaultMessages } from "amba-office-vue";
-import { sheetMessages } from "amba-office-vue/sheet";
-import { slideMessages } from "amba-office-vue/slides";
-import { wordMessages, wordText, type WordTextKey } from "amba-office-vue/word";
-import { catalogues, chooseLanguage, errorText, language, languageOf, officeTexts, sheetT, sheetTexts, slideTexts, startLanguage, t, wordTexts } from ".";
+import { catalogues, chooseLanguage, language, languageOf, startLanguage, t } from ".";
 
 /** Node's own `localStorage` is not usable in tests. */
 const storage = new Map<string, string>();
@@ -12,46 +8,19 @@ vi.stubGlobal("localStorage", {
   setItem: (key: string, value: string) => void storage.set(key, value),
 });
 
-const wordT = (key: WordTextKey, params?: Record<string, string | number>) => wordText(key, params, wordTexts[language.value]);
 const placeholders = (text: string) => [...text.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort();
 
-describe("the studio's texts", () => {
-  const same = (texts: Record<string, string | undefined>, english: Record<string, string | undefined>) => {
-    expect(Object.keys(texts).sort()).toEqual(Object.keys(english).sort());
-    for (const [key, text] of Object.entries(texts)) {
-      expect(text?.trim(), key).toBeTruthy();
-      expect(text, key).not.toMatch(/amba/i);
-      expect(placeholders(text!), key).toEqual(placeholders(english[key]!));
-    }
-  };
+describe("the texts of the window", () => {
   for (const [code, texts] of Object.entries(catalogues)) {
-    it(`${code} has every key with the same placeholders`, () => same(texts, catalogues.en));
+    it(`${code} has every key with the same placeholders`, () => {
+      expect(Object.keys(texts).sort()).toEqual(Object.keys(catalogues.en).sort());
+      for (const [key, text] of Object.entries(texts)) {
+        expect(text.trim(), key).toBeTruthy();
+        expect(text, key).not.toMatch(/amba/i);
+        expect(placeholders(text), key).toEqual(placeholders(catalogues.en[key as keyof typeof texts]));
+      }
+    });
   }
-  for (const [code, texts] of Object.entries(sheetTexts)) {
-    it(`${code} has every text of the sheet editor`, () => same(texts, sheetMessages));
-  }
-  for (const code of ["vi", "ja", "ko"] as const) {
-    it(`${code} has every text of the Word editor`, () => same(wordTexts[code], wordMessages));
-    it(`${code} has every text of the slide editor`, () => same(slideTexts[code]!, slideMessages));
-  }
-  for (const code of ["ja", "ko"]) {
-    it(`${code} has every text of the package's other parts`, () => same(officeTexts[code], defaultMessages.en));
-  }
-
-  it("takes the sheet editor's English from the package", () => {
-    chooseLanguage("en");
-    expect(sheetT("canvas_copied", { count: 2 })).toBe("Copied 2 cells");
-    chooseLanguage("vi");
-    expect(sheetT("canvas_copied", { count: 2 })).toBe("Đã chép 2 ô");
-  });
-
-  it("takes the Word editor's English from the package, but for pictures", () => {
-    chooseLanguage("en");
-    expect(wordT("word_pages_page_of", { page: 1, total: 2 })).toBe("Page 1/2");
-    expect(wordT("wimg_tip")).not.toContain("project");
-    chooseLanguage("ko");
-    expect(wordT("btn_cancel")).toBe(wordTexts.ko.btn_cancel);
-  });
 
   it("follows the system at first and keeps a choice", () => {
     storage.clear();
@@ -65,18 +34,8 @@ describe("the studio's texts", () => {
     expect(languageOf(null)).toBeNull();
   });
 
-  it("words an error by its code, and shows no reason it has no words for", () => {
+  it("puts a name into its place as it is", () => {
     chooseLanguage("en");
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const error = (code: string, kind = "invalid") => ({ kind, code, message: "as sent", currentVersion: null });
-    expect(errorText(error("exists"))).toContain("Nothing was overwritten");
-    expect(errorText(error("xls_drawing_unsupported"))).toBe(t("binary_refused"));
-    expect(errorText(error("xlsb_not_xlsb", "failed"))).toBe(t("error_unreadable"));
-    expect(errorText(error("xls_something"))).toBe(t("error_invalid"));
-    expect(errorText(error("internal", "failed"))).toBe(t("error_failed"));
-    expect(errorText(new Error("plain"))).toBe(t("error_failed"));
-    expect(log).toHaveBeenCalledTimes(3);
-    log.mockRestore();
     expect(t("close_file", { name: "$&.xlsx" })).toBe("Close $&.xlsx");
   });
 });

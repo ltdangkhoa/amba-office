@@ -8,11 +8,12 @@ import { wordView } from "amba-office-qa/word";
 import { sheetMessages, sheetText, type SheetTextKey } from "amba-office-vue/sheet";
 import { slideMessages, slideText, type SlideTextKey } from "amba-office-vue/slides";
 import { wordMessages, wordText, type WordTextKey } from "amba-office-vue/word";
-import { commands, deckCommands, office, onSheetComplete, wroteElsewhere, type OfficeError } from "amba-office-vue/tauri/internal";
+import { commands, deckCommands, loadedTexts, loadTexts, office, onSheetComplete, wordsOf, wroteElsewhere, type EditorTextKey, type OfficeError } from "amba-office-vue/tauri/internal";
 import { heldForTests } from "../src/host/devHook";
 import { activeFile, files, started } from "../src/host/files";
 import { numbersOf } from "amba-office-render";
-import { catalogues, chooseLanguage, language, sheetTexts, slideTexts, startNumbers, wordTexts, type Language, type TextKey } from "../src/i18n";
+import { computed } from "vue";
+import { catalogues, chooseLanguage, language, LANGUAGES, startNumbers, type Language, type TextKey } from "../src/i18n";
 import { DIFFERENCES, WITHOUT_CONVERTER, WITHOUT_PDF_READER } from "./differences";
 import { hasPdfReader, pdfInfo } from "./pdf";
 
@@ -134,8 +135,9 @@ async function past<T extends { fileVersion: string }>(f: QaDocument, write: (id
 }
 const resize = (f: QaFile, sizes: Parameters<typeof commands.resize>[2], base: string) => past(f, (id) => commands.resize(id, f.sheet, sizes, base));
 
-/** A text of the window in every language. */
-export const wordings = (key: TextKey) => Object.values(catalogues).map((texts) => texts[key]);
+/** A text of the window or of an editor in every language. */
+export const wordings = (key: TextKey | EditorTextKey) =>
+  LANGUAGES.map(({ code }) => (key in catalogues[code] ? catalogues[code][key as TextKey] : wordsOf(computed(() => loadedTexts(code))).t(key as EditorTextKey)));
 
 /** What the studio skips in this run: more when no converter is given. The harness reads it as it is after `appReady`. */
 const differences: Record<string, string> = { ...DIFFERENCES };
@@ -144,6 +146,7 @@ export const studioHost: QaHost = {
   differences,
   async appReady() {
     await waitFor(() => started.value, "the studio to start", 30_000);
+    await Promise.all(LANGUAGES.map(({ code }) => loadTexts(code)));
     // The region of the computer that runs this would change every number.
     startNumbers(numbersOf(language.value));
     if (!(await invoke<boolean>("qa_has_converter"))) Object.assign(differences, WITHOUT_CONVERTER);
@@ -222,7 +225,7 @@ export const studioHost: QaHost = {
   tidyOffered: (timeout) => waitFor(() => inFront("studio-tidy"), "the button that cleans the file", timeout).then(() => true, () => false),
   fileNotice(kind) {
     const line = document.querySelector<HTMLElement>("[data-testid='studio-notice']");
-    const says = (key: TextKey) => wordings(key).some((text) => text.split("{name}").every((part) => line?.textContent?.includes(part)));
+    const says = (key: EditorTextKey) => wordings(key).some((text) => text.split("{name}").every((part) => line?.textContent?.includes(part)));
     if (!says(kind === "macros" ? "copy_without_macros" : "file_repaired")) return null;
     return kind === "repairedTip" ? line!.querySelector<HTMLElement>("[data-testid='studio-notice-tip']") : line;
   },
@@ -238,11 +241,12 @@ export const studioHost: QaHost = {
   texts(key) {
     // The notice of the app names the file first.
     if (key === "bin_save_repaired") return wordings("file_repaired").map((text) => text.replace("{name}", "").trim());
-    return (Object.keys(catalogues) as Language[]).flatMap((l) => {
+    return LANGUAGES.flatMap(({ code }) => {
+      const own = loadedTexts(code);
       const said: string[] = [];
-      if (key in sheetMessages) said.push(sheetText(key as SheetTextKey, undefined, sheetTexts[l]));
-      if (key in wordMessages) said.push(wordText(key as WordTextKey, undefined, wordTexts[l]));
-      if (key in slideMessages) said.push(slideText(key as SlideTextKey, undefined, slideTexts[l]));
+      if (key in sheetMessages) said.push(sheetText(key as SheetTextKey, undefined, own.sheet));
+      if (key in wordMessages) said.push(wordText(key as WordTextKey, undefined, own.word));
+      if (key in slideMessages) said.push(slideText(key as SlideTextKey, undefined, own.slides));
       return said;
     });
   },

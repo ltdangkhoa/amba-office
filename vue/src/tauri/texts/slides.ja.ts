@@ -1,4 +1,4 @@
-import type { SlideMessages } from "amba-office-vue/slides";
+import type { SlideMessages } from "../../slides/slideMessages";
 
 /** The texts of the slide editor. Its English ones come with the package. */
 export const slides: SlideMessages = {

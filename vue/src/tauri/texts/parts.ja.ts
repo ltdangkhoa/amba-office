@@ -1,7 +1,7 @@
-import type { OfficeMessages } from "amba-office-vue";
+import type { OfficeMessages } from "../../i18n";
 
 /** The texts of the package's own parts, which come in English and Vietnamese only. */
-export const office: OfficeMessages = {
+export const parts: OfficeMessages = {
   help_tip_label: "詳しい説明",
   format_bar_label: "書式",
   format_bar_more: "その他の書式",

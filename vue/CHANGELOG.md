@@ -13,7 +13,7 @@ may break the API. Changes up to 0.2.0 are in the
 
 - `amba-office-vue/tauri`, for apps with the plugin `tauri-plugin-amba-office`: `OfficeEditor` takes a file path and
   shows the editor of the file, which is loaded when it is needed. It saves, asks for a password, hears of other programs
-  and closes the file. `guardWindow()` keeps the window open while something is not saved. One page of
+  and closes the file. Its texts are in English, Vietnamese, Japanese and Korean. `guardWindow()` keeps the window open while something is not saved. One page of
   [guide](docs/TAURI.md).
 - `dist/tauri.css`, the stylesheet of that entry.
 - `@tauri-apps/api` is an optional peer dependency. Only the new entry needs it.

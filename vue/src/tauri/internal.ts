@@ -5,4 +5,5 @@ export { sheetText } from "../sheet/sheetMessages";
 export { deckCommands } from "./deckCommands";
 export { office } from "./invoke";
 export { wrote as wroteElsewhere } from "./shownFiles";
-export { loadTexts, wordsOf, type OfficeTexts } from "./words";
+export type { EditorTextKey } from "./editorMessages";
+export { loadedTexts, loadTexts, useWords, wordsOf } from "./words";

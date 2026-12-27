@@ -1,4 +1,4 @@
-import type { WordMessages } from "amba-office-vue/word";
+import type { WordMessages } from "../../word/wordMessages";
 
 /** The texts of the Word editor. Its English ones come with the package. */
 export const word: WordMessages = {

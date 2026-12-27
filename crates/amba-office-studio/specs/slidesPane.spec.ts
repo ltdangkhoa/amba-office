@@ -8,7 +8,9 @@ import { SlideEditor } from "amba-office-vue/slides";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHAR_W, fakeDeck } from "../../../vue/src/slides/slides.testkit";
 import { fakeContext } from "../../../vue/src/word/word.testkit";
-import type { deckCommands } from "amba-office-vue/tauri/internal";
+import type { deckCommands, EditorTextKey } from "amba-office-vue/tauri/internal";
+import { computed } from "vue";
+import type { TextKey } from "../src/i18n";
 
 const tauri = vi.hoisted(() => ({ invoke: vi.fn(), heard: new Map<string, (e: { payload: unknown }) => void>(), lists: [] as unknown[] }));
 vi.mock("@tauri-apps/api/core", async (orig) => ({ ...(await orig<object>()), invoke: tauri.invoke }));
@@ -18,7 +20,12 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 const { default: App } = await import("../src/App.vue");
 const { activeId, closeFile, files, notice, saveCopy } = await import("../src/host/files");
-const { chooseLanguage, t } = await import("../src/i18n");
+const { catalogues, chooseLanguage, language, t: windowT } = await import("../src/i18n");
+const { loadedTexts, loadTexts, wordsOf } = await import("amba-office-vue/tauri/internal");
+await loadTexts("vi");
+const editorWords = wordsOf(computed(() => loadedTexts(language.value)));
+/** A text of the window or of an editor. */
+const t = (key: TextKey | EditorTextKey, params?: Record<string, string>) => (key in catalogues.en ? windowT(key as TextKey, params) : editorWords.t(key as EditorTextKey, params));
 
 type DeckEdit = Parameters<typeof deckCommands.edit>[1];
 const DECK = { id: "f1", name: "Plan.pptx", folder: "Work", format: "pptx", readOnly: null as null | "disk" };

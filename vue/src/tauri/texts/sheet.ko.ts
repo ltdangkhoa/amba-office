@@ -1,4 +1,4 @@
-import type { SheetMessages } from "amba-office-vue/sheet";
+import type { SheetMessages } from "../../sheet/sheetMessages";
 
 /** The texts of the sheet editor. Its English ones come with the package. */
 export const sheet: SheetMessages = {

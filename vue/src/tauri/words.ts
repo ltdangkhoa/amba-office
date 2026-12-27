@@ -6,6 +6,7 @@ import type { SlideMessages } from "../slides/slideMessages";
 import type { WordMessages } from "../word/wordMessages";
 import type { OfficeError } from "./commands";
 import { editorMessages, type EditorMessages, type EditorTextKey } from "./editorMessages";
+import { word } from "./texts/word.en";
 
 /** Texts by the part that shows them. Used for a whole language, and by an app to replace some words. */
 export interface OfficeTexts {
@@ -19,9 +20,13 @@ export interface OfficeTexts {
 }
 
 /** The languages beside English, each loaded when it is first shown. */
-const LANGUAGES: Record<string, () => Promise<OfficeTexts>> = { vi: async () => ({}), ja: async () => ({}), ko: async () => ({}) };
+const LANGUAGES: Record<string, () => Promise<{ texts: OfficeTexts }>> = {
+  vi: () => import("./texts/vi"),
+  ja: () => import("./texts/ja"),
+  ko: () => import("./texts/ko"),
+};
 
-const loaded = new Map<string, OfficeTexts>([["en", {}]]);
+const loaded = new Map<string, OfficeTexts>([["en", { word }]]);
 
 /** The language of a tag such as `vi-VN` that there are texts for; English for any other. */
 export function textLanguage(tag: string): string {
@@ -34,10 +39,13 @@ export async function loadTexts(tag: string): Promise<OfficeTexts> {
   const code = textLanguage(tag);
   const known = loaded.get(code);
   if (known) return known;
-  const texts = await LANGUAGES[code]();
+  const { texts } = await LANGUAGES[code]();
   loaded.set(code, texts);
   return texts;
 }
+
+/** The same at once; empty when it is not loaded. */
+export const loadedTexts = (tag: string): OfficeTexts => loaded.get(textLanguage(tag)) ?? {};
 
 const merged = (own: OfficeTexts, more: OfficeTexts = {}): OfficeTexts => ({
   editor: { ...own.editor, ...more.editor },
@@ -83,16 +91,20 @@ export function wordsOf(texts: ComputedRef<OfficeTexts>): Words {
  * loaded; `ready` ends with the first.
  */
 export function useWords(language: () => string, replaced: () => OfficeTexts | undefined): Words & { ready: Promise<void>; language: Ref<string> } {
-  const own = shallowRef<OfficeTexts>(loaded.get(textLanguage(language())) ?? {});
+  const own = shallowRef(loadedTexts(language()));
   /** The language that `own` is in. */
   const shown = shallowRef(textLanguage(language()));
   async function follow() {
-    const tag = language();
-    try {
-      const texts = await loadTexts(tag);
-      if (tag !== language()) return;
+    const code = textLanguage(language());
+    const show = (texts: OfficeTexts) => {
+      if (code !== textLanguage(language())) return;
       own.value = texts;
-      shown.value = textLanguage(tag);
+      shown.value = code;
+    };
+    const known = loaded.get(code);
+    if (known) return show(known);
+    try {
+      show(await loadTexts(code));
     } catch (e) {
       console.error("The texts of a language could not be loaded:", e);
     }

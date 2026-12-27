@@ -1,43 +1,18 @@
-/** The texts in the studio's four languages: its own, and those the packages do not bring. */
-import type { OfficeMessages } from "amba-office-vue";
-import type { OfficeTexts } from "amba-office-vue/tauri";
-import { sheetText, wordsOf } from "amba-office-vue/tauri/internal";
-import type { SheetMessages, SheetTextKey, SheetTextParams } from "amba-office-vue/sheet";
-import type { SlideMessages } from "amba-office-vue/slides";
-import type { WordMessages } from "amba-office-vue/word";
+/** The texts of the window in the studio's four languages. Those of the editors come with their package. */
+import { loadedTexts, sheetText } from "amba-office-vue/tauri/internal";
+import type { SheetTextKey, SheetTextParams } from "amba-office-vue/sheet";
 import { NUMBERS_EN_US, type NumberLocale, type OfficeLocale } from "amba-office-render";
 import { computed, ref } from "vue";
-import { en } from "./en";
-import { ja } from "./ja";
-import { ko } from "./ko";
-import { office as officeJa } from "./office.ja";
-import { office as officeKo } from "./office.ko";
-import { sheet as sheetJa } from "./sheet.ja";
-import { sheet as sheetKo } from "./sheet.ko";
-import { sheet as sheetVi } from "./sheet.vi";
-import { slides as slidesJa } from "./slides.ja";
-import { slides as slidesKo } from "./slides.ko";
-import { slides as slidesVi } from "./slides.vi";
-import { vi } from "./vi";
-import { word as wordEn } from "./word.en";
-import { word as wordJa } from "./word.ja";
-import { word as wordKo } from "./word.ko";
-import { word as wordVi } from "./word.vi";
+import { en } from "./window.en";
+import { ja } from "./window.ja";
+import { ko } from "./window.ko";
+import { vi } from "./window.vi";
 
 export type TextKey = keyof typeof en;
 export type Texts = Record<TextKey, string>;
 
 export const catalogues = { vi, en, ja, ko } satisfies Record<string, Texts>;
 export type Language = keyof typeof catalogues;
-
-/** The sheet editor's texts. English comes from the package. */
-export const sheetTexts: Partial<Record<Language, SheetMessages>> = { vi: sheetVi, ja: sheetJa, ko: sheetKo };
-/** The Word editor's texts. English comes from the package, but for what the studio offers in another way. */
-export const wordTexts: Record<Language, Partial<WordMessages>> = { en: wordEn, vi: wordVi, ja: wordJa, ko: wordKo };
-/** The slide editor's texts. English comes from the package. */
-export const slideTexts: Partial<Record<Language, SlideMessages>> = { vi: slidesVi, ja: slidesJa, ko: slidesKo };
-/** The texts of the package's other parts. English and Vietnamese come from the package. */
-export const officeTexts: Record<string, OfficeMessages> = { ja: officeJa, ko: officeKo };
 
 /** Each language in its own words. */
 export const LANGUAGES: { code: Language; name: string }[] = [
@@ -95,14 +70,5 @@ export function t(key: TextKey, params: Record<string, string> = {}): string {
   return catalogues[current.value][key].replace(/\{(\w+)\}/g, (all, name: string) => params[name] ?? all);
 }
 
-/** A text of the sheet editor. */
-export const sheetT = (key: SheetTextKey, params?: SheetTextParams): string => sheetText(key, params, sheetTexts[current.value]);
-
-/** The editors' texts that differ from English. */
-export const editorTexts = computed<OfficeTexts>(() => {
-  const code = current.value;
-  return { editor: catalogues[code], sheet: sheetTexts[code], word: wordTexts[code], slides: slideTexts[code], parts: officeTexts[code] };
-});
-
-/** A failure in the person's language. */
-export const { errorText } = wordsOf(editorTexts);
+/** A text of the sheet editor, for the tests in the running app. */
+export const sheetT = (key: SheetTextKey, params?: SheetTextParams): string => sheetText(key, params, loadedTexts(current.value).sheet);
