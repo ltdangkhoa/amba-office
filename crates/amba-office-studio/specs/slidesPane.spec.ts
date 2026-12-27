@@ -126,9 +126,31 @@ describe("a deck in the studio", () => {
   it("opens in the slide editor", async () => {
     await open();
     expect(by("slides-indicator").text()).toContain("1");
-    expect(calls("plugin:amba-office|deck_layout")[0][1]).toEqual({ id: "f1", locale: { language: "en", numbers: NUMBERS_EN_US } });
+    // The first slides are asked for. Here they are the whole deck, which is not read again.
+    expect(calls("plugin:amba-office|deck_layout").map(([, args]) => args)).toEqual([{ id: "f1", first: 12, locale: { language: "en", numbers: NUMBERS_EN_US } }]);
     expect(w!.find("[data-testid='studio-state']").text()).toContain(t("saved"));
     expect(calls("plugin:amba-office|tabs")).toEqual([]);
+  });
+
+  it("shows the first slides of a long deck, then asks for the whole layout", async () => {
+    let read = () => {};
+    const whole = new Promise<void>((done) => (read = done));
+    tauri.invoke.mockImplementation(async (command: string, args: Parameters<typeof answer>[1] & { first?: number }) => {
+      if (command === "plugin:amba-office|deck_layout" && !args.first) await whole;
+      const got = await answer(command, args);
+      if (command !== "plugin:amba-office|deck_layout" || !args.first) return got;
+      const deck = got as ReturnType<typeof fakeDeck>["layout"];
+      return { ...deck, slideCount: 1, slides: deck.slides.slice(0, 1), texts: deck.texts.filter((x) => x.slide < 1), partial: 2 };
+    });
+    const shown = () => Number(by("slides-thumbs").attributes("data-slide-count"));
+    await open();
+    const locale = { language: "en", numbers: NUMBERS_EN_US };
+    expect(calls("plugin:amba-office|deck_layout").map(([, args]) => args)).toEqual([{ id: "f1", first: 12, locale }, { id: "f1", locale }]);
+    expect(shown()).toBe(1);
+    read();
+    await settle();
+    expect(shown()).toBe(2);
+    expect(calls("plugin:amba-office|deck_layout")).toHaveLength(2);
   });
 
   it("writes typed text, and undoes it", async () => {
