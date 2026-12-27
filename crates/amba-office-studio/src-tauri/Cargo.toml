@@ -32,8 +32,8 @@ tauri-plugin-amba-office = { version = "0.1.0", path = "../../tauri-plugin-amba-
 tracing = "0.1"
 tracing-subscriber = "0.3"
 # For the tests in the running app only: they look into the files.
-amba-office = { version = "0.11.0", path = "../../..", optional = true }
-amba-office-session = { version = "0.2.0", path = "../../amba-office-session", optional = true }
+amba-office = { version = "0.12.0", path = "../../..", optional = true }
+amba-office-session = { version = "0.3.0", path = "../../amba-office-session", optional = true }
 # Empty without debug assertions; every use of it is debug-only.
 amba-office-qa = { path = "../../amba-office-qa", optional = true }
 
