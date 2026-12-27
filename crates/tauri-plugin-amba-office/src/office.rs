@@ -8,12 +8,13 @@ use std::time::Instant;
 use amba_office::numfmt::Locale;
 use amba_office_session::{Limits, Session, SessionEvent, SheetInfo, Target};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, Webview};
 
 use crate::edits::{self, Close, Writes};
 use crate::error::OfficeError;
 use crate::files::{self, FileInfo, Files};
 use crate::open_path::Allow;
+use crate::pages::{Page, Pages};
 use crate::store::{self, Store};
 use crate::watch::{Report, Watch};
 use crate::{ports, region, unlock};
@@ -23,6 +24,7 @@ pub(crate) type Result<T> = std::result::Result<T, OfficeError>;
 /// The open files of the app. [`OfficeExt::office`] has it once the plugin is there.
 pub struct Office {
     pub(crate) files: Arc<Files>,
+    pub(crate) pages: Pages,
     pub(crate) session: Session,
     pub(crate) store: Arc<Store>,
     pub(crate) watch: Arc<Watch>,
@@ -67,6 +69,7 @@ impl Office {
             session: Session::new(ports::ports(store.clone(), sink), limits),
             store,
             files,
+            pages: Pages::default(),
             watch,
             writes: Writes::default(),
             keys: unlock::Keys::default(),
@@ -100,20 +103,114 @@ impl Office {
         said.unwrap_or_else(|| *self.usual.get_or_init(region::system_locale))
     }
 
-    pub(crate) fn close(&self, id: &str) {
-        if let Some(t) = self.files.remove(id) {
-            self.tries.close(id);
-            self.forget(&t);
-            self.keys.keep_for(|| self.files.paths());
+    /// [`forget`](Office::forget), for a read that began while the file was open, unless the file is
+    /// open again.
+    pub(crate) fn forget_closed(&self, t: &Target) {
+        let _one = self.files.changing();
+        if self.files.readers(&t.path).is_none() {
+            self.forget(t);
         }
+    }
+
+    /// Drops all that is kept of the files no page has any more.
+    fn drop_unused(&self) {
+        let ids: Vec<String> = {
+            let _one = self.files.changing();
+            let unused = self.files.take_unused();
+            for (id, t) in &unused {
+                self.tries.close(id);
+                self.forget(t);
+            }
+            unused.into_iter().map(|(id, _)| id).collect()
+        };
+        if !ids.is_empty() {
+            self.keys.closed(&self.files, &ids);
+        }
+    }
+
+    /// Closes the file `id` for `page`. It stays open for the others that have it.
+    pub(crate) fn close_for(&self, page: &Page, id: &str) {
+        self.tries.close_for(id, &page.label);
+        self.files.leave(id, &page.label);
+        self.drop_unused();
+    }
+
+    /// Closes the file for all.
+    #[cfg(test)]
+    pub(crate) fn close(&self, id: &str) {
+        self.files.drop_all(id);
+        self.drop_unused();
+    }
+
+    /// The webview `label` begins to show a page. The one before gives back what it had.
+    pub(crate) fn page_loads(self: &Arc<Self>, label: &str, window: &str) {
+        if self.pages.loads(label, window) {
+            self.pages_gone(&[label.into()], true);
+        }
+    }
+
+    /// The window `label` is gone with its pages.
+    pub(crate) fn window_gone(self: &Arc<Self>, label: &str) {
+        let gone = self.pages.gone_with(label);
+        self.pages_gone(&gone, false);
+    }
+
+    fn pages_gone(self: &Arc<Self>, pages: &[String], stays: bool) {
+        for page in pages {
+            self.files.leave_all(page, stays);
+            self.tries.page_gone(page);
+        }
+        // This is the main thread, and a file that is being opened may read the disk.
+        let office = Arc::clone(self);
+        let thread = std::thread::Builder::new().name("closed".into());
+        if thread.spawn(move || office.drop_unused()).is_err() {
+            self.drop_unused();
+        }
+    }
+
+    /// The file `info`, just opened, belongs to `page`.
+    pub(crate) fn hold(&self, page: &Page, info: FileInfo) -> Result<FileInfo> {
+        let hold = || self.files.hold(&info.id, &page.label);
+        if self.pages.while_there(page, hold) {
+            return Ok(info);
+        }
+        self.files.drop_opening(&info.id);
+        self.drop_unused();
+        Err(files::closed())
     }
 
     /// Opens files that the app itself chose, such as those of its command line. Give the answer to the
     /// page: it names the files by their ids. This reads the disk, so call it off the main thread.
+    ///
+    /// The files are for every page that is told the ids, and each is closed when the last page that
+    /// used it closed it or is gone. An app with several windows uses [`open_for`](Office::open_for).
     pub fn open(&self, paths: &[PathBuf]) -> OpenedFiles {
+        self.open_with(paths, |info| {
+            self.files.give(&info.id);
+            Ok(info)
+        })
+    }
+
+    /// [`open`](Office::open) for the page that `webview` shows, and for no other. A page that is
+    /// loaded again gives them back, so open them in a command that the page calls when it starts.
+    ///
+    /// A window is a webview too: `office.open_for(window.as_ref(), &paths)`.
+    pub fn open_for<R: Runtime>(&self, webview: &Webview<R>, paths: &[PathBuf]) -> OpenedFiles {
+        self.open_on(&self.pages.of(webview), paths)
+    }
+
+    pub(crate) fn open_on(&self, page: &Page, paths: &[PathBuf]) -> OpenedFiles {
+        self.open_with(paths, |info| self.hold(page, info))
+    }
+
+    fn open_with(
+        &self,
+        paths: &[PathBuf],
+        whose: impl Fn(FileInfo) -> Result<FileInfo>,
+    ) -> OpenedFiles {
         let mut out = OpenedFiles::default();
         for path in paths {
-            match self.files.add(path) {
+            match self.files.add(path).and_then(&whose) {
                 Ok(info) => out.files.push(info),
                 Err(error) => out.failed.push(FailedFile {
                     name: files::name_of(Some(path)),
@@ -133,12 +230,15 @@ impl Office {
 
 /// The files that were chosen: those that open, and those that do not.
 #[derive(Debug, Default, Serialize)]
+#[non_exhaustive]
 pub struct OpenedFiles {
     pub files: Vec<FileInfo>,
     pub failed: Vec<FailedFile>,
 }
 
+/// A file that does not open.
 #[derive(Debug, Serialize)]
+#[non_exhaustive]
 pub struct FailedFile {
     pub name: String,
     pub error: OfficeError,
@@ -187,9 +287,17 @@ struct FileEvent {
     file_version: Option<String>,
 }
 
-pub(crate) fn tell<R: Runtime, T: Serialize + Clone>(app: &AppHandle<R>, event: &str, payload: T) {
-    if let Err(e) = app.emit(event, payload) {
-        tracing::warn!("cannot tell the page {event}: {e}");
+/// Tells the pages in the webviews `pages`.
+pub(crate) fn tell<R: Runtime, T: Serialize + Clone>(
+    app: &AppHandle<R>,
+    pages: &[String],
+    event: &str,
+    payload: T,
+) {
+    for page in pages {
+        if let Err(e) = app.emit_to(page.as_str(), event, payload.clone()) {
+            tracing::warn!("cannot tell the page {event}: {e}");
+        }
     }
 }
 
@@ -213,7 +321,7 @@ pub(crate) fn listen<R: Runtime>(
             else {
                 continue;
             };
-            let Some(id) = s.files.id_of(&path) else {
+            let Some((id, pages)) = s.files.readers(&path) else {
                 continue;
             };
             let (layout, error) = match layout {
@@ -227,12 +335,12 @@ pub(crate) fn listen<R: Runtime>(
                 layout,
                 error,
             };
-            tell(&page, "amba-office://sheet-complete", done);
+            tell(&page, &pages, "amba-office://sheet-complete", done);
         }
     };
     let (page, s) = (app.clone(), Arc::clone(office));
     let report = move |path: &Path, report: Report| {
-        let Some(id) = s.files.id_of(path) else {
+        let Some((id, pages)) = s.files.readers(path) else {
             return;
         };
         let (event, version) = match report {
@@ -240,7 +348,7 @@ pub(crate) fn listen<R: Runtime>(
             Report::Gone => ("amba-office://file-gone", None),
         };
         let file_version = version;
-        tell(&page, event, FileEvent { id, file_version });
+        tell(&page, &pages, event, FileEvent { id, file_version });
     };
     let watch = Arc::clone(&office.watch);
     let thread = |name: &str| std::thread::Builder::new().name(name.into());

@@ -6,6 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Runtime};
 
 use crate::edits::{revision, version_text, writing, TOOL};
+use crate::pages::Page;
 use crate::{blocking, tell, App, Office, Result};
 
 /// A cleaned file.
@@ -66,7 +67,8 @@ pub async fn tidy_info_command(app: App<'_>, id: String) -> Result<TidyInfo> {
 #[tauri::command(async, rename = "tidy")]
 pub async fn tidy_command<R: Runtime>(
     app: App<'_>,
-    page: AppHandle<R>,
+    handle: AppHandle<R>,
+    page: Page,
     id: String,
     own: bool,
     base: String,
@@ -74,7 +76,12 @@ pub async fn tidy_command<R: Runtime>(
     blocking(app, move |s| {
         let progress = |phase| {
             let id = id.clone();
-            tell(&page, "amba-office://tidy", Progress { id, phase });
+            tell(
+                &handle,
+                std::slice::from_ref(&page.label),
+                "amba-office://tidy",
+                Progress { id, phase },
+            );
         };
         clean(s, &id, own, &base, &progress)
     })

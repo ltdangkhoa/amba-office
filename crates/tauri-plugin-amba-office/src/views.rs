@@ -7,7 +7,7 @@ use std::sync::Arc;
 use amba_office::numfmt::Locale;
 use amba_office::xlsx::sort::current_region;
 use amba_office::xlsx::tile_codec::mark_other_version;
-use amba_office::xlsx::view::{SheetKind, SheetState, SpillRange, ValidationList};
+use amba_office::xlsx::view::{SheetKind, SheetState, SpillRange, ValidationList, ViewWorkbook};
 use amba_office::xlsx::Workbook;
 use amba_office_session::stats::{check_stats, selection_stats, SelectionStats};
 use amba_office_session::{
@@ -129,6 +129,19 @@ fn colors_in<R: Read + Seek>(
 }
 
 pub fn tabs(s: &Office, id: &str) -> Result<SheetTabs, OfficeError> {
+    tabs_in(s, id, |t| s.session.workbook(t))
+}
+
+/// [`tabs`] after a write, whose answer they are: nothing ends this read.
+pub fn written_tabs(s: &Office, id: &str) -> Result<SheetTabs, OfficeError> {
+    tabs_in(s, id, |t| s.session.views().get(&t.path))
+}
+
+fn tabs_in(
+    s: &Office,
+    id: &str,
+    read: impl FnOnce(&Target) -> Result<Arc<ViewWorkbook>, SessionError>,
+) -> Result<SheetTabs, OfficeError> {
     let t = s.files.target(id)?;
     if matches!(format_of(&t.path).as_str(), "csv" | "tsv") {
         let info = s.session.layout(&t, SheetRef::First)?;
@@ -147,7 +160,7 @@ pub fn tabs(s: &Office, id: &str) -> Result<SheetTabs, OfficeError> {
     // Before the sheets are read: a file that changes in between is asked for again.
     let gone = |e: std::io::Error| OfficeError::failed("not_found", e.to_string());
     let version = Version::of_file(&t.path).map_err(gone)?;
-    let wb = s.session.workbook(&t)?;
+    let wb = read(&t)?;
     let parts: Vec<_> = wb.sheets().iter().map(|s| s.part.clone()).collect();
     let sheets = wb.sheets().iter().zip(colors(&t.path, &parts));
     Ok(SheetTabs {
@@ -176,7 +189,7 @@ pub(crate) fn shown(s: &Office, id: &str, t: &Target, version: &str) {
     s.watch.start(&t.path, Version::from(version));
     if s.files.target(id).is_err() {
         // Closed meanwhile.
-        s.forget(t);
+        s.forget_closed(t);
     }
 }
 
@@ -281,28 +294,29 @@ pub fn spills(s: &Office, id: &str, sheet: &str) -> Result<Vec<SpillRange>, Offi
 /// takes first. A cell with nothing around it is its own region.
 pub fn region(s: &Office, id: &str, sheet: &str, at: Cell) -> Result<CellArea, OfficeError> {
     let t = s.files.target(id)?;
-    let wb = s.session.workbook(&t)?;
-    let gone = |e: String| OfficeError::invalid("no_sheet", e);
-    let shown = wb.sheet(sheet).map_err(gone)?;
-    let Some(used) = shown.value_range() else {
-        return Ok(CellArea {
-            first_row: at.row,
-            first_col: at.col,
-            last_row: at.row,
-            last_col: at.col,
-        });
-    };
-    let filled = |row: u32, col: u32| {
-        let cell = shown.cell(row, col);
-        cell.is_some_and(|c| !c.value.is_empty() || c.formula.is_some())
-    };
-    let (last_row, last_col) = (used.last_row.max(at.row), used.last_col.max(at.col));
-    let r = current_region(filled, at.row, at.col, last_row, last_col);
-    Ok(CellArea {
-        first_row: r.first_row,
-        first_col: r.first_col,
-        last_row: r.last_row,
-        last_col: r.last_col,
+    s.session.with_workbook(&t, |wb| {
+        let gone = |e: String| OfficeError::invalid("no_sheet", e);
+        let shown = wb.sheet(sheet).map_err(gone)?;
+        let Some(used) = shown.value_range() else {
+            return Ok(CellArea {
+                first_row: at.row,
+                first_col: at.col,
+                last_row: at.row,
+                last_col: at.col,
+            });
+        };
+        let filled = |row: u32, col: u32| {
+            let cell = shown.cell(row, col);
+            cell.is_some_and(|c| !c.value.is_empty() || c.formula.is_some())
+        };
+        let (last_row, last_col) = (used.last_row.max(at.row), used.last_col.max(at.col));
+        let r = current_region(filled, at.row, at.col, last_row, last_col);
+        Ok(CellArea {
+            first_row: r.first_row,
+            first_col: r.first_col,
+            last_row: r.last_row,
+            last_col: r.last_col,
+        })
     })
 }
 
@@ -326,8 +340,8 @@ pub fn stats(
 ) -> Result<SelectionStats, OfficeError> {
     check_stats(areas)?;
     let t = s.files.target(id)?;
-    let wb = s.session.workbook(&t)?;
-    Ok(selection_stats(&wb, sheet, areas, locale)?)
+    s.session
+        .with_workbook(&t, |wb| Ok(selection_stats(wb, sheet, areas, locale)?))
 }
 
 #[tauri::command(async, rename = "stats")]

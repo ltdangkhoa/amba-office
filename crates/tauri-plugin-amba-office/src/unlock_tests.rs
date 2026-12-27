@@ -91,6 +91,38 @@ fn a_closed_file_asks_for_its_password_again() {
     }
 }
 
+/// Another program that saves a file moves it away for a moment.
+#[test]
+fn a_file_out_of_reach_keeps_its_key_when_another_is_closed() {
+    let d = Desk::new();
+    let s = &d.office;
+    let id = open(&d, "a.xls", &locked("four-studio"));
+    unlock_file(s, &id, &"four-studio".into(), 0).unwrap();
+    let copy = save_copy(s, &id, &d.dir.path().join("b.xls")).unwrap().id;
+    let away = |name: &str| {
+        let (at, to) = (d.dir.path().join(name), d.dir.path().join("away"));
+        std::fs::rename(&at, &to).unwrap();
+        move || std::fs::rename(&to, &at).unwrap()
+    };
+    let reads = |id: &str| {
+        s.session.close(&s.files.target(id).unwrap());
+        tabs(&d, id).unwrap();
+    };
+    let other = open(&d, "other.xls", &sample_book());
+    let back = away("a.xls");
+    s.close(&other);
+    back();
+    reads(&id);
+    // Of the copy nobody asked yet whether it has a password.
+    let back = away("b.xls");
+    s.close(&id);
+    back();
+    reads(&copy);
+    s.close(&copy);
+    let again = s.files.add(&d.dir.path().join("a.xls")).unwrap().id;
+    assert_eq!(tabs(&d, &again).unwrap_err().code, "password");
+}
+
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<u8>>>);
 

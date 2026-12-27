@@ -24,6 +24,7 @@ use tauri::{Runtime, WebviewWindow};
 use crate::edits::TOOL;
 use crate::error::{Kind, OfficeError};
 use crate::files::{name_of, FileInfo};
+use crate::pages::Page;
 use crate::printing::{save_pdf, Pdf};
 use crate::views::shown;
 use crate::xlsx_copy::{not_made, place};
@@ -326,13 +327,14 @@ pub async fn deck_export_pdf_command<R: Runtime>(
 pub async fn new_deck_command<R: Runtime>(
     app: App<'_>,
     window: WebviewWindow<R>,
+    page: Page,
     name: String,
 ) -> Result<Option<FileInfo>> {
     blocking(app, move |s| {
         // A name, whatever the page sends: never a folder.
         let name = name_of(Some(Path::new(&name)));
         let to = dialogs::save_new(&window, &name, "pptx")?;
-        to.map(|to| new_deck(s, &to)).transpose()
+        to.map(|to| s.hold(&page, new_deck(s, &to)?)).transpose()
     })
     .await
 }

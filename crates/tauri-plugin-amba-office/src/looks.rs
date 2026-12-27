@@ -93,8 +93,8 @@ pub fn cell_format(
     locale: Locale,
 ) -> Result<CellFormat> {
     let t = s.files.target(id)?;
-    let wb = s.session.workbook(&t)?;
-    Ok(read_format(&wb, sheet, at.row, at.col, locale)?)
+    s.session
+        .with_workbook(&t, |wb| Ok(read_format(wb, sheet, at.row, at.col, locale)?))
 }
 
 /// A cell as the number format `code` would show it.
@@ -107,8 +107,9 @@ pub fn number_preview(
     locale: Locale,
 ) -> Result<NumberPreview> {
     let t = s.files.target(id)?;
-    let wb = s.session.workbook(&t)?;
-    Ok(preview_code(&wb, sheet, at.row, at.col, code, locale)?)
+    s.session.with_workbook(&t, |wb| {
+        Ok(preview_code(wb, sheet, at.row, at.col, code, locale)?)
+    })
 }
 
 /// Formats, merges or splits the selected cells.
@@ -210,7 +211,7 @@ pub fn resize(s: &Office, id: &str, sheet: &str, to: &Sizes, base: &str) -> Resu
     })?;
     // The change is written. A file that cannot be read now is one to read again, not a
     // change that failed.
-    let shown = s.session.workbook(&t);
+    let shown = s.session.views().get(&t.path);
     let shown = shown.and_then(|wb| shown_heights(&wb, sheet, rows));
     let shown = shown.map_err(|e| OfficeError {
         kind: Kind::Conflict,

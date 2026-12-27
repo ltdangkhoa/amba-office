@@ -1,6 +1,6 @@
 //! "Save a copy as .xlsx" of an `.xls`, `.xlsb` or `.ods` file, and what a save repaired.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use amba_office_session::{
     repaired, unlock, Actor, CopyOptions, SessionError, Target, Version, WriteMeta,
@@ -11,6 +11,7 @@ use tauri::{Runtime, WebviewWindow};
 use crate::edits::TOOL;
 use crate::error::OfficeError;
 use crate::files::{format_of, name_of, target_of, FileInfo};
+use crate::pages::Page;
 use crate::{blocking, dialogs, App, Office, Result};
 
 /// A copy that is on the disk and open.
@@ -97,6 +98,7 @@ pub fn copy_as_xlsx(s: &Office, id: &str, to: &Path, unprotected: bool) -> Resul
 pub async fn copy_as_xlsx_command<R: Runtime>(
     app: App<'_>,
     window: WebviewWindow<R>,
+    page: Page,
     id: String,
     unprotected: bool,
 ) -> Result<Option<XlsxCopied>> {
@@ -105,8 +107,12 @@ pub async fn copy_as_xlsx_command<R: Runtime>(
         // Before the dialog: the person decides about the password first.
         agreed(&source.path, unprotected)?;
         let to = dialogs::save_as(&window, &source.path, "xlsx")?;
-        to.map(|to| copy_as_xlsx(s, &id, &to, unprotected))
-            .transpose()
+        let copy = |to: PathBuf| {
+            let mut done = copy_as_xlsx(s, &id, &to, unprotected)?;
+            done.file = s.hold(&page, done.file)?;
+            Ok(done)
+        };
+        to.map(copy).transpose()
     })
     .await
 }

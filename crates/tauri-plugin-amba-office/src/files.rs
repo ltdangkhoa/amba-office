@@ -1,6 +1,6 @@
 //! The open files. The page knows a file by an id; no path goes to it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -32,6 +32,7 @@ pub const DECKS: [&str; 1] = ["pptx"];
 /// Why a file opens read-only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum ReadOnly {
     /// Delimited files and `.ods` are shown, not written.
     Format,
@@ -42,6 +43,7 @@ pub enum ReadOnly {
 /// An open file as the page sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct FileInfo {
     pub id: String,
     pub name: String,
@@ -58,12 +60,30 @@ pub struct FileInfo {
 struct Entry {
     info: FileInfo,
     target: Target,
+    /// The pages that have it open, by the label of their webview. A page counts its own editors and
+    /// closes the file once.
+    pages: HashSet<String>,
+    /// Openings that have no page yet. The file stays for them.
+    opening: usize,
+    /// The app opened it by itself, for whichever page has the id.
+    by_app: bool,
+    /// No page used it since the app opened it.
+    waiting: bool,
+    /// Pages that closed a file of the app. A late call does not open it again.
+    left: HashSet<String>,
 }
 
 /// The open files by id.
 #[derive(Default)]
 pub struct Files {
     open: Mutex<HashMap<String, Entry>>,
+    /// Held while a file comes or goes with all that is kept of it, always before any other lock: one that
+    /// is opened again meanwhile then loses nothing to the one that goes.
+    changing: Mutex<()>,
+}
+
+pub fn closed() -> OfficeError {
+    OfficeError::invalid("closed", "the file is not open")
 }
 
 /// The extension of `path` in lower case.
@@ -110,8 +130,14 @@ impl Files {
         self.open.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// See `changing`.
+    pub fn changing(&self) -> MutexGuard<'_, ()> {
+        self.changing.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Adds the file at `path`, which the person chose: a spreadsheet, a `.docx` or a `.pptx`. A
-    /// file that is open already keeps its id.
+    /// file that is open already keeps its id. It stays until [`hold`](Files::hold),
+    /// [`give`](Files::give) or [`drop_opening`](Files::drop_opening) says whose it is.
     pub fn add(&self, path: &Path) -> Result<FileInfo, OfficeError> {
         self.add_resolved(resolve(path)?)
     }
@@ -156,9 +182,11 @@ impl Files {
             ));
         }
         let read_only = read_only(&path, &format);
+        let _one = self.changing();
         let mut open = self.open();
         if let Some(e) = open.values_mut().find(|e| e.target.path == path) {
             e.info.read_only = read_only;
+            e.opening += 1;
             return Ok(e.info.clone());
         }
         let info = FileInfo {
@@ -172,6 +200,11 @@ impl Files {
         let entry = Entry {
             info: info.clone(),
             target: target_of(path),
+            pages: HashSet::new(),
+            opening: 1,
+            by_app: false,
+            waiting: false,
+            left: HashSet::new(),
         };
         open.insert(info.id.clone(), entry);
         Ok(info)
@@ -181,9 +214,7 @@ impl Files {
     pub fn target(&self, id: &str) -> Result<Target, OfficeError> {
         let open = self.open();
         let entry = open.get(id);
-        entry
-            .map(|e| e.target.clone())
-            .ok_or_else(|| OfficeError::invalid("closed", "the file is not open"))
+        entry.map(|e| e.target.clone()).ok_or_else(closed)
     }
 
     /// The file `id` for writing, unless it is read-only now.
@@ -199,10 +230,88 @@ impl Files {
         }
     }
 
-    pub fn id_of(&self, path: &Path) -> Option<String> {
+    /// The page `page` has the file `id` that was just added. False when the file is not open.
+    pub fn hold(&self, id: &str, page: &str) -> bool {
+        let mut open = self.open();
+        let Some(e) = open.get_mut(id) else {
+            return false;
+        };
+        e.opening = e.opening.saturating_sub(1);
+        e.left.remove(page);
+        e.pages.insert(page.into());
+        true
+    }
+
+    /// The app has the file `id` that was just added, for the pages it tells the id.
+    pub fn give(&self, id: &str) {
+        if let Some(e) = self.open().get_mut(id) {
+            e.opening = e.opening.saturating_sub(1);
+            (e.by_app, e.waiting) = (true, true);
+            e.left.clear();
+        }
+    }
+
+    /// Nobody has the file `id` that was just added: its page is gone.
+    pub fn drop_opening(&self, id: &str) {
+        if let Some(e) = self.open().get_mut(id) {
+            e.opening = e.opening.saturating_sub(1);
+        }
+    }
+
+    /// Whether the page `page` has the file `id`. It gets one that the app opened by using it.
+    pub fn may_use(&self, id: &str, page: &str) -> bool {
+        let mut open = self.open();
+        let Some(e) = open.get_mut(id) else {
+            return false;
+        };
+        if e.by_app && !e.left.contains(page) {
+            e.pages.insert(page.into());
+        }
+        let has = e.pages.contains(page);
+        e.waiting &= !has;
+        has
+    }
+
+    /// The page `page` closed the file `id`. Nothing happens when it does not have it.
+    pub fn leave(&self, id: &str, page: &str) {
+        if let Some(e) = self.open().get_mut(id) {
+            e.pages.remove(page);
+            if e.by_app {
+                e.waiting = false;
+                e.left.insert(page.into());
+            }
+        }
+    }
+
+    /// The page `page` is gone. When its webview `stays` and shows a new one, that one may still know the
+    /// files of the app, by its address for example, and keeps them.
+    pub fn leave_all(&self, page: &str, stays: bool) {
+        for e in self.open().values_mut() {
+            if !(stays && e.by_app) {
+                e.pages.remove(page);
+            }
+            e.left.remove(page);
+        }
+    }
+
+    /// Takes out the files that no page has. [`changing`](Files::changing) is held.
+    pub fn take_unused(&self) -> Vec<(String, Target)> {
+        let mut unused = Vec::new();
+        self.open().retain(|id, e| {
+            let used = !e.pages.is_empty() || e.opening > 0 || e.waiting;
+            if !used {
+                unused.push((id.clone(), e.target.clone()));
+            }
+            used
+        });
+        unused
+    }
+
+    /// The id of the open file at `path` and the pages that have it.
+    pub fn readers(&self, path: &Path) -> Option<(String, Vec<String>)> {
         let open = self.open();
-        let entry = open.values().find(|e| e.target.path == path);
-        entry.map(|e| e.info.id.clone())
+        let e = open.values().find(|e| e.target.path == path)?;
+        Some((e.info.id.clone(), e.pages.iter().cloned().collect()))
     }
 
     /// Whether the file with this store key is open.
@@ -212,13 +321,29 @@ impl Files {
         keys.any(|k| k == key)
     }
 
-    /// Where the open files are.
-    pub fn paths(&self) -> Vec<PathBuf> {
+    /// The ids of the open files, and where they are.
+    pub fn list(&self) -> Vec<(String, PathBuf)> {
         let open = self.open();
-        open.values().map(|e| e.target.path.clone()).collect()
+        let one = |(id, e): (&String, &Entry)| (id.clone(), e.target.path.clone());
+        open.iter().map(one).collect()
     }
 
-    pub fn remove(&self, id: &str) -> Option<Target> {
-        self.open().remove(id).map(|e| e.target)
+    #[cfg(test)]
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.list().into_iter().map(|(_, path)| path).collect()
+    }
+
+    #[cfg(test)]
+    pub fn id_of(&self, path: &Path) -> Option<String> {
+        self.readers(path).map(|(id, _)| id)
+    }
+
+    /// Takes the file `id` from every page.
+    #[cfg(test)]
+    pub fn drop_all(&self, id: &str) {
+        if let Some(e) = self.open().get_mut(id) {
+            e.pages.clear();
+            (e.opening, e.waiting) = (0, false);
+        }
     }
 }

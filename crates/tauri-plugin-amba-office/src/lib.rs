@@ -19,6 +19,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tauri::plugin::{Plugin, TauriPlugin};
+use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, Runtime, WindowEvent};
 use tauri_plugin_dialog::Dialog;
 
@@ -39,6 +40,7 @@ mod numbers;
 mod objects;
 mod office;
 mod open_path;
+mod pages;
 mod pivots;
 mod ports;
 mod printing;
@@ -76,6 +78,8 @@ mod numbers_tests;
 mod objects_tests;
 #[cfg(test)]
 mod open_path_tests;
+#[cfg(test)]
+mod pages_tests;
 #[cfg(test)]
 mod pivots_tests;
 #[cfg(test)]
@@ -155,7 +159,7 @@ impl Builder {
     /// [`allow_folder`](Builder::allow_folder) does not cover. With both, a path is open where either says yes.
     ///
     /// `allow` gets the place a path leads to, without links and `..`, as [`std::fs::canonicalize`]
-    /// answers it. So compare it with a folder that went through that function too:
+    /// answers it. So compare it with a folder that went through that function too.
     ///
     /// ```no_run
     /// # fn main() -> std::io::Result<()> {
@@ -229,7 +233,7 @@ impl Builder {
 
     pub fn build<R: Runtime>(self) -> TauriPlugin<R> {
         tauri::plugin::Builder::new("amba-office")
-            .invoke_handler(tauri::generate_handler![
+            .invoke_handler(pages::own_files(tauri::generate_handler![
                 commands::open_dialog_command,
                 open_path::open_path_command,
                 commands::save_copy_command,
@@ -320,7 +324,14 @@ impl Builder {
                 commands::font_faces_command,
                 commands::font_command,
                 commands::licences_command,
-            ])
+            ]))
+            .on_page_load(|webview, load| {
+                // Before a script of the new page runs.
+                if load.event() == PageLoadEvent::Started {
+                    let office = webview.office();
+                    office.page_loads(webview.label(), webview.window().label());
+                }
+            })
             .setup(move |app, _| {
                 if app.try_state::<Dialog<R>>().is_none() {
                     // For this side only. The page gets no command of it.
@@ -346,6 +357,11 @@ impl Builder {
                     event: WindowEvent::Focused(true),
                     ..
                 } => app.office().look_now(),
+                RunEvent::WindowEvent {
+                    label,
+                    event: WindowEvent::Destroyed,
+                    ..
+                } => app.office().window_gone(label),
                 // Made to quit, by the Dock or a logout: a write in progress still lands.
                 RunEvent::Exit => app.office().writes.wait(QUIT_WAIT),
                 _ => {}

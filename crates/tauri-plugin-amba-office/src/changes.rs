@@ -136,10 +136,11 @@ pub fn fill_preview(
     locale: Locale,
 ) -> Result<FillPreview> {
     let t = s.files.target(id)?;
-    let wb = s.session.workbook(&t)?;
-    Ok(preview_fill(
-        &wb, sheet, d.source, d.target, d.toggle, locale,
-    )?)
+    s.session.with_workbook(&t, |wb| {
+        Ok(preview_fill(
+            wb, sheet, d.source, d.target, d.toggle, locale,
+        )?)
+    })
 }
 
 #[tauri::command(async, rename = "fill")]
@@ -235,7 +236,8 @@ impl Block {
 /// a typed cell does not.
 fn meets_ranges(s: &Office, id: &str, sheet: &str, area: &CellArea) -> Result<bool> {
     let t = s.files.target(id)?;
-    let wb = s.session.workbook(&t)?;
+    // The paste relies on it, so nothing ends this read.
+    let wb = s.session.views().get(&t.path)?;
     let unreadable = |e: String| OfficeError::failed("read", e);
     // A sheet that is not there is refused by the write.
     let Some(index) = wb.sheet_index(sheet) else {
@@ -422,7 +424,7 @@ pub fn change_sheets(s: &Office, id: &str, ops: &[SheetOp], base: &str) -> Resul
     })?;
     // The change is written. A file that cannot be read now is one to read again, not a
     // change that failed.
-    let sheets = views::tabs(s, id).map_err(|e| OfficeError {
+    let sheets = views::written_tabs(s, id).map_err(|e| OfficeError {
         kind: Kind::Conflict,
         code: "conflict".into(),
         ..e

@@ -50,11 +50,11 @@ struct Startup {
 }
 
 #[tauri::command(async)]
-fn studio_startup(app: AppHandle) -> Startup {
+fn studio_startup(window: WebviewWindow) -> Startup {
     let named = std::env::args_os().skip(1).map(PathBuf::from);
     let named: Vec<_> = named.filter(|p| !p.as_os_str().is_empty()).collect();
     Startup {
-        opened: app.office().open(&named),
+        opened: window.office().open_for(window.as_ref(), &named),
         language: language::system_language(),
         numbers: tauri_plugin_amba_office::system_numbers(),
     }
@@ -88,7 +88,6 @@ fn ask_to_close(window: &WebviewWindow, door: &Arc<Door>) {
     let wait = move || loop {
         let answer = door.closing().answer;
         match office.may_close(answer, asked, Instant::now()) {
-            Close::Wait => std::thread::sleep(Duration::from_millis(50)),
             Close::Stay => {
                 *door.closing() = Closing::default();
                 return;
@@ -101,6 +100,7 @@ fn ask_to_close(window: &WebviewWindow, door: &Arc<Door>) {
                 }
                 return;
             }
+            _ => std::thread::sleep(Duration::from_millis(50)),
         }
     };
     if std::thread::Builder::new()

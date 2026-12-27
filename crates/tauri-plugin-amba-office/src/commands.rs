@@ -13,14 +13,16 @@ use crate::edits::{self, CellInput, Edited, Undone};
 use crate::files::FileInfo;
 use crate::fonts::{self, Face, Licence};
 use crate::office::{blocking, App, OpenedFiles, Result};
+use crate::pages::Page;
 use crate::views::{self, Area, Cell, FindPage, SheetTabs};
 
 #[tauri::command(async, rename = "open_dialog")]
 pub async fn open_dialog_command<R: Runtime>(
     app: App<'_>,
     window: WebviewWindow<R>,
+    page: Page,
 ) -> Result<OpenedFiles> {
-    blocking(app, move |s| Ok(s.open(&dialogs::open(&window)?))).await
+    blocking(app, move |s| Ok(s.open_on(&page, &dialogs::open(&window)?))).await
 }
 
 /// `None` when the person cancelled.
@@ -28,12 +30,14 @@ pub async fn open_dialog_command<R: Runtime>(
 pub async fn save_copy_command<R: Runtime>(
     app: App<'_>,
     window: WebviewWindow<R>,
+    page: Page,
     id: String,
 ) -> Result<Option<FileInfo>> {
     blocking(app, move |s| {
         let source = s.files.target(&id)?;
         let to = dialogs::save_copy(&window, &source.path)?;
-        to.map(|to| edits::save_copy(s, &id, &to)).transpose()
+        to.map(|to| s.hold(&page, edits::save_copy(s, &id, &to)?))
+            .transpose()
     })
     .await
 }
@@ -45,9 +49,9 @@ pub async fn locale_command(app: App<'_>) -> Result<Locale> {
 }
 
 #[tauri::command(async, rename = "close")]
-pub async fn close_command(app: App<'_>, id: String) -> Result<()> {
+pub async fn close_command(app: App<'_>, page: Page, id: String) -> Result<()> {
     blocking(app, move |s| {
-        s.close(&id);
+        s.close_for(&page, &id);
         Ok(())
     })
     .await

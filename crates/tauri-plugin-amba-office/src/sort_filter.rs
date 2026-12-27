@@ -51,8 +51,9 @@ pub fn plan(
     locale: Locale,
 ) -> Result<Option<SortPlan>> {
     sortable(s, id)?;
-    let wb = s.session.workbook(&s.files.target(id)?)?;
-    Ok(sort_plan(&wb, sheet, selection, at.row, at.col, locale)?)
+    s.session.with_workbook(&s.files.target(id)?, |wb| {
+        Ok(sort_plan(wb, sheet, selection, at.row, at.col, locale)?)
+    })
 }
 
 pub fn sort(s: &Office, id: &str, sheet: &str, by: Sort, base: &str) -> Result<Saved> {
@@ -95,8 +96,8 @@ pub async fn sort_command(
 /// The sheet's own filter and those of its tables.
 pub fn filters(s: &Office, id: &str, sheet: &str) -> Result<SheetFilters> {
     sortable(s, id)?;
-    let wb = s.session.workbook(&s.files.target(id)?)?;
-    Ok(sheet_filters(&wb, sheet)?)
+    s.session
+        .with_workbook(&s.files.target(id)?, |wb| Ok(sheet_filters(wb, sheet)?))
 }
 
 /// What the checklist of a column offers. `table`: the filter of that table, else the sheet's.
@@ -109,10 +110,11 @@ pub fn values(
     reader: &Reader,
 ) -> Result<FilterValues> {
     sortable(s, id)?;
-    let wb = s.session.workbook(&s.files.target(id)?)?;
     let locale = s.locale(reader.locale);
-    let found = filter_values(&wb, sheet, table, col, locale, reader.today);
-    Ok(found?)
+    s.session.with_workbook(&s.files.target(id)?, |wb| {
+        let found = filter_values(wb, sheet, table, col, locale, reader.today);
+        Ok(found?)
+    })
 }
 
 pub fn filter(
@@ -132,7 +134,7 @@ pub fn filter(
     // Worked out before the file is locked, on the version the page read. Whatever stands in the
     // way is said by `change`, which plans under the lock.
     let op = if Version::of_file(&t.path).ok().as_ref() == Some(&version) {
-        let wb = s.session.workbook(&t).ok();
+        let wb = s.session.views().get(&t.path).ok();
         wb.and_then(|wb| plan(&wb).ok())
     } else {
         None

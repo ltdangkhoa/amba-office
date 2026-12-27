@@ -14,6 +14,7 @@ import type { TextKey } from "../src/i18n";
 
 const tauri = vi.hoisted(() => ({ invoke: vi.fn(), heard: new Map<string, (e: { payload: unknown }) => void>(), lists: [] as unknown[] }));
 vi.mock("@tauri-apps/api/core", async (orig) => ({ ...(await orig<object>()), invoke: tauri.invoke }));
+vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ label: "main" }) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async (name: string, cb: (e: { payload: unknown }) => void) => (tauri.heard.set(name, cb), () => {}) }));
 vi.mock("amba-office-render", async (orig) => ({ ...(await orig<typeof import("amba-office-render")>()), decodeDisplayList: (bytes: Uint8Array) => tauri.lists[bytes[0]] as DisplayList }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });

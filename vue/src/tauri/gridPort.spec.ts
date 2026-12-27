@@ -8,11 +8,14 @@ import { wordsOf } from "./words";
 const tauri = vi.hoisted(() => ({
   invoke: vi.fn(),
   heard: new Map<string, (e: { payload: unknown }) => void>(),
+  targets: new Set<unknown>(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke }));
+vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ label: "main" }) }));
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: async (name: string, cb: (e: { payload: unknown }) => void) => {
+  listen: async (name: string, cb: (e: { payload: unknown }) => void, options?: { target: unknown }) => {
     tauri.heard.set(name, cb);
+    tauri.targets.add(options?.target);
     return () => {};
   },
 }));
@@ -68,6 +71,8 @@ describe("gridPort", () => {
 
   it("hears the whole read of its own file only, until it stops", async () => {
     await listenForSheets();
+    // What is said to this window, not what is said to any.
+    expect([...tauri.targets]).toEqual(["main"]);
     const got: SheetComplete[] = [];
     const stop = await gridPort(file).onSheetComplete((e) => got.push(e));
     const send = (id: string) => tauri.heard.get("amba-office://sheet-complete")!({ payload: complete(id) });

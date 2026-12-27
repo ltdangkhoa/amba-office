@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::error::OfficeError;
 use crate::files::FileInfo;
 use crate::office::{blocking, App, Office, Result};
+use crate::pages::Page;
 
 /// The app's answer for a path.
 pub(crate) type Allow = Box<dyn Fn(&Path) -> bool + Send + Sync>;
@@ -76,6 +77,6 @@ pub fn open(s: &Office, path: &Path) -> Result<FileInfo> {
 }
 
 #[tauri::command(async, rename = "open_path")]
-pub async fn open_path_command(app: App<'_>, path: PathBuf) -> Result<FileInfo> {
-    blocking(app, move |s| open(s, &path)).await
+pub async fn open_path_command(app: App<'_>, page: Page, path: PathBuf) -> Result<FileInfo> {
+    blocking(app, move |s| s.hold(&page, open(s, &path)?)).await
 }

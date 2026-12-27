@@ -1,5 +1,6 @@
 /** The commands and events of the plugin `amba-office`, with their types. They may change with any version. */
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
   CellShift,
   ChartEditRequest,
@@ -373,8 +374,9 @@ interface Events {
   "amba-office://tidy": { id: string; phase: TidyPhase };
 }
 
+/** Hears what is said to this page. Without its label a page hears what is said to the other windows as well. */
 export function onOffice<K extends keyof Events>(event: K, cb: (payload: Events[K]) => void): Promise<() => void> {
-  return listen<Events[K]>(event, (e) => cb(e.payload));
+  return listen<Events[K]>(event, (e) => cb(e.payload), { target: getCurrentWebview().label });
 }
 
 const completed = new Set<(e: Events["amba-office://sheet-complete"]) => void>();

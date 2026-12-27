@@ -52,8 +52,9 @@ pub fn matches(
 ) -> Result<ReplaceMatches> {
     let t = s.files.target(id)?;
     check_replaceable(&t.path)?;
-    let wb = s.session.workbook(&t)?;
-    Ok(replace_matches(&wb, sheet, find, options, locale)?)
+    s.session.with_workbook(&t, |wb| {
+        Ok(replace_matches(wb, sheet, find, options, locale)?)
+    })
 }
 
 pub fn replace(

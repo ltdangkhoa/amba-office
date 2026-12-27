@@ -8,6 +8,7 @@ use tauri::{Runtime, WebviewWindow};
 use crate::edits::TOOL;
 use crate::error::OfficeError;
 use crate::files::{format_of, FileInfo};
+use crate::pages::Page;
 use crate::xlsx_copy::{agreed, not_made, place, unchanged_since};
 use crate::{blocking, dialogs, App, Office, Result};
 
@@ -48,6 +49,7 @@ pub fn copy_as_newer(s: &Office, id: &str, to: &Path, unprotected: bool) -> Resu
 pub async fn copy_as_newer_command<R: Runtime>(
     app: App<'_>,
     window: WebviewWindow<R>,
+    page: Page,
     id: String,
     unprotected: bool,
 ) -> Result<Option<FileInfo>> {
@@ -56,7 +58,7 @@ pub async fn copy_as_newer_command<R: Runtime>(
         // Before the dialog: the person decides about the password first.
         agreed(&source, unprotected)?;
         let to = dialogs::save_as(&window, &source, newer(&source)?)?;
-        to.map(|to| copy_as_newer(s, &id, &to, unprotected))
+        to.map(|to| s.hold(&page, copy_as_newer(s, &id, &to, unprotected)?))
             .transpose()
     })
     .await
