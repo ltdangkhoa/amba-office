@@ -75,6 +75,7 @@ pack() {
   local out=$1 list p v crates=() target
   mkdir -p "$out"; out=$(cd "$out" && pwd)
   [ -z "$(ls -A "$out")" ] || die "$out is not empty"
+  case $out/ in "$PWD"/*) die "$out is in the checkout: cargo packs nothing beside files that git does not know" ;; esac
   list=$(plan); target=${RELEASE_TARGET_DIR:-$(mktemp -d)}
   while read -r p v; do
     if [ "$p" = amba-office-render ]; then
