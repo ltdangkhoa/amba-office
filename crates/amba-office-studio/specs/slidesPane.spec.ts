@@ -6,13 +6,12 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import type { DisplayList } from "amba-office-render";
 import { SlideEditor } from "amba-office-vue/slides";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { nextTick } from "vue";
 import { CHAR_W, fakeDeck } from "../../../vue/src/slides/slides.testkit";
 import { fakeContext } from "../../../vue/src/word/word.testkit";
-import type { DeckEdit } from "../src/host/deckCommands";
+import type { deckCommands } from "amba-office-vue/tauri/internal";
 
 const tauri = vi.hoisted(() => ({ invoke: vi.fn(), heard: new Map<string, (e: { payload: unknown }) => void>(), lists: [] as unknown[] }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke }));
+vi.mock("@tauri-apps/api/core", async (orig) => ({ ...(await orig<object>()), invoke: tauri.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async (name: string, cb: (e: { payload: unknown }) => void) => (tauri.heard.set(name, cb), () => {}) }));
 vi.mock("amba-office-render", async (orig) => ({ ...(await orig<typeof import("amba-office-render")>()), decodeDisplayList: (bytes: Uint8Array) => tauri.lists[bytes[0]] as DisplayList }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -20,8 +19,8 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const { default: App } = await import("../src/App.vue");
 const { activeId, closeFile, files, notice, saveCopy } = await import("../src/host/files");
 const { chooseLanguage, t } = await import("../src/i18n");
-const { slidePort } = await import("../src/host/slidePort");
 
+type DeckEdit = Parameters<typeof deckCommands.edit>[1];
 const DECK = { id: "f1", name: "Plan.pptx", folder: "Work", format: "pptx", readOnly: null as null | "disk" };
 const error = (kind: string, code: string, more = {}) => ({ kind, code, message: `${code} in English`, currentVersion: null, ...more });
 
@@ -68,6 +67,8 @@ async function settle() {
 async function open(over: object = {}) {
   rust.opened = [{ ...DECK, ...over }];
   w = mount(App, { attachTo: document.body });
+  // Its editor is loaded for the first file that needs it.
+  await vi.waitFor(() => expect(files.some((f) => f.state !== "opening")).toBe(true), 20_000);
   await settle();
 }
 const by = (id: string) => w!.find(`[data-testid='${id}']`);
@@ -246,7 +247,7 @@ describe("a deck in the studio", () => {
     await give(secret);
     expect(w!.find(".pane-password").exists()).toBe(false);
     expect(by("studio-file-lock").attributes("aria-label")).toBe(t("has_password"));
-    expect(w!.find(".pane")!.element.contains(document.activeElement)).toBe(true);
+    expect(w!.find(".office-pane")!.element.contains(document.activeElement)).toBe(true);
     expect(calls("plugin:amba-office|unlock_cancel")).toEqual([]);
     const others = tauri.invoke.mock.calls.filter(([c]) => c !== "plugin:amba-office|unlock");
     expect(JSON.stringify([document.documentElement.outerHTML, others, files, notice.value])).not.toContain(secret);
@@ -346,6 +347,7 @@ describe("closing a deck", () => {
     await closeFile("f1");
     expect(rust.title).toBe("Last words");
     expect(files).toEqual([]);
+    await settle();
     expect(calls("plugin:amba-office|close")).toHaveLength(1);
   });
 
@@ -411,13 +413,13 @@ describe("closing a deck", () => {
     };
     await notes.trigger("blur");
     await settle();
-    expect(files[0].unsaved).toBe(true);
+    expect(files[0].state).toBe("not-saved");
     rust.write = async () => {};
     await pickPicture();
     await by("slide-deck-viewer").trigger("keydown", { key: "Delete" });
     await settle();
     expect(rust.edits.map((e) => e.kind)).toEqual(["delete"]);
-    expect(files[0].unsaved).toBe(true);
+    expect(files[0].state).toBe("not-saved");
     await closeFile("f1");
     expect(files).toHaveLength(1);
   });
@@ -502,39 +504,10 @@ describe("a read-only deck", () => {
 });
 
 describe("pictures", () => {
-  const port = (pick: (() => Promise<Uint8Array | null>) | null) => slidePort({ file: files[0], closing: null as never, watchWrites: (writes) => writes, pick });
-
   it("are not offered while the app cannot ask for one", async () => {
     await open();
-    expect(port(null).PicturePicker).toBeNull();
     await by("slides-insert").trigger("click");
     expect(by("slides-insert-menu").exists()).toBe(true);
     expect(by("slides-insert-picture").exists()).toBe(false);
-  });
-
-  it("reach the file as bytes, new or in the place of another", async () => {
-    await open();
-    const { PicturePicker, host } = port(async () => new Uint8Array([1, 2, 3]));
-    const picker = mount(PicturePicker!);
-    await flushPromises();
-    const [name] = picker.emitted("pick")![0] as [string];
-    await host()!.insertPicture(2, name, "v1");
-    await host()!.replaceImage(1, 90, name, "v1");
-    expect(calls("plugin:amba-office|deck_insert_picture").map(([, args]) => args)).toEqual([
-      { id: "f1", slide: 2, shapeId: null, bytes: [1, 2, 3], base: "v1" },
-      { id: "f1", slide: 1, shapeId: 90, bytes: [1, 2, 3], base: "v1" },
-    ]);
-  });
-
-  it("a cancelled dialog closes the picker, a failed one says so too", async () => {
-    await open();
-    const cancelled = mount(port(async () => null).PicturePicker!);
-    await flushPromises();
-    expect(cancelled.emitted()).toEqual({ close: [[]] });
-    const failed = mount(port(() => Promise.reject(error("failed", "read"))).PicturePicker!);
-    await flushPromises();
-    await nextTick();
-    expect(failed.emitted()).toEqual({ close: [[]] });
-    expect(notice.value?.text).toBe(t("error_read"));
   });
 });

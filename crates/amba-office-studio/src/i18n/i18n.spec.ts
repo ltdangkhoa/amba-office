@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { defaultMessages } from "amba-office-vue";
 import { sheetMessages } from "amba-office-vue/sheet";
 import { slideMessages } from "amba-office-vue/slides";
-import { wordMessages } from "amba-office-vue/word";
-import { catalogues, chooseLanguage, errorText, language, languageOf, officeTexts, sheetT, sheetTexts, slideTexts, startLanguage, t, wordT, wordTexts } from ".";
+import { wordMessages, wordText, type WordTextKey } from "amba-office-vue/word";
+import { catalogues, chooseLanguage, errorText, language, languageOf, officeTexts, sheetT, sheetTexts, slideTexts, startLanguage, t, wordTexts } from ".";
 
 /** Node's own `localStorage` is not usable in tests. */
 const storage = new Map<string, string>();
@@ -12,6 +12,7 @@ vi.stubGlobal("localStorage", {
   setItem: (key: string, value: string) => void storage.set(key, value),
 });
 
+const wordT = (key: WordTextKey, params?: Record<string, string | number>) => wordText(key, params, wordTexts[language.value]);
 const placeholders = (text: string) => [...text.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort();
 
 describe("the studio's texts", () => {

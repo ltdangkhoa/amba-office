@@ -19,7 +19,7 @@ const system = typeof matchMedia === "function" ? matchMedia("(prefers-color-sch
 const systemDark = ref(system?.matches ?? false);
 
 export const theme = ref<Theme>(stored());
-export const dark = computed(() => (theme.value === "system" ? systemDark.value : theme.value === "dark"));
+const dark = computed(() => (theme.value === "system" ? systemDark.value : theme.value === "dark"));
 
 /** Shows the theme and keeps the choice. Called once. */
 export function followTheme() {

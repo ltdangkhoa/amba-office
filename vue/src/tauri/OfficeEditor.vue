@@ -4,15 +4,14 @@
  * `tauri-plugin-amba-office`, saves every change into it, and frees it when it goes. Ask `canClose()` before it goes: a text
  * that is still typed is saved then.
  */
-import { setFontRequester, languageOf, numbersOf, type NumberLocale, type OfficeLocale } from "amba-office-render";
+import { languageOf, numbersOf, type NumberLocale, type OfficeLocale } from "amba-office-render";
 import { computed, getCurrentInstance, onBeforeUnmount, onUnmounted, ref, shallowRef, useTemplateRef, watch, type Component } from "vue";
-import { installDocumentFonts } from "../document/fonts";
 import { HelpTip } from "../help-tip";
 import { provideOfficeI18n } from "../i18n";
 import { commands } from "./commands";
 import { useDarkMode } from "./darkMode";
 import type { OfficeDebug } from "./debug";
-import { onFontsLoaded, requestFonts } from "./fonts";
+import { usePluginFonts } from "./fonts";
 import { createOffice, type Office, type OfficeApp } from "./office";
 import { detailsOf, stateOf, type OfficeState, type OfficeStateDetails } from "./officeState";
 import type { CellPlace, OfficeFile, OfficeNotice } from "./openFile";
@@ -58,9 +57,7 @@ const emit = defineEmits<{
   attention: [];
 }>();
 
-// The fonts are those of the page.
-setFontRequester(requestFonts);
-installDocumentFonts({ onLoaded: onFontsLoaded, request: requestFonts });
+usePluginFonts();
 
 const root = useTemplateRef<HTMLElement>("root");
 const dark = useDarkMode(root);

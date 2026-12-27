@@ -3,7 +3,8 @@
  * has them; the page loads a family when a cell first needs it. A canvas does not wait for a
  * font, so the grids are told when one has arrived and paint again.
  */
-import { registerFonts } from "amba-office-render";
+import { registerFonts, setFontRequester } from "amba-office-render";
+import { installDocumentFonts } from "../document/fonts";
 import { commands, type FontFace } from "./commands";
 
 /** How long the first paint waits for the font of a new workbook. */
@@ -62,4 +63,13 @@ export function requestFonts(cssFont: string): void {
 export async function preloadFonts(): Promise<void> {
   const first = loadWhere((f) => f.family === "Carlito" && !f.italic);
   await Promise.race([first, new Promise((done) => setTimeout(done, PRELOAD_MS))]);
+}
+
+let used = false;
+/** The editors of the page draw with the plugin's fonts from now on. */
+export function usePluginFonts() {
+  if (used) return;
+  used = true;
+  setFontRequester(requestFonts);
+  installDocumentFonts({ onLoaded: onFontsLoaded, request: requestFonts });
 }

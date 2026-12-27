@@ -1,11 +1,12 @@
 /** The texts in the studio's four languages: its own, and those the packages do not bring. */
 import type { OfficeMessages } from "amba-office-vue";
-import { sheetText, type SheetMessages, type SheetTextKey, type SheetTextParams } from "amba-office-vue/sheet";
-import { slideText, type SlideMessages, type SlideTextKey } from "amba-office-vue/slides";
-import { wordText, type WordMessages, type WordTextKey } from "amba-office-vue/word";
+import type { OfficeTexts } from "amba-office-vue/tauri";
+import { sheetText, wordsOf } from "amba-office-vue/tauri/internal";
+import type { SheetMessages, SheetTextKey, SheetTextParams } from "amba-office-vue/sheet";
+import type { SlideMessages } from "amba-office-vue/slides";
+import type { WordMessages } from "amba-office-vue/word";
 import { NUMBERS_EN_US, type NumberLocale, type OfficeLocale } from "amba-office-render";
 import { computed, ref } from "vue";
-import type { StudioError } from "../host/commands";
 import { en } from "./en";
 import { ja } from "./ja";
 import { ko } from "./ko";
@@ -97,25 +98,11 @@ export function t(key: TextKey, params: Record<string, string> = {}): string {
 /** A text of the sheet editor. */
 export const sheetT = (key: SheetTextKey, params?: SheetTextParams): string => sheetText(key, params, sheetTexts[current.value]);
 
-/** A text of the Word editor. */
-export const wordT = (key: WordTextKey, params?: Record<string, string | number>): string => wordText(key, params, wordTexts[current.value]);
+/** The editors' texts that differ from English. */
+export const editorTexts = computed<OfficeTexts>(() => {
+  const code = current.value;
+  return { editor: catalogues[code], sheet: sheetTexts[code], word: wordTexts[code], slides: slideTexts[code], parts: officeTexts[code] };
+});
 
-/** A text of the slide editor. */
-export const slideT = (key: SlideTextKey, params?: Record<string, string | number>): string => slideText(key, params, slideTexts[current.value]);
-
-export function isStudioError(e: unknown): e is StudioError {
-  return typeof e === "object" && e !== null && "kind" in e && "message" in e;
-}
-
-/** `errorText` of a document or a deck: the words for an edit that cannot be made speak of a sheet. */
-export const documentErrorText = (e: unknown): string => (isStudioError(e) && e.code === "edit" ? t("error_invalid") : errorText(e));
-
-/** A failure in the person's language. What the studio has no words for gets a general text, and the log its reason. */
-export function errorText(e: unknown): string {
-  const code = isStudioError(e) ? `error_${e.code}` : "";
-  if (code in en) return t(code as TextKey);
-  if (/_(unsupported|edit_failed)$/.test(code)) return t("binary_refused");
-  if (/_(corrupt|not_\w+|too_old)$/.test(code)) return t("error_unreadable");
-  console.error("No text for this error:", e);
-  return t(isStudioError(e) && e.kind === "invalid" ? "error_invalid" : "error_failed");
-}
+/** A failure in the person's language. */
+export const { errorText } = wordsOf(editorTexts);

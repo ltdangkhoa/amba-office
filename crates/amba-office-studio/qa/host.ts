@@ -8,11 +8,9 @@ import { wordView } from "amba-office-qa/word";
 import { sheetMessages, sheetText, type SheetTextKey } from "amba-office-vue/sheet";
 import { slideMessages, slideText, type SlideTextKey } from "amba-office-vue/slides";
 import { wordMessages, wordText, type WordTextKey } from "amba-office-vue/word";
-import { commands, onSheetComplete, type StudioError } from "../src/host/commands";
-import { deckCommands } from "../src/host/deckCommands";
+import { commands, deckCommands, office, onSheetComplete, wroteElsewhere, type OfficeError } from "amba-office-vue/tauri/internal";
 import { heldForTests } from "../src/host/devHook";
 import { activeFile, files, started } from "../src/host/files";
-import { office } from "../src/host/invoke";
 import { numbersOf } from "amba-office-render";
 import { catalogues, chooseLanguage, language, sheetTexts, slideTexts, startNumbers, wordTexts, type Language, type TextKey } from "../src/i18n";
 import { DIFFERENCES, WITHOUT_CONVERTER, WITHOUT_PDF_READER } from "./differences";
@@ -131,8 +129,7 @@ async function closeFile(rel: string, timeout = 120_000) {
 async function past<T extends { fileVersion: string }>(f: QaDocument, write: (id: string) => Promise<T>): Promise<T> {
   const id = await idOf(f.path);
   const done = await write(id);
-  const shown = files.find((file) => file.id === id);
-  if (shown) shown.outside = done.fileVersion;
+  wroteElsewhere(id, done.fileVersion);
   return done;
 }
 const resize = (f: QaFile, sizes: Parameters<typeof commands.resize>[2], base: string) => past(f, (id) => commands.resize(id, f.sheet, sizes, base));
@@ -180,7 +177,7 @@ export const studioHost: QaHost = {
   async find(f, query, locale, page) {
     const id = await idOf(f.path);
     if (!page) return office("find", { id, sheet: f.sheet, query, locale, page: {} });
-    return commands.find(id, f.sheet, query, locale, { from: page.from ?? null, limit: page.limit, searchId: page.searchId }).catch((e: StudioError) => {
+    return commands.find(id, f.sheet, query, locale, { from: page.from ?? null, limit: page.limit, searchId: page.searchId }).catch((e: OfficeError) => {
       throw e.code === "cancelled" ? e.code : e;
     });
   },

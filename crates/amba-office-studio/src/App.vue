@@ -1,14 +1,13 @@
 <script setup lang="ts">
-/** The window: open and save a copy, language and theme, the open files, and one pane each. */
+/** The window: open and save a copy, language and theme, the open files, and one editor each. */
 import { HelpTip, provideOfficeI18n } from "amba-office-vue";
+import { fontLicences, OfficeEditor } from "amba-office-vue/tauri";
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import FileTabs from "./FileTabs.vue";
-import { author, AUTHOR_LENGTH } from "./host/author";
-import { commands } from "./host/commands";
-import { activeFile, activeId, files, notice, openFiles, saveCopy, start, started } from "./host/files";
-import { isDocument, paneOf } from "./host/panes";
+import { author, AUTHOR_LENGTH, signature } from "./host/author";
+import { activeFile, activeId, app, debug, files, notice, openFiles, saveCopy, setEditor, start, started } from "./host/files";
 import { theme, THEMES } from "./host/theme";
-import { chooseLanguage, errorText, language, LANGUAGES, officeTexts, t, type Language } from "./i18n";
+import { chooseLanguage, editorTexts, errorText, language, LANGUAGES, locale, officeTexts, t, type Language } from "./i18n";
 
 provideOfficeI18n(language, officeTexts);
 onMounted(start);
@@ -31,16 +30,10 @@ watch(language, (code) => (document.documentElement.lang = code), { immediate: t
 
 const state = computed(() => {
   const file = activeFile.value;
-  if (!file) return null;
-  if (file.gone) return { text: t("file_missing"), tip: t("file_gone", { name: file.name }), warn: true };
-  // Nothing of it is shown, so there is nothing to say about its changes. A text that waits is said all the same.
-  if (file.unread && !file.unsaved) return null;
-  if (file.readOnly) return { text: t("read_only"), tip: t(file.readOnly === "format" ? "read_only_format_tip" : "read_only_disk_tip") };
+  if (!file?.details.text) return null;
   // The document editors show what was not saved, and only they know when it is dropped.
-  if (file.unsaved && isDocument(file)) return null;
-  if (file.unsaved) return { text: t("not_saved"), tip: t("not_saved_tip"), warn: true };
-  if (file.saving) return { text: t("saving"), tip: t("saving_tip") };
-  return { text: t("saved"), tip: t(isDocument(file) ? "saved_typing_tip" : "saved_tip") };
+  if (file.state === "not-saved" && ["docx", "pptx"].includes(file.format)) return null;
+  return file.details;
 });
 
 const about = useTemplateRef<HTMLDialogElement>("about");
@@ -49,7 +42,7 @@ async function showAbout() {
   about.value?.showModal();
   if (licences.value.length) return;
   try {
-    licences.value = await commands.licences();
+    licences.value = await fontLicences();
   } catch (e) {
     licences.value = [];
     notice.value = { text: errorText(e), warn: true };
@@ -60,10 +53,10 @@ async function showAbout() {
 <template>
   <header class="bar">
     <button type="button" class="button primary" :disabled="asking || !started" data-testid="studio-open" @click="ask(openFiles)">{{ t("open") }}</button>
-    <button type="button" class="button" :disabled="asking || !activeFile || activeFile.unread" data-testid="studio-save-copy" @click="activeFile && ask(() => saveCopy(activeFile!.id))">
+    <button type="button" class="button" :disabled="asking || !activeFile || activeFile.details.unread" data-testid="studio-save-copy" @click="activeFile && ask(() => saveCopy(activeFile!.id))">
       {{ t("save_copy") }}
     </button>
-    <span v-if="state" class="state" :class="{ warn: state.warn }" role="status" data-testid="studio-state">{{ state.text }}<HelpTip :text="state.tip" side="bottom" /></span>
+    <span v-if="state" class="state" :class="{ warn: state.warn }" role="status" data-testid="studio-state">{{ state.text }}<HelpTip v-if="state.tip" :text="state.tip" side="bottom" /></span>
     <span class="grow"></span>
     <input v-model="author" class="button author" type="text" :maxlength="AUTHOR_LENGTH" :placeholder="t('author_default')" :aria-label="t('author')" data-testid="studio-author" />
     <HelpTip :text="`${t('author')}. ${t('author_tip', { name: t('author_default') })}`" side="bottom" />
@@ -81,7 +74,23 @@ async function showAbout() {
     <button type="button" class="button" @click="notice = null">{{ t("close") }}</button>
   </div>
   <main class="panes">
-    <component :is="paneOf(f)" v-for="f in files" :key="f.id" :file="f" :shown="f.id === activeId" />
+    <OfficeEditor
+      v-for="f in files"
+      :key="f.id"
+      :ref="(editor) => setEditor(f.id, editor as InstanceType<typeof OfficeEditor> | null)"
+      :file="f"
+      :start-at="f.startAt"
+      :shown="f.id === activeId"
+      :author="signature"
+      :language="language"
+      :locale="locale"
+      :text="editorTexts"
+      :app="app"
+      settings="studio"
+      :debug="debug"
+      @state="(state, details) => Object.assign(f, { state, details })"
+      @attention="activeId = f.id"
+    />
     <div v-if="!files.length" class="empty">
       <p>{{ t("empty_line") }} <HelpTip :text="t('empty_tip')" /></p>
       <button type="button" class="button primary" :disabled="asking || !started" @click="ask(openFiles)">{{ t("open") }}</button>

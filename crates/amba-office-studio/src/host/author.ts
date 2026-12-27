@@ -1,5 +1,5 @@
 /** The name that new notes and replies are signed with: the person types it in the window. The system is not asked. */
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { t } from "../i18n";
 
 const KEY = "studio_author";
@@ -26,4 +26,4 @@ watch(author, (name) => {
 });
 
 /** The name to sign with: a neutral one until the person gives theirs. */
-export const signature = () => author.value.trim() || t("author_default");
+export const signature = computed(() => author.value.trim() || t("author_default"));

@@ -17,6 +17,8 @@ export interface OfficeStateDetails {
   /** What else there is to know about it. */
   tip?: string;
   warn: boolean;
+  /** Nothing of the file is shown, so there is nothing to make a copy of. */
+  unread: boolean;
   /** The file has a password, and saving keeps it. */
   password: boolean;
 }
@@ -50,7 +52,7 @@ function wordsFor(state: OfficeState, file: OpenFile, { t }: Pick<Words, "t">): 
 }
 
 export function detailsOf(state: OfficeState, file: OpenFile | null, words: Pick<Words, "t">): OfficeStateDetails {
-  if (!file) return { file: null, text: "", warn: false, password: false };
+  if (!file) return { file: null, text: "", warn: false, unread: true, password: false };
   const { id, name, folder, format, readOnly, password } = file;
-  return { file: { id, name, folder, format, readOnly }, ...wordsFor(state, file, words), warn: state === "gone" || state === "not-saved", password };
+  return { file: { id, name, folder, format, readOnly }, ...wordsFor(state, file, words), warn: state === "gone" || state === "not-saved", unread: file.unread, password };
 }

@@ -97,7 +97,7 @@ describe("one editor", () => {
   it("opens a path, says its state, and frees the file when it goes", async () => {
     const p = plugin();
     const e = editor({ path: "/a/Budget.xlsx" });
-    expect(e.last()).toEqual(["opening", { file: null, text: "", warn: false, password: false }]);
+    expect(e.last()).toEqual(["opening", { file: null, text: "", warn: false, unread: true, password: false }]);
     await shown(e);
     expect(e.last()[0]).toBe("saved");
     expect(e.last()[1]).toMatchObject({ file: { id: "f1", name: "Budget.xlsx", format: "xlsx" }, text: t("saved"), warn: false });
