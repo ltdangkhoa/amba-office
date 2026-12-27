@@ -214,7 +214,8 @@ pub(crate) fn tile(
     let rows = area.row..area.row.saturating_add(area.rows);
     let cols = area.col..area.col.saturating_add(area.cols);
     if kind == Kind::Csv {
-        return Ok(views.get_csv(path)?.tile(rows, cols));
+        let view = reading.run(|| views.get_csv(path))?;
+        return Ok(view.tile(rows, cols));
     }
     let wb = reading.run(|| views.get(path))?;
     let index = sheet.index_in(&wb)?;

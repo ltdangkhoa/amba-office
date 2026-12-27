@@ -130,6 +130,7 @@ mod seen;
 mod session;
 mod sheet;
 mod target;
+mod text_edit;
 mod text_page;
 pub mod typing_burst;
 pub mod unlock;
@@ -212,6 +213,7 @@ pub use session::{Opened, Session};
 pub use sheet::PendingSheet;
 pub use sheet::{SheetInfo, SheetRef, TileArea};
 pub use target::{Actor, Target, WriteMeta};
+pub use text_edit::{ReadTextAs, TextEdit, TextEditOutcome, TextFormat};
 pub use version::{Hash, ParseHashError, Version};
 pub use write::{EditReport, Precondition, Recorded, WriteOutcome};
 

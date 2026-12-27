@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_dir::{session, TestDir};
 use crate::{SheetInfo, SheetRef, Target, TileArea};
-use amba_office::numfmt::Locale;
+use amba_office::numfmt::{AlignHint, Locale};
 use amba_office::xlsx::tile_codec::{decode_tile, DecodedTile, DecodedValue};
 
 fn text_at(t: &DecodedTile, row: u32, col: u32) -> Option<String> {
@@ -138,7 +138,10 @@ fn tiles_deep_in_a_large_file_parse_only_their_rows() {
     }
     let view = CsvView::from_text(text, "tsv");
     assert_eq!(view.delimiter(), '\t');
-    assert_eq!(view.marks.len(), 10_001 / INDEX_STRIDE + 1);
+    assert_eq!(
+        view.record_count() / INDEX_STRIDE + 1,
+        10_001 / INDEX_STRIDE + 1
+    );
     let t = decode_tile(&view.tile(9_000..9_064, 0..2)).unwrap();
     assert_eq!((t.row0, t.row_count, t.cells.len()), (9_000, 64, 128));
     assert_eq!(text_at(&t, 9_000, 1).as_deref(), Some("dòng 8999"));

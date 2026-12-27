@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use amba_office::xlsx::view::{SheetHead, ViewWorkbook};
 
-use crate::csv_view::CsvView;
+use crate::csv_view::{self, Choices, CsvView};
 use crate::error::read_error;
 use crate::held;
 use crate::reads::go_on;
@@ -40,6 +40,8 @@ pub struct ViewCache {
     /// the whole sheet is read, or when the workbook leaves the cache.
     heads: Mutex<Vec<(Weak<ViewWorkbook>, usize, SheetHead)>>,
     limits: Limits,
+    /// How delimited files are read.
+    pub(crate) choices: Choices,
     /// The time for the workbooks opened here.
     clock: Option<Arc<dyn Clock>>,
 }
@@ -114,6 +116,7 @@ impl ViewCache {
             charts: Mutex::default(),
             heads: Mutex::default(),
             limits,
+            choices: Choices::default(),
             clock: None,
         }
     }
@@ -148,10 +151,9 @@ impl ViewCache {
         match self.entry(
             path,
             |p| {
-                Ok(Entry::Csv(Arc::new(CsvView::open(
-                    p,
-                    self.limits.csv_bytes,
-                )?)))
+                let o = self.choices.options(p);
+                let view = csv_view::open(p, self.limits.csv_bytes, &o)?;
+                Ok(Entry::Csv(Arc::new(view)))
             },
             |e| matches!(e, Entry::Csv(_)),
         )? {
@@ -242,6 +244,12 @@ impl ViewCache {
             Entry::Workbook(wb) if *k == key => Some(wb.clone()),
             _ => None,
         })
+    }
+
+    /// Drops the delimited files.
+    pub(crate) fn drop_text(&self) {
+        let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+        entries.retain(|(_, e)| !matches!(e, Entry::Csv(_)));
     }
 
     /// Drops the file of `path` (after an edit), whatever its version.

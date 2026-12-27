@@ -106,7 +106,6 @@ dependencies = [
  "amba-office",
  "amba-office-view",
  "base64",
- "encoding_rs",
  "rust_xlsxwriter",
  "serde",
  "serde_json",

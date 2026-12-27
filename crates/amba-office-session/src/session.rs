@@ -155,7 +155,8 @@ impl Session {
         let version = version_of(&t.path)?;
         let names = match kind {
             Kind::Csv => {
-                self.inner.views.get_csv(&t.path)?;
+                let read = || self.inner.views.get_csv(&t.path);
+                self.reading(&t.path).run(read)?;
                 vec![CSV_SHEET_NAME.to_string()]
             }
             Kind::Workbook => {
@@ -170,6 +171,7 @@ impl Session {
     /// file that is not open is not an error. Never waits for a write.
     pub fn close(&self, t: &Target) {
         self.drop_views(&t.path);
+        self.inner.views.choices.forget(&t.path);
         if self.open_files().remove(&t.path) {
             self.emit(SessionEvent::Closed {
                 path: t.path.clone(),
@@ -272,7 +274,10 @@ impl Session {
         let version = version_of(&t.path)?;
         let views = &self.inner.views;
         match kind {
-            Kind::Csv => Ok((SheetInfo::of_csv(&*views.get_csv(&t.path)?, &version), None)),
+            Kind::Csv => {
+                let view = self.reading(&t.path).run(|| views.get_csv(&t.path))?;
+                Ok((SheetInfo::of_csv(&view, &version), None))
+            }
             Kind::Workbook => {
                 let reading = self.reading(&t.path);
                 let rows = self.inner.limits.head_rows;

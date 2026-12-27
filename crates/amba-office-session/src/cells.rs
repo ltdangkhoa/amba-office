@@ -14,7 +14,8 @@ use serde_json::Value;
 
 use crate::cell_input::{clears_part_of_spill, typed};
 use crate::edit::{checked, edit, refused, splice, Format};
-use crate::sheet::unreadable;
+use crate::sheet::{kind_of, unreadable, Kind};
+use crate::text_edit::TextEdit;
 use crate::view_cache::ViewCache;
 use crate::{
     CellEdit, EditedCell, OpsOptions, Precondition, Session, SessionError, Target, Version,
@@ -97,6 +98,18 @@ impl Session {
                 "too_many_cells",
                 format!("at most {max} cells per edit"),
             ));
+        }
+        if matches!(kind_of(&t.path, "Edits are"), Ok(Kind::Csv)) {
+            let set = TextEdit::Set {
+                cells: e.cells.to_vec(),
+            };
+            let out = self.edit_text(t, &[set], base, m)?;
+            return Ok(CellEditOutcome {
+                write: out.write,
+                cells: out.cells,
+                // The previous text typed back may lose the quotes the field had.
+                wrapped: true,
+            });
         }
         let format = Format::of(&t.path)?;
         let views = self.views();
