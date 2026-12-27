@@ -211,7 +211,7 @@ ids below ([how](COMPONENTS.md#toolbar-with-tabs)):
 | `slide` | `slideAdd` `slideDuplicate` `slideDelete`, `slideUp` `slideDown`, `slideLayout` |
 | `view` | `thumbs` `notes`, `zoom`, `copyText`, `pdf` (with `pdfExport`) |
 | `shape` | Only with a shape selected: `arrange:front` `arrange:forward` `arrange:backward` `arrange:back`, `shapeDuplicate` `shapeDelete`, `replacePicture` or `chartData` |
-| `table` | Only in a table: `table:row_above` `table:row_below` `table:col_left` `table:col_right`, `table:delete_row` `table:delete_col` |
+| `table` | Only with a cell of a table pressed or typed in: `table:row_above` `table:row_below` `table:col_left` `table:col_right`, `table:delete_row` `table:delete_col` |
 | `end` | `prev` `position` `next` `find` |
 
 The zoom goes to a header of your own with `barEnd`.

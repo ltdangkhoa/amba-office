@@ -33,6 +33,7 @@ export function useSlideTableCell(o: SlideTableCellOptions) {
   const typedCell = () => o.typing.session.value?.cell ?? null;
   /** `spot` when it is in table `t` of the slide shown. */
   const here = (t: SlideShapeInfo) => (spot.value?.shape === t.id && spot.value.slide === o.current() ? spot.value.at : null);
+  /** The table worked on, and the cell in it. */
   const known = computed(() => !!table.value && (!!typedCell() || !!here(table.value)));
 
   /** A press on the slide at slide point (x, y), once it has selected what is there. */

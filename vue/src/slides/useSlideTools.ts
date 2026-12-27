@@ -182,7 +182,7 @@ export function useSlideTools(o: SlideToolsOptions) {
     ];
   };
   const table = (): ToolCommand[][] => {
-    const no = off() || edits.isPpt.value || !o.cell.known.value;
+    const no = off() || edits.isPpt.value;
     const some = (ids: string[], fold: number) => ACTIONS.filter((a) => ids.includes(a.id)).map((a) => ({ kind: "button" as const, id: `table:${a.id}`, icon: a.icon, label: o.t(a.key), disabled: no, fold }));
     return [some(["row_above", "row_below", "col_left", "col_right"], 60), some(["delete_row", "delete_col"], 50)];
   };
@@ -199,7 +199,8 @@ export function useSlideTools(o: SlideToolsOptions) {
       ...(can ? edit : []),
       { id: "view", label: office("tool_tab_view"), controls: grouped("view", view()) },
       ...(can && o.cell.shape.value ? [{ id: "shape", label: office("tool_tab_shape"), context: true, controls: grouped("shape", shape()) }] : []),
-      ...(can && o.cell.table.value ? [{ id: "table", label: office("tool_tab_table"), context: true, controls: grouped("table", table()), help: o.t("slides_table_help") }] : []),
+      // As the menu of a table: with a cell only. A table reached by keys, or a new one, has none yet.
+      ...(can && o.cell.known.value ? [{ id: "table", label: office("tool_tab_table"), context: true, controls: grouped("table", table()), help: o.t("slides_table_help") }] : []),
     ];
   });
   const end = computed<ToolCommand[]>(() => [

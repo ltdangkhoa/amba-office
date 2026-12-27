@@ -63,6 +63,15 @@ describe("the tabs of the slide toolbar", () => {
   });
 });
 
+it("one [?] has the text of the open tab and that of the editor", async () => {
+  await open();
+  const tips = () => deck.by("slides-toolbar").findAll("[data-help]").map((x) => x.attributes("data-help")!);
+  expect(tips()).toHaveLength(1);
+  expect(tips()[0]).toBe("slides_fmt_help\n\nslides_help\nslides_help_typing\nslides_help_placeholders");
+  await deck.press("tool-tab-view");
+  expect(tips()).toEqual(["slides_help\nslides_help_typing\nslides_help_placeholders"]);
+});
+
 describe("the text format in Home", () => {
   const FORMATS = ["fb-font", "fb-size", "fb-bold", "fb-fontColor", "fb-align:center", "fb-bullets", "fb-indentMore"];
 
@@ -216,12 +225,14 @@ describe("the tabs of the selection", () => {
     expect(deck.input().element.value).toBe("r0c1");
   });
 
-  it("Table is grey for a table reached by keys: no cell is known", async () => {
+  it("Table does not come for a table reached by keys, as its menu has no table commands then; a press on a cell brings it", async () => {
     await open({ table: true, slides: [{ title: "One" }] });
     await deck.pick(300, 70);
     await deck.by("slide-deck-viewer").trigger("keydown", { key: "Tab" });
     await nextTick();
-    expect([tabs().includes("table"), deck.off("fb-table:row_above")]).toEqual([true, true]);
+    expect(tabs()).toEqual(["home", "insert", "slide", "view", "shape"]);
+    await deck.pick(240, 345);
+    expect([tabs().includes("table"), deck.off("fb-table:row_above")]).toEqual([true, false]);
   });
 });
 
