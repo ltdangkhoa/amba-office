@@ -13,6 +13,7 @@ export type { OfficeApp, OfficeToolbar } from "./office";
 export type { OfficeEvents, OfficeProps } from "./officeProps";
 export type { OfficeState, OfficeStateDetails } from "./officeState";
 export type { CellPlace, OfficeFile, OfficeNotice } from "./openFile";
+export type { OfficeView, OfficeViewer, OfficeViewFind, OfficeViewParts, OfficeViewZoom } from "../document/viewer";
 export type { OpenedFiles } from "./commands";
 
 /** Shows the system's dialog and opens the chosen files, each for an `OfficeEditor`. No file when the person cancelled. */

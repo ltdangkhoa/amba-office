@@ -40,7 +40,7 @@ async function unlocked() {
   if (props.shown) focus();
 }
 
-defineExpose({ focus });
+defineExpose({ focus, get view() { return editor.value?.view ?? null; } });
 onMounted(() => props.shown && focus());
 watch(
   () => props.shown,

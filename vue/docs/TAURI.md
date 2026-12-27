@@ -82,8 +82,8 @@ by("letter").onclick = async () => {
 };
 ```
 
-It takes the [props](#props) in camelCase (`readOnly`, `startAt`) and the [events](#events-and-members) as `onState`, `onError`
-and `onAttention`. It returns:
+It takes the [props](#props) in camelCase (`readOnly`, `startAt`) and the [events](#events-and-members) as `onState`, `onError`,
+`onAttention` and `onView`. It returns:
 
 | Member | Does |
 |---|---|
@@ -101,7 +101,8 @@ and `onAttention`. It returns:
 | `author` | the name on new notes and comments; without it they are signed "User" |
 | `language` | of the texts: `en`, `vi`, `ja` or `ko`; without it that of the browser |
 | `locale` | how numbers and dates are written: a tag, or `{ language, numbers }`; without it as the plugin says |
-| `read-only` | the file is only shown |
+| `read-only` | the file is only shown; the View tab stays |
+| `viewer` | the file is only shown, without any bar of ours, for an app that has its own; `{ navigator: true }` keeps the sheet tabs, the slide strip or the side panel. It may change: what is typed is saved first |
 | `shown` | `false` for a tab that is not in front: the editor keeps its place, zoom and undo steps beside the page. Its parent needs `position: relative; overflow: clip`, and the editor `position: absolute; inset: 0` |
 | `text` | words in place of ours: `{ editor, sheet, word, slides, parts }`, each with the keys to replace |
 | `toolbar` | what the app hides, moves and adds in the toolbars, [below](#the-toolbar) |
@@ -119,6 +120,8 @@ and `onAttention`. It returns:
 - `canClose()` saves what is typed; `false` when something would be lost. Ask it before you take the editor away or give
   it another file. With another `path` or `file` it asks itself, and stays with the old one on `false`.
 - `saveCopy()` asks for a place and gives the name of the copy, or `null`. `focus()` puts the keys into the file.
+- `view`, a member and an event: the [handle](COMPONENTS.md#viewer) for zoom, pages (sheets, slides) and find, or `null` while
+  no file is shown. The event comes with it and after each change, `@view="(v) => (percent = v?.zoom.percent)"`.
 
 ## Several editors, and the window
 

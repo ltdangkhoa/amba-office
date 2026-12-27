@@ -27,7 +27,8 @@ export function useWordPointer(o: {
   menuItems: (page: number, x: number, y: number) => WordMenuItem[];
   /** The edit items (Cut, Copy, Paste, Select all, formatting) of the menu. */
   editItems: () => WordMenuItem[];
-  openFind: () => void;
+  /** Null: the host has a find of its own. */
+  openFind: (() => void) | null;
   /** The items in the groups of the host's menus. */
   groupMenu: WordPort["groupMenu"];
   t: (key: WordTextKey) => string;
@@ -137,7 +138,8 @@ export function useWordPointer(o: {
       }
     }
     const items: WordMenuItem[] = [...o.editItems(), ...(at ? o.menuItems(page, at.x, selection.painted(page, at.x, at.y)) : [])];
-    items.push({ id: "find", label: o.t("canvas_menu_find"), icon: "mdi:magnify", run: () => o.openFind() });
+    const { openFind } = o;
+    if (openFind) items.push({ id: "find", label: o.t("canvas_menu_find"), icon: "mdi:magnify", run: () => openFind() });
     const truncated = text.length > MENU_TEXT_CHARS;
     o.emitMenu({ x: e.clientX, y: e.clientY, place, text: cutText(text, MENU_TEXT_CHARS), textTruncated: truncated, items: o.groupMenu(items), layout: "grouped" });
   }

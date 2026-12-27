@@ -38,3 +38,4 @@ export type {
   OwedText,
 } from "../document/host";
 export type * from "./types";
+export type { OfficeView, OfficeViewer, OfficeViewFind, OfficeViewParts, OfficeViewZoom } from "../document/viewer";

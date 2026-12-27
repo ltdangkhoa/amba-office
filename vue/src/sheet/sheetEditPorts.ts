@@ -38,6 +38,7 @@ import type {
 } from "amba-office-render";
 import type { CellFormatLabelKey, CellFormatNoticeKey, FreezeMenuKey, FreezeNoticeKey, SpreadsheetArea, SpreadsheetSelectionStats } from "amba-office-render";
 import type { MaybeRefOrGetter } from "vue";
+import type { OfficeViewer } from "../document/viewer";
 import type { ToolbarSetup } from "../tool-tabs";
 import type { SheetPdfCalls } from "./sheetPdfPorts";
 import type { SheetGridPort, SheetZoomStore } from "./sheetPorts";
@@ -502,6 +503,8 @@ export interface SheetShellPort {
   groupMenu?(items: SheetMenuItem[]): SheetMenuItem[];
   /** Commands the host hides, moves and adds in the toolbar (`useSheetTools`); absent: the package's own order. */
   toolbar?: MaybeRefOrGetter<ToolbarSetup | undefined>;
+  /** The file is only shown, without any bar of the editor: the host drives it with the handle `view`. */
+  viewer?: MaybeRefOrGetter<OfficeViewer | undefined>;
   /** The host shows the one lock badge itself: no lock chip in the formula row. */
   lockShownElsewhere(): boolean;
 
@@ -524,3 +527,27 @@ export interface SheetShellPort {
   /** "Save as .xlsx" on a legacy file, at the cell the user is on. */
   saveCopy(at: { sheet: number; row: number; col: number }): void;
 }
+
+/** The calls that write nothing. Every other one is a write, so one that is new is counted, and kept from a viewer, without a word here. */
+export const SHEET_READS: Partial<Record<keyof SheetEditTransport, true>> = {
+  listAccepts: true,
+  listPivots: true,
+  numberCheck: true,
+  pivotPanel: true,
+  planSort: true,
+  previewFill: true,
+  previewNumberFormat: true,
+  previewSheetDelete: true,
+  printLayout: true,
+  printPage: true,
+  readCellFormat: true,
+  readFilters: true,
+  readFilterValues: true,
+  readNotes: true,
+  readSelectionStats: true,
+  readSpills: true,
+  readValidationList: true,
+  replaceFind: true,
+  sheetTabs: true,
+  tidyInfo: true,
+};

@@ -168,7 +168,7 @@ const lost = ref("");
 | `upgradeLegacy` | The user asks for a `.pptx` copy of a `.ppt` |
 
 Members of the component, through a template ref: `current` (from 0), `go(slide)`, `zoomPercent`,
-`setZoom("fit" | percent)`, `zoomStep(1 | -1)` and `openFind()`. The other members are the editor's
+`setZoom("fit" | percent)`, `zoomStep(1 | -1)`, `openFind()` and `view`, the [handle](COMPONENTS.md#viewer) for an app with bars of its own. The other members are the editor's
 inner parts, for tests; they change without notice.
 
 ## The port
@@ -192,6 +192,7 @@ Every method is asked when it is needed, so it may read refs. `useBusy`, `useHig
 | `ZoomCluster` | Props `prefix`, `percent`, `fit`, `fitLabel`; emits `step` and `fit` |
 | `barEnd` | An element outside the view for the zoom, or `null` for the editor's own bar. With an element, the host also shows that a file is locked |
 | `toolbar` | Optional: commands to hide, move and add, see [Toolbar](#toolbar). An object, a ref or a getter |
+| `viewer` | Optional: the file is only shown, without any bar; see [viewer](COMPONENTS.md#viewer). `{ navigator: true }` keeps the strip of slides |
 | `drop` | Pictures dropped on the view, or `null`. `pictures(o)` makes what `useTarget(el, target)` then listens for: `accepts(payload)` and `drop(payload)`, which calls `o.insert(path)` for each |
 | `extras(view)` | Marks, menu entries and history of your own, see [Marks and menu](#marks-and-menu) |
 | `placeClass` | Optional classes on the place of `target`: `mark` on a quote or a shape, `page` on a whole slide |

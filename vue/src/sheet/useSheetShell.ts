@@ -9,9 +9,10 @@
  * reads them through a function.
  */
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
-import { canCut, DARK_HEADERS, goesOn, languageOf, LIGHT_PALETTE, NUMBERS_EN_US, rememberText, type CellRect, type FindAnswer, type FindMarks, type GridCell, type GridChart, type GridContext, type ListValidation, spillAt, wholeCalls } from "amba-office-render";
+import { canCut, goesOn, languageOf, NUMBERS_EN_US, rememberText, type CellRect, type FindAnswer, type FindMarks, type GridCell, type GridChart, type GridContext, type ListValidation, spillAt, wholeCalls } from "amba-office-render";
 import type { CellReplacePort } from "../find";
-import type { SheetMenuItem, SheetShellPort, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
+import { officeView, readsOnly, viewerOf } from "../document/viewer";
+import { SHEET_READS, type SheetMenuItem, type SheetShellPort, type SheetTextKey, type SheetTextParams } from "./sheetEditPorts";
 import { useSheetEditGuard } from "./useSheetEditGuard";
 import { useSheetEditor, type SheetEditorOptions } from "./useSheetEditor";
 import { useSheetEditorView } from "./useSheetEditorView";
@@ -27,6 +28,7 @@ import type { SheetSpill } from "./useSheetSpill";
 import { useSheetKeys } from "./useSheetKeys";
 import { useSheetNotice } from "./useSheetNotice";
 import { useSheetOverlayBoxes } from "./useSheetOverlayBoxes";
+import { useSheetPalette } from "./useSheetPalette";
 import { useSheetPaste } from "./useSheetPaste";
 import { useSheetPointer } from "./useSheetPointer";
 import { useSheetSelection } from "./useSheetSelection";
@@ -90,8 +92,18 @@ const WARN_NOTICES = new Set<string>(["canvas_edit_conflict", "canvas_cells_move
 const ERROR_NOTICES = new Set<string>(["canvas_edit_conflict", "canvas_edit_failed"]);
 const NO_KEYS: Keys = { handleKey: () => false };
 
+/** `host` as a viewer asks it: locked, and with its reads only. */
+const viewerHost = (host: SheetShellPort): SheetShellPort =>
+  Object.create(host, {
+    edit: { value: readsOnly(host.edit, SHEET_READS), enumerable: true },
+    locked: { value: () => true, enumerable: true },
+    readOnlyFormat: { value: () => false, enumerable: true },
+  }) as SheetShellPort;
+
 export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S>) {
-  const { host } = o;
+  const { viewing, navigator } = viewerOf(o.host);
+  // Only shown: no write goes past this line, whatever the parts below and the host's tools do.
+  const host = viewing ? viewerHost(o.host) : o.host;
   const { file } = host;
   // Whatever is typed or pasted here, half an emoji never makes the host refuse a write or a search.
   const edit = wholeCalls(host.edit);
@@ -182,7 +194,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     find: () => findMarks.value,
     scroller,
     canvas,
-    palette: () => (host.dark() ? { ...LIGHT_PALETTE, ...DARK_HEADERS } : LIGHT_PALETTE),
+    palette: useSheetPalette(root, () => host.dark(), () => grid.schedule()),
     context: o.context,
     zoomChoice: () => zoom.choice.value,
     frozenView: o.frozenView,
@@ -432,7 +444,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
       actions: {
         copied: (count) => showNotice(text("canvas_copied", { count })),
         refused: (key, params) => showNotice(text(key, params), "warn", 4000, key === "office_kept_copy_failed" || key === "canvas_copy_here_only"),
-        find: (t) => find.open(t),
+        find: viewing ? undefined : (t) => find.open(t),
         edit: () => editor.open(),
         canEdit: canWrite,
         hideEdit: () => file.sheetless() || legacy.value || host.locked(),
@@ -451,10 +463,11 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
       legacy: () => host.readOnlyFormat(),
       locked: () => host.locked(),
       prompt: () => showNotice(text("canvas_legacy_save_as"), "warn", 4000),
-      lockedPrompt: () => showNotice(text("office_locked_tip")),
+      lockedPrompt: () => viewing || showNotice(text("office_locked_tip")),
     });
   function makeKeys() {
-    const k = tools.keys ?? {};
+    // The keys of the host's tools change the file: a viewer has none of them.
+    const k: SheetTools["keys"] = viewing ? { editOps: NO_KEYS } : (tools.keys ?? {});
     return useSheetKeys({
       legacy: guard,
       sheetTabs: tabs,
@@ -465,7 +478,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
       editOps: k.editOps ?? paste,
       spill: k.spill,
       cellActions: k.cellActions ?? NO_KEYS,
-      find,
+      find: viewing ? undefined : find,
       replace: { show: () => void tools.replace?.show() },
       editor,
       sel,
@@ -541,8 +554,53 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     rememberText(copied, formula ? { language: languageOf(locale), numbers: NUMBERS_EN_US } : locale);
   }
 
+  // ─── What a host with bars of its own works with ───
+  const shownSheets = computed(() => tabs.visible.value.map((s) => s.name));
+  const handle = officeView({
+    kind: "sheet",
+    zoom: {
+      get percent() { return zoom.pct.value; },
+      fitted: false,
+      set: (percent) => zoom.set(percent),
+      step: (direction) => zoom.step(direction),
+      fit: null,
+    },
+    parts: {
+      get count() { return shownSheets.value.length; },
+      get current() { return shownSheets.value.indexOf(tabs.activeName.value ?? ""); },
+      get names() { return shownSheets.value; },
+      go(index) {
+        const name = shownSheets.value[Math.min(shownSheets.value.length - 1, Math.max(0, index))];
+        if (name !== undefined) tabs.select(name);
+      },
+    },
+    find: {
+      get query() { return find.query.value; },
+      get count() { return find.matches.value.length; },
+      get more() { return find.truncated.value; },
+      get current() { return find.matches.value.length ? find.index.value : -1; },
+      options: null,
+      async search(query) {
+        find.query.value = query;
+        await find.refresh();
+        const [first] = find.matches.value;
+        if (!first || find.query.value !== query || find.index.value >= 0) return;
+        find.index.value = 0;
+        sel.select(first.row, first.col);
+      },
+      next: () => void find.next(),
+      previous: () => void find.prev(),
+      clear: () => find.clear(),
+    },
+  });
+
   return {
     host,
+    /** The file is only shown (`viewer` of the port); its sheet tabs show with `navigator`. */
+    viewing,
+    navigator,
+    /** Zoom, sheets and find for a host with bars of its own. After `attach`. */
+    view: handle,
     text,
     editHelp,
     helpInToolbar,

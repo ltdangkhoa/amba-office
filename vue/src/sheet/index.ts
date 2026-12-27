@@ -102,3 +102,4 @@ export type {
   SheetTextKey,
   SheetTextParams,
 } from "./sheetEditPorts";
+export type { OfficeView, OfficeViewer, OfficeViewFind, OfficeViewParts, OfficeViewZoom } from "../document/viewer";

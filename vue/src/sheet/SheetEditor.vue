@@ -10,7 +10,7 @@
  * row, in the find bar), `dialogs`, `notice-action`, `overlay-back` under the selection,
  * `overlay-middle` between the ranges and the active cell, `overlay-front` between the active cell
  * and the editing overlay, `dock` beside the grid, `footer-end` after the tabs. They get no props:
- * the host has the shell. Overlay content is placed in view pixels (`boxStyle`).
+ * the host has the shell. A viewer (`viewer` of the port) has no `bar`, `chips`, `find-extra` and `footer-end`. Overlay content is placed in view pixels (`boxStyle`).
  */
 import { computed } from "vue";
 import { CellFindBar } from "../find";
@@ -55,8 +55,9 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
 
 <template>
   <div :ref="shell.root" class="canvas-sheet-viewer ao:flex ao:flex-col ao:h-full" data-testid="canvas-sheet-viewer" @copy="shell.copiedText" @cut="shell.copiedText">
-    <slot name="bar"></slot>
+    <slot v-if="!shell.viewing" name="bar"></slot>
     <SheetTopBar
+      v-if="!shell.viewing"
       :coordinate="shell.coordinate.value"
       :value="shell.activeValue.value"
       :dimmed="shell.dimmed.value"
@@ -73,12 +74,12 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
     >
       <template #chips><slot name="chips"></slot></template>
     </SheetTopBar>
-    <SheetLegacyBanner v-if="shell.legacy.value" :ext="fileExt()" :xlsb="host.file.binaryExt() === '.xlsb'" :editable="!host.readOnlyFormat()" :text="text" @save-as="shell.saveCopy" />
+    <SheetLegacyBanner v-if="shell.legacy.value && !shell.viewing" :ext="fileExt()" :xlsb="host.file.binaryExt() === '.xlsb'" :editable="!host.readOnlyFormat()" :text="text" @save-as="shell.saveCopy" />
 
     <div class="canvas-body">
       <!-- Over the grid, not above it: a notice coming or going never shifts the cells. -->
       <slot name="dialogs-first"></slot>
-      <CellFindBar v-if="find.shown.value" :find="find" :replace="shell.replace" :editable="editor.editable.value">
+      <CellFindBar v-if="find.shown.value && !shell.viewing" :find="find" :replace="shell.replace" :editable="editor.editable.value">
         <slot name="find-extra"></slot>
       </CellFindBar>
       <slot name="dialogs"></slot>
@@ -119,7 +120,7 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
                   v-for="(b, i) in shell.activeBoxes.value"
                   :key="`act${i}`"
                   class="grid-overlay sel-active"
-                  :class="{ 'read-only': editor.readOnly.value }"
+                  :class="{ 'read-only': editor.readOnly.value && !shell.viewing }"
                   :data-row="sel.active.value.row"
                   :data-col="sel.active.value.col"
                   :style="boxStyle(b)"
@@ -165,11 +166,11 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
     <!-- The function list / argument hint: `useSheetFormulaHints` is its port. -->
     <FormulaHintPopup :hints="hints" />
 
-    <div class="canvas-footer ao:flex ao:items-stretch ao:min-w-0 ao:shrink-0">
+    <div v-if="!shell.viewing || shell.navigator.value" class="canvas-footer ao:flex ao:items-stretch ao:min-w-0 ao:shrink-0">
       <SheetTabBar class="ao:grow ao:shrink ao:basis-0 ao:min-w-0" :model="shell.tabBar" :busy-tip="text('canvas_edit_busy_tip')" hold-focus
         @request-context-menu="openTabMenu"
         @focus-grid="!editor.editing.value && shell.focusGrid()" />
-      <slot name="footer-end"></slot>
+      <slot v-if="!shell.viewing" name="footer-end"></slot>
     </div>
   </div>
 </template>

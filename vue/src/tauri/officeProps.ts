@@ -1,5 +1,6 @@
 /** What an `OfficeEditor` takes and what it tells, for Vue and for `mountOffice`. */
 import type { OfficeLocale } from "amba-office-render";
+import type { OfficeView, OfficeViewer } from "../document/viewer";
 import type { OfficeDebug } from "./debug";
 import type { OfficeApp, OfficeToolbar } from "./office";
 import type { OfficeState, OfficeStateDetails } from "./officeState";
@@ -21,6 +22,8 @@ export interface OfficeProps {
   locale?: OfficeLocale;
   /** The file is only shown. */
   readOnly?: boolean;
+  /** The file is only shown, without any bar of ours: the app has its own and drives the file with `view`. */
+  viewer?: OfficeViewer;
   /** False: it stays as it is, beside the page, while another editor is in front. */
   shown?: boolean;
   /** Words to use in place of ours. */
@@ -43,4 +46,6 @@ export interface OfficeEvents {
   error: [error: { message: string; code?: string }];
   /** The editor could not close, or not save a copy, and says why: bring it to the front. */
   attention: [];
+  /** The handle for zoom, pages and find, once there is one and after each change of it; null while there is none. */
+  view: [view: OfficeView | null];
 }

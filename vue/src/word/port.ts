@@ -10,6 +10,7 @@
 import type { OfficeLocale } from "amba-office-render";
 import { inject, provide, type Component, type InjectionKey, type MaybeRefOrGetter, type Ref } from "vue";
 import type { ToolbarSetup } from "../tool-tabs";
+import type { OfficeViewer } from "../document/viewer";
 import type { DocumentClosing, DocumentDialog, DocumentFile, DocumentFonts, DocumentHostMark, DocumentMenuItem, DocumentMenuRequest, DocumentPlaceHistory, DocumentTarget, DocumentTargetResult, OwedText } from "../document/host";
 import type {
   DocxBreakDeleteResult,
@@ -151,6 +152,11 @@ export interface WordReads {
   /** Whether a selection may be removed. */
   checkRange(range: DocxRange, base: string): Promise<{ fileVersion: string; text: string }>;
 }
+
+/** The calls that write nothing: all that a viewer may make. */
+export const WORD_READS: Record<keyof Required<WordReads>, true> = {
+  layout: true, firstPages: true, layoutUpdate: true, page: true, hit: true, step: true, typedLines: true, runFormat: true, pageSetup: true, checkParagraph: true, checkRange: true,
+};
 
 /**
  * The writes of one file. Each is based on the version `base` the view has seen, is refused when
@@ -310,6 +316,8 @@ export interface WordPort<K extends string = string> {
   barEnd: Ref<HTMLElement | null> | null;
   /** Commands the host hides, moves and adds in the toolbar; absent: the editor's own order. */
   toolbar?: MaybeRefOrGetter<ToolbarSetup | undefined>;
+  /** The file is only shown, without any bar of the editor: the host drives it with the handle `view`. */
+  viewer?: MaybeRefOrGetter<OfficeViewer | undefined>;
   /** The host's own features. Call it once, in setup. */
   extras(view: WordExtrasView<K>): WordExtras;
   /** Classes of the host's own on the place it asked for: on the marks over a quote, on a whole page. */

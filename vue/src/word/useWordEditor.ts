@@ -62,6 +62,8 @@ export interface WordEditorOptions {
   layout: () => DocxPageLayout | null;
   /** The host shows the file read-only. */
   readOnly: () => boolean;
+  /** The view only shows the file: it takes no keys and says nothing about edits. */
+  viewing?: boolean;
   /** The hint a read-only file answers a key with, once (default: the lock tip). */
   lockedNotice?: () => WordTextKey;
   /** True: the layout shown is that of the file as it is now. */
@@ -139,7 +141,7 @@ export function useWordEditor(o: WordEditorOptions) {
   let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
   const fileBusy = o.port.useBusy();
-  const editable = computed(() => o.port.file.has() && /\.(docx|docm|doc)$/i.test(o.port.file.name()));
+  const editable = computed(() => !o.viewing && o.port.file.has() && /\.(docx|docm|doc)$/i.test(o.port.file.name()));
   /** The host locks the file: not a busy file, never lifted. */
   const locked = computed(() => o.readOnly());
   const readOnly = computed(() => locked.value || fileBusy.busy.value);
