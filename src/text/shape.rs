@@ -134,7 +134,7 @@ impl<'a> Faces<'a> {
     }
 }
 
-fn is_ignorable(c: char) -> bool {
+pub(crate) fn is_ignorable(c: char) -> bool {
     matches!(c as u32,
         0x00AD | 0x034F | 0x061C | 0x115F..=0x1160 | 0x17B4..=0x17B5 | 0x180B..=0x180F
         | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0xFE00..=0xFE0F | 0xFEFF
@@ -142,7 +142,7 @@ fn is_ignorable(c: char) -> bool {
         || c.is_control()
 }
 
-fn is_newline(g: &str) -> bool {
+pub(crate) fn is_newline(g: &str) -> bool {
     matches!(
         g,
         "\n" | "\r\n" | "\r" | "\u{2028}" | "\u{2029}" | "\u{85}" | "\u{b}" | "\u{c}"
@@ -151,7 +151,7 @@ fn is_newline(g: &str) -> bool {
 
 /// Spaces that separate words (stretched by justification, excluded at line ends).
 /// No-break spaces (U+00A0, U+2007, U+202F) are text.
-fn is_space(s: &str) -> bool {
+pub(crate) fn is_space(s: &str) -> bool {
     !s.is_empty()
         && s.chars().all(|c| matches!(c, ' ' | '\u{1680}' | '\u{2000}'..='\u{2006}' | '\u{2008}'..='\u{200A}' | '\u{205F}' | '\u{3000}'))
 }

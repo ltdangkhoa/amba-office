@@ -2,8 +2,9 @@
 //! widths are counted in, and how wide a cell's text is.
 //!
 //! Excel takes the widest digit `0`–`9` of the workbook's Normal-style font at its pixel size
-//! (96 DPI), rounded to whole pixels. With the `bundled-fonts` feature a font with a bundled
-//! metric twin is measured from the twin (Carlito's digits are 1038/2048 em: 7.43 → 7 px at
+//! (96 DPI), rounded to whole pixels. A font with a bundled metric twin is measured
+//! from the twin: from its file with the `bundled-fonts` feature, from the same advances kept
+//! as numbers (`twin_advances.rs`) without it (Carlito's digits are 1038/2048 em: 7.43 → 7 px at
 //! Calibri 11; Liberation Sans 1139/2048: 7.41 → 7 px at Arial 10, 8.16 → 8 px at Arial 11).
 //! Other fonts use [`DIGIT_EM`], then Arial's proportion, which matches the reference renderer on
 //! fonts it substitutes (Aptos, Clear Sans).
@@ -87,10 +88,34 @@ fn with_twin<T>(font: &Font, f: impl FnOnce(&ttf_parser::Face<'_>) -> Option<T>)
 }
 
 #[cfg(not(feature = "bundled-fonts"))]
-fn with_twin<T>(_: &Font, _: impl FnOnce(&ttf_parser::Face<'_>) -> Option<T>) -> Option<T> {
-    None
+use by_table::{twin_digit_em, twin_text_px};
+
+/// The twins' widths without their files.
+#[cfg(any(test, not(feature = "bundled-fonts")))]
+mod by_table {
+    use super::super::twin_advances::{Glyph, Twin};
+    use super::{size_px, Font};
+
+    pub(super) fn twin_digit_em(font: &Font) -> Option<f64> {
+        let twin = Twin::of(font)?;
+        Some(f64::from(twin.widest_digit()) / f64::from(twin.em()))
+    }
+
+    pub(super) fn twin_text_px(text: &str, font: &Font) -> Option<f64> {
+        let twin = Twin::of(font)?;
+        let scale = size_px(font) / f64::from(twin.em());
+        let px = |c| {
+            let units = match twin.glyph(c) {
+                Glyph::Advance(a) => a,
+                Glyph::Missing | Glyph::Unknown => twin.zero(),
+            };
+            (f64::from(units) * scale).round()
+        };
+        Some(text.chars().map(px).sum())
+    }
 }
 
+#[cfg(feature = "bundled-fonts")]
 fn twin_digit_em(font: &Font) -> Option<f64> {
     with_twin(font, |face| {
         let em = f64::from(face.units_per_em());
@@ -101,6 +126,7 @@ fn twin_digit_em(font: &Font) -> Option<f64> {
     })
 }
 
+#[cfg(feature = "bundled-fonts")]
 fn twin_text_px(text: &str, font: &Font) -> Option<f64> {
     let px = size_px(font);
     with_twin(font, |face| {
@@ -135,7 +161,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
     fn digit_width_of_common_normal_fonts() {
         assert_eq!(max_digit_width(&font("Calibri", 11.0)), 7.0);
         assert_eq!(max_digit_width(&font("Arial", 10.0)), 7.0);
@@ -143,10 +168,42 @@ mod tests {
         assert_eq!(max_digit_width(&font("Verdana", 10.0)), 8.0);
         assert_eq!(max_digit_width(&font("Aptos", 11.0)), 8.0);
         assert_eq!(max_digit_width(&font("Clear Sans", 8.0)), 6.0);
-        #[cfg(feature = "bundled-fonts")]
-        {
-            assert_eq!(max_digit_width(&font("Arial", 11.0)), 8.0);
-            assert_eq!(max_digit_width(&font("Times New Roman", 12.0)), 8.0);
+        assert_eq!(max_digit_width(&font("Arial", 11.0)), 8.0);
+        assert_eq!(max_digit_width(&font("Times New Roman", 12.0)), 8.0);
+    }
+
+    /// Column and text widths are the same numbers with and without the font files.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn the_tables_give_the_widths_of_the_files() {
+        let texts = [
+            "1,234,567.89",
+            "-1.5E+07",
+            "Báo cáo tài chính quý 3 – Đơn vị: ₫",
+            "Fluffy office “traffic” in Łódź, Ærø… 50 €",
+            "tie\u{302}\u{301}ng Vie\u{323}\u{302}t",
+        ];
+        for name in [
+            "Calibri",
+            "Cambria",
+            "Arial",
+            "Times New Roman",
+            "Courier New",
+        ] {
+            for style in 0..4 {
+                for half_pt in 8..=144 {
+                    let mut f = font(name, f64::from(half_pt) / 2.0);
+                    (f.bold, f.italic) = (style & 1 == 1, style & 2 == 2);
+                    assert_eq!(by_table::twin_digit_em(&f), twin_digit_em(&f), "{f:?}");
+                    for t in texts {
+                        assert_eq!(
+                            by_table::twin_text_px(t, &f),
+                            twin_text_px(t, &f),
+                            "{t} {f:?}"
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -154,11 +211,8 @@ mod tests {
     fn text_width_counts_narrow_separators() {
         let f = font("Unknown Sans", 11.0);
         assert_eq!(text_width_px("12.5", &f), 29.0);
-        #[cfg(feature = "bundled-fonts")]
-        {
-            let calibri = font("Calibri", 11.0);
-            assert_eq!(text_width_px("00", &calibri), 14.0);
-            assert!(text_width_px("1.5", &calibri) < 21.0);
-        }
+        let calibri = font("Calibri", 11.0);
+        assert_eq!(text_width_px("00", &calibri), 14.0);
+        assert!(text_width_px("1.5", &calibri) < 21.0);
     }
 }

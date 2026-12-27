@@ -97,7 +97,6 @@ fn luma_at(pix: &tiny_skia::Pixmap, scale: f32, x: f32, y: f32) -> f32 {
 }
 
 #[test]
-#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn the_shadow_is_darkest_just_outside_the_contour_and_symmetric() {
     let (scale, margin) = (2.0_f32, 20.0_f32);
     let pix = button_pixmap(scale, margin);

@@ -147,6 +147,8 @@ pub use output::{
 pub use render::{render_pixmap, render_png};
 pub use script::{script_name, FallbackScript};
 pub(crate) use shape::Faces;
+#[cfg(any(test, not(feature = "bundled-fonts")))]
+pub(crate) use shape::{is_ignorable, is_newline, is_space};
 
 /// Errors of the text engine.
 #[derive(Debug, Clone, PartialEq)]

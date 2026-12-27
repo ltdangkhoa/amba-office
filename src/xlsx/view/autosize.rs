@@ -76,8 +76,9 @@
 //! Cambria, Arial, Helvetica, Times New Roman, Times, Courier New, Courier, or the twins
 //! themselves) is broken into lines by the text engine ([`crate::text`]) with that twin, so
 //! the line count uses the Office font's advance widths; the usable width is the column's
-//! pixels minus 5 px of padding. Other fonts, and builds without the feature, use an estimate
-//! from Calibri proportions.
+//! pixels minus 5 px of padding. A build without the feature breaks the same text by the twin's
+//! advances, which it keeps as numbers (`twin_advances.rs`). Other fonts use an estimate from
+//! Calibri proportions.
 
 use std::collections::HashMap;
 
@@ -248,11 +249,16 @@ pub(super) fn has_bundled_twin(family: &str) -> bool {
 }
 
 /// Lines `text` takes when wrapped in a column `px` pixels wide in `font`: measured by
-/// the text engine for fonts with a bundled twin, else [`estimated_lines`].
+/// the text engine for fonts with a bundled twin (without the font files, from the twin's
+/// advances), else [`estimated_lines`].
 fn wrapped_lines(text: &str, px: u32, font: &Font) -> usize {
     #[cfg(feature = "bundled-fonts")]
     if has_bundled_twin(&font.name) {
         return measured_lines(text, px, font);
+    }
+    #[cfg(not(feature = "bundled-fonts"))]
+    if let Some(lines) = table_lines(text, px, font) {
+        return lines;
     }
     estimated_lines(text, px, font.size)
 }
@@ -286,6 +292,23 @@ fn measured_lines(text: &str, px: u32, font: &Font) -> usize {
         };
     }
     lines.max(1)
+}
+
+/// [`measured_lines`] without the font files: broken by the advances of the font's twin.
+#[cfg(any(test, not(feature = "bundled-fonts")))]
+fn table_lines(text: &str, px: u32, font: &Font) -> Option<usize> {
+    let twin = super::twin_advances::Twin::of(font)?;
+    let width = ((px as f64 - PADDING_PX).max(1.0) * 0.75) as f32;
+    let size = if font.size.is_finite() && font.size > 0.0 {
+        font.size
+    } else {
+        11.0
+    };
+    let lines = text
+        .split('\n')
+        .map(|p| twin.lines(p.trim_end_matches('\r'), width, size as f32, advance))
+        .sum::<usize>();
+    Some(lines.max(1))
 }
 
 /// Lines `text` takes when wrapped in a column `px` pixels wide in a `size` pt font:
@@ -607,7 +630,6 @@ mod tests {
     use super::*;
 
     // The wrapping helpers take pixels; the cases are written as stored widths at MDW 7.
-    #[cfg(feature = "bundled-fonts")]
     fn wrapped_lines(text: &str, width: f64, font: &Font) -> usize {
         super::wrapped_lines(text, col_width_px(width, 7.0), font)
     }
@@ -836,7 +858,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "bundled-fonts")]
     #[test]
     fn wrapped_text_is_measured_with_the_twins() {
         let font = |name: &str, size: f64| Font {
@@ -908,6 +929,62 @@ mod tests {
             wrapped_lines("two words here and more", 9.140625, &font("Verdana", 11.0)),
             3
         );
+    }
+
+    /// The lines a build without the font files counts, against the text engine's.
+    #[cfg(all(feature = "bundled-fonts", feature = "fallback-fonts"))]
+    #[test]
+    fn the_tables_break_text_as_the_engine_does() {
+        const TEXTS: [&str; 14] = [
+            "two words here and more",
+            "Supercalifragilisticexpialidocious",
+            "The office staff filed fifty different traffic offers, in triplicate, on Tuesday.",
+            "Total amount (excluding tax): 1,234,567.89 USD - due 31/12/2026",
+            "Delivered in full; invoice no. INV-2026/00123-A attached, see C:\\files\\2026\\q4.xlsx",
+            "https://example.com/reports/2026/quarterly?region=north&format=wide",
+            "Báo cáo tài chính hợp nhất quý III năm 2026 của toàn hệ thống",
+            "Người lập biểu phải ký và ghi rõ họ tên trước khi nộp về phòng kế toán",
+            "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM - Độc lập - Tự do - Hạnh phúc",
+            "Đơn giá chưa gồm VAT 10%;\nthanh toán trong 30 ngày\r\nkể từ ngày giao hàng",
+            "Größe, façade, coöperation, naïve, señor, Łódź, Ærø, “quoted” – and… done",
+            "tie\u{302}\u{301}ng Vie\u{323}\u{302}t vie\u{302}\u{301}t ba\u{300}ng da\u{302}\u{301}u to\u{302}\u{309} ho\u{31b}\u{323}p",
+            "first\tsecond\tthird column\tfourth",
+            "  leading and trailing spaces   in   between   ",
+        ];
+        for name in [
+            "Calibri",
+            "Cambria",
+            "Arial",
+            "Times New Roman",
+            "Courier New",
+        ] {
+            let (mut all, mut same) = (0u32, 0u32);
+            for style in 0..4 {
+                for size in [8.0, 10.0, 11.0, 12.0, 14.0, 20.0] {
+                    let font = Font {
+                        name: name.into(),
+                        size,
+                        bold: style & 1 == 1,
+                        italic: style & 2 == 2,
+                        ..Font::default()
+                    };
+                    for px in (24..600).step_by(7) {
+                        for text in TEXTS {
+                            let engine = measured_lines(text, px, &font);
+                            let table = table_lines(text, px, &font).unwrap();
+                            all += 1;
+                            same += u32::from(engine == table);
+                        }
+                    }
+                }
+            }
+            // Only Calibri's twin has ligatures (ti, tt, ft) that are not as wide as their letters.
+            let least = if name == "Calibri" { 0.99 } else { 1.0 };
+            assert!(
+                f64::from(same) >= least * f64::from(all),
+                "{name}: {same} of {all}"
+            );
+        }
     }
 
     #[cfg(feature = "bundled-fonts")]

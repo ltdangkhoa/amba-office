@@ -69,7 +69,6 @@ fn fills(l: &DisplayList) -> Vec<Rgba> {
 }
 
 #[test]
-#[cfg_attr(not(feature = "bundled-fonts"), ignore = "needs the bundled fonts")]
 fn pictures_and_text_boxes_are_drawn_at_their_anchors() {
     let d = drawn(drawings_book());
     assert_eq!(d.len(), 2, "{d:?}");
