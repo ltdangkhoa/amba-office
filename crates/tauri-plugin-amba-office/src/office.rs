@@ -35,6 +35,8 @@ pub struct Office {
     pub(crate) tries: unlock::Tries,
     /// Which paths the page may open; `None`: no path.
     pub(crate) allow: Option<Allow>,
+    /// The network shares of the folders that the app allows.
+    pub(crate) shares: Vec<String>,
     /// The language and the signs of a call that does not say them: the app's choice, or the
     /// computer's, which is asked when it is first needed.
     pub(crate) usual: OnceLock<Locale>,
@@ -75,6 +77,7 @@ impl Office {
             keys: unlock::Keys::default(),
             tries: unlock::Tries::default(),
             allow: None,
+            shares: Vec::new(),
             usual: OnceLock::new(),
             wake,
         };

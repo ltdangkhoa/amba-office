@@ -1,13 +1,15 @@
 //! Opens a file by a path that comes from the page: only where the app allows it.
 //!
 //! The app is asked about the place a path leads to, without links and `..`, and that very place is
-//! opened. A path it does not allow is refused in the same words whether a file is there or not.
+//! opened. A path it does not allow is refused in the same words whether a file is there or not. On
+//! Windows one that leads to another computer is refused before that, by its text (`network_path`).
 
 use std::io::ErrorKind::NotFound;
 use std::path::{Path, PathBuf};
 
 use crate::error::OfficeError;
 use crate::files::FileInfo;
+use crate::network_path::may_ask;
 use crate::office::{blocking, App, Office, Result};
 use crate::pages::Page;
 
@@ -66,6 +68,9 @@ fn resolved(path: &Path) -> Option<(PathBuf, bool)> {
 
 pub fn open(s: &Office, path: &Path) -> Result<FileInfo> {
     let allow = s.allow.as_ref().ok_or_else(refused)?;
+    if cfg!(windows) && !may_ask(&path.to_string_lossy(), &s.shares) {
+        return Err(refused());
+    }
     let (path, there) = resolved(path).ok_or_else(refused)?;
     if !allow(&path) {
         return Err(refused());

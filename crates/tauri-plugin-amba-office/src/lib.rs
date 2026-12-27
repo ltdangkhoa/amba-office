@@ -34,6 +34,7 @@ mod fonts;
 mod lean_memory;
 mod links;
 mod looks;
+mod network_path;
 mod newer_copy;
 mod notes;
 mod numbers;
@@ -150,6 +151,10 @@ impl Builder {
     /// `folder` is absolute; a relative one opens nothing. It may be a link, and it may be made later: each
     /// time a path is asked for, both are resolved and compared name by name. So neither `..` nor a link
     /// leads out of it, and `Documents2` is not in `Documents`.
+    ///
+    /// On Windows a path to another computer, such as `\\server\share\a.xlsx`, is refused before anything is
+    /// asked of that computer, as Windows would sign the person in there. It opens when a `folder` is on the
+    /// same share, given in that form too and not by a drive letter.
     pub fn allow_folder(mut self, folder: impl Into<PathBuf>) -> Builder {
         self.folders.push(folder.into());
         self
@@ -159,7 +164,9 @@ impl Builder {
     /// [`allow_folder`](Builder::allow_folder) does not cover. With both, a path is open where either says yes.
     ///
     /// `allow` gets the place a path leads to, without links and `..`, as [`std::fs::canonicalize`]
-    /// answers it. So compare it with a folder that went through that function too.
+    /// answers it. So compare it with a folder that went through that function too. On Windows it is not asked
+    /// about a path to another computer or to a device: that is refused, unless a folder of
+    /// [`allow_folder`](Builder::allow_folder) is on the same share.
     ///
     /// ```no_run
     /// # fn main() -> std::io::Result<()> {
@@ -345,6 +352,7 @@ impl Builder {
                     }
                 };
                 let (mut office, signals) = Office::limited(folder, limits, self.shown);
+                office.shares = network_path::shares(self.folders.iter().map(PathBuf::as_path));
                 office.allow = open_path::either(self.folders, self.allow);
                 office.usual = self.locale.map(OnceLock::from).unwrap_or_default();
                 let office = Arc::new(office);
