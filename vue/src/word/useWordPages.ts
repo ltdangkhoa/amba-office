@@ -65,6 +65,13 @@ interface Fetched {
 /** The host answered with a page of another layout than the one it was asked for. */
 const OTHER_LAYOUT = new Error("a page of another layout");
 
+/** Whether a refused read says that the file is too large or too long, took too long, was cancelled or cannot be read:
+ * the whole layout would be refused the same. */
+function isFinal(e: unknown): boolean {
+  const { code, message } = (typeof e === "object" && e ? e : {}) as { code?: unknown; message?: unknown };
+  return /too[ _](large|long|old)|time[ _]?out|timed[ _]out|cancell?ed|unreadable|corrupt/i.test(String(code || message || e));
+}
+
 export function useWordPages(o: WordPagesOptions) {
   const { port } = o;
   const layout = shallowRef<DocxPageLayout | null>(null);
@@ -218,8 +225,7 @@ export function useWordPages(o: WordPagesOptions) {
       if (fresh) l = await host.firstPages(FIRST_PAGES, asMarkup, true).catch(whole);
       else if (base && !!base.markup === asMarkup) {
         update = await host.layoutUpdate(nameOf(base), !!base.partial, asMarkup, true).catch((e) => {
-          // The rest of a file shown by its first pages: asked for again it would fail again.
-          if (base.partial && !isStale(e)) throw e;
+          if (base.partial && isFinal(e)) throw e;
           return null;
         });
         // Lines are held for one layout: an update of another one cannot be laid over them.
@@ -273,7 +279,10 @@ export function useWordPages(o: WordPagesOptions) {
       });
       // Their pictures decoded too: the new pages are painted whole in the frame they swap in.
       await Promise.all(fetched.map((f) => pictures.decode(f.list)));
-      if (seq !== loadSeq) return false;
+      if (seq !== loadSeq) {
+        pictures.drop(fetched.map((f) => f.list));
+        return false;
+      }
       pending = new Map();
       held = l;
       lines.update(layoutChange(l, delta && { ...delta, relinked: [...(delta.relinked ?? []), ...late()] }));
@@ -287,7 +296,7 @@ export function useWordPages(o: WordPagesOptions) {
       if (fresh || held?.partial) {
         // The first pages alone are not the file.
         layout.value = null;
-        lists.value = new Map();
+        show(new Map());
         held = null;
         dropLines();
         error.value = port.errorText(e);

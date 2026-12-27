@@ -196,8 +196,9 @@ export function useSlideDeck(o: SlideDeckOptions) {
         if (seq !== loadSeq) return;
         if (got.some((r) => r.status === "rejected" && port.isStale(r.reason))) return void load(true);
         got.forEach((r, i) => r.status === "fulfilled" && next.set(first[i], r.value));
-        await Promise.all([...got].map((r) => (r.status === "fulfilled" ? pictures.decode(r.value) : null)));
-        if (seq !== loadSeq) return;
+        const fetched = got.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+        await Promise.all(fetched.map((list) => pictures.decode(list)));
+        if (seq !== loadSeq) return pictures.drop(fetched);
       }
       // Slides on their way to the first layout are asked for again.
       inflight = new Set();

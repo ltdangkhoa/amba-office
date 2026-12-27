@@ -11,6 +11,7 @@ vi.mock("amba-office-render", async (orig) => ({
 }));
 
 import { hit, isAsk, stepChar, stepLine, type LinkedPages, type TextPlace } from "./textLines";
+import { pictures } from "./pictures";
 import { useWordPages } from "./useWordPages";
 import { countedAsWritten } from "./wordLines";
 import { layoutName, pageWithLines } from "./wordLines.testkit";
@@ -146,6 +147,71 @@ describe("Word page view: the text lines of the pages", () => {
     expect(v.host.firstPages).toHaveBeenCalledTimes(1);
     expect(v.host.layout).not.toHaveBeenCalled();
     expect([v.pages.layout.value, v.pages.error.value, v.pages.lists.value.size]).toEqual([null, "too long", 0]);
+  });
+
+  it("the rest of a file comes as a whole layout from a host that gives no update of its first pages", async () => {
+    const first = doc(["Một", "Hai"], "1", 5);
+    const whole = doc(["Một", "Hai", "Ba"], "1", 6);
+    first.layout.partial = { estimate: 9 };
+    const v = open(first);
+    v.host.layout.mockImplementation(async () => {
+      decoded.lists = whole.lists;
+      v.answers((p) => pageWithLines(whole.layout, (n) => whole.lists[n], p));
+      return whole.layout;
+    });
+    await settle();
+    await settle();
+    expect([v.pages.error.value, v.pages.layout.value?.partial, v.pages.layout.value?.paragraphCount]).toEqual([null, undefined, 3]);
+  });
+
+  it.each(["too_large", "document_too_large", "document_too_long", "read_timeout", "cancelled", "unreadable", "docx_corrupt"])("the rest of a file is not asked for twice when it is refused with %s", async (code) => {
+    const first = doc(["Một", "Hai"], "1", 5);
+    first.layout.partial = { estimate: 9 };
+    const v = open(first);
+    v.host.layoutUpdate.mockImplementation(() => Promise.reject({ kind: "invalid", code, message: "" }));
+    await settle();
+    await settle();
+    expect(v.host.layout).not.toHaveBeenCalled();
+    expect([v.pages.layout.value, v.pages.error.value]).toEqual([null, expect.anything()]);
+  });
+
+  describe("leaves no decoded picture behind", () => {
+    let bitmaps = 0;
+    const pictured = (d: ReturnType<typeof doc>) => (d.lists.forEach((l) => (l.images = [{ mime: "image/png", data: new Uint8Array(4) }] as never)), d);
+    beforeEach(() => {
+      bitmaps = 0;
+      vi.stubGlobal("createImageBitmap", async () => (bitmaps++, { width: 10, height: 10, close: () => void bitmaps-- }));
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("when the rest of a file does not come", async () => {
+      const first = pictured(doc(["Một", "Hai"], "1", 5));
+      first.layout.partial = { estimate: 9 };
+      const v = open(first);
+      let refuse = () => {};
+      v.host.layoutUpdate.mockImplementation(() => new Promise((_, no) => (refuse = () => no("too long"))));
+      await settle();
+      const list = v.pages.lists.value.get(0)!;
+      await pictures.show(list);
+      pictures.hide(list);
+      expect(bitmaps).toBe(1);
+      refuse();
+      await settle();
+      expect([v.pages.lists.value.size, bitmaps]).toEqual([0, 0]);
+    });
+
+    it("when the view goes while those of a new version are decoded", async () => {
+      const v = open(doc(["Một"], "1", 5));
+      await settle();
+      let go = () => {};
+      vi.stubGlobal("createImageBitmap", () => new Promise((yes) => (go = () => (bitmaps++, yes({ width: 10, height: 10, close: () => void bitmaps-- })))));
+      const next = pictured(doc(["Hai"], "2", 6));
+      await v.change(next, delta([5, "1"], next, [0], []));
+      stop();
+      go();
+      await settle();
+      expect(bitmaps).toBe(0);
+    });
   });
 
   it("a page of another layout is not shown: a new layout is asked for", async () => {

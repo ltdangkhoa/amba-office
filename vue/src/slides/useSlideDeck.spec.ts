@@ -142,3 +142,21 @@ it.each([5, 40])("another language or another file shows no slide of the one bef
   got.push(await shown());
   expect(got).toEqual([[0, 1], [0, 1], [0, 1]]);
 });
+
+it("leaves no decoded picture behind when the view goes while those of a new version are decoded", async () => {
+  const { host, whole, version, answer } = open(5);
+  await settle();
+  let [bitmaps, go] = [0, () => {}];
+  vi.stubGlobal("createImageBitmap", () => new Promise((yes) => (go = () => (bitmaps++, yes({ width: 10, height: 10, close: () => void bitmaps-- })))));
+  whole.lists[0].images = [{ mime: "image/png", data: new Uint8Array(4) }] as never;
+  version.value = "2:100";
+  await settle();
+  answer({ ...whole.layout, fileVersion: "2:100", slides: whole.layout.slides.map((s) => ({ ...s, digest: `new ${s.digest}` })) });
+  await settle();
+  expect(host.slide).toHaveBeenCalledTimes(1);
+  scope.stop();
+  go();
+  await settle();
+  expect(bitmaps).toBe(0);
+  vi.unstubAllGlobals();
+});
