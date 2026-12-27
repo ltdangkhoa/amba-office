@@ -12,6 +12,7 @@ export {
   type OfficeMessages,
 } from "./i18n";
 export { cn } from "./lib/cn";
+export { systemKeys } from "./lib/systemKeys";
 export type { HostAction, HostActor, HostActorKind } from "./lib/hostAction";
 export * from "./format-bar";
 export * from "./sheet-tabs";

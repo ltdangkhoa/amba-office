@@ -2,6 +2,7 @@
  * English texts for every `SheetTextKey`, for a host that has none of its own or lacks some. Only
  * the texts that hold for any host are here: one that offers less, or more, words its own.
  */
+import { systemKeys } from "../lib/systemKeys";
 import type { SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 
 export type SheetMessages = Record<SheetTextKey, string>;
@@ -30,11 +31,11 @@ export const sheetMessages: SheetMessages = {
   confirm_dialog_ok: "OK",
   canvas_cells_deleted: "Deleted {count} cells",
   canvas_cells_inserted: "Inserted {count} cells",
-  canvas_contents_cleared: "Contents cleared (⌘Z / Ctrl+Z to undo)",
+  canvas_contents_cleared: "Contents cleared (⌘Z to undo)",
   canvas_copied: "Copied {count} cells",
-  canvas_cut_pasted: "Moved {count} cells (⌘Z / Ctrl+Z to undo)",
+  canvas_cut_pasted: "Moved {count} cells (⌘Z to undo)",
   canvas_cut_copied_only: "Copied, but the cut was cancelled. Cut again to move the cells.",
-  canvas_cut_ready: "Cut: pick a cell and paste (⌘V / Ctrl+V). Esc cancels.",
+  canvas_cut_ready: "Cut: pick a cell and paste (⌘V). Esc cancels.",
   canvas_cut_refused_array: "You can't change part of an array: select all of it, or copy instead",
   canvas_cut_refused_sheet: "Notes, tables and data bars move within their sheet only: paste on the same sheet, or copy instead",
   canvas_cut_refused_size: "Can't move: the pasted block is not the size of the cut cells. Cut again, then paste",
@@ -46,8 +47,8 @@ export const sheetMessages: SheetMessages = {
   canvas_edit_failed: "Not saved: {error}",
   canvas_edit_readonly: "Read-only",
   canvas_edit_redone: "Redone",
-  canvas_edit_tip: "Double-click, Enter or F2 edits a cell; start with = for a formula. Each edit is written to the file. ⌘Z / Ctrl+Z undoes. In a formula, click or drag cells to insert references and press F4 to switch $ on and off. Drag the small square at the selection's corner to fill; double-click it to fill down.",
-  canvas_edit_tip_paste: "⌘V / Ctrl+V pastes from Excel or Google Sheets with formats; ⌘⇧V / Ctrl+Shift+V pastes values only.",
+  canvas_edit_tip: "Double-click, Enter or F2 edits a cell; start with = for a formula. Each edit is written to the file. ⌘Z undoes. In a formula, click or drag cells to insert references and press F4 to switch $ on and off. Drag the small square at the selection's corner to fill; double-click it to fill down.",
+  canvas_edit_tip_paste: "⌘V pastes from Excel or Google Sheets with formats; ⌘⇧V pastes values only.",
   canvas_edit_too_large: "Not saved: this sheet is too large to edit here. Other sheets of the file can still be edited.",
   canvas_on_sheet: "on sheet {name}",
   canvas_edit_undone: "Undone",
@@ -96,7 +97,7 @@ export const sheetMessages: SheetMessages = {
   canvas_copy_too_big: "Too large to copy: {count} cells, at most {max} at once",
   canvas_multi_copy_refused: "This action won't work on multiple selections. Pick ranges with the same rows or the same columns.",
   canvas_paste_copy_unfinished: "Nothing pasted: the cells are still being copied. Paste again in a moment.",
-  canvas_paste_denied: "The clipboard could not be read. Press ⌘V / Ctrl+V on the sheet.",
+  canvas_paste_denied: "The clipboard could not be read. Press ⌘V on the sheet.",
   canvas_paste_empty: "Nothing to paste",
   canvas_paste_outside: "The pasted cells would run past the end of the sheet",
   canvas_paste_too_big: "Too large to paste: {count} cells, at most {max} at once",
@@ -185,7 +186,7 @@ export const sheetMessages: SheetMessages = {
   fmt_font_color: "Font color",
   fmt_italic: "Italic",
   fmt_merge: "Merge & center",
-  fmt_merged_cleared: "Merged; {n} value(s) outside the top-left cell were cleared (⌘Z / Ctrl+Z to undo)",
+  fmt_merged_cleared: "Merged; {n} value(s) outside the top-left cell were cleared (⌘Z to undo)",
   fmt_num_accounting: "Accounting",
   fmt_num_accounting2: "Accounting, 2 decimals",
   fmt_num_custom: "Custom",
@@ -348,19 +349,19 @@ export const sheetMessages: SheetMessages = {
   canvas_dlink_web: "Web address",
   canvas_link_invalid: "Type a web address (https://…) or a place such as Sheet2!A1",
   canvas_link_open_failed: "This link cannot be opened",
-  canvas_link_removed: "Link removed (⌘Z / Ctrl+Z to undo)",
-  canvas_link_saved: "Link saved (⌘Z / Ctrl+Z to undo)",
+  canvas_link_removed: "Link removed (⌘Z to undo)",
+  canvas_link_saved: "Link saved (⌘Z to undo)",
   canvas_link_sheet_hidden: "Sheet '{sheet}' is hidden",
   canvas_link_sheet_missing: "There is no sheet '{sheet}' in this file",
   canvas_menu_comment: "Comment",
   canvas_menu_comment_edit: "Edit comment",
   canvas_menu_link: "Link",
   canvas_menu_link_edit: "Edit link",
-  canvas_note_deleted: "Comment deleted (⌘Z / Ctrl+Z to undo)",
-  canvas_note_reopened: "Comment reopened (⌘Z / Ctrl+Z to undo)",
+  canvas_note_deleted: "Comment deleted (⌘Z to undo)",
+  canvas_note_reopened: "Comment reopened (⌘Z to undo)",
   canvas_note_replied: "Reply saved",
-  canvas_note_resolved: "Comment resolved (⌘Z / Ctrl+Z to undo)",
-  canvas_note_saved: "Comment saved (⌘Z / Ctrl+Z to undo)",
+  canvas_note_resolved: "Comment resolved (⌘Z to undo)",
+  canvas_note_saved: "Comment saved (⌘Z to undo)",
   canvas_pivot_create: "Create pivot from selection…",
   canvas_pivot_create_nothing: "Select a range with a header row and at least one data row.",
   canvas_pivot_created: "Pivot created on sheet {sheet}",
@@ -411,7 +412,7 @@ export const sheetMessages: SheetMessages = {
   canvas_pivot_refusal_value_field: "\"{field}\" is a group field, so it can't go into Values.",
   canvas_structure_cancel: "Cancel",
   canvas_tidy: "Clean up file",
-  canvas_tidy_confirm_body: "Removes empty cells outside the data that show nothing (no value, fill or border) and cell styles no cell uses. Values, formulas, defined names, conditional formats, data validation and every visible format stay the same. You can undo with ⌘Z / Ctrl+Z.",
+  canvas_tidy_confirm_body: "Removes empty cells outside the data that show nothing (no value, fill or border) and cell styles no cell uses. Values, formulas, defined names, conditional formats, data validation and every visible format stay the same. You can undo with ⌘Z.",
   canvas_tidy_confirm_ok: "Clean up",
   canvas_tidy_confirm_title: "Clean up this file?",
   canvas_tidy_done: "File cleaned: {cells} empty cells and {styles} unused styles removed ({before} → {after}).",
@@ -426,7 +427,7 @@ export const sheetMessages: SheetMessages = {
   canvas_tidy_running: "Cleaning up the file…",
   canvas_tidy_same: "{n} empty cells formatted like their row or column (always removed)",
   canvas_tidy_styles: "{n} cell styles no cell uses",
-  canvas_tidy_tip: "This file carries {cells} empty formatted cells outside its data and {styles} unused cell styles, which make it slow to open and save. Clean up removes only those: values, formulas, names, conditional formats and every format you can see stay. ⌘Z / Ctrl+Z undoes it.",
+  canvas_tidy_tip: "This file carries {cells} empty formatted cells outside its data and {styles} unused cell styles, which make it slow to open and save. Clean up removes only those: values, formulas, names, conditional formats and every format you can see stay. ⌘Z undoes it.",
   sheet_pdf_area: "Print area",
   sheet_pdf_area_content: "All content",
   sheet_pdf_area_tip: "Print area and title rows apply when only the current sheet is exported.",
@@ -462,7 +463,7 @@ export const sheetMessages: SheetMessages = {
   sheet_pdf_prev: "Previous page",
   sheet_pdf_preview: "Page preview",
   sheet_pdf_save: "Save settings to file",
-  sheet_pdf_save_tip: "Writes the page setup into the file (undo with ⌘Z / Ctrl+Z). Off: the file stays unchanged.",
+  sheet_pdf_save_tip: "Writes the page setup into the file (undo with ⌘Z). Off: the file stays unchanged.",
   sheet_pdf_scale: "Scale %",
   sheet_pdf_sheets: "Sheets",
   sheet_pdf_sheets_all: "All sheets",
@@ -475,5 +476,5 @@ export const sheetMessages: SheetMessages = {
 
 /** The text of `key` in `messages`, else in English, with its `{name}` placeholders filled. */
 export function sheetText(key: SheetTextKey, params: SheetTextParams = {}, messages: Partial<SheetMessages> = {}): string {
-  return (messages[key] ?? sheetMessages[key]).replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all));
+  return systemKeys(messages[key] ?? sheetMessages[key]).replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all));
 }

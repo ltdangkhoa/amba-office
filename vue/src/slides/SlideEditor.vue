@@ -29,7 +29,8 @@ import { modKey } from "../format-bar";
 import { HelpTip } from "../help-tip";
 import { PlaceHistory } from "../history";
 import { withWholeCalls } from "../document/wholePort";
-import { useSlidePort } from "./port";
+import { withSystemKeys } from "../lib/systemKeys";
+import { provideSlidePort, useSlidePort } from "./port";
 import type { DocumentTarget, DocumentTargetResult, DocumentMenuRequest } from "../document/host";
 import type { SlidePtRect } from "./types";
 import SlideCanvas, { type SlideMark } from "./SlideCanvas.vue";
@@ -94,7 +95,9 @@ const emit = defineEmits<{
 }>();
 
 /** What the slides, the bars and the edits ask of the host; it names the file shown. */
-const port = withWholeCalls(useSlidePort<SlideTextKey>(), wholeCalls);
+const texted = withSystemKeys(useSlidePort<SlideTextKey>());
+provideSlidePort(texted);
+const port = withWholeCalls(texted, wholeCalls);
 const { t, PicturePicker, ZoomCluster, barEnd } = port;
 
 /** Space around the slide, CSS px; thumbnail width, CSS px. */

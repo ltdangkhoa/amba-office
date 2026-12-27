@@ -280,6 +280,7 @@ export const t: WordPort<WordTextKey>["t"] = (key, params) => wordText(key, para
 
 `Record<WordTextKey, string>` in place of `Partial<WordMessages>` makes a missing text a type error.
 The format bar and the tips take their texts from `provideOfficeI18n` of the main entry.
+Write keys with the Mac's signs (`⌘Z`): people on other systems are shown `Ctrl+Z`, also in your own texts.
 
 ## Fonts
 

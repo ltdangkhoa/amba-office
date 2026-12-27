@@ -2,6 +2,8 @@
  * The texts the slide editor asks its host for (`SlidePort.t`), in English for a host that has none of its
  * own or lacks some. Only what holds for any host is here: one that offers less, or more, words its own.
  */
+import { systemKeys } from "../lib/systemKeys";
+
 export const slideMessages = {
   btn_cancel: "Cancel",
   canvas_edit_busy_notice: "This file is being written: read-only for now",
@@ -46,7 +48,7 @@ export const slideMessages = {
   slides_chart_category: "Category {n}",
   slides_chart_column: "Column",
   slides_chart_data_readonly: "This kind of chart cannot be edited from here yet.",
-  slides_chart_data_tip: "Categories run down the first column, one column per series. An empty cell has no value. Saving is one undo step (⌘Z / Ctrl+Z).",
+  slides_chart_data_tip: "Categories run down the first column, one column per series. An empty cell has no value. Saving is one undo step (⌘Z).",
   slides_chart_data_title: "Chart data",
   slides_chart_invalid: "Number cells accept numbers only.",
   slides_chart_line: "Line",
@@ -64,7 +66,7 @@ export const slideMessages = {
   slides_fit_width: "Fit width",
   slides_fmt_font_body: "Body",
   slides_fmt_font_heading: "Headings",
-  slides_fmt_help: "Formats the selected text; with only a caret it formats the whole paragraph. Alignment, bullets and indent apply to the paragraph. Each change is one undo step (⌘Z / Ctrl+Z). ⌘B, ⌘I, ⌘U / Ctrl+B, Ctrl+I, Ctrl+U change style; ⌘], ⌘[ / Ctrl+], Ctrl+[ change the size.",
+  slides_fmt_help: "Formats the selected text; with only a caret it formats the whole paragraph. Alignment, bullets and indent apply to the paragraph. Each change is one undo step (⌘Z). ⌘B, ⌘I, ⌘U change style; ⌘], ⌘[ change the size.",
   slides_fmt_label: "Text format",
   slides_fmt_size_down: "Smaller text",
   slides_fmt_size_up: "Larger text",
@@ -81,9 +83,9 @@ export const slideMessages = {
   slides_held_replace: "Replace with my text",
   slides_held_save: "Save my text",
   slides_held_title: "Slide {slide}: your text is not saved.",
-  slides_help: "←/→, Page Up/Down, Home/End: move between slides.\n⌘F / Ctrl+F: find in every slide. ⌘+, ⌘−, ⌘0 / Ctrl++, Ctrl+−, Ctrl+0: zoom.\nDrag to select text, double-click a word, triple-click a paragraph; ⌘C / Ctrl+C copies.\nRight-click (or Shift+F10) a selection, a shape, a slide or a thumbnail for its menu.",
+  slides_help: "←/→, Page Up/Down, Home/End: move between slides.\n⌘F: find in every slide. ⌘+, ⌘−, ⌘0: zoom.\nDrag to select text, double-click a word, triple-click a paragraph; ⌘C copies.\nRight-click (or Shift+F10) a selection, a shape, a slide or a thumbnail for its menu.",
   slides_help_placeholders: "Click an empty \"Click to add…\" box to type in it; the box is written to the file with your first text. Right-click the slide and choose \"Add text box\" (or use the toolbar button) to add a new text box at that point. The faint prompts show only in this view, never in the file or the PDF.",
-  slides_help_typing: "Double-click (or Enter, F2) on text to edit it in place; Enter starts a new paragraph, Shift+Enter breaks the line, Esc leaves. Each save is one undo step (⌘Z / Ctrl+Z).",
+  slides_help_typing: "Double-click (or Enter, F2) on text to edit it in place; Enter starts a new paragraph, Shift+Enter breaks the line, Esc leaves. Each save is one undo step (⌘Z).",
   slides_hidden: "Hidden",
   slides_insert: "Insert",
   slides_insert_chart: "Chart",
@@ -127,7 +129,7 @@ export const slideMessages = {
   slides_prev: "Previous slide",
   slides_slide_of: "Slide {slide}/{total}",
   slides_smartart_note: "SmartArt is shown as a picture; edit it in PowerPoint",
-  slides_strip_tip: "New slide: same layout as the selected one.\n⌘D / Ctrl+D duplicates, Delete removes, ⌥↑, ⌥↓ / Alt+↑, Alt+↓ moves, drag a thumbnail to reorder.\nShift/⌘/Ctrl-click selects several slides. ⌘Z / Ctrl+Z undoes, ⌘⇧Z / Ctrl+Y redoes.\nRight-click a thumbnail for the same actions.",
+  slides_strip_tip: "New slide: same layout as the selected one.\n⌘D duplicates, Delete removes, ⌥↑, ⌥↓ moves, drag a thumbnail to reorder.\nShift/⌘-click selects several slides. ⌘Z undoes, ⌘⇧Z redoes.\nRight-click a thumbnail for the same actions.",
   slides_table_col_left: "Insert column left",
   slides_table_col_right: "Insert column right",
   slides_table_delete_col: "Delete column",
@@ -159,5 +161,5 @@ export type SlideMessages = Record<SlideTextKey, string>;
 
 /** The text of `key`: the host's from `messages`, else the English one, with its placeholders filled. */
 export function slideText(key: SlideTextKey, params: Record<string, string | number> = {}, messages: Partial<SlideMessages> = {}): string {
-  return (messages[key] ?? slideMessages[key]).replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all));
+  return systemKeys(messages[key] ?? slideMessages[key]).replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all));
 }

@@ -9,7 +9,7 @@ export const en = {
   sheet_tabs_prev: "Scroll tabs left",
   sheet_tabs_next: "Scroll tabs right",
   sheet_tabs_tip:
-    "Double-click a tab to rename it, drag a tab to move it, right-click for duplicate, delete, hide and tab colour. ⌘Z / Ctrl+Z undoes. Formulas that use a renamed sheet follow the new name; a deleted sheet leaves #REF! in them, as in Excel.",
+    "Double-click a tab to rename it, drag a tab to move it, right-click for duplicate, delete, hide and tab colour. ⌘Z undoes. Formulas that use a renamed sheet follow the new name; a deleted sheet leaves #REF! in them, as in Excel.",
   sheet_tabs_read_only: "Read-only",
   sheet_tabs_busy_tip: "Another writer is changing this file. Edit again once it is done.",
   sheet_menu_insert: "Insert sheet",
@@ -57,13 +57,13 @@ export const en = {
   replace_total: "{n} matching cells",
   replace_close: "Close replace",
   replace_tip:
-    "Enter goes to the next match, Shift+Enter to the previous one, Esc closes. It looks in formulas by default, as Excel does: text inside a formula is replaced and recalculated, and a formula that would no longer be valid is skipped. A number stays a number when the new text still reads as one. Replace all is one step; undo it with ⌘Z / Ctrl+Z.",
+    "Enter goes to the next match, Shift+Enter to the previous one, Esc closes. It looks in formulas by default, as Excel does: text inside a formula is replaced and recalculated, and a formula that would no longer be valid is skipped. A number stays a number when the new text still reads as one. Replace all is one step; undo it with ⌘Z.",
 
   sort_asc: "Sort A → Z",
   sort_desc: "Sort Z → A",
   sort_title: "Sort {range}",
   sort_tip:
-    "Whole rows move together with their values, formulas and formats. Formulas that move keep pointing at their own row; references from elsewhere are not changed, as in Excel. Undo with ⌘Z / Ctrl+Z.",
+    "Whole rows move together with their values, formulas and formats. Formulas that move keep pointing at their own row; references from elsewhere are not changed, as in Excel. Undo with ⌘Z.",
   sort_by: "Sort by",
   sort_col: "Column {col}",
   sort_order: "Order",
@@ -172,7 +172,7 @@ export const en = {
   zoom_label: "Zoom",
 
   pivot_create_title: "Create pivot from {range}",
-  pivot_create_tip: "A real Excel pivot table: Excel can still rearrange and refresh it. The first row of the range holds the column names. ⌘Z / Ctrl+Z removes the pivot and its sheet.",
+  pivot_create_tip: "A real Excel pivot table: Excel can still rearrange and refresh it. The first row of the range holds the column names. ⌘Z removes the pivot and its sheet.",
   pivot_rows: "Rows",
   pivot_cols: "Columns",
   pivot_values: "Values",
@@ -194,7 +194,7 @@ export const en = {
   pivot_create_ok: "Create pivot",
   pivot_cancel: "Cancel",
   pivot_fields_title: "PivotTable fields",
-  pivot_fields_tip: "Drag fields to Filters, Columns, Rows or Values; tick one to add it. Each change is written at once and ⌘Z / Ctrl+Z undoes it. Keyboard: arrows reorder, Enter opens the move menu, Delete removes.",
+  pivot_fields_tip: "Drag fields to Filters, Columns, Rows or Values; tick one to add it. Each change is written at once and ⌘Z undoes it. Keyboard: arrows reorder, Enter opens the move menu, Delete removes.",
   pivot_fields_close: "Close",
   pivot_fields_search: "Search fields",
   pivot_zone_filters: "Filters",
@@ -220,7 +220,7 @@ export const en = {
   pivot_update: "Update",
 
   note_title: "Comment on {cell}",
-  note_tip: "The comment is saved in the file as a note: Excel shows it too, with a red corner on the cell. ⌘Enter / Ctrl+Enter saves.",
+  note_tip: "The comment is saved in the file as a note: Excel shows it too, with a red corner on the cell. ⌘Enter saves.",
   note_placeholder: "Write a comment",
   note_reply_placeholder: "Reply",
   note_reply_send: "Reply",
@@ -234,7 +234,7 @@ export const en = {
   note_save: "Save",
   note_agent_badge: "Agent",
   link_title: "Link on {cell}",
-  link_tip: "Type a web address (https://…) or a place in this file such as Sheet2!A1. ⌘/Ctrl-click on the cell opens the link.",
+  link_tip: "Type a web address (https://…) or a place in this file such as Sheet2!A1. ⌘-click on the cell opens the link.",
   link_placeholder: "https://… or Sheet2!A1",
   link_remove: "Remove link",
 
@@ -282,7 +282,7 @@ export const vi: Record<OfficeMessageKey, string> = {
   sheet_tabs_prev: "Cuộn tab sang trái",
   sheet_tabs_next: "Cuộn tab sang phải",
   sheet_tabs_tip:
-    "Nhấp đúp vào tab để đổi tên, kéo tab để đổi vị trí, nhấp chuột phải để nhân bản, xóa, ẩn hoặc tô màu tab. ⌘Z / Ctrl+Z để hoàn tác. Công thức dùng trang tính đổi tên sẽ theo tên mới; trang tính bị xóa để lại #REF! trong công thức, như Excel.",
+    "Nhấp đúp vào tab để đổi tên, kéo tab để đổi vị trí, nhấp chuột phải để nhân bản, xóa, ẩn hoặc tô màu tab. ⌘Z để hoàn tác. Công thức dùng trang tính đổi tên sẽ theo tên mới; trang tính bị xóa để lại #REF! trong công thức, như Excel.",
   sheet_tabs_read_only: "Chỉ xem",
   sheet_tabs_busy_tip: "File đang được ghi. Sửa lại sau khi ghi xong.",
   sheet_menu_insert: "Chèn trang tính",
@@ -330,13 +330,13 @@ export const vi: Record<OfficeMessageKey, string> = {
   replace_total: "{n} ô khớp",
   replace_close: "Đóng thay thế",
   replace_tip:
-    "Enter đi tới kết quả sau, Shift+Enter về kết quả trước, Esc đóng. Mặc định tìm trong công thức, như Excel: chữ trong công thức được thay và tính lại; công thức nào sau khi thay không còn hợp lệ thì bị bỏ qua. Số vẫn là số nếu sau khi thay vẫn đọc được là số. Thay tất cả là một bước, hoàn tác bằng ⌘Z / Ctrl+Z.",
+    "Enter đi tới kết quả sau, Shift+Enter về kết quả trước, Esc đóng. Mặc định tìm trong công thức, như Excel: chữ trong công thức được thay và tính lại; công thức nào sau khi thay không còn hợp lệ thì bị bỏ qua. Số vẫn là số nếu sau khi thay vẫn đọc được là số. Thay tất cả là một bước, hoàn tác bằng ⌘Z.",
 
   sort_asc: "Sắp xếp A → Z",
   sort_desc: "Sắp xếp Z → A",
   sort_title: "Sắp xếp {range}",
   sort_tip:
-    "Cả dòng di chuyển cùng nhau, kèm giá trị, công thức và định dạng. Công thức di chuyển vẫn tham chiếu đúng dòng của nó; tham chiếu từ chỗ khác không đổi, giống Excel. Hoàn tác bằng ⌘Z / Ctrl+Z.",
+    "Cả dòng di chuyển cùng nhau, kèm giá trị, công thức và định dạng. Công thức di chuyển vẫn tham chiếu đúng dòng của nó; tham chiếu từ chỗ khác không đổi, giống Excel. Hoàn tác bằng ⌘Z.",
   sort_by: "Sắp xếp theo",
   sort_col: "Cột {col}",
   sort_order: "Thứ tự",
@@ -445,7 +445,7 @@ export const vi: Record<OfficeMessageKey, string> = {
   zoom_label: "Thu phóng",
 
   pivot_create_title: "Tạo pivot từ {range}",
-  pivot_create_tip: "Pivot thật của Excel: mở bằng Excel vẫn kéo thả và làm mới được. Dòng đầu của vùng là tên cột. Hoàn tác bằng ⌘Z / Ctrl+Z xoá pivot cùng sheet của nó.",
+  pivot_create_tip: "Pivot thật của Excel: mở bằng Excel vẫn kéo thả và làm mới được. Dòng đầu của vùng là tên cột. Hoàn tác bằng ⌘Z xoá pivot cùng sheet của nó.",
   pivot_rows: "Hàng",
   pivot_cols: "Cột",
   pivot_values: "Giá trị",
@@ -467,7 +467,7 @@ export const vi: Record<OfficeMessageKey, string> = {
   pivot_create_ok: "Tạo pivot",
   pivot_cancel: "Huỷ",
   pivot_fields_title: "Trường pivot",
-  pivot_fields_tip: "Kéo trường vào Lọc, Cột, Hàng hoặc Giá trị; tick để thêm nhanh. Mỗi thay đổi ghi ngay, ⌘Z / Ctrl+Z hoàn tác từng bước. Không cần chuột: phím mũi tên đổi thứ tự, Enter mở menu chuyển vùng, Delete bỏ trường.",
+  pivot_fields_tip: "Kéo trường vào Lọc, Cột, Hàng hoặc Giá trị; tick để thêm nhanh. Mỗi thay đổi ghi ngay, ⌘Z hoàn tác từng bước. Không cần chuột: phím mũi tên đổi thứ tự, Enter mở menu chuyển vùng, Delete bỏ trường.",
   pivot_fields_close: "Đóng",
   pivot_fields_search: "Tìm trường",
   pivot_zone_filters: "Lọc",
@@ -493,7 +493,7 @@ export const vi: Record<OfficeMessageKey, string> = {
   pivot_update: "Cập nhật",
 
   note_title: "Bình luận ở {cell}",
-  note_tip: "Bình luận được lưu trong file dưới dạng ghi chú: Excel cũng hiện nó, với góc đỏ trên ô. ⌘Enter / Ctrl+Enter để lưu.",
+  note_tip: "Bình luận được lưu trong file dưới dạng ghi chú: Excel cũng hiện nó, với góc đỏ trên ô. ⌘Enter để lưu.",
   note_placeholder: "Viết bình luận",
   note_reply_placeholder: "Trả lời",
   note_reply_send: "Trả lời",
@@ -507,7 +507,7 @@ export const vi: Record<OfficeMessageKey, string> = {
   note_save: "Lưu",
   note_agent_badge: "Agent",
   link_title: "Liên kết ở {cell}",
-  link_tip: "Gõ địa chỉ web (https://…) hoặc một vị trí trong file này như Sheet2!A1. ⌘/Ctrl-bấm vào ô để mở liên kết.",
+  link_tip: "Gõ địa chỉ web (https://…) hoặc một vị trí trong file này như Sheet2!A1. ⌘-bấm vào ô để mở liên kết.",
   link_placeholder: "https://… hoặc Sheet2!A1",
   link_remove: "Gỡ liên kết",
 

@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { defaultMessages } from "amba-office-vue";
-import { sheetMessages } from "amba-office-vue/sheet";
-import { slideMessages } from "amba-office-vue/slides";
-import { wordMessages } from "amba-office-vue/word";
-import { catalogues, chooseLanguage, errorText, language, languageOf, officeTexts, sheetT, sheetTexts, slideTexts, startLanguage, t, wordT, wordTexts } from ".";
+import { createApp } from "vue";
+import { defaultMessages, provideOfficeI18n, type OfficeMessageKey } from "amba-office-vue";
+import { sheetMessages, type SheetTextKey } from "amba-office-vue/sheet";
+import { slideMessages, type SlideTextKey } from "amba-office-vue/slides";
+import { wordMessages, type WordTextKey } from "amba-office-vue/word";
+import { catalogues, chooseLanguage, errorText, language, languageOf, officeTexts, sheetT, sheetTexts, slideT, slideTexts, startLanguage, t, wordT, wordTexts } from ".";
 
 /** Node's own `localStorage` is not usable in tests. */
 const storage = new Map<string, string>();
@@ -20,8 +21,8 @@ describe("the studio's texts", () => {
     for (const [key, text] of Object.entries(texts)) {
       expect(text?.trim(), key).toBeTruthy();
       expect(text, key).not.toMatch(/amba/i);
-      // A key is named for every system: "⌘Z / Ctrl+Z".
-      expect(text!.split("Ctrl").length, key).toBeGreaterThanOrEqual(text!.split("⌘").length);
+      // A key is named once, as on a Mac: the packages show it as this system has it.
+      expect(text, key).not.toMatch(/⌘[^.。]* \/ Ctrl/);
       expect(placeholders(text!), key).toEqual(placeholders(english[key]!));
     }
   };
@@ -52,6 +53,22 @@ describe("the studio's texts", () => {
     expect(wordT("wimg_tip")).not.toContain("project");
     chooseLanguage("ko");
     expect(wordT("btn_cancel")).toBe(wordTexts.ko.btn_cancel);
+  });
+
+  it.each(["vi", "ja", "ko"] as const)("%s shows ⌘ on a Mac only", (code) => {
+    chooseLanguage(code);
+    const { t: officeT } = provideOfficeI18n(code, officeTexts, createApp({}));
+    const shown = (): [string, string][] => [
+      ...Object.keys(sheetMessages).map((k): [string, string] => [k, sheetT(k as SheetTextKey)]),
+      ...Object.keys(wordMessages).map((k): [string, string] => [k, wordT(k as WordTextKey)]),
+      ...Object.keys(slideMessages).map((k): [string, string] => [k, slideT(k as SlideTextKey)]),
+      ...Object.keys(defaultMessages.en).map((k): [string, string] => [k, officeT(k as OfficeMessageKey)]),
+    ];
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    expect(shown().filter(([, text]) => text.includes("⌘")).length).toBeGreaterThan(30);
+    platform.mockReturnValue("Win32");
+    expect(shown().filter(([, text]) => /[⌘⌥⇧]/.test(text))).toEqual([]);
+    platform.mockRestore();
   });
 
   it("follows the system at first and keeps a choice", () => {

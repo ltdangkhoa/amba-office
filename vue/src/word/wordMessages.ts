@@ -2,6 +2,8 @@
  * The texts the Word editor asks its host for (`WordPort.t`), in English for a host that has none of its
  * own or lacks some. Only what holds for any host is here: one that offers less, or more, words its own.
  */
+import { systemKeys } from "../lib/systemKeys";
+
 export const wordMessages = {
   btn_cancel: "Cancel",
   btn_select_all: "Select all",
@@ -58,12 +60,12 @@ export const wordMessages = {
   wcm_reply: "Reply",
   wcm_reply_placeholder: "Reply…",
   wcm_resolve: "Resolve",
-  wcm_tip: "Comments of the file beside the pages. Select text and press ⌥⌘M / Ctrl+Alt+M (or right-click, Add comment) to comment; reply, resolve or delete on the card. Each action is one undo step (⌘Z / Ctrl+Z).",
+  wcm_tip: "Comments of the file beside the pages. Select text and press ⌥⌘M (or right-click, Add comment) to comment; reply, resolve or delete on the card. Each action is one undo step (⌘Z).",
   wcm_title: "Comments",
   wcm_toggle: "Comments",
   wfmt_align_justify: "Justify",
   wfmt_bullets: "Bullets",
-  wfmt_help: "Formats apply to the selection, or to the word at the caret, and are written to the file at once as one undo step (⌘Z / Ctrl+Z). Paragraph formats apply to every paragraph the selection touches. Bullets and numbering reuse the file's own list, or add one when it has none.",
+  wfmt_help: "Formats apply to the selection, or to the word at the caret, and are written to the file at once as one undo step (⌘Z). Paragraph formats apply to every paragraph the selection touches. Bullets and numbering reuse the file's own list, or add one when it has none.",
   wfmt_highlight: "Highlight color",
   wfmt_highlight_none: "No color",
   wfmt_indent_less: "Decrease indent",
@@ -89,7 +91,7 @@ export const wordMessages = {
   wimg_insert: "Insert picture",
   wimg_need_caret: "Click where the picture should go first",
   wimg_pick_title: "Pick the picture to insert",
-  wimg_tip: "Pictures go in at the caret: pick a PNG, JPEG or GIF file of the project (up to 20 MB) with the picture button, or paste an image with ⌘V / Ctrl+V. A picture is as wide as its pixels at 96 dpi, at most the text width. Click it to select it, drag a corner to resize it (the ratio is kept), press Delete to remove it.",
+  wimg_tip: "Pictures go in at the caret: pick a PNG, JPEG or GIF file of the project (up to 20 MB) with the picture button, or paste an image with ⌘V. A picture is as wide as its pixels at 96 dpi, at most the text width. Click it to select it, drag a corner to resize it (the ratio is kept), press Delete to remove it.",
   wimg_too_big: "The picture is larger than 20 MB",
   wlist_tip: "In a list, Tab moves the item one level in and Shift+Tab one level out (up to 9 levels; bullets cycle • ◦ ▪, numbers 1. a. i.). Enter on an empty item ends the list, and Backspace at the start of an item removes its marker first.",
   wnote_insert_endnote: "Insert endnote",
@@ -115,7 +117,7 @@ export const wordMessages = {
   word_edit_refused_trackedInside: "This text is a tracked change: accept or reject it first",
   word_edit_refused_trackedRow: "Accept or reject this table's tracked changes first",
   word_edit_refused_unsupported: "Can't edit this paragraph here yet",
-  word_edit_tip: "Click in the text and type; Enter starts a new paragraph. Changes are saved to the file as you type, formatting is kept. ⌘Z / Ctrl+Z undoes.",
+  word_edit_tip: "Click in the text and type; Enter starts a new paragraph. Changes are saved to the file as you type, formatting is kept. ⌘Z undoes.",
   word_edit_tracked_tip: "Typing goes around tracked changes and keeps every one of them. To change the text of a tracked insertion or deletion, accept or reject it first in Tracked changes.",
   word_find_match_case: "Match case",
   word_find_whole_word: "Whole words only",
@@ -145,7 +147,7 @@ export const wordMessages = {
   word_pages_sidebar: "Thumbnails and headings",
   word_pages_thumbnails: "Pages",
   word_pages_truncated_tip: "Very long document: only the first pages are shown.",
-  word_paste_denied: "The clipboard could not be read. Press ⌘V / Ctrl+V in the document.",
+  word_paste_denied: "The clipboard could not be read. Press ⌘V in the document.",
   word_range_not_shown: "Not changed: part of this selection is on another page and not highlighted. Select one cell at a time.",
   word_replace_all: "Replace all",
   word_replace_done: "Replaced {n}",
@@ -178,7 +180,7 @@ export const wordMessages = {
   word_review_reject: "Reject",
   word_review_reject_all: "Reject all",
   word_review_rejected: "Rejected {n} change(s)",
-  word_review_tip: "Each accept or reject is saved to the file at once; ⌘Z / Ctrl+Z undoes it. Click a change to go to it. Accept and Reject act on the changes in the selection, otherwise on the current change. Headers and footers show their changes but are not reviewed here.",
+  word_review_tip: "Each accept or reject is saved to the file at once; ⌘Z undoes it. Click a change to go to it. Accept and Reject act on the changes in the selection, otherwise on the current change. Headers and footers show their changes but are not reviewed here.",
   word_review_title: "Tracked changes",
   word_review_unknown_author: "Unknown author",
   word_step_foreign: "The file was changed elsewhere since, so this step can't be undone or redone",
@@ -197,7 +199,7 @@ export const wordMessages = {
   wpage_apply: "Apply",
   wpage_apply_to: "Apply to",
   wpage_congvan_tip: "Vietnamese official documents, Decree 30/2020/ND-CP (Appendix I): A4 portrait, margins top 20, bottom 20, left 30, right 15 mm (the decree allows 20-25, 20-25, 30-35 and 15-20 mm).",
-  wpage_help: "Sets the paper, orientation and margins of the section in view, or of the whole file. It is written to the file at once (one undo step, ⌘Z / Ctrl+Z).",
+  wpage_help: "Sets the paper, orientation and margins of the section in view, or of the whole file. It is written to the file at once (one undo step, ⌘Z).",
   wpage_landscape: "Landscape",
   wpage_margin_bottom: "Bottom",
   wpage_margin_left: "Left",
@@ -273,7 +275,7 @@ export const wordMessages = {
   wtbl_size_row_n: "Row {n}",
   wtbl_split: "Split cell",
   wtbl_table_delete: "Delete table",
-  wtbl_tip: "Table edits apply to the cell at the caret, or the cells you select, and are written to the file at once (one undo step each, ⌘Z / Ctrl+Z). The table picker inserts a new table at the caret (hover to size it, or type rows and columns). Copy a cell range in a spreadsheet and paste it here to get it as a table with its formatting and merged cells; inside a table cell a pasted range fills the table from that cell on (rows are added at the bottom; columns that do not fit are left out), and pasting over selected text replaces it with the table.",
+  wtbl_tip: "Table edits apply to the cell at the caret, or the cells you select, and are written to the file at once (one undo step each, ⌘Z). The table picker inserts a new table at the caret (hover to size it, or type rows and columns). Copy a cell range in a spreadsheet and paste it here to get it as a table with its formatting and merged cells; inside a table cell a pasted range fills the table from that cell on (rows are added at the bottom; columns that do not fit are left out), and pasting over selected text replaces it with the table.",
   wtoc_in_table: "No table of contents inside a table",
   wtoc_insert: "Insert table of contents",
   wtoc_need_body: "Put the caret in the body text to insert a table of contents",
@@ -286,5 +288,5 @@ export type WordMessages = Record<WordTextKey, string>;
 
 /** The text of `key`: the host's from `messages`, else the English one, with its placeholders filled. */
 export function wordText(key: WordTextKey, params: Record<string, string | number> = {}, messages: Partial<WordMessages> = {}): string {
-  return (messages[key] ?? wordMessages[key]).replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all));
+  return systemKeys(messages[key] ?? wordMessages[key]).replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all));
 }

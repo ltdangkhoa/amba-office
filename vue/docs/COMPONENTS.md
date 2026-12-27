@@ -481,6 +481,8 @@ and the reports to the host are made there. What a host adds goes in as `attach(
 - `text(key, params)`, `refusalText(message)`, `locale()`, `mac`, `dark()`: texts and environment.
   `sheetText(key, params, messages)` is a ready `text`: it fills the placeholders and falls back to
   the package's English texts, `sheetMessages`, for a key that `messages` lacks.
+  Texts name keys with the Mac's signs (`⌘Z`); a `text` of your own returns `systemKeys(text)` of the main
+  entry, so that others read `Ctrl+Z`.
 - `region(sheet, row, col)`: the filled region for select all, or null to walk the loaded tiles.
 - `activeSheet`: where the shown sheet's index is kept.
 - `placeKey(place)`, `groupMenu(items)`, `lockShownElsewhere()`: how places are compared, how the

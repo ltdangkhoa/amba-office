@@ -354,7 +354,7 @@ describe("keys of a selected cell", () => {
 
   it("copy and cut act on the cells", async () => {
     const writeText = vi.fn(async (_text: string) => {});
-    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    vi.stubGlobal("navigator", { userAgent: "", platform: "", clipboard: { writeText } });
     const t = await open();
     t.shell.sel.select(1, 0);
     expect(key(t.field, "c", { ctrlKey: true }).defaultPrevented).toBe(true);

@@ -11,8 +11,10 @@ may break the API. Changes up to 0.2.0 are in the
 
 ### Fixed
 
-- Notices and [?] tips that name a key say it for every system, such as "⌘Z / Ctrl+Z"; many said ⌘ alone. The tooltip of
-  Indent less in slides says Shift+Tab on Windows and Linux.
+- Notices and [?] tips name the keys of the person's own system: ⌘Z on a Mac, Ctrl+Z elsewhere. Many said ⌘ everywhere. A text
+  is written with the Mac's signs (`⌘Z`, `⌥⌘M`) and shown in the other form where it has to be. `WordEditor` and `SlideEditor`
+  do so for a host's own texts too; a sheet host with its own `text` passes them through the new `systemKeys(text)`.
+  The tooltip of Indent less in slides says Shift+Tab on Windows and Linux.
 - The right-click menus of cells and shapes and the tooltips of Find in Word and slides name the keys of the person's
   system: Ctrl+C on Windows and Linux, ⌘C on a Mac. They said ⌘ everywhere.
 - Sheets: the tooltip of Filter says ⇧⌘L on a Mac. It said Ctrl+Shift+L everywhere.

@@ -1,20 +1,39 @@
-// A text that names a key says it for every system: "⌘Z / Ctrl+Z", not "⌘Z" alone. And no source file
-// writes ⌘ into a shortcut by hand: `modKey` knows the system.
+// A text names a key once, with the Mac's signs, and no text shows ⌘ to a person without a Mac. And no source
+// file writes ⌘ into a shortcut by hand: `modKey` knows the system.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { defaultMessages } from ".";
-import { sheetMessages } from "../sheet";
-import { slideMessages } from "../slides";
-import { wordMessages } from "../word";
+import { createApp } from "vue";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { defaultMessages, provideOfficeI18n, type OfficeMessageKey } from ".";
+import { sheetMessages, sheetText, type SheetTextKey } from "../sheet";
+import { slideMessages, slideText, type SlideTextKey } from "../slides";
+import { wordMessages, wordText, type WordTextKey } from "../word";
 
-const count = (text: string, what: RegExp) => text.match(what)?.length ?? 0;
+const office = (locale: string) => {
+  const { t } = provideOfficeI18n(locale, {}, createApp({}));
+  return (key: string) => t(key as OfficeMessageKey);
+};
+const all: Array<[string, object, (key: string) => string]> = [
+  ...Object.entries(defaultMessages).map(([code, texts]): [string, object, (key: string) => string] => [code, texts, office(code)]),
+  ["sheet", sheetMessages, (key) => sheetText(key as SheetTextKey)],
+  ["slides", slideMessages, (key) => slideText(key as SlideTextKey)],
+  ["word", wordMessages, (key) => wordText(key as WordTextKey)],
+];
 
 describe("the keys in the texts", () => {
-  it.each(Object.entries({ ...defaultMessages, sheet: sheetMessages, slides: slideMessages, word: wordMessages }))("%s: each ⌘ has its Ctrl, each ⌥ its Alt or Ctrl", (_, texts) => {
-    for (const [key, text] of Object.entries(texts as Record<string, string>)) {
-      expect(count(text, /Ctrl/g), key).toBeGreaterThanOrEqual(count(text, /⌘/g));
-      if (/⌥/.test(text)) expect(text, key).toMatch(/Alt|Ctrl/);
+  afterEach(() => void vi.restoreAllMocks());
+
+  it.each(all)("%s: ⌘ on a Mac, Ctrl elsewhere", (_, texts, t) => {
+    const platform = vi.spyOn(navigator, "platform", "get");
+    const withKeys = Object.entries(texts as Record<string, string>).filter(([, text]) => /[⌘⌥⇧]/.test(text));
+    expect(withKeys.length).toBeGreaterThan(3);
+    for (const [key, text] of withKeys) {
+      expect(text, `${key} names each key once`).not.toMatch(/⌘[^.]* \/ Ctrl/);
+      platform.mockReturnValue("MacIntel");
+      expect(t(key), key).toMatch(/[⌘⌥⇧]/);
+      platform.mockReturnValue("Win32");
+      expect(t(key), key).not.toMatch(/[⌘⌥⇧]/);
+      expect(t(key), key).toMatch(/Ctrl|Alt|Shift/);
     }
   });
 
