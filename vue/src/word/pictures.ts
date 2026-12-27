@@ -1,0 +1,5 @@
+/** The decoded pictures of the pages shown and of those seen last (`document/pictures`). */
+import { loadDisplayListImages, releaseDisplayListImages, type DisplayList } from "amba-office-render";
+import { pictureStore } from "../document/pictures";
+
+export const pictures = pictureStore<DisplayList>({ load: loadDisplayListImages, release: releaseDisplayListImages });

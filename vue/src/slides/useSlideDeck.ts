@@ -2,17 +2,21 @@
  * Layout and slides of the canvas slide view: loads `pptx_slide_layout`, fetches
  * and decodes the slides asked for (`pptx_slide`, deduplicated, at most three at a time), and
  * reads the deck again when the host's file version changes or a slide answers with a conflict.
- * Decks are small (tens of slides), so every decoded slide is kept for the thumbnails. A new
+ * Decoded slides are kept for the thumbnails up to `SLIDE_BYTES`; beyond, those farthest from what is
+ * shown go, and are asked for again when the view comes near them. A new
  * version of the same deck keeps the decoded slides its digests say are unchanged and draws the
  * changed current slide before it swaps in (office-perf): an edit fetches one slide, not all.
  */
 import { getCurrentScope, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
-import { decodeDisplayList, type DisplayList, decodedImageCount, loadDisplayListImages, releaseDisplayListImages } from "amba-office-render";
+import { decodeDisplayList, type DisplayList, decodedImageCount } from "amba-office-render";
+import { pictures } from "./pictures";
 import type { SlidePort } from "./port";
 import type { PptxSlideLayout } from "./types";
 
 /** Slide requests in flight at once. */
 const PARALLEL = 3;
+/** Decoded slides kept beside those wanted, about 64 MB. */
+export const SLIDE_BYTES = 64 * 1024 * 1024;
 
 export interface SlideDeckOptions {
   /** The file, its reads and the language chart and object stand-ins are labelled in.
@@ -22,14 +26,9 @@ export interface SlideDeckOptions {
   first?: () => number[];
 }
 
-/** Decodes a slide's pictures (never rejects). */
-function imagesOf(list: DisplayList): Promise<void> {
-  if (!list.images.length) return Promise.resolve();
-  try {
-    return loadDisplayListImages(list).catch(() => {});
-  } catch {
-    return Promise.resolve();
-  }
+/** About what a decoded slide holds: its pictures as they are in the file, and what it draws. */
+function bytesOf(list: DisplayList): number {
+  return list.images.reduce((n, image) => n + image.data.byteLength, 0) + list.items.length * 200;
 }
 
 /**
@@ -72,6 +71,31 @@ export function useSlideDeck(o: SlideDeckOptions) {
   let loadSeq = 0;
   let reloadedFor: PptxSlideLayout | null = null;
 
+  /** The slides asked for last. */
+  let near: number[] = [];
+
+  /** Shows these slides; the pictures of those that are not among them any more go. */
+  function show(next: Map<number, DisplayList>) {
+    const stay = new Set(next.values());
+    const out = [...lists.value.values()].filter((list) => !stay.has(list));
+    lists.value = next;
+    pictures.drop(out);
+  }
+
+  /** `map` within `SLIDE_BYTES`, without the slides farthest from those asked for last. */
+  function trim(map: Map<number, DisplayList>, asked: number): Map<number, DisplayList> {
+    const far = (s: number) => (s === asked ? 0 : Math.min(...near.map((n) => Math.abs(n - s))));
+    let sum = 0;
+    for (const list of map.values()) sum += bytesOf(list);
+    if (sum <= SLIDE_BYTES) return map;
+    for (const s of [...map.keys()].sort((a, b) => far(b) - far(a))) {
+      if (sum <= SLIDE_BYTES || far(s) === 0) break;
+      sum -= bytesOf(map.get(s)!);
+      map.delete(s);
+    }
+    return map;
+  }
+
   function pump() {
     const l = layout.value;
     const host = port.host();
@@ -88,7 +112,7 @@ export function useSlideDeck(o: SlideDeckOptions) {
           if (layout.value !== l) return;
           const next = new Map(lists.value);
           next.set(slide, decoded(bytes));
-          lists.value = next;
+          show(trim(next, slide));
         })
         .catch((e) => {
           if (layout.value !== l) return;
@@ -112,6 +136,7 @@ export function useSlideDeck(o: SlideDeckOptions) {
   function ensure(slides: number[], fresh = false) {
     const l = layout.value;
     if (!l) return;
+    near = fresh ? slides : [...near, ...slides];
     const want = [...new Set(slides)].filter((s) => s >= 0 && s < l.slideCount && !lists.value.has(s) && !inflight.has(s));
     queue = fresh ? want : [...want, ...queue.filter((s) => !want.includes(s))];
     pump();
@@ -158,10 +183,10 @@ export function useSlideDeck(o: SlideDeckOptions) {
         if (seq !== loadSeq) return;
         if (got.some((r) => r.status === "rejected" && port.isStale(r.reason))) return void load(true);
         got.forEach((r, i) => r.status === "fulfilled" && next.set(first[i], r.value));
-        await Promise.all([...got].map((r) => (r.status === "fulfilled" ? imagesOf(r.value) : null)));
+        await Promise.all([...got].map((r) => (r.status === "fulfilled" ? pictures.decode(r.value) : null)));
         if (seq !== loadSeq) return;
       }
-      lists.value = next;
+      show(next);
       layout.value = l;
     } catch (e) {
       if (seq !== loadSeq) return;
@@ -199,9 +224,9 @@ export function useSlideDeck(o: SlideDeckOptions) {
       loadSeq++;
       queue = [];
       inflight = new Set();
-      releaseDisplayListImages(lists.value.values());
-      lists.value = new Map();
+      show(new Map());
       layout.value = null;
+      reloadedFor = null;
     };
     onScopeDispose(() => {
       const last = port.closing.leaving();

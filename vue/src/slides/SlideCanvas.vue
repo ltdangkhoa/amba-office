@@ -6,8 +6,9 @@
  * without its list yet is a blank white box of the right size.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { cssFont, type DisplayList, type FontRecord, loadDisplayListImages, paintDisplayList, releaseCanvas } from "amba-office-render";
+import { cssFont, type DisplayList, type FontRecord, paintDisplayList, releaseCanvas } from "amba-office-render";
 import { documentFonts } from "../document/fonts";
+import { pictures } from "./pictures";
 import type { SlidePtRect } from "./types";
 
 export interface SlideMark {
@@ -81,16 +82,23 @@ function schedule() {
 
 watch(
   () => [props.list, props.scale, props.dpr, props.widthPt, props.heightPt] as const,
-  ([list]) => {
-    schedule();
-    if (list && list.images.length) void loadDisplayListImages(list).then(() => props.list === list && schedule());
+  () => schedule(),
+);
+watch(
+  () => props.list,
+  (list, before) => {
+    showList(list);
+    if (before) pictures.hide(before);
   },
 );
+function showList(list: DisplayList | null) {
+  if (list?.images.length) void pictures.show(list).then(() => props.list === list && schedule());
+}
 
 let offFonts: (() => void) | null = null;
 onMounted(() => {
   schedule();
-  if (props.list?.images.length) void loadDisplayListImages(props.list).then(schedule);
+  showList(props.list);
   offFonts = documentFonts.onLoaded(schedule);
 });
 onBeforeUnmount(() => {
@@ -98,6 +106,7 @@ onBeforeUnmount(() => {
   if (frame && typeof cancelAnimationFrame !== "undefined") cancelAnimationFrame(frame);
   // Its pixels go now, not when the detached element is collected.
   releaseCanvas(canvasRef.value);
+  if (props.list) pictures.hide(props.list);
 });
 
 const markStyle = (r: SlidePtRect) => ({

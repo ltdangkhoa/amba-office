@@ -31,7 +31,8 @@
  * is fetched anew with the next layout.
  */
 import { getCurrentScope, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
-import { decodeDisplayList, type DisplayList, loadDisplayListImages, releaseDisplayListImages } from "amba-office-render";
+import { decodeDisplayList, type DisplayList } from "amba-office-render";
+import { pictures } from "./pictures";
 import type { WordHost, WordPort } from "./port";
 import type { DocxLayoutUpdate, DocxPageLayout } from "./types";
 import { applyLayoutUpdate, withPlaceholders } from "./layoutDelta";
@@ -63,16 +64,6 @@ interface Fetched {
 
 /** The host answered with a page of another layout than the one it was asked for. */
 const OTHER_LAYOUT = new Error("a page of another layout");
-
-/** Decodes a page's pictures (never rejects). */
-function imagesOf(list: DisplayList): Promise<void> {
-  if (!list.images.length) return Promise.resolve();
-  try {
-    return loadDisplayListImages(list).catch(() => {});
-  } catch {
-    return Promise.resolve();
-  }
-}
 
 export function useWordPages(o: WordPagesOptions) {
   const { port } = o;
@@ -118,6 +109,14 @@ export function useWordPages(o: WordPagesOptions) {
     return got;
   }
 
+  /** Shows these pages; the pictures of those that are not among them any more go. */
+  function show(next: Map<number, DisplayList>) {
+    const stay = new Set(next.values());
+    const out = [...lists.value.values()].filter((list) => !stay.has(list));
+    lists.value = next;
+    pictures.drop(out);
+  }
+
   function trim(map: Map<number, DisplayList>, keep: number[], asked: number): Map<number, DisplayList> {
     if (map.size <= PAGE_CACHE + keep.length) return map;
     const lo = Math.min(...keep);
@@ -155,7 +154,7 @@ export function useWordPages(o: WordPagesOptions) {
           if (linked) lines.add(linked);
           const next = new Map(lists.value);
           next.set(page, list);
-          lists.value = trim(next, o.wanted(), page);
+          show(trim(next, o.wanted(), page));
         })
         .catch((e) => {
           if (layout.value !== l) return;
@@ -190,7 +189,7 @@ export function useWordPages(o: WordPagesOptions) {
     const fresh = key !== shownKey || !layout.value;
     if (fresh) {
       layout.value = null;
-      lists.value = new Map();
+      show(new Map());
       pending = new Map();
       shownKey = "";
       error.value = null;
@@ -269,14 +268,14 @@ export function useWordPages(o: WordPagesOptions) {
         }
       });
       // Their pictures decoded too: the new pages are painted whole in the frame they swap in.
-      await Promise.all(fetched.map((f) => imagesOf(f.list)));
+      await Promise.all(fetched.map((f) => pictures.decode(f.list)));
       if (seq !== loadSeq) return false;
       pending = new Map();
       held = l;
       lines.update(layoutChange(l, delta && { ...delta, relinked: [...(delta.relinked ?? []), ...late()] }));
       for (const f of fetched) if (f.linked) lines.add(f.linked);
       layout.value = shown(l);
-      lists.value = next;
+      show(next);
       ensure();
       return true;
     } catch (e) {
@@ -313,10 +312,9 @@ export function useWordPages(o: WordPagesOptions) {
     const free = () => {
       loadSeq++;
       pending = new Map();
-      releaseDisplayListImages(lists.value.values());
-      lists.value = new Map();
+      show(new Map());
       layout.value = null;
-      held = null;
+      held = reloadedFor = bareFor = null;
       dropLines();
     };
     onScopeDispose(() => {
