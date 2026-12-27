@@ -8,6 +8,20 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Added
+
+- `delimited`: `ViewOptions` takes the `encoding` of a file, the `legacy_encoding` for one that is not UTF-8 (Windows-1258
+  before, and still the default) and `keep_spaces`. `TextEncoding` has Windows-1252, Shift_JIS, EUC-KR and GB18030 too, with
+  `name`, `from_name` and `ALL`. A first line `sep=;` names the delimiter, is no row and stays in the file.
+- `delimited::MAX_COLS` and `MAX_FIELD_BYTES`: what a view shows of a record and a tile of a field.
+  `DelimitedView::cuts_columns` tells of the first; `EditError::TooLong` refuses to replace a field that is shown in part.
+
+### Fixed
+
+- CSV: a quote inside a field that does not start with one, as in `5" pipe,x`, hid the delimiters after it, so the next fields
+  were read as one.
+- CSV: the delimiter is no longer looked for inside quotes, and a title line without any does not decide it.
+
 ## [0.12.1] - 2026-12-28
 
 ### Added

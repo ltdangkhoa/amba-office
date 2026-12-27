@@ -202,7 +202,7 @@ fn the_index_scan_finds_the_records_the_parser_reads() {
     for text in cases {
         for delim in [',', ';', '\t'] {
             let recs: Vec<Vec<String>> = Records::new(text, delim).collect();
-            let scan: Vec<_> = Scan::new(text.as_bytes(), 0, delim_byte(delim))
+            let scan: Vec<_> = Scan::new(text.as_bytes(), 0, Split::at(delim_byte(delim)))
                 .values()
                 .collect();
             assert_eq!(scan.len(), recs.len(), "{text:?} {delim:?}");

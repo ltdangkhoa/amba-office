@@ -9,13 +9,11 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::OnceLock;
 
-use unicode_normalization::UnicodeNormalization;
-
-use super::scan::{Rec, Scan};
-use super::view::{ViewOptions, INDEX_STRIDE};
-use super::{decode_1258, delim_byte, sniff_encoding, TextEncoding};
+use super::encoding::sniff;
+use super::scan::{field, value, After, Rec, Scan, Split};
+use super::view::{ViewOptions, INDEX_STRIDE, MAX_FIELD_BYTES};
+use super::{delim_byte, TextEncoding};
 
 /// The line end of a record.
 #[non_exhaustive]
@@ -53,7 +51,7 @@ impl LineEnding {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditError {
-    /// A character the target encoding (Windows-1258) cannot write. `row` and `col` locate it
+    /// A character the target encoding cannot write. `row` and `col` locate it
     /// when it is in an edited field. Save as UTF-8 instead ([`SaveOptions::utf8_bom`]).
     Unencodable {
         /// The character.
@@ -65,6 +63,9 @@ pub enum EditError {
     },
     /// A row or column past what the operation allows.
     OutOfRange,
+    /// The field holds more than [`MAX_FIELD_BYTES`]: a grid shows its start only, so what is
+    /// typed over it would lose the rest.
+    TooLong,
 }
 
 impl EditError {
@@ -73,6 +74,7 @@ impl EditError {
         match self {
             EditError::Unencodable { .. } => "delimited_unencodable",
             EditError::OutOfRange => "delimited_out_of_range",
+            EditError::TooLong => "delimited_too_long",
         }
     }
 }
@@ -84,6 +86,7 @@ impl fmt::Display for EditError {
                 write!(f, "the encoding cannot write {ch:?} (U+{:04X})", *ch as u32)
             }
             EditError::OutOfRange => f.write_str("the row or column is out of range"),
+            EditError::TooLong => f.write_str("the field is too long to be replaced"),
         }
     }
 }
@@ -199,17 +202,20 @@ impl Run {
 /// ```
 #[derive(Clone, Debug)]
 pub struct DelimitedDoc {
-    /// The body after the BOM, ASCII-compatible: the file's own bytes (UTF-8 or Windows-1258),
+    /// The body after the BOM, ASCII-compatible: the file's own bytes (UTF-8 or a code page),
     /// or the UTF-8 text of a UTF-16 file.
     raw: Vec<u8>,
-    /// `raw` is Windows-1258 bytes.
-    raw_1258: bool,
+    /// What `raw` is in: `encoding`, or UTF-8.
+    raw_in: TextEncoding,
+    keep_spaces: bool,
     encoding: TextEncoding,
     bom: bool,
     delim: char,
     line_ending: LineEnding,
     /// Byte offset of original records 0, [`INDEX_STRIDE`], …
     marks: Vec<usize>,
+    /// Where the first record starts, after a line that names the delimiter.
+    first: usize,
     records: u32,
     /// The original file ends with a line end (or is empty).
     trailing_eol: bool,
@@ -224,39 +230,25 @@ impl DelimitedDoc {
     /// Opens a file's bytes. The delimiter comes from [`ViewOptions::delimiter`], else the
     /// name and first line, as [`super::DelimitedView`] reads it.
     pub fn open(bytes: Vec<u8>, opts: &ViewOptions) -> DelimitedDoc {
-        let (encoding, bom_len) = sniff_encoding(&bytes);
-        let (raw, raw_1258) = match encoding {
-            TextEncoding::Utf16Le | TextEncoding::Utf16Be => {
-                let (text, _, _) = encoding_rs::UTF_8.decode(&bytes);
-                (text.into_owned().into_bytes(), false)
-            }
-            TextEncoding::Windows1258 => (bytes, true),
-            TextEncoding::Utf8 => {
-                let mut bytes = bytes;
-                bytes.drain(..bom_len);
-                (bytes, false)
-            }
+        let (encoding, bom_len) = sniff(&bytes, opts.encoding, opts.legacy_encoding);
+        let (raw, raw_in) = if encoding.is_utf16() {
+            let text = encoding.decode(&bytes[bom_len..]).0;
+            (text.into_bytes(), TextEncoding::Utf8)
+        } else {
+            let mut bytes = bytes;
+            bytes.drain(..bom_len);
+            (bytes, encoding)
         };
-        let delim = {
-            // The first line is enough to choose the delimiter.
-            let end = raw
-                .iter()
-                .position(|&b| b == b'\n')
-                .map_or(raw.len(), |i| i + 1);
-            let head = if raw_1258 {
-                decode_1258(&raw[..end])
-            } else {
-                String::from_utf8_lossy(&raw[..end]).into_owned()
-            };
-            opts.delimiter.unwrap_or_else(|| {
-                super::delimiter_for(&super::ext_of(opts.name.as_deref().unwrap_or("")), &head)
-            })
+        let (delim, first) = opts.begin(&raw);
+        let by = Split {
+            delim: delim_byte(delim),
+            lead: raw_in.lead(),
         };
         let mut marks = Vec::new();
         let mut n = 0u32;
         let mut line_ending = None;
         let mut last: Option<Rec> = None;
-        let mut scan = Scan::new(&raw, 0, delim_byte(delim));
+        let mut scan = Scan::new(&raw, first, by);
         loop {
             if (n as usize).is_multiple_of(INDEX_STRIDE) {
                 marks.push(scan.position());
@@ -271,12 +263,14 @@ impl DelimitedDoc {
         let trailing_eol = last.is_none_or(|r| r.next > r.end);
         DelimitedDoc {
             raw,
-            raw_1258,
+            raw_in,
+            keep_spaces: opts.keep_spaces,
             encoding,
             bom: bom_len > 0,
             delim,
             line_ending: line_ending.unwrap_or(LineEnding::CrLf),
             marks,
+            first,
             records: n,
             trailing_eol,
             runs: if n > 0 {
@@ -338,11 +332,18 @@ impl DelimitedDoc {
         None
     }
 
+    fn split(&self) -> Split {
+        Split {
+            delim: delim_byte(self.delim),
+            lead: self.raw_in.lead(),
+        }
+    }
+
     /// Byte range of original record `k`: start, end of fields, next record.
     fn record(&self, k: u32) -> Option<Rec> {
         let mark = k as usize / INDEX_STRIDE;
         let pos = *self.marks.get(mark)?;
-        Scan::new(&self.raw, pos, delim_byte(self.delim)).nth(k as usize - mark * INDEX_STRIDE)
+        Scan::new(&self.raw, pos, self.split()).nth(k as usize - mark * INDEX_STRIDE)
     }
 
     /// Byte offset where original record `k` starts (the end for `k` = record count).
@@ -355,11 +356,7 @@ impl DelimitedDoc {
 
     /// The text of raw bytes.
     fn text_of(&self, bytes: &[u8]) -> String {
-        if self.raw_1258 {
-            decode_1258(bytes)
-        } else {
-            String::from_utf8_lossy(bytes).into_owned()
-        }
+        self.raw_in.decode(bytes).0
     }
 
     /// Original record `k` parsed, with the column ops so far.
@@ -368,7 +365,7 @@ impl DelimitedDoc {
             return Vec::new();
         };
         let text = self.text_of(&self.raw[r.start..r.end]);
-        let mut fields = split_fields(&text, self.delim);
+        let mut fields = split_fields(&text, self.delim, self.keep_spaces);
         for &op in &self.col_ops {
             apply_col_op(&mut fields, op);
         }
@@ -390,7 +387,7 @@ impl DelimitedDoc {
         })
     }
 
-    /// The fields of row `row` (trimmed, as [`super::Records`] reads them).
+    /// The fields of row `row`, as [`super::Records`] reads them.
     pub fn row(&self, row: u32) -> Option<Vec<String>> {
         Some(self.fields(row)?.into_iter().map(|f| f.value).collect())
     }
@@ -422,9 +419,10 @@ impl DelimitedDoc {
         self.edited.get_mut(&k)
     }
 
-    /// Sets the field at (`row`, `col`) to `value` (trimmed, as a read would give it). A row
+    /// Sets the field at (`row`, `col`) to `value` (trimmed, unless spaces are kept). A row
     /// past the last one adds rows; a column past the record's last field adds empty fields.
     /// Rows and columns stop at 2^20 past the end ([`EditError::OutOfRange`]).
+    /// A field longer than [`MAX_FIELD_BYTES`] is not replaced ([`EditError::TooLong`]).
     pub fn set_cell(&mut self, row: u32, col: u32, value: &str) -> Result<(), EditError> {
         if col >= 1 << 20 {
             return Err(EditError::OutOfRange);
@@ -436,12 +434,16 @@ impl DelimitedDoc {
             }
             self.insert_rows(count, row - count + 1)?;
         }
+        let keep_spaces = self.keep_spaces;
         let fields = self.fields_mut(row).ok_or(EditError::OutOfRange)?;
         while fields.len() <= col as usize {
             fields.push(Field::new(String::new()));
         }
         let f = &mut fields[col as usize];
-        let value = value.trim();
+        let value = if keep_spaces { value } else { value.trim() };
+        if f.value != value && f.value.len() > MAX_FIELD_BYTES {
+            return Err(EditError::TooLong);
+        }
         if f.value != value {
             f.value = value.to_string();
             f.raw = None;
@@ -587,16 +589,17 @@ impl DelimitedDoc {
         let mut w = Writer {
             out: Vec::with_capacity(self.raw.len() + 4),
             target,
-            raw_1258: self.raw_1258,
+            raw_in: self.raw_in,
         };
         if bom {
             match target {
                 TextEncoding::Utf8 => w.out.extend_from_slice(b"\xEF\xBB\xBF"),
                 TextEncoding::Utf16Le => w.out.extend_from_slice(&[0xFF, 0xFE]),
                 TextEncoding::Utf16Be => w.out.extend_from_slice(&[0xFE, 0xFF]),
-                TextEncoding::Windows1258 => {}
+                _ => {}
             }
         }
+        w.raw(&self.raw[..self.first])?;
         self.splice(&mut w)?;
         Ok(w.out)
     }
@@ -696,102 +699,53 @@ impl DelimitedDoc {
 struct Writer {
     out: Vec<u8>,
     target: TextEncoding,
-    /// Raw chunks are Windows-1258 bytes (else UTF-8).
-    raw_1258: bool,
+    /// What the document's own bytes are in.
+    raw_in: TextEncoding,
 }
 
 impl Writer {
     /// Bytes of the document's own body (its raw encoding).
     fn raw(&mut self, bytes: &[u8]) -> Result<(), EditError> {
-        match (self.target, self.raw_1258) {
-            (TextEncoding::Windows1258, true) | (TextEncoding::Utf8, false) => {
-                self.out.extend_from_slice(bytes);
-                Ok(())
-            }
-            (_, true) => self.text(&decode_1258(bytes), None),
-            (_, false) => self.text(&String::from_utf8_lossy(bytes), None),
+        if self.target == self.raw_in {
+            self.out.extend_from_slice(bytes);
+            return Ok(());
         }
+        self.text(&self.raw_in.decode(bytes).0, None)
     }
 
     /// Text; `at` is the row and fields it comes from, to locate a character the target
     /// cannot write.
     fn text(&mut self, text: &str, at: Option<(u32, &[Field])>) -> Result<(), EditError> {
-        match self.target {
-            TextEncoding::Utf8 => self.out.extend_from_slice(text.as_bytes()),
-            TextEncoding::Utf16Le => {
-                for u in text.encode_utf16() {
-                    self.out.extend_from_slice(&u.to_le_bytes());
-                }
-            }
-            TextEncoding::Utf16Be => {
-                for u in text.encode_utf16() {
-                    self.out.extend_from_slice(&u.to_be_bytes());
-                }
-            }
-            TextEncoding::Windows1258 => {
-                encode_1258_into(text, &mut self.out).map_err(|e| match (e, at) {
-                    (EditError::Unencodable { ch, .. }, Some((row, fields))) => {
-                        EditError::Unencodable {
-                            ch,
-                            row: Some(row),
-                            col: fields
-                                .iter()
-                                .position(|f| f.value.contains(ch))
-                                .map(|c| c as u32),
-                        }
-                    }
-                    (e, _) => e,
-                })?
-            }
-        }
-        Ok(())
+        self.target
+            .encode_into(text, &mut self.out)
+            .map_err(|ch| EditError::Unencodable {
+                ch,
+                row: at.map(|(row, _)| row),
+                col: at.and_then(|(_, fields)| {
+                    let col = fields.iter().position(|f| f.value.contains(ch));
+                    col.map(|c| c as u32)
+                }),
+            })
     }
 }
 
 /// The fields of one record's text (no line end), each with its original text.
-fn split_fields(text: &str, delim: char) -> Vec<Field> {
-    let d = delim_byte(delim);
-    let b = text.as_bytes();
+fn split_fields(text: &str, delim: char, keep_spaces: bool) -> Vec<Field> {
+    let by = Split::at(delim_byte(delim));
     let mut out = Vec::new();
-    let mut value = String::new();
-    let (mut in_quotes, mut quoted) = (false, false);
-    let (mut field_start, mut seg) = (0usize, 0usize);
-    let mut i = 0;
-    let mut push = |value: &mut String, raw: &str, quoted: bool| {
+    let mut at = 0;
+    loop {
+        let (s, after) = field(text.as_bytes(), at, by);
         out.push(Field {
-            value: value.trim().to_string(),
-            raw: Some(raw.to_string()),
-            quoted,
+            value: value(text, &s, keep_spaces, usize::MAX),
+            raw: Some(text[s.start..s.end].to_string()),
+            quoted: s.inner.is_some(),
         });
-        value.clear();
-    };
-    while i < b.len() {
-        let c = b[i];
-        if c == b'"' {
-            value.push_str(&text[seg..i]);
-            quoted = true;
-            if in_quotes && b.get(i + 1) == Some(&b'"') {
-                value.push('"');
-                i += 2;
-            } else {
-                in_quotes = !in_quotes;
-                i += 1;
-            }
-            seg = i;
-        } else if !in_quotes && c == d {
-            value.push_str(&text[seg..i]);
-            push(&mut value, &text[field_start..i], quoted);
-            quoted = false;
-            i += 1;
-            field_start = i;
-            seg = i;
-        } else {
-            i += 1;
+        match after {
+            After::Delim => at = s.end + 1,
+            _ => return out,
         }
     }
-    value.push_str(&text[seg..]);
-    push(&mut value, &text[field_start..], quoted);
-    out
 }
 
 /// The field needs quotes to read back as written.
@@ -809,85 +763,4 @@ pub(crate) fn quote_into(out: &mut String, value: &str) {
         out.push(ch);
     }
     out.push('"');
-}
-
-/// Windows-1258's byte for each character it writes as one byte (0x80..=0xFF).
-fn table_1258() -> &'static HashMap<char, u8> {
-    static TABLE: OnceLock<HashMap<char, u8>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        let mut map = HashMap::new();
-        for b in 0x80u8..=0xFF {
-            let one = [b];
-            let (s, had_errors) = encoding_rs::WINDOWS_1258.decode_without_bom_handling(&one);
-            if had_errors {
-                continue;
-            }
-            if let Some(c) = s.chars().next() {
-                map.entry(c).or_insert(b);
-            }
-        }
-        map
-    })
-}
-
-/// `text` as Windows-1258: a character it has as is, else its canonical decomposition as
-/// the longest base it has plus the tone marks it has (how Windows-1258 writes Vietnamese).
-fn encode_1258_into(text: &str, out: &mut Vec<u8>) -> Result<(), EditError> {
-    let table = table_1258();
-    let one = |c: char| -> Option<u8> {
-        if c.is_ascii() {
-            Some(c as u8)
-        } else {
-            table.get(&c).copied()
-        }
-    };
-    let unencodable = |ch| EditError::Unencodable {
-        ch,
-        row: None,
-        col: None,
-    };
-    for c in text.chars() {
-        if let Some(b) = one(c) {
-            out.push(b);
-            continue;
-        }
-        let parts: Vec<char> = std::iter::once(c).nfd().collect();
-        let (base, marks) = parts.split_first().map_or((c, &[][..]), |(b, m)| (*b, m));
-        let mut done = false;
-        if marks.len() <= 4 {
-            // The base with as many of the marks as Windows-1258 has precomposed, the other
-            // marks after it.
-            let mut subsets: Vec<u32> = (0..1u32 << marks.len()).collect();
-            subsets.sort_by_key(|m| std::cmp::Reverse(m.count_ones()));
-            for set in subsets {
-                let mut composed = String::new();
-                composed.push(base);
-                let mut rest = Vec::new();
-                for (i, &m) in marks.iter().enumerate() {
-                    if set >> i & 1 == 1 {
-                        composed.push(m);
-                    } else {
-                        rest.push(m);
-                    }
-                }
-                let composed: String = composed.nfc().collect();
-                let mut chars = composed.chars();
-                let (Some(b0), None) = (chars.next(), chars.next()) else {
-                    continue;
-                };
-                let Some(b) = one(b0) else { continue };
-                let tail: Option<Vec<u8>> = rest.iter().map(|&m| one(m)).collect();
-                if let Some(tail) = tail {
-                    out.push(b);
-                    out.extend(tail);
-                    done = true;
-                    break;
-                }
-            }
-        }
-        if !done {
-            return Err(unencodable(c));
-        }
-    }
-    Ok(())
 }

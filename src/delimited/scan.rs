@@ -1,5 +1,133 @@
-//! Record boundaries without building fields: the same records as [`super::Records`], found
-//! by one pass over the bytes, for the view's index and the editor's splices.
+//! Fields and records of a delimited text, found over its bytes. [`super::Records`], the view's
+//! index and the editor's splices all read through [`field`], so they agree on every byte.
+//!
+//! A quote opens a quoted field only where the field starts (after spaces at most); anywhere else
+//! it is a character like others, as in `5" pipe`.
+
+/// Where a field lies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Span {
+    pub start: usize,
+    /// Just past the field: at its delimiter, at the line end, or the end of the text.
+    pub end: usize,
+    /// Of a quoted field, what is between its quotes (up to the end where none closes it).
+    pub inner: Option<(usize, usize)>,
+}
+
+/// What ends a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum After {
+    Delim,
+    /// A line end; the next record starts here.
+    Line(usize),
+    Text,
+}
+
+/// How to split the bytes of a text.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Split {
+    pub delim: u8,
+    /// Tells the first byte of a two-byte character, whose second byte may look like `delim`.
+    pub lead: fn(u8) -> bool,
+}
+
+impl Split {
+    /// Of UTF-8 text, or of a code page with one byte for a character.
+    pub(crate) fn at(delim: u8) -> Split {
+        Split {
+            delim,
+            lead: |_| false,
+        }
+    }
+}
+
+/// The field that starts at `pos` and what comes after it.
+pub(crate) fn field(b: &[u8], pos: usize, by: Split) -> (Span, After) {
+    let mut i = pos;
+    while i < b.len() && matches!(b[i], b' ' | b'\t') && b[i] != by.delim {
+        i += 1;
+    }
+    let mut inner = None;
+    if b.get(i) == Some(&b'"') && by.delim != b'"' {
+        let from = i + 1;
+        i = from;
+        // No second byte of a character is a quote.
+        loop {
+            match b.get(i) {
+                Some(b'"') if b.get(i + 1) == Some(&b'"') => i += 2,
+                Some(b'"') => {
+                    inner = Some((from, i));
+                    i += 1;
+                    break;
+                }
+                Some(_) => i += 1,
+                None => {
+                    inner = Some((from, b.len()));
+                    break;
+                }
+            }
+        }
+    }
+    let span = |end| Span {
+        start: pos,
+        end,
+        inner,
+    };
+    while i < b.len() {
+        let c = b[i];
+        if c == by.delim {
+            return (span(i), After::Delim);
+        }
+        if c == b'\n' || c == b'\r' {
+            let two = c == b'\r' && b.get(i + 1) == Some(&b'\n');
+            return (span(i), After::Line(i + 1 + usize::from(two)));
+        }
+        // Second bytes start at 0x30; one that is missing is no reason to miss a line end.
+        let two = (by.lead)(c) && b.get(i + 1).is_some_and(|&n| n >= 0x30);
+        i += 1 + usize::from(two);
+    }
+    (span(b.len()), After::Text)
+}
+
+/// The value of the field `s` of `text`: without its quotes, and trimmed unless `keep_spaces`.
+/// Of a field longer than `cap` bytes only its start.
+pub(crate) fn value(text: &str, s: &Span, keep_spaces: bool, cap: usize) -> String {
+    let cut = |t: &'_ str| -> usize {
+        if t.len() <= cap {
+            return t.len();
+        }
+        (0..=cap)
+            .rev()
+            .find(|&i| t.is_char_boundary(i))
+            .unwrap_or(0)
+    };
+    let out = match s.inner {
+        None => {
+            let t = &text[s.start..s.end];
+            t[..cut(t)].to_string()
+        }
+        Some((from, to)) => {
+            let t = &text[from..to];
+            let mut out = t[..cut(t)].replace("\"\"", "\"");
+            // Behind the closing quote: nothing, spaces, or a text that belongs to the field.
+            let rest = &text[(to + 1).min(s.end)..s.end];
+            if out.len() < cap && !rest.trim().is_empty() {
+                out.push_str(&rest[..cut(rest)]);
+            }
+            out
+        }
+    };
+    if keep_spaces {
+        out
+    } else {
+        let t = out.trim();
+        if t.len() == out.len() {
+            out
+        } else {
+            t.to_string()
+        }
+    }
+}
 
 /// One record found by [`Scan`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,21 +144,21 @@ pub(crate) struct Rec {
     pub has_value: bool,
 }
 
-/// The records of `bytes` (ASCII-compatible: UTF-8 or a single-byte code page) from `pos` on.
+/// The records of `bytes` (ASCII-compatible: UTF-8 or a code page) from `pos` on.
 pub(crate) struct Scan<'a> {
     b: &'a [u8],
     pos: usize,
-    delim: u8,
+    by: Split,
     /// Work out [`Rec::has_value`] (UTF-8 text only).
     values: bool,
 }
 
 impl<'a> Scan<'a> {
-    pub(crate) fn new(b: &'a [u8], pos: usize, delim: u8) -> Self {
+    pub(crate) fn new(b: &'a [u8], pos: usize, by: Split) -> Self {
         Scan {
             b,
             pos: pos.min(b.len()),
-            delim,
+            by,
             values: false,
         }
     }
@@ -46,22 +174,15 @@ impl<'a> Scan<'a> {
     }
 }
 
-/// `char::is_whitespace` of the UTF-8 character starting at `b[i]` (a non-ASCII lead byte),
-/// and its length.
-fn wide_space(b: &[u8], i: usize) -> (bool, usize) {
-    let len = match b[i] {
-        0xC0..=0xDF => 2,
-        0xE0..=0xEF => 3,
-        0xF0..=0xF7 => 4,
-        _ => 1,
-    };
-    let end = (i + len).min(b.len());
-    match std::str::from_utf8(&b[i..end])
-        .ok()
-        .and_then(|s| s.chars().next())
+/// Something other than white space is in `b` (UTF-8).
+fn solid(b: &[u8]) -> bool {
+    match b
+        .iter()
+        .position(|c| !matches!(c, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r'))
     {
-        Some(c) => (c.is_whitespace(), end - i),
-        None => (false, 1),
+        None => false,
+        Some(i) if b[i] < 0x80 => true,
+        Some(i) => std::str::from_utf8(&b[i..]).map_or(true, |s| !s.trim().is_empty()),
     }
 }
 
@@ -74,73 +195,34 @@ impl Iterator for Scan<'_> {
             return None;
         }
         let start = self.pos;
-        let mut fields = 0u32;
-        let mut has_value = false;
-        // The current field has content (before trimming), and content that is not space.
-        let (mut raw, mut solid) = (false, false);
-        let mut in_quotes = false;
-        let mut i = start;
-        while i < b.len() {
-            let c = b[i];
-            if c == b'"' {
-                if in_quotes && b.get(i + 1) == Some(&b'"') {
-                    raw = true;
-                    solid = true;
-                    i += 2;
-                } else {
-                    in_quotes = !in_quotes;
-                    i += 1;
-                }
-                continue;
+        let (mut at, mut fields, mut has_value) = (start, 0u32, false);
+        loop {
+            let (s, after) = field(b, at, self.by);
+            fields = fields.saturating_add(1);
+            if self.values && !has_value {
+                has_value = match s.inner {
+                    None => solid(&b[s.start..s.end]),
+                    Some((from, to)) => {
+                        solid(&b[from..to]) || solid(&b[(to + 1).min(s.end)..s.end])
+                    }
+                };
             }
-            if !in_quotes {
-                if c == self.delim {
-                    fields += 1;
-                    has_value |= solid;
-                    raw = false;
-                    solid = false;
-                    i += 1;
+            let next = match after {
+                After::Delim => {
+                    at = s.end + 1;
                     continue;
                 }
-                if c == b'\n' || c == b'\r' {
-                    let next = i + if c == b'\r' && b.get(i + 1) == Some(&b'\n') {
-                        2
-                    } else {
-                        1
-                    };
-                    self.pos = next;
-                    return Some(Rec {
-                        start,
-                        end: i,
-                        next,
-                        fields: fields + 1,
-                        has_value: has_value || solid,
-                    });
-                }
-            }
-            raw = true;
-            if self.values && !solid {
-                if c < 0x80 {
-                    solid = !matches!(c, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r');
-                } else {
-                    let (space, len) = wide_space(b, i);
-                    solid = !space;
-                    i += len;
-                    continue;
-                }
-            }
-            i += 1;
+                After::Line(next) => next,
+                After::Text => b.len(),
+            };
+            self.pos = next;
+            return Some(Rec {
+                start,
+                end: s.end,
+                next,
+                fields,
+                has_value,
+            });
         }
-        self.pos = b.len();
-        if !raw && fields == 0 {
-            return None;
-        }
-        Some(Rec {
-            start,
-            end: b.len(),
-            next: b.len(),
-            fields: fields + 1,
-            has_value: has_value || solid,
-        })
     }
 }
