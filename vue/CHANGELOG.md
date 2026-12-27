@@ -30,6 +30,10 @@ may break the API. Changes up to 0.2.0 are in the
   shows the editor of the file, which is loaded when it is needed. It saves, asks for a password, hears of other programs
   and closes the file. Its texts are in English, Vietnamese, Japanese and Korean. `guardWindow()` keeps the window open while something is not saved. One page of
   [guide](docs/TAURI.md).
+- `mountOffice(element, props)` of that entry: the same editor for a page without Vue, with `update`, `canClose`, `saveCopy`,
+  `focus` and `unmount`. A whole small app, with Vue and without, is in
+  [`examples/tauri-editor`](https://github.com/ltdangkhoa/amba-office/tree/main/examples/tauri-editor).
+- `OfficeEditor`: `toolbar` hides, moves and adds commands for each kind of file, `{ sheet, word, slides }`, also while one is open.
 - `dist/tauri.css`, the stylesheet of that entry.
 - `@tauri-apps/api` is an optional peer dependency. Only the new entry needs it.
 - `provideOfficeI18n` takes its messages also as a ref or a getter, for texts that are loaded later.

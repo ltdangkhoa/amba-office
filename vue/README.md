@@ -64,7 +64,7 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 | 📗 | `SheetEditor`, `useSheetShell` (`amba-office-vue/sheet`) | The whole spreadsheet editor over one host port, with slots for your own tools | [sheet editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#sheet-editor) |
 | 📘 | `WordEditor` (`amba-office-vue/word`) | The whole Word editor over one host port | [Word editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/WORD.md) |
 | 📙 | `SlideEditor` (`amba-office-vue/slides`) | The whole slide editor over one host port | [slide editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/SLIDES.md) |
-| 🖥️ | `OfficeEditor` (`amba-office-vue/tauri`) | In a Tauri app: a file path in, an editor out | [Tauri app](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/TAURI.md) |
+| 🖥️ | `OfficeEditor`, `mountOffice` (`amba-office-vue/tauri`) | In a Tauri app: a file path in, an editor out, with Vue or without | [Tauri app](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/TAURI.md) |
 | 🧮 | `useSheetGrid` (`amba-office-vue/sheet`) | The canvas grid's controller: layout, tiles, scroll, zoom, paint loop, behind a host port | [grid controller](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#grid-controller) |
 | 🌗 | Theme | Every colour and size is a `--ao-*` variable, light and dark | [theme](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#theme) |
 
@@ -73,6 +73,7 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 - 📘 [All components](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md): props, events, ports and stable class hooks
 - 🧪 [Examples](https://github.com/ltdangkhoa/amba-office/blob/main/docs/EXAMPLES.md)
 - 🌐 [Web demo](https://github.com/ltdangkhoa/amba-office/tree/main/examples/web-demo)
+- 🖥️ [Tauri sample](https://github.com/ltdangkhoa/amba-office/tree/main/examples/tauri-editor): the smallest app with an editor
 
 ## Compatibility
 

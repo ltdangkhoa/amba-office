@@ -5,8 +5,9 @@ the editors of [`amba-office-vue`](../../vue/README.md): it opens the files, rea
 into the file and keeps a copy to undo it with. The page draws and never touches the disk.
 
 It is not on crates.io yet. The page's side is `OfficeEditor` of `amba-office-vue/tauri`: a file path in, an editor out
-([guide](../../vue/docs/TAURI.md)). [`amba-office-studio`](../amba-office-studio/README.md) in this repository is an app on top
-of both.
+([guide](../../vue/docs/TAURI.md)). The smallest app with both is
+[`examples/tauri-editor`](../../examples/tauri-editor/README.md); [`amba-office-studio`](../amba-office-studio/README.md) is a bigger one
+with file tabs.
 
 ## Add it
 

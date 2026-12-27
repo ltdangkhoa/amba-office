@@ -28,6 +28,7 @@ examples marked *synthetic* build their input in memory and need no file.
 | I want to … | Example | Command |
 |---|---|---|
 | see a workbook in a browser grid with sheet tabs, find and filter buttons (*synthetic*) | [`web-demo/`](../examples/web-demo/README.md) + [`web_demo_data.rs`](../examples/web_demo_data.rs) | `cargo run --example web_demo_data`, then `npm install && npm run dev` in `examples/web-demo` |
+| put the editors into a Tauri app, with Vue and without | [`tauri-editor/`](../examples/tauri-editor/README.md) | `node pack.mjs && npm run build`, then `cargo run --manifest-path src-tauri/Cargo.toml` in `examples/tauri-editor` |
 | encode a window of a sheet as an AMBT tile and decode it (*synthetic*) | [`render_tile.rs`](../examples/render_tile.rs) | `cargo run --example render_tile` |
 | build a page as an AMBD display list and paint it to PNG (*synthetic*) | [`display_list.rs`](../examples/display_list.rs) | `cargo run --example display_list -- [OUT.png]` |
 | lay out a Word file into pages and write a PDF plus one PNG per page | [`docx_pages.rs`](../examples/docx_pages.rs) | `cargo run --example docx_pages -- IN.docx [OUT_DIR] [SCALE]` |

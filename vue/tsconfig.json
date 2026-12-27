@@ -19,5 +19,5 @@
       "amba-office-vue/tauri": ["./src/tauri/index.ts"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "docs/**/*.vue", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "docs/**/*.ts", "docs/**/*.vue", "vitest.config.ts"]
 }

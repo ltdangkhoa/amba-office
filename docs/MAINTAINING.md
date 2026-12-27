@@ -58,11 +58,12 @@ test, and do not leave it out for that system, unless what it asks for does not 
    | `amba-office` | `crates/amba-office-session/Cargo.toml`, `crates/tauri-plugin-amba-office/Cargo.toml`, the studio's `src-tauri/Cargo.toml`, `README.md`, the pairing lines in the READMEs of `render-ts/` and `vue/` |
    | `amba-office-view` | `crates/amba-office-session/Cargo.toml` |
    | `amba-office-session` | `crates/tauri-plugin-amba-office/Cargo.toml`, the studio's `src-tauri/Cargo.toml` |
-   | `tauri-plugin-amba-office` | the studio's `src-tauri/Cargo.toml` |
+   | `tauri-plugin-amba-office` | the studio's `src-tauri/Cargo.toml`, `examples/tauri-editor/src-tauri/Cargo.toml` |
    | `amba-office-render` | its `package-lock.json`, `RENDER_VERSION` in `render-ts/src/grid/formatVersion.ts`, `peerDependencies` in `vue/package.json` |
    | `amba-office-vue` | its `package-lock.json` |
 
-   Then renew both `Cargo.lock` files with a `cargo check`. A new minor version of `amba-office` means
+   Then renew the three `Cargo.lock` files (root, studio, `examples/tauri-editor/src-tauri`) with a `cargo check`, and the
+   `package-lock.json` of `examples/tauri-editor` as its README says. A new minor version of `amba-office` means
    one of `amba-office-session` too, since its API has types of the engine in it.
 2. **Changelogs.** `[Unreleased]` becomes the version and the date.
 3. **Tests.** The CI is green on that commit, and the two checks above were made on it.
