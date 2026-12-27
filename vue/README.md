@@ -52,6 +52,7 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 | | Component | One line | Docs |
 |---|---|---|---|
 | 🎨 | `OfficeFormatBar` | Font, bold, fill, borders, number format: controls in, `run(id, value)` out | [format bar](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#format-bar) |
+| 🗂️ | `OfficeToolTabs` | A toolbar with tabs over the format bar; a host hides, moves and adds commands by id | [toolbar with tabs](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#toolbar-with-tabs) |
 | ƒ | `FormulaBar`, `FormulaHintPopup` | Name box, fx, formula box; coloured references; function list | [formula bar](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#formula-bar) |
 | 🗂️ | `SheetTabBar` | Tabs: add, rename, drag, delete with `#REF!` count, hide, colour | [sheet tabs](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#sheet-tabs) |
 | 🔍 | `CellFindBar`, `CellReplaceBar` | Floating find box with count, ↑ ↓, replace row | [find and replace](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#find-and-replace) |

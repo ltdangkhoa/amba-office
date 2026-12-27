@@ -4,7 +4,7 @@ Every component of [amba-office-vue](../README.md) with its props, events, ports
 class hooks. Start with the [README](../README.md) for the picture and a quick start.
 
 **Contents:** [Overview](#overview) · [Component map](#component-map) · [Install and vendoring](#install-and-vendoring) ·
-[Use](#use) · [Format bar](#format-bar) · [Sheet tabs](#sheet-tabs) · [Find and replace](#find-and-replace) ·
+[Use](#use) · [Format bar](#format-bar) · [Toolbar with tabs](#toolbar-with-tabs) · [Sheet tabs](#sheet-tabs) · [Find and replace](#find-and-replace) ·
 [Sort and filter](#sort-and-filter) · [Formula bar](#formula-bar) · [Grid controls](#grid-controls) ·
 [Pivot tables](#pivot-tables) · [Notes and history](#notes-and-history) · [Password prompt](#password-prompt) ·
 [Grid controller](#grid-controller) · [Sheet editor](#sheet-editor) · [Sheet editor parts](#sheet-editor-parts) · [Theme](#theme) · [Develop](#develop)
@@ -134,6 +134,41 @@ Icons named by your controls come from the collections you register with
 `registerIconCollections`; the bar's own (`mdi:dots-horizontal`, `mdi:menu-down`, `mdi:check`)
 are built in. The `office-format-bar` and `fb-*` class names are stable hooks for host styles and
 tests.
+
+With `fit` the bar stays on one row and moves what has no room into its "more" menu, the right end first. A
+control's `fold` changes that order: the lowest number goes first, equal numbers go together, `false` stays. With
+`named` the menu is a list with the names of the commands.
+
+## Toolbar with tabs
+
+`OfficeToolTabs` is a row of tabs over the format bar of the open one. The Word editor uses it. A click opens a
+tab, a double-click hides the commands, the arrow keys go from tab to tab. The `status` slot and the `end` commands
+are shown with every tab.
+
+```vue
+<OfficeToolTabs
+  :tabs="[
+    { id: 'home', label: 'Home', controls: homeControls },
+    { id: 'table', label: 'Table', controls: tableControls, context: true },
+  ]"
+  :end="[{ kind: 'button', id: 'find', icon: 'mdi:magnify', label: 'Find' }]"
+  :setup="setup"
+  @run="(id, value) => apply(id, value)"
+  @done="focusDocument"
+/>
+```
+
+A `context` tab comes and goes with the selection and never opens by itself. A tab without commands is not shown.
+
+`setup` is a `ToolbarSetup`, what a host changes in an editor's toolbar. Leave it out for the editor's own order:
+
+| Part | What it does |
+|---|---|
+| `hide` | Ids of commands to leave out |
+| `move` | By command id, a place: `{ tab, before }`. `before` is the id of another command; without it the command goes to the end of the tab |
+| `add` | Commands of your own: a place, a `control` as in the format bar, and `run(value)`. Give it a `fold` if it should stay long in a narrow bar |
+
+The place `tab: "end"` is right of the tabs, always shown; nothing folds there.
 
 ## Sheet tabs
 

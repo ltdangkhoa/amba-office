@@ -7,6 +7,8 @@
  * Controls marked `secondary` move into the bar's "more" menu when it is narrow.
  */
 
+import type { Component } from "vue";
+
 /** One entry of a `select` or `menu` control. */
 export interface FormatOption {
   value: string;
@@ -33,6 +35,13 @@ interface Base {
   secondary?: boolean;
   /** A double-click runs the control with this value (the format painter's lock). */
   dblValue?: string;
+  /**
+   * When a one-row bar gets too narrow: the lowest number goes into the "more" menu first, controls with the
+   * same number together, those without one before them. `false`: never.
+   */
+  fold?: number | false;
+  /** The test id instead of `fb-<id>`. */
+  testid?: string;
 }
 
 export type FormatControl =
@@ -46,8 +55,8 @@ export type FormatControl =
   | (Base & { kind: "menu"; icon: string; options: FormatOption[]; text?: string })
   /** A size picker (insert table): a hover grid of up to `GRID_ROWS` x `GRID_COLS` and two number fields up to `maxRows` x `maxCols`; the run value is `"<rows>x<cols>"`. */
   | (Base & { kind: "grid"; icon: string; rowsLabel: string; colsLabel: string; insertLabel: string; maxRows: number; maxCols: number })
-  /** A control the host draws itself in the bar's `control-<id>` slot (the sheet's zoom). */
-  | (Base & { kind: "custom" })
+  /** A control the host draws itself: `component`, or the bar's `control-<id>` slot (the sheet's zoom). */
+  | (Base & { kind: "custom"; component?: Component })
   | { kind: "separator"; id: string; secondary?: boolean };
 
 /** The picker grid of a `grid` control (like Word and Google Docs: 10 rows, 8 columns). */
@@ -125,6 +134,31 @@ export function fitControls(controls: FormatControl[], widths: Record<string, nu
   const inline = controls.slice(0, cut);
   while (inline.length && inline[inline.length - 1].kind === "separator") inline.pop();
   return { inline, more: controls.slice(cut).filter((c) => c.kind !== "separator") };
+}
+
+/** `controls` without a separator at either end and without two in a row. */
+export function tidySeparators(controls: FormatControl[]): FormatControl[] {
+  const out: FormatControl[] = [];
+  for (const c of controls) if (c.kind !== "separator" || (out.length && out[out.length - 1].kind !== "separator")) out.push(c);
+  if (out[out.length - 1]?.kind === "separator") out.pop();
+  return out;
+}
+
+/** Like `fitControls`, for controls that say in which order they fold (`fold`). Both parts keep the order of the bar. */
+export function foldControls(controls: FormatControl[], widths: Record<string, number>, avail: number, moreWidth = 26): { inline: FormatControl[]; more: FormatControl[] } {
+  const w = (c: FormatControl) => (c.kind === "separator" ? SEP_WIDTH : (widths[c.id] ?? GUESS_WIDTH)) + ITEM_GAP;
+  const wide = (list: FormatControl[]) => list.reduce((n, c) => n + w(c), -ITEM_GAP);
+  const order = (c: FormatControl) => (c.kind === "separator" ? false : (c.fold ?? -1));
+  let inline = controls;
+  while (wide(inline) > avail - (inline === controls ? 0 : moreWidth + ITEM_GAP)) {
+    const last = inline.filter((c) => order(c) !== false).sort((a, b) => Number(order(a)) - Number(order(b)));
+    const next = last.filter((c) => order(c) === order(last[0]));
+    if (!next.length) break;
+    // Those that do not say go one by one, the right end first.
+    const gone = order(next[0]) === -1 ? next.slice(-1) : next;
+    inline = tidySeparators(inline.filter((c) => !gone.includes(c)));
+  }
+  return { inline, more: controls.filter((c) => c.kind !== "separator" && !inline.includes(c)) };
 }
 
 /** The shared format keys of every office view: ⌘B / ⌘I / ⌘U (Ctrl elsewhere) → the control id. */

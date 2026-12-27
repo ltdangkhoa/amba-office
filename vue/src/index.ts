@@ -15,6 +15,7 @@ export { cn } from "./lib/cn";
 export { systemKeys } from "./lib/systemKeys";
 export type { HostAction, HostActor, HostActorKind } from "./lib/hostAction";
 export * from "./format-bar";
+export * from "./tool-tabs";
 export * from "./sheet-tabs";
 export * from "./find";
 export * from "./sort-filter";

@@ -4,6 +4,7 @@ export { default as FormatBarGrid } from "./FormatBarGrid.vue";
 export { default as FormatBarPalette } from "./FormatBarPalette.vue";
 export {
   fitControls,
+  foldControls,
   FONTS,
   GRID_COLS,
   GRID_ROWS,
@@ -19,6 +20,7 @@ export {
   SEP_WIDTH,
   SIZES,
   splitControls,
+  tidySeparators,
   type FormatControl,
   type FormatOption,
 } from "./formatBar";
