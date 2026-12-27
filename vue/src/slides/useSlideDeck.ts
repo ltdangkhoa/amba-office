@@ -160,6 +160,8 @@ export function useSlideDeck(o: SlideDeckOptions) {
     const host = port.host();
     if (!keepSlides) {
       layout.value = null;
+      // Of another file, or with labels in another language. Nothing is drawn without a layout.
+      show(new Map());
       error.value = null;
     }
     queue = [];

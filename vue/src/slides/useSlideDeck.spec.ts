@@ -111,3 +111,34 @@ it("a host without the first slides answers with the whole deck", async () => {
   await settle();
   expect(deck.layout.value).toBe(whole.layout);
 });
+
+it.each([5, 40])("another language or another file shows no slide of the one before, with a deck of %i", async (n) => {
+  const [locale, key] = [ref("en"), ref("f")];
+  const made = new Map(
+    ["f en", "f vi", "g vi"].map((name) => {
+      const deck = fakeDeck(fakeReport(n));
+      deck.layout.slides.forEach((s, i) => (s.digest = `${name} ${i}`));
+      return [name, deck];
+    }),
+  );
+  const now = () => made.get(`${key.value} ${locale.value}`)!;
+  const host = {
+    firstSlides: async (count: number) => (count < n ? { ...now().layout, slideCount: count, slides: now().layout.slides.slice(0, count), partial: n } : now().layout),
+    layout: async () => now().layout,
+    slide: async (slide: number) => ((drawn.lists = now().lists), new Uint8Array([slide])),
+  };
+  const port = { file: { key: () => key.value, version: () => "1" }, host: () => host, errorText: String, isStale: () => false, locale: () => locale.value, closing: { leaving: () => null, held: () => null } };
+  const deck = scope.run(() => useSlideDeck({ port: port as never, first: () => [0] }))!;
+  const shown = async () => {
+    await settle();
+    deck.ensure([0, 1], true);
+    await settle();
+    return [0, 1].map((i) => now().lists.indexOf(deck.lists.value.get(i)!));
+  };
+  const got = [await shown()];
+  locale.value = "vi";
+  got.push(await shown());
+  key.value = "g";
+  got.push(await shown());
+  expect(got).toEqual([[0, 1], [0, 1], [0, 1]]);
+});
