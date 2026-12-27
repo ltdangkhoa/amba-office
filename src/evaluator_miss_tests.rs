@@ -197,6 +197,65 @@ fn a_sheet_in_a_circle_is_not_certain_for_another_one() {
     assert_eq!(run(true), "#N/A ?");
 }
 
+#[test]
+fn a_deleted_cell_of_a_sheet_is_a_deleted_cell() {
+    for f in [
+        "=#REF!",
+        "=#REF!+1",
+        "=1+#REF!",
+        "=-#REF!",
+        "=D1&#REF!",
+        "=SUM(#REF!)",
+        "=SUM(B1:B3,#REF!)",
+        "=ROUND(#REF!,2)",
+        "=IF(B1>5,#REF!,1)",
+        "=IF(B1<5,#REF!,1)",
+        "=CONCATENATE(D1,#REF!)",
+        "=VLOOKUP(D1,#REF!,2,0)",
+        "=SUMIF(#REF!,D1,B1:B3)",
+        "=IFERROR(#REF!,5)",
+        "=IFNA(#REF!,5)",
+        "=ISERROR(#REF!)",
+        "=ISNA(#REF!)",
+        "=COUNT(#REF!,1)",
+        "=COUNTA(#REF!,1)",
+        "=#REF!:B2",
+        "=SUM(#REF!:B2)",
+        "=#REF!B2",
+    ] {
+        let plain = eval(CELLS, f);
+        for sheet in ["Other!", "'My Sheet'!", "'It''s'!", "S!", "'Hà Nội'!"] {
+            let f = f.replace("#REF!", &format!("{sheet}#REF!"));
+            assert_eq!(eval(CELLS, &f), plain, "{f}");
+        }
+    }
+    check(
+        CELLS,
+        &[
+            ("=Other!#REF!", "#REF!"),
+            ("=1+'My Sheet'!#REF!", "#REF!"),
+            ("=D1&Other!#REF!", "#REF!"),
+            ("=SUM(B1:B3,Other!#REF!)", "#REF!"),
+            ("=IF(B1<5,Other!#REF!,1)", "1"),
+            ("=IFERROR(Other!#REF!,5)", "5"),
+            ("=ISERROR('My Sheet'!#REF!)", "TRUE"),
+            // The function is not one that is known to pass a sure error on.
+            ("=CONCATENATE(D1,Other!#REF!)", "#REF! ?"),
+        ],
+    );
+}
+
+#[test]
+fn a_plain_formula_with_a_deleted_cell_of_a_sheet_has_its_error() {
+    let mut g = SheetGrid::named("S");
+    g.set_text(2, 1, "x".into());
+    g.set_plain_formula(2, 2, "=CONCATENATE(A2,Data!#REF!)".into());
+    g.set_plain_formula(3, 2, "=Data!#REF!*2".into());
+    g.evaluate_all();
+    assert_eq!(show(&g, "B2"), "#REF! ?");
+    assert_eq!(show(&g, "B3"), "#REF!");
+}
+
 /// Two sheets: a lookup that misses, conditional sums over its column in the other sheet, and an `IF`
 /// over those.
 #[test]

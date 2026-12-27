@@ -230,6 +230,20 @@ fn a_row_that_is_surely_not_found_any_more_is_gone() {
     }
 }
 
+/// A deleted reference with the name of its sheet is an error like one without.
+#[test]
+fn a_deleted_cell_of_a_sheet_is_not_kept() {
+    let input = book(&[
+        ("D3", "><f>CONCATENATE(A3,Data!#REF!)</f><v>3</v>"),
+        ("D4", "><f>'My Sheet'!#REF!+A4</f><v>4</v>"),
+        ("D5", "><f>IFERROR('My Sheet'!#REF!,A5)</f><v>5</v>"),
+    ]);
+    let out = set(&input, "A5", 7);
+    assert_eq!(saved(&out, &["D3", "D4", "D5"]), ["#REF!", "#REF!", "7"]);
+    let xml = part_text(&out, SHEET);
+    assert!(!xml.contains("ca="), "{xml}");
+}
+
 /// The file does not say who wrote an attribute. A volatile function keeps what it has; any other
 /// formula loses it with a sure value, and only then.
 #[test]

@@ -25,6 +25,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   and `SUMIF`, `COUNTIF` and the like over a column with such a cell have a value. Before, all of these kept their old value,
   marked to be calculated later. A lookup stays so where a spreadsheet may find something: a cell with an error that is not
   certain, a text that differs only by accents or characters that are not seen, wildcards, an approximate match.
+- A deleted reference with the name of its sheet, `Sheet1!#REF!`, is `#REF!` like one without. A formula with it had no value.
 
 ## [0.12.0] - 2026-12-27
 
