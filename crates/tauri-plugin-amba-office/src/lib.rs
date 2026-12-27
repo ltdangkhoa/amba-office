@@ -14,7 +14,7 @@
 //! is a finished save. The bytes from before each one go to the `store` first, and `watch` tells the page
 //! when another program changed a file.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,6 +37,7 @@ mod notes;
 mod numbers;
 mod objects;
 mod office;
+mod open_path;
 mod pivots;
 mod ports;
 mod printing;
@@ -70,6 +71,8 @@ mod notes_tests;
 mod numbers_tests;
 #[cfg(test)]
 mod objects_tests;
+#[cfg(test)]
+mod open_path_tests;
 #[cfg(test)]
 mod pivots_tests;
 #[cfg(test)]
@@ -116,12 +119,31 @@ const QUIT_WAIT: Duration = Duration::from_secs(30);
 /// The plugin with what the app chooses.
 #[derive(Default)]
 pub struct Builder {
+    allow: Option<open_path::Allow>,
     revisions: Option<(PathBuf, Limits)>,
 }
 
 impl Builder {
     pub fn new() -> Builder {
         Builder::default()
+    }
+
+    /// Lets the page open a file by its path where `allow` says yes. Without this it can open none: files
+    /// then come from the system's dialogs and from [`Office::open`].
+    ///
+    /// `allow` gets the place a path leads to, without links and `..`, as [`std::fs::canonicalize`]
+    /// answers it. So compare it with a folder that went through that function too:
+    ///
+    /// ```no_run
+    /// # fn main() -> std::io::Result<()> {
+    /// let mine = std::fs::canonicalize("/home/kim/Documents")?;
+    /// let office = tauri_plugin_amba_office::Builder::new()
+    ///     .allow(move |path| path.starts_with(&mine));
+    /// # Ok(()) }
+    /// ```
+    pub fn allow(mut self, allow: impl Fn(&Path) -> bool + Send + Sync + 'static) -> Builder {
+        self.allow = Some(Box::new(allow));
+        self
     }
 
     /// Keeps the undo copies in `folder`, at most as many as `limits` says. The folder must hold nothing
@@ -136,6 +158,7 @@ impl Builder {
         tauri::plugin::Builder::new("amba-office")
             .invoke_handler(tauri::generate_handler![
                 commands::open_dialog_command,
+                open_path::open_path_command,
                 commands::save_copy_command,
                 commands::close_command,
                 commands::tabs_command,
@@ -236,7 +259,8 @@ impl Builder {
                         (data.join("amba-office/revisions"), Limits::default())
                     }
                 };
-                let (office, signals) = Office::new(folder, limits);
+                let (mut office, signals) = Office::new(folder, limits);
+                office.allow = self.allow;
                 let office = Arc::new(office);
                 app.manage(Arc::clone(&office));
                 office::listen(app, &office, signals)?;

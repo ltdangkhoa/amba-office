@@ -47,6 +47,7 @@
     "number_preview",
     "open_dialog",
     "open_link",
+    "open_path",
     "page_setup",
     "paste",
     "pivot_fields",

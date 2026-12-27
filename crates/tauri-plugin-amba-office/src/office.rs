@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use crate::edits::{self, Close, Writes};
 use crate::error::OfficeError;
 use crate::files::{self, FileInfo, Files};
+use crate::open_path::Allow;
 use crate::store::{self, Store};
 use crate::watch::{Report, Watch};
 use crate::{ports, unlock};
@@ -29,6 +30,8 @@ pub struct Office {
     pub(crate) keys: unlock::Keys,
     /// Passwords that are being tried.
     pub(crate) tries: unlock::Tries,
+    /// Which paths the page may open; `None`: no path.
+    pub(crate) allow: Option<Allow>,
     /// Wakes the watcher.
     wake: Sender<()>,
 }
@@ -60,6 +63,7 @@ impl Office {
             writes: Writes::default(),
             keys: unlock::Keys::default(),
             tries: unlock::Tries::default(),
+            allow: None,
             wake,
         };
         let signals = Signals {

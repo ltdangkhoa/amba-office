@@ -54,6 +54,7 @@ permissions = [
   "allow-number-preview",
   "allow-open-dialog",
   "allow-open-link",
+  "allow-open-path",
   "allow-page-setup",
   "allow-paste",
   "allow-pivot-fields",

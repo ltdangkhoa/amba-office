@@ -1,4 +1,4 @@
-//! The open files. The page knows a file by an id; a path never goes to it or comes from it.
+//! The open files. The page knows a file by an id; no path goes to it.
 
 use std::collections::HashMap;
 use std::fs::OpenOptions;
@@ -88,6 +88,11 @@ fn read_only(path: &Path, format: &str) -> Option<ReadOnly> {
     open.is_err_and(refused).then_some(ReadOnly::Disk)
 }
 
+fn resolve(path: &Path) -> Result<PathBuf, OfficeError> {
+    let gone = |e: std::io::Error| OfficeError::failed("not_found", e.to_string());
+    path.canonicalize().map_err(gone)
+}
+
 impl Files {
     fn open(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
         self.open.lock().unwrap_or_else(|e| e.into_inner())
@@ -96,6 +101,12 @@ impl Files {
     /// Adds the file at `path`, which the person chose: a spreadsheet, a `.docx` or a `.pptx`. A
     /// file that is open already keeps its id.
     pub fn add(&self, path: &Path) -> Result<FileInfo, OfficeError> {
+        self.add_resolved(resolve(path)?)
+    }
+
+    /// [`add`](Files::add) of a `path` that went through [`std::fs::canonicalize`]: this very file, whatever
+    /// became of the links on the way to it.
+    pub fn add_resolved(&self, path: PathBuf) -> Result<FileInfo, OfficeError> {
         let shown = |p: &Path| {
             let format = format_of(p);
             let format = format.as_str();
@@ -116,17 +127,15 @@ impl Files {
             let format = format.as_str();
             TYPES.contains(&format) || DOCUMENT_EXTENSIONS.contains(&format) || check_ext(p).is_ok()
         };
-        self.add_of(path, known, "a file this app edits")
+        self.add_of(resolve(path)?, known, "a file this app edits")
     }
 
     fn add_of(
         &self,
-        path: &Path,
+        path: PathBuf,
         known: impl FnOnce(&Path) -> bool,
         what: &str,
     ) -> Result<FileInfo, OfficeError> {
-        let gone = |e: std::io::Error| OfficeError::failed("not_found", e.to_string());
-        let path = path.canonicalize().map_err(gone)?;
         let format = format_of(&path);
         if !path.is_file() || !known(&path) {
             return Err(OfficeError::invalid(

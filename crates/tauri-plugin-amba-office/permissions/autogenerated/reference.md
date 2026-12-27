@@ -53,6 +53,7 @@ allows it in Rust (`Builder::allow`).
 - `allow-number-preview`
 - `allow-open-dialog`
 - `allow-open-link`
+- `allow-open-path`
 - `allow-page-setup`
 - `allow-paste`
 - `allow-pivot-fields`
@@ -1322,6 +1323,32 @@ Enables the open_link command without any pre-configured scope.
 <td>
 
 Denies the open_link command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office:allow-open-path`
+
+</td>
+<td>
+
+Enables the open_path command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office:deny-open-path`
+
+</td>
+<td>
+
+Denies the open_path command without any pre-configured scope.
 
 </td>
 </tr>
