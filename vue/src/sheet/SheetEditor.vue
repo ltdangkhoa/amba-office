@@ -130,6 +130,7 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
                   :tip="fill.tip.value" @handle-down="fill.onDown" @handle-dbl-click="fill.onDblClick" />
                 <!-- One element for its whole life: see `useSheetEditorView`. Its text is written there, never here. -->
                 <textarea
+                  v-if="!shell.viewing"
                   :ref="shell.editorView.input"
                   rows="1"
                   :data-mode="open ? editor.mode.value : undefined"

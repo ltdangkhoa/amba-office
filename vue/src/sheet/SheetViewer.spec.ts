@@ -145,7 +145,7 @@ describe("what a viewer shows", () => {
     expect([await e.key("f", { metaKey: true }), await e.key("f", { ctrlKey: true })]).toEqual([false, false]);
     await e.key("7");
     await e.key("F2");
-    expect([w!.find("input").exists(), by("canvas-notice").exists()]).toEqual([false, false]);
+    expect([w!.find("input, textarea").exists(), by("canvas-notice").exists()]).toEqual([false, false]);
     await e.key("ArrowDown");
     await e.key("ArrowRight", { shiftKey: true });
     expect(e.active()).toBe("1,1");
