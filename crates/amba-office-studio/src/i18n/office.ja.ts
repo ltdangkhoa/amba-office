@@ -13,6 +13,8 @@ export const office: OfficeMessages = {
   tool_tab_page: "ページ",
   tool_tab_view: "表示",
   tool_tab_table: "表",
+  tool_tab_slide: "スライド",
+  tool_tab_shape: "図形",
   tool_undo: "元に戻す",
   tool_redo: "やり直し",
   tool_zoom: "ズーム",

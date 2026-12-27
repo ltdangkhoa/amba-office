@@ -8,7 +8,7 @@ import { computed, ref } from "vue";
 import { cn } from "../lib/cn";
 import { GRID_COLS, GRID_ROWS } from "./formatBar";
 
-const props = defineProps<{ rowsLabel: string; colsLabel: string; insertLabel: string; maxRows: number; maxCols: number }>();
+const props = defineProps<{ rowsLabel: string; colsLabel: string; insertLabel: string; maxRows: number; maxCols: number; testid?: string }>();
 const emit = defineEmits<{ (e: "pick", rows: number, cols: number): void }>();
 
 const hover = ref<[number, number]>([1, 1]);
@@ -45,13 +45,13 @@ const INPUT =
 
 <template>
   <div class="fb-tbl ao:flex ao:flex-col ao:gap-[6px] ao:p-[4px]">
-    <div class="fb-tbl-size ao:text-[12px] ao:text-muted-foreground ao:text-center" data-testid="fb-grid-size" aria-live="polite">{{ size }}</div>
+    <div class="fb-tbl-size ao:text-[12px] ao:text-muted-foreground ao:text-center" :data-testid="`${testid ?? 'fb-grid'}-size`" aria-live="polite">{{ size }}</div>
     <div
       class="fb-tbl-grid ao:flex ao:flex-col ao:gap-[2px] ao:outline-hidden ao:focus-visible:shadow-[0_0_0_2px_var(--ao-color-primary)] ao:focus-visible:rounded-[3px]"
       role="grid"
       tabindex="0"
       :aria-label="`${rowsLabel} × ${colsLabel}: ${size}`"
-      data-testid="fb-grid"
+      :data-testid="testid ? `${testid}-grid` : 'fb-grid'"
       @keydown="onKey"
     >
       <div v-for="r in GRID_ROWS" :key="r" class="fb-tbl-row ao:flex ao:gap-[2px]" role="row">
@@ -63,7 +63,8 @@ const INPUT =
           tabindex="-1"
           :class="cn(CELL, r <= hover[0] && c <= hover[1] && CELL_ON)"
           :aria-label="`${r} × ${c}`"
-          :data-testid="`fb-grid-${r}x${c}`"
+          :data-testid="`${testid ?? 'fb-grid'}-${r}x${c}`"
+          @pointerenter="hover = [r, c]"
           @mouseenter="hover = [r, c]"
           @click="emit('pick', r, c)"
         ></button>

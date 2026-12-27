@@ -170,7 +170,7 @@ describe("a deck in the studio", () => {
 
   it("only shows a file the disk protects", async () => {
     await open({ readOnly: "disk" });
-    expect(by("slides-insert").exists()).toBe(false);
+    expect(by("tool-tab-insert").exists()).toBe(false);
     await by("slides-main").trigger("dblclick", at(80, 55));
     expect(input().exists()).toBe(false);
   });
@@ -507,8 +507,7 @@ describe("pictures", () => {
   it("are not offered while the app cannot ask for one", async () => {
     await open();
     expect(port(null).PicturePicker).toBeNull();
-    await by("slides-insert").trigger("click");
-    expect(by("slides-insert-menu").exists()).toBe(true);
+    expect(by("slides-insert-table").exists()).toBe(true);
     expect(by("slides-insert-picture").exists()).toBe(false);
   });
 

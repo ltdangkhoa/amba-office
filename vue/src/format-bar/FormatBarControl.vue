@@ -227,12 +227,13 @@ const itemClass = (o: FormatOption) =>
         :insert-label="control.insertLabel"
         :max-rows="control.maxRows"
         :max-cols="control.maxCols"
+        :testid="control.testid"
         @pick="(r: number, c: number) => run(`${r}x${c}`)"
       />
       <template v-else-if="control.kind === 'menu'">
         <template v-for="o in control.options" :key="o.value">
           <div v-if="o.groupStart" class="fb-menu-sep ao:h-[1px] ao:my-[4px] ao:bg-border"></div>
-          <button type="button" role="menuitem" :class="itemClass(o)" :disabled="o.disabled" :data-testid="`fb-${control.id}-${o.value}`" @click="run(o.value)">
+          <button type="button" role="menuitem" :class="itemClass(o)" :disabled="o.disabled" :data-testid="o.testid ?? `fb-${control.id}-${o.value}`" @click="run(o.value)">
             <Icon v-if="o.icon" :icon="o.icon" width="16" />
             <span class="fb-item-label ao:flex-1 ao:px-[4px] ao:py-[1px] ao:rounded-[3px]" :style="swatch(o)">{{ o.label }}</span>
             <Icon v-if="o.active" icon="mdi:check" width="14" class="fb-check" />

@@ -1,7 +1,7 @@
 /**
- * The format bar of a slide being typed in. While `useSlideTyping` has a
- * session, a compact bar floats above the shape (below it when the shape touches the top of the
- * slide): bold, italic, underline, strike, size, colour, font, alignment, bullets and level.
+ * The text format commands of the slide toolbar (`useSlideTools`), for the text being typed on a slide: bold,
+ * italic, underline, strike, size, colour, font, alignment, bullets and level. Without a session of
+ * `useSlideTyping` they are grey.
  *
  * The readout (`slide_format_readout`) follows the caret or selection and the file; buttons show
  * it (mixed reads as off). A control writes `slide_format_text` over the selection after the
@@ -26,11 +26,6 @@ import { sameBody } from "./slideTyping";
 import type { SlideParagraph } from "./slideText";
 import type { TypingSession, useSlideTyping } from "./useSlideTyping";
 
-/** Height reserved for the bar above the shape, CSS px. */
-const BAR_H = 34;
-/** Its width until it is drawn. */
-const BAR_W = 360;
-const GAP = 6;
 /** Wait after the caret moves before the readout is read. */
 const READ_IDLE_MS = 120;
 /** Idle time after text typed under a pending format before the format is written. */
@@ -45,17 +40,13 @@ export interface SlideFormatOptions {
   layout: () => PptxSlideLayout | null;
   paragraphs: () => SlideParagraph[];
   current: () => number;
-  /** CSS px per point of the main slide. */
-  scale: () => number;
-  slideEl: () => HTMLElement | null;
   t: (key: SlideTextKey, params?: Record<string, string | number>) => string;
 }
 
 export function useSlideFormat(o: SlideFormatOptions) {
   const readout = ref<SlideFormatReadout | null>(null);
+  /** The toolbar: the font and size boxes in it take the focus and typing goes on. */
   const barEl = ref<HTMLElement | null>(null);
-  /** Bumped by scroll and resize so the position is computed again. */
-  const tick = ref(0);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let reading = 0;
   /** The format the next typed text gets (a caret at a word's edge); null when none. */
@@ -77,7 +68,7 @@ export function useSlideFormat(o: SlideFormatOptions) {
   /** The format of typed text asked for last. */
   let committed: Promise<void> = Promise.resolve();
 
-  // A text that was not saved cannot be formatted: the file does not have it.
+  /** Some text is being typed. One that was not saved cannot be formatted: the file does not have it. */
   const visible = computed(() => !!o.typing.session.value && !o.typing.session.value.held && o.edits.editable.value && o.typing.session.value.slide === o.current());
   const controls = computed(() => withShownSizes(slideControls(readout.value, o.t, modKey()), numbersOf(o.port.locale()).decimal));
 
@@ -297,39 +288,10 @@ export function useSlideFormat(o: SlideFormatOptions) {
     void run(dir > 0 ? "indentMore" : "indentLess");
   }
 
-  /** The size of the bar on screen, 0 before it is drawn. */
-  const drawn = ref({ w: 0, h: 0 });
-  const measure = () => (drawn.value = { w: barEl.value?.offsetWidth ?? 0, h: barEl.value?.offsetHeight ?? 0 });
-  watch(barEl, measure, { flush: "post" });
-  const bump = () => {
-    measure();
-    tick.value++;
-  };
-  window.addEventListener("resize", bump);
-  window.addEventListener("scroll", bump, true);
   onBeforeUnmount(() => {
     if (timer) clearTimeout(timer);
     void flush();
-    window.removeEventListener("resize", bump);
-    window.removeEventListener("scroll", bump, true);
   });
 
-  /** Where the bar floats (viewport px): above the shape, below it when there is no room. */
-  const style = computed(() => {
-    void tick.value;
-    const x = o.typing.session.value;
-    const el = o.slideEl();
-    if (!x || !el) return { display: "none" };
-    const s = o.scale() || 1;
-    const shape = o.layout()?.slides[o.current()]?.shapes.find((sh) => sh.id === String(x.shape));
-    const f = shape?.frame ?? shape?.rect ?? x.box;
-    const r = el.getBoundingClientRect();
-    const [w, h] = [drawn.value.w || BAR_W, drawn.value.h || BAR_H];
-    const above = r.top + f.y * s - h - GAP;
-    const top = above >= 4 ? above : r.top + (f.y + f.h) * s + GAP;
-    const left = Math.max(4, Math.min(r.left + f.x * s, window.innerWidth - w - 4));
-    return { position: "fixed" as const, left: `${left}px`, top: `${Math.max(4, top)}px` };
-  });
-
-  return { readout, pending, barEl, visible, controls, style, run, formatKey, levelKey, read, writeTyped: () => writeTyped(), flush };
+  return { readout, pending, barEl, visible, controls, run, formatKey, levelKey, read, writeTyped: () => writeTyped(), flush };
 }

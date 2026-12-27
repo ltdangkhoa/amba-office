@@ -19,7 +19,7 @@ import { click, frames, press, sleep, testId, waitFor } from "../dom";
 import { closeFile, fileBytes, officeVerify, openFromTree, projectWith, zipNames, zipPart } from "../files";
 import type { Harness, StepContext } from "../harness";
 import { hostCan } from "../host";
-import { fileSlides, inView, pickThumb, stripKey, stripShows, viewer, written } from "../slides";
+import { fileSlides, inView, openInsert, pickThumb, stripKey, stripShows, viewer, written } from "../slides";
 import type { Scenario } from "../scenario";
 
 const FILE = "desk/AnPhat-Q4.pptx";
@@ -269,10 +269,6 @@ export const deckRoundtrip = (reader?: (h: Harness, at: { abs: string; step: Ste
       pointer("mouseup", from.x + dx, from.y + dy, el);
       await frames(2);
     }
-    const openInsert = async () => {
-      click(await testId("slides-insert", viewer()!, 5000));
-      await testId("slides-insert-menu", viewer()!, 5000);
-    };
     /** Right-clicks the cell reading `text` of the table on slide 4 and picks Bảng → `item`. */
     async function tableMenu(text: string, item: string) {
       const line = await lineOf(T.table, (l) => !!l.cell && l.text.trim() === text);

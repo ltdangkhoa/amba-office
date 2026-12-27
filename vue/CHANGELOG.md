@@ -14,15 +14,23 @@ may break the API. Changes up to 0.2.0 are in the
 - Word: the two bars over the pages are one toolbar with tabs: Home, Insert, Page, View, and Table while the caret is in a table.
   A host that looks up controls in the page finds them under the same ids, those of other tabs hidden; the test id
   `office-format-bar` is the row under the tabs now, each tab's bar is `tool-bar-<tab>`, and the class `wpv-toolbar` is gone.
-- Texts more, for a host that brings all of them: `tool_*` in `OfficeMessages` and `word_review_markup` in `WordMessages`.
+- Slides: the bar over the slides is a toolbar with tabs too: Home, Insert, Slide, View, and Shape and Table with the
+  selection. The text format commands are in Home, grey while no text is being typed; the bar that floated over the text
+  (test id `slide-format-bar`) and the Insert menu (`slides-insert`, `slides-insert-menu`) are gone. What was in that menu
+  is in the Insert tab under its old test ids. The class `sdv-toolbar` is gone.
+- Texts more, for a host that brings all of them: `tool_*` in `OfficeMessages`, `word_review_markup` in `WordMessages`, and
+  `slides_insert_table_rows`, `slides_insert_table_cols` and `slides_table_help` in `SlideMessages`, which has no
+  `slides_fmt_label` any more.
 
 ### Added
 
 - `OfficeToolTabs`, a toolbar with tabs for every editor, and `ToolbarSetup`: a host hides, moves and adds commands by id. The
-  Word editor takes it as `toolbar` of its port.
+  Word and slide editors take it as `toolbar` of their ports.
+- Slides: buttons for undo and redo, for new, duplicate, delete and move of slides, for the layout, and for what the
+  right-click menus of a shape and a table have.
 - Word: buttons for undo and redo (grey while there is nothing to undo or redo), for footnote, endnote and comment, and for the usual edits of a table.
 - Format bar: `fold` of a control says what goes into the "more" menu first, `testid` replaces its test id, a `custom` control can
-  bring its `component`, and with `named` the menu is a list with the names of the commands.
+  bring its `component`, a menu's option its `testid`, and with `named` the menu is a list with the names of the commands.
 
 ### Fixed
 

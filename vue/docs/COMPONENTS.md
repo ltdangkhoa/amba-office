@@ -141,7 +141,7 @@ control's `fold` changes that order: the lowest number goes first, equal numbers
 
 ## Toolbar with tabs
 
-`OfficeToolTabs` is a row of tabs over the format bar of the open one. The Word editor uses it. A click opens a
+`OfficeToolTabs` is a row of tabs over the format bar of the open one. The Word and slide editors use it. A click opens a
 tab, a double-click hides the commands, the arrow keys go from tab to tab. The `status` slot and the `end` commands
 are shown with every tab.
 

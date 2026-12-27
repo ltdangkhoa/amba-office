@@ -12,7 +12,7 @@ import { click, frames, press, sleep, testId, waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes } from "../files";
 import type { Harness, StepContext } from "../harness";
 import { hostCan } from "../host";
-import { inView, pickThumb, stripShows, viewer, written } from "../slides";
+import { inView, openInsert, pickThumb, stripShows, viewer, written } from "../slides";
 import type { Scenario } from "../scenario";
 
 const FILE = "desk/Deck.pptx";
@@ -99,10 +99,6 @@ const scenario: Scenario = {
       click(sub);
       await frames(2);
     }
-    const openInsert = async () => {
-      click(await testId("slides-insert", viewer()!, 5000));
-      await testId("slides-insert-menu", viewer()!, 5000);
-    };
 
     const ok = await h.step("pz-1", "A chart inserted over a picture hides it from clicks", "Open the deck, insert the PNG (Chèn → Ảnh…) and then a column chart (Chèn → Biểu đồ): both are centred, so the chart lies over the picture. A click at the middle selects the chart, not the picture.", async (s) => {
       const p = await projectWith(h, "Arrange QA", [["deck-pic-pptx", FILE], ["pic-png", PNG]]);

@@ -64,6 +64,17 @@ export const inView = (id: string) => viewer()?.querySelector<HTMLElement>(`[dat
 export function viewTestId(id: string, timeout = 10_000): Promise<HTMLElement> {
   return waitFor(() => inView(id), `[data-testid=${id}] in the slide view`, timeout);
 }
+/** Shows what can be inserted: the toolbar's Insert tab with the table grid and the chart kinds open. */
+export async function openInsert() {
+  click(await viewTestId("tool-tab-insert", 5000));
+  await frames(2);
+  // No pointer: it would close the first one when the second opens.
+  for (const id of ["slides-insert-table", "slides-insert-chart"]) {
+    const button = await viewTestId(id, 5000);
+    if (button.getAttribute("aria-expanded") !== "true") button.click();
+  }
+  await frames(2);
+}
 export const strip = () => inView("slides-thumbs");
 export const thumbs = () => Array.from(strip()?.querySelectorAll<HTMLElement>(".sdv-thumb") ?? []);
 export const thumb = (i: number) => strip()?.querySelector<HTMLElement>(`.sdv-thumb[data-slide="${i}"]`) ?? null;

@@ -207,6 +207,14 @@ export function useSlideObjects(o: SlideObjectsOptions) {
     return o.edits.runObject((host, base, slide) => host.replaceImage(slide, p.shapeId, path, base), [p.slide - 1]);
   }
 
+  /** "Replace image…" and "Edit data…" of `shape` on the slide shown. */
+  function askPicture(shape: SlideShapeInfo) {
+    picking.value = { slide: o.current() + 1, shapeId: Number(shape.id) };
+  }
+  function editChart(shape: SlideShapeInfo) {
+    chartEditing.value = { slide: o.current() + 1, shapeId: Number(shape.id) };
+  }
+
   /** The menu items of a right-click on `shape` (null: no shape under the pointer). */
   function shapeItems(shape: SlideShapeInfo | null, pt: { x: number; y: number } | null = null): DocumentMenuItem[] {
     const id = shape ? numericId(shape) : null;
@@ -217,10 +225,10 @@ export function useSlideObjects(o: SlideObjectsOptions) {
     const pptOff = o.edits.isPpt.value ? o.t("slides_ppt_insert_off") : undefined;
     const items: DocumentMenuItem[] = [];
     if (shape.kind === "picture" && o.port.PicturePicker) {
-      items.push({ id: "shape-replace-image", label: o.t("slides_menu_replace_image"), icon: "mdi:image-edit-outline", disabled: off, run: () => (picking.value = { slide: o.current() + 1, shapeId: id }) });
+      items.push({ id: "shape-replace-image", label: o.t("slides_menu_replace_image"), icon: "mdi:image-edit-outline", disabled: off, run: () => askPicture(shape) });
     }
     if (shape.element === "chart") {
-      items.push({ id: "shape-chart-data", label: o.t("slides_menu_chart_data"), icon: "mdi:table-edit", disabled: off, run: () => (chartEditing.value = { slide: o.current() + 1, shapeId: id }) });
+      items.push({ id: "shape-chart-data", label: o.t("slides_menu_chart_data"), icon: "mdi:table-edit", disabled: off, run: () => editChart(shape) });
     }
     if (canDuplicate(shape)) {
       items.push({ id: "shape-duplicate", label: o.t("slides_menu_duplicate_shape"), icon: "mdi:content-duplicate", disabled: off || o.edits.isPpt.value, hint: pptOff, run: () => void duplicateShape(shape) });
@@ -260,5 +268,5 @@ export function useSlideObjects(o: SlideObjectsOptions) {
     return o.edits.runObject((host, base, at) => host.setNotes(at, typeof text === "string" ? text : text(), base), [slide], undefined, failed);
   }
 
-  return { layouts, selectedShape, picking, chartEditing, pressAt, handleKey, deleteShape, duplicateShape, selectNew, takeShape, dropShape, transformShape, replaceImage, shapeItems, layoutItem, saveNotes, shapeById };
+  return { layouts, selectedShape, picking, chartEditing, pressAt, handleKey, deleteShape, duplicateShape, selectNew, takeShape, dropShape, transformShape, replaceImage, askPicture, editChart, shapeItems, layoutItem, saveNotes, shapeById };
 }

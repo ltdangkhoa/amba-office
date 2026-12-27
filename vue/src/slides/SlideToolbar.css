@@ -1,0 +1,93 @@
+/* A press on a grey button would take the focus from the text being typed: it goes to the bar below instead. */
+.sdv-tools.typing :deep(button:disabled) {
+  pointer-events: none;
+}
+
+.sdv-indicator {
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.sdv-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ao-color-muted);
+  color: var(--ao-color-muted-foreground);
+}
+
+.sdv-warn {
+  color: var(--ao-color-warning-strong);
+  display: inline-flex;
+}
+
+.sdv-readonly {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+  background: var(--ao-color-muted);
+  color: var(--ao-color-muted-foreground);
+}
+
+.sdv-textbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+  color: var(--ao-color-foreground);
+}
+
+.sdv-textbtn:hover {
+  background: var(--ao-color-muted);
+}
+
+/* Takes the room that is left, and never pushes the tabs or the slide's number away. */
+.sdv-notice-room {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 0;
+  min-width: 0;
+}
+
+.sdv-notice {
+  color: var(--ao-color-muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.sdv-notice.warn {
+  color: var(--ao-color-warning-strong);
+}
+
+/* No room beside the tabs: the notice floats below the toolbar, over the slide. */
+@container (max-width: 640px) {
+  .sdv-notice-room {
+    position: absolute;
+    flex-direction: column;
+    align-items: flex-end;
+    top: calc(100% + 4px);
+    right: 8px;
+    width: auto;
+    max-width: calc(100% - 16px);
+  }
+
+  .sdv-notice-room .sdv-notice {
+    padding: 4px 10px;
+    border: 1px solid var(--ao-color-border);
+    border-radius: 6px;
+    white-space: normal;
+    background: var(--ao-color-popover);
+    box-shadow: var(--ao-shadow-dropdown);
+  }
+}

@@ -22,6 +22,8 @@ export interface FormatOption {
   groupStart?: boolean;
   /** Shown greyed and not pickable (a table action that does not apply here). */
   disabled?: boolean;
+  /** The test id instead of `fb-<control>-<value>`. */
+  testid?: string;
 }
 
 interface Base {
@@ -40,7 +42,7 @@ interface Base {
    * same number together, those without one before them. `false`: never.
    */
   fold?: number | false;
-  /** The test id instead of `fb-<id>`. */
+  /** The test id instead of `fb-<id>`; that of a `grid` starts those of its cells (`<testid>-2x3`). */
   testid?: string;
 }
 

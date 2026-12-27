@@ -13,6 +13,8 @@ export const office: OfficeMessages = {
   tool_tab_page: "페이지",
   tool_tab_view: "보기",
   tool_tab_table: "표",
+  tool_tab_slide: "슬라이드",
+  tool_tab_shape: "도형",
   tool_undo: "실행 취소",
   tool_redo: "다시 실행",
   tool_zoom: "확대/축소",

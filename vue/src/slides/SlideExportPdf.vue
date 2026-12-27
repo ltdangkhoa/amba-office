@@ -1,30 +1,37 @@
 <script setup lang="ts">
 /**
  * "Export PDF" of the slide view: a toolbar button that asks the host to export the
- * deck (`pptx_export_pdf`, written by the Rust runtime through `amba_office::pptx_layout::pdf`)
- * and a small options menu with "Include speaker notes" (A4 notes pages). The choice is a
- * convenience the host remembers.
+ * deck and a small options menu with "Include speaker notes" (A4 notes pages).
  */
-import { onBeforeUnmount, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { clipOf } from "../format-bar/clip";
 import { Icon } from "../icon";
 import { HelpTip } from "../help-tip";
 import { useSlidePort } from "./port";
 import type { SlideTextKey } from "./slideMessages";
 
-const props = defineProps<{ exporting?: boolean }>();
-const emit = defineEmits<{ (e: "export", opts: { notes: boolean }): void }>();
-const { t, setting } = useSlidePort<SlideTextKey>();
+defineProps<{ exporting?: boolean }>();
+/** With the speaker notes (`useSlidePdf`). */
+const notes = defineModel<boolean>("notes", { required: true });
+const emit = defineEmits<{ (e: "export"): void }>();
+const { t } = useSlidePort<SlideTextKey>();
 
-const notes = ref(setting.load("pdfNotes") === "1");
 const open = ref(false);
 const rootRef = ref<HTMLElement | null>(null);
-
-watch(notes, (v) => setting.save("pdfNotes", v ? "1" : "0"));
 
 function onOutside(e: PointerEvent) {
   if (rootRef.value && !rootRef.value.contains(e.target as Node)) open.value = false;
 }
+/** The menu stays inside the window. */
+const menu = ref<HTMLElement | null>(null);
+const shift = ref(0);
+function place() {
+  shift.value = 0;
+  const [el, r] = [menu.value, menu.value?.getBoundingClientRect()];
+  if (el && r) shift.value = Math.max(0, r.right + 4 - clipOf(el).right);
+}
 watch(open, (v) => {
+  if (v) void nextTick(place);
   if (v) window.addEventListener("pointerdown", onOutside, true);
   else window.removeEventListener("pointerdown", onOutside, true);
 });
@@ -32,10 +39,9 @@ onBeforeUnmount(() => window.removeEventListener("pointerdown", onOutside, true)
 
 function run() {
   open.value = false;
-  if (!props.exporting) emit("export", { notes: notes.value });
+  emit("export");
 }
 
-defineExpose({ run, notes });
 </script>
 
 <template>
@@ -63,7 +69,7 @@ defineExpose({ run, notes });
     >
       <Icon icon="mdi:chevron-down" width="12" />
     </button>
-    <div v-if="open" class="sep-menu" role="menu" data-testid="slides-export-pdf-menu">
+    <div v-if="open" ref="menu" class="sep-menu" :style="{ left: `${-shift}px` }" role="menu" data-testid="slides-export-pdf-menu">
       <label class="sep-row">
         <input v-model="notes" type="checkbox" data-testid="slides-export-notes" />
         <span>{{ t("slides_export_pdf_notes") }}</span>
@@ -112,7 +118,6 @@ defineExpose({ run, notes });
 .sep-menu {
   position: absolute;
   top: 100%;
-  right: 0;
   z-index: 20;
   margin-top: 4px;
   min-width: 220px;

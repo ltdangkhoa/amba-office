@@ -5,7 +5,7 @@ place: text and its format, shapes, tables, charts, pictures, speaker notes and 
 It has an entry of its own, `amba-office-vue/slides`; the main entry does not load it.
 
 **Contents:** [Overview](#overview) · [Smallest example](#smallest-example) · [Props, events and members](#props-events-and-members) ·
-[The port](#the-port) · [Reads and writes](#reads-and-writes) · [Closing](#closing) · [Texts](#texts) ·
+[The port](#the-port) · [Toolbar](#toolbar) · [Reads and writes](#reads-and-writes) · [Closing](#closing) · [Texts](#texts) ·
 [Fonts](#fonts) · [Marks and menu](#marks-and-menu) · [Theme](#theme) · [What it does not do](#what-it-does-not-do)
 
 ## Overview
@@ -191,10 +191,30 @@ Every method is asked when it is needed, so it may read refs. `useBusy`, `useHig
 | `PicturePicker` | Prop `title`; emits `pick` with a path the host can read, and `close`. `null`: pictures are neither inserted nor replaced from the menus |
 | `ZoomCluster` | Props `prefix`, `percent`, `fit`, `fitLabel`; emits `step` and `fit` |
 | `barEnd` | An element outside the view for the zoom, or `null` for the editor's own bar. With an element, the host also shows that a file is locked |
+| `toolbar` | Optional: commands to hide, move and add, see [Toolbar](#toolbar). An object, a ref or a getter |
 | `drop` | Pictures dropped on the view, or `null`. `pictures(o)` makes what `useTarget(el, target)` then listens for: `accepts(payload)` and `drop(payload)`, which calls `o.insert(path)` for each |
 | `extras(view)` | Marks, menu entries and history of your own, see [Marks and menu](#marks-and-menu) |
 | `placeClass` | Optional classes on the place of `target`: `mark` on a quote or a shape, `page` on a whole slide |
 | `live`, `onMemoryReport`, `debug` | Optional, for tests: the layouts and slides held, their pictures, and the mounted view |
+
+## Toolbar
+
+The commands are in tabs, as in the Word editor. Notices, the slide's number and Find are shown with every tab; a deck
+that cannot be edited has only View. The text format commands in Home are always there, and grey while no text is being
+typed. A press on the toolbar leaves the caret in the text. A host changes the toolbar with `toolbar` of the port, by the
+ids below ([how](COMPONENTS.md#toolbar-with-tabs)):
+
+| Tab | Commands |
+|---|---|
+| `home` | `undo` `redo`, `font` `sizeDown` `size` `sizeUp`, `bold` `italic` `underline` `strike` `fontColor`, `align:left` `align:center` `align:right` `align:justify` `bullets` `indentLess` `indentMore` |
+| `insert` | `picture` (with a `PicturePicker`) `insertTable` `insertChart`, `textBox` |
+| `slide` | `slideAdd` `slideDuplicate` `slideDelete`, `slideUp` `slideDown`, `slideLayout` |
+| `view` | `thumbs` `notes`, `zoom`, `copyText`, `pdf` (with `pdfExport`) |
+| `shape` | Only with a shape selected: `arrange:front` `arrange:forward` `arrange:backward` `arrange:back`, `shapeDuplicate` `shapeDelete`, `replacePicture` or `chartData` |
+| `table` | Only in a table: `table:row_above` `table:row_below` `table:col_left` `table:col_right`, `table:delete_row` `table:delete_col` |
+| `end` | `prev` `position` `next` `find` |
+
+The zoom goes to a header of your own with `barEnd`.
 
 ## Reads and writes
 

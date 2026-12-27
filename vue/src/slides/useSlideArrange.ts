@@ -42,7 +42,8 @@ export interface SlideArrangeOptions {
   t: (key: SlideTextKey, params?: Record<string, string | number>) => string;
 }
 
-const MOVES: { to: ZMove; label: SlideTextKey; icon: string }[] = [
+/** The steps of "Arrange". */
+export const MOVES: { to: ZMove; label: SlideTextKey; icon: string }[] = [
   { to: "front", label: "slides_arrange_front", icon: "mdi:arrange-bring-to-front" },
   { to: "forward", label: "slides_arrange_forward", icon: "mdi:arrange-bring-forward" },
   { to: "backward", label: "slides_arrange_backward", icon: "mdi:arrange-send-backward" },

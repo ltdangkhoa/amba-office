@@ -8,7 +8,8 @@
  * one and keeps none, so a write that waited never lands in the wrong file.
  */
 import type { OfficeLocale } from "amba-office-render";
-import { inject, provide, type Component, type InjectionKey, type Ref } from "vue";
+import { inject, provide, type Component, type InjectionKey, type MaybeRefOrGetter, type Ref } from "vue";
+import type { ToolbarSetup } from "../tool-tabs";
 import type { DocumentClosing, DocumentDialog, DocumentFile, DocumentHostMark, DocumentMenuItem, DocumentPlaceHistory } from "../document/host";
 import type {
   NewTextSpec,
@@ -159,6 +160,8 @@ export interface SlidePort<K extends string = string> {
   ZoomCluster: Component;
   /** Where the zoom goes when the host shows it outside the view; null: in the view's bar. */
   barEnd: Ref<HTMLElement | null> | null;
+  /** Commands the host hides, moves and adds in the toolbar; absent: the editor's own order. */
+  toolbar?: MaybeRefOrGetter<ToolbarSetup | undefined>;
   /** Pictures dropped on the view; null when the host brings none. */
   drop: {
     pictures(o: { editable: () => boolean; insert: (path: string) => Promise<boolean>; failed: () => void }): SlideDrop;
