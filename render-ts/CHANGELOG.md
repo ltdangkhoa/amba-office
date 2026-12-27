@@ -9,8 +9,14 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
+### Added
+
+- `TileClientOptions.inUse`: cells in use beside those on screen, such as a selection or an open edit. Their tiles are not evicted.
+
 ### Fixed
 
+- The tile client goes back to its budget when tiles leave the screen, not only when the next one arrives.
+- AutoFit of a column measures it block by block. In a sheet larger than the tile budget it left out the rows evicted meanwhile.
 - `EditOps`: the cell menu has underline (`fmt-underline`) beside bold and italic, ticked when the active cell has it.
   `EditOpsMenuKey` has `fmt_underline` for its label.
 

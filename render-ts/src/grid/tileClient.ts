@@ -35,6 +35,11 @@ export interface TileClientOptions {
   tileCols?: number;
   /** Estimated bytes of decoded tiles kept (default `TILE_BUDGET_BYTES`). */
   budgetBytes?: number;
+  /**
+   * Cells in use beside those on screen (an open edit, a selection that may be copied): their
+   * tiles, once loaded, are not evicted. Asked only when the cache is over its budget.
+   */
+  inUse?: () => Viewport[];
   /** Requests in flight at once. */
   concurrency?: number;
   /** Called after a tile requested by `setViewport` arrives (visible or prefetched). */
@@ -115,9 +120,21 @@ export function createTileClient(opts: TileClientOptions): TileClient {
     return t;
   }
 
-  /** Stores a decoded tile as the most recent; the viewport's tiles are never evicted for it. */
+  /** Which tiles stay whatever the budget: those on screen and those in use. */
+  function kept(): (k: Key) => boolean {
+    let used: Viewport[] | null = null;
+    return (k) => {
+      if (visibleNow.has(k)) return true;
+      used ??= opts.inUse?.() ?? [];
+      const row = Math.floor(k / 65536) * tileRows;
+      const col = (k % 65536) * tileCols;
+      return used.some((u) => u.firstRow < row + tileRows && u.lastRow >= row && u.firstCol < col + tileCols && u.lastCol >= col);
+    };
+  }
+
+  /** Stores a decoded tile as the most recent. */
   function store(k: Key, t: Tile) {
-    cache.set(k, t, estimateTileBytes(t), (old) => visibleNow.has(old));
+    cache.set(k, t, estimateTileBytes(t), kept());
   }
 
   function settle() {
@@ -240,6 +257,8 @@ export function createTileClient(opts: TileClientOptions): TileClient {
     const keys = visible.map(([a, b]) => keyOf(a, b));
     const done = new Promise<Tile[] | null>((resolve) => waiters.push({ keys, epoch, resolve }));
     settle();
+    // What was on screen before may go now.
+    cache.trim(kept());
     pump();
     return done;
   }

@@ -50,10 +50,15 @@ export class BudgetLru<K, V> {
     this.delete(k);
     this.map.set(k, { value, bytes });
     this.total += bytes;
+    this.trim((old) => old === k || !!keep?.(old));
+  }
+
+  /** Evicts the oldest entries that `keep` does not hold until the cache is within its budget. */
+  trim(keep?: (k: K) => boolean) {
     if (this.total <= this.budget) return;
     for (const [old, e] of this.map) {
       if (this.total <= this.budget) break;
-      if (old === k || keep?.(old)) continue;
+      if (keep?.(old)) continue;
       this.map.delete(old);
       this.total -= e.bytes;
     }

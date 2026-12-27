@@ -36,6 +36,8 @@ import { placeHolds, writePlace, type WritePlace } from "./writePlace.js";
 export const RESIZE_DRAG_SLOP_PX = 2;
 /** Rows scanned at most for a column's AutoFit (tiles are loaded on the way). */
 export const AUTOFIT_ROW_LIMIT = 100_000;
+/** Rows measured at a time, a tile's. */
+const FIT_ROWS = 200;
 
 /** A drag in progress: the boundary, the size it would get, and whether it moved past the slop. */
 export interface ResizeDrag {
@@ -334,11 +336,17 @@ export function createResizeFlow(o: ResizeFlowOptions): ResizeFlow {
     return true;
   }
 
-  /** Pixels column `col` needs for its widest text, loading its tiles first. */
+  /** Pixels column `col` needs for its widest text. Measured block by block: a grid need not keep the whole column. */
   async function fitColumn(geo: ResizeGeometry, col: number): Promise<number | null> {
     const last = Math.min(geo.lastRow, AUTOFIT_ROW_LIMIT - 1);
-    for (let r = 0; r <= last; r++) if (!o.grid.isLoaded(r, col)) await o.grid.cellLoaded(r, col);
-    return autofitColPx({ col, r0: 0, r1: last, source: { cellAt: o.grid.cellAt }, geo, showFormulas: o.showFormulas(), textWidth: o.grid.textWidth });
+    let best: number | null = null;
+    for (let r0 = 0; r0 <= last; r0 += FIT_ROWS) {
+      const r1 = Math.min(last, r0 + FIT_ROWS - 1);
+      for (let r = r0; r <= r1; r++) if (!o.grid.isLoaded(r, col)) await o.grid.cellLoaded(r, col);
+      const px = autofitColPx({ col, r0, r1, source: { cellAt: o.grid.cellAt }, geo, showFormulas: o.showFormulas(), textWidth: o.grid.textWidth });
+      if (px !== null) best = Math.max(best ?? 0, px);
+    }
+    return best;
   }
 
   function idle(): Promise<void> {

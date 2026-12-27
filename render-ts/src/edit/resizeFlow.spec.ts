@@ -370,6 +370,31 @@ describe("resize flow: read-only, refusals and other sheets", () => {
     expect(notices).toContain("canvas_edit_failed");
   });
 
+  it("AutoFit finds the widest text of a column the grid does not keep whole", async () => {
+    const long = "a much longer text than the others";
+    const geo = new SheetGeometry({ rows: new Axis(1000, 20, []), cols: new Axis(10, 64, []), headerW: 40, headerH: 20, lastRow: 899, lastCol: 0 });
+    // One block of 200 rows at a time.
+    let block = -1;
+    const cellAt = (r: number): CellRef | null => (Math.floor(r / 200) === block ? { cell: { text: r === 150 ? long : "x", formula: null } as CellRef["cell"], style: DEFAULT_STYLE } : null);
+    const fit = async (keepsAll: boolean) => {
+      const { flow, file } = setup({
+        over: {
+          geometry: () => geo,
+          grid: {
+            previewSizes: () => ({ settle() {}, drop() {} }),
+            textWidth: (_s, t) => t.length * 7,
+            isLoaded: (r) => keepsAll || Math.floor(r / 200) === block,
+            cellLoaded: async (r) => ((block = Math.floor(r / 200)), cellAt(r)),
+            cellAt: (r) => (keepsAll ? { cell: { text: r === 150 ? long : "x", formula: null } as CellRef["cell"], style: DEFAULT_STYLE } : cellAt(r)),
+          },
+        },
+      });
+      expect(await flow.autofit({ axis: "col", index: 0, start: 40, size: 64 })).toBe(true);
+      return file.resizes[0].cols;
+    };
+    expect(await fit(false)).toEqual(await fit(true));
+  });
+
   it("no sheet: nothing written; another sheet's replay is not painted", async () => {
     const { flow, file, g } = setup();
     g.sheet = undefined;

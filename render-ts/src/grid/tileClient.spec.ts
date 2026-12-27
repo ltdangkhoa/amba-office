@@ -107,6 +107,19 @@ describe("tile client", () => {
     expect(client.stats().cached).toBe(2);
   });
 
+  it("keeps the tiles in use beside the visible ones, and lets those go that were on screen before", async () => {
+    let used = [{ firstRow: 150, lastRow: 260, firstCol: 3, lastCol: 3 }];
+    const client = createTileClient({ fetchTile: async () => GOLDEN, tileRows: 100, tileCols: 10, budgetBytes: 1, maxCols: 10, inUse: () => used });
+    const at = (row: number) => ({ firstRow: row, lastRow: row + 20, firstCol: 0, lastCol: 5 });
+    await client.setViewport({ ...at(0), lastRow: 399 });
+    expect([0, 100, 200, 300].map((r) => !!client.tileAt(r, 0))).toEqual([true, true, true, true]);
+    await client.setViewport(at(5000));
+    expect([0, 100, 200, 300, 5000].map((r) => !!client.tileAt(r, 0))).toEqual([false, true, true, false, true]);
+    used = [];
+    await client.setViewport(at(5000));
+    expect([100, 200, 5000].map((r) => !!client.tileAt(r, 0))).toEqual([false, false, true]);
+  });
+
   it("loads tiles for several rectangles at once and on demand, and drops old answers after clear", async () => {
     const seen: string[] = [];
     let release: Array<() => void> = [];
