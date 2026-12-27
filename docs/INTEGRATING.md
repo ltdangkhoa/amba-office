@@ -9,7 +9,7 @@ public API, the same API the AMBA desktop app uses.
 [The model](#the-model-edit-gate-save) · [Recipes](#recipes) · [Errors](#errors) · [Limits](#limits) ·
 [Architecture](#architecture) · [Preview in a file browser](#preview-in-a-file-browser) ·
 [Viewer: pages](#viewer-drawing-pages-yourself) · [Viewer: a workbook grid](#viewer-a-workbook-grid) ·
-[Host patterns](#host-patterns) · [Fonts](#fonts) · [Size](#size) · [Moving to 0.11](#moving-to-011) · [Features](#features) · [Stability](#stability)
+[Host patterns](#host-patterns) · [Fonts](#fonts) · [Size](#size) · [Moving to 0.12](#moving-to-012) · [Moving to 0.11](#moving-to-011) · [Features](#features) · [Stability](#stability)
 
 ## Add the crate
 
@@ -1037,6 +1037,40 @@ as a proxy for an NSIS/LZMA installer:
 The crate uses zip 9; a host on zip 4.6 links both (about 0.05–0.08 MB). Gating the edit and
 gate side saves nothing: link-time optimisation already drops what a preview does not call.
 
+## Moving to 0.12
+
+What a host changes when it goes from 0.11 to 0.12, in the session and the two npm packages. The engine alone needs no
+change. The changelogs have the reasons.
+
+**A host with its own session**
+
+| Where | What to do |
+|---|---|
+| `Cargo.toml` | Take `amba-office` 0.12 and `amba-office-session` 0.3 together. |
+| `amba-office-session` with `default-features = false` | Add those of `pdf`, `legacy` and `encryption` that you need. Before, they were always in. Without one, what needs it is refused with a code ([Features](#features)). |
+| When the last viewer of a file goes, if you like | Call `Session::cancel_reads`, then `close`. Reads that are going on answer `SessionError::Cancelled`. |
+| Huge files, if you like | Set `Limits::with_document_xml_bytes`, `with_document_pages`, `with_deck_slides` or `with_read_time`, and show a text for the codes `document_too_large`, `document_too_long`, `deck_too_long` and `read_timeout`. |
+| Long decks, if you like | Answer `firstSlides` of the slide editor's port with `Session::deck_layout_first`. |
+
+**A host with the npm editors**
+
+| Where | What to do |
+|---|---|
+| `package.json` | Take `amba-office-render` 0.6 and `amba-office-vue` 0.5 together. |
+| Tests and scripts that press controls of the Word and slide editors | Open the tab first (`tool-tab-insert`). Controls of the other tabs are in the page and hidden. |
+| Slides: `slides-insert`, `slides-insert-menu`, `slides-insert-off` | Open the tab Insert. `slides-insert-picture`, `slides-insert-table-3x4` and `slides-insert-chart-bar` are as before; the last two are in the menus of `slides-insert-table` and `slides-insert-chart`. |
+| Slides: `slide-format-bar` | `tool-bar-home`. Its commands are grey while no text is being typed. |
+| `slides-help`, `fb-help` in the Word and slide editors | `tool-tabs-help`. |
+| Styles for `wpv-toolbar`, `sdv-toolbar` | `office-tool-tabs`, the toolbar of all editors. |
+| Context menus found by their role | Entries that can be chosen are `menuitemcheckbox`. |
+| Texts of your own | Name keys with the Mac's signs only (`⌘Z`); others read `Ctrl+Z`. A sheet host with its own `text` passes them through `systemKeys`. |
+| All texts of your own (`WordMessages`, `SlideMessages`, `SheetMessages`) | Add the new keys; the compiler names them. |
+| Your own cell menu from `EditOps` | Add a label for `fmt_underline`. |
+| Your own bar over a sheet | Nothing: it stays. The new `SheetToolbar` can take its place. |
+
+**An app on Tauri 2** can leave its own commands and ports out: `tauri-plugin-amba-office` has the files, and `OfficeEditor` of
+`amba-office-vue/tauri` takes a path and shows the editor ([guide](../vue/docs/TAURI.md)).
+
 ## Moving to 0.11
 
 What a host changes when it goes from 0.10 to 0.11, in the engine, the session and the two npm packages. The
@@ -1093,8 +1127,8 @@ the functions of the session stay, and what needs one is refused with the code `
 `legacy_not_in_build` or `encryption_not_in_build`; `left_out()` names those a build is without.
 
 ```toml
-amba-office = { version = "0.11", default-features = false, features = ["pdf", "legacy", "encryption"] }
-amba-office-session = { version = "0.2", default-features = false, features = ["pdf", "legacy", "encryption"] }
+amba-office = { version = "0.12", default-features = false, features = ["pdf", "legacy", "encryption"] }
+amba-office-session = { version = "0.3", default-features = false, features = ["pdf", "legacy", "encryption"] }
 ```
 
 The licences of the fonts ask that their texts come with each copy, so an app that ships the fonts
