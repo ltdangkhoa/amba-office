@@ -9,6 +9,8 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-28
+
 ### Fixed
 
 - Slides: the arrow beside "Export PDF" lay 2 px over the button, so a click at its right edge opened the options.

@@ -8,6 +8,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-28
+
 ### Added
 
 - `evaluator::OUT_OF_TIME` is the reason of a formula whose turn did not come before the time for a recalculation was over.
@@ -2982,7 +2984,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/ltdangkhoa/amba-office/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.1...v0.10.2

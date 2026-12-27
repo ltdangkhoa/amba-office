@@ -9,6 +9,8 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-28
+
 ### Fixed
 
 - `gridHtml` writes one `<col span>` for neighbouring columns of one width, and no widths when more than 1,000 would be left:
