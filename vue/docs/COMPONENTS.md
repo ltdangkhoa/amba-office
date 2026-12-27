@@ -524,6 +524,7 @@ and the reports to the host are made there. What a host adds goes in as `attach(
 - `activeSheet`: where the shown sheet's index is kept.
 - `placeKey(place)`, `groupMenu(items)`, `lockShownElsewhere()`: how places are compared, how the
   menu is grouped, and whether the host shows the lock badge itself.
+- `viewer`: the file is only shown, without any bar, see [viewer](#viewer).
 - Reports: `placeChanged`, `openMenu`, `cellEdited`, `openFailed`, `saveCopy`.
 
 Slots, in the order they are drawn: `bar` (over the formula row), `chips` (at its right end; set
@@ -813,6 +814,26 @@ const editor = useSheetEditor({
 
 Undo and redo last for the session; a new `fileVersion` the editor did not write itself ends them.
 
+## Viewer
+
+For an app that shows files between bars of its own. `viewer: true` in the port of any of the three editors (a value, a ref
+or a getter) leaves the grid, the pages or the slide: no toolbar, formula row, find bar, notice about edits or [?]. What stays
+is scrolling, selecting, copying, links and the keys that move. ⌘F is the app's. `{ navigator: true }` keeps the sheet
+tabs, the slide strip or the side panel of a document. No call of the port that writes is made: a list says which ones read, and every
+other is refused. Whether it is a viewer is read when the editor is made; `navigator` may change later.
+
+The app drives the file with `view`, a member of `WordEditor` and `SlideEditor` and of the shell of a sheet. It is there without
+`viewer` too:
+
+```ts
+view.zoom.set(150);           // percent, fitted, step(1 | -1), fit() or null for a sheet
+view.parts.go(2);             // sheets, pages or slides, from 0: count, current, names
+view.find.search("total");    // query, count, more, current (-1: none), options, next(), previous(), clear()
+const stop = view.onChange(() => show(view.zoom.percent, view.find.count));
+```
+
+The values are plain getters, read as they are now; in Vue they are reactive. A workbook is searched one sheet at a time.
+
 ## Theme
 
 Every colour, size and shadow is a `--ao-*` CSS variable. Light values sit on `:root`; dark values
@@ -828,6 +849,10 @@ subtree back. Override any of them after importing the sheet:
   --ao-color-primary: rgb(52 211 153);
 }
 ```
+
+The canvas of a sheet takes `--ao-sheet-header`, `--ao-sheet-header-text`, `--ao-sheet-header-line`,
+`--ao-sheet-header-active`, `--ao-sheet-header-active-text`, `--ao-sheet-grid`, `--ao-sheet-frozen-line`,
+`--ao-sheet-selection-fill` and `--ao-sheet-selection-line`. They are not set at first, and the grid has its own colours then.
 
 The full list with the defaults is in `src/theme.css` (its `@theme` names gain the `ao-` prefix in
 the compiled sheet, so `--color-primary` there is `--ao-color-primary`).

@@ -166,7 +166,7 @@ const lost = ref("");
 
 Members of the component, through a template ref: `currentPage` (from 0), `goPage(page)`,
 `zoomPercent`, `setZoom("fit" | percent)`, `zoomStep(1 | -1)`, `openFind()`, `applyTarget()` and
-`clearTarget()`. The other members are the editor's inner parts, for tests; they change without notice.
+`clearTarget()`, and `view`, the [handle](COMPONENTS.md#viewer) for an app with bars of its own. The other members are the editor's inner parts, for tests; they change without notice.
 
 ## The port
 
@@ -190,6 +190,7 @@ Every method is asked when it is needed, so it may read refs. `useBusy`, `useHig
 | `ZoomCluster` | Props `prefix`, `percent`, `fit`, `fitLabel`; emits `step` and `fit`; its slot holds the page number |
 | `barEnd` | An element outside the view for page number and zoom, or `null` for the editor's own bar |
 | `toolbar` | Optional: commands to hide, move and add, see [Toolbar](#toolbar). An object, a ref or a getter |
+| `viewer` | Optional: the file is only shown, without any bar; see [viewer](COMPONENTS.md#viewer). `{ navigator: true }` keeps the side panel |
 | `extras(view)` | Marks, menu entries and history of your own, see [Marks and menu](#marks-and-menu) |
 | `placeClass` | Optional classes on the place of `target`: `mark` on a quote, `page` on a whole page |
 | `saveIdleMs` | Optional: the pause after a key before typed text is written |

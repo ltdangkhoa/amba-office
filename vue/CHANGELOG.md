@@ -31,6 +31,10 @@ may break the API. Changes up to 0.2.0 are in the
   and closes the file. Its texts are in English, Vietnamese, Japanese and Korean. `guardWindow()` keeps the window open while something is not saved. One page of
   [guide](docs/TAURI.md).
 - `dist/tauri.css`, the stylesheet of that entry.
+- `viewer`, an option of the three ports and a prop of `OfficeEditor`: the file is only shown, without any bar, and no call that
+  writes is made. `{ navigator: true }` keeps the sheet tabs, the slide strip or the side panel. [Guide](docs/COMPONENTS.md#viewer).
+- `view`, a handle on every editor for an app with bars of its own: zoom, sheets or pages or slides, and find, with `onChange`.
+- `--ao-sheet-*` variables for the headers, lines and selection of the grid. Without them it looks as before.
 - `@tauri-apps/api` is an optional peer dependency. Only the new entry needs it.
 - `provideOfficeI18n` takes its messages also as a ref or a getter, for texts that are loaded later.
 - `OfficeToolTabs`, a toolbar with tabs for every editor, and `ToolbarSetup`: a host hides, moves and adds commands by id. The

@@ -65,6 +65,7 @@ Every part draws a small **port** (refs + calls); amba-office-render's headless 
 | 📘 | `WordEditor` (`amba-office-vue/word`) | The whole Word editor over one host port | [Word editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/WORD.md) |
 | 📙 | `SlideEditor` (`amba-office-vue/slides`) | The whole slide editor over one host port | [slide editor](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/SLIDES.md) |
 | 🖥️ | `OfficeEditor` (`amba-office-vue/tauri`) | In a Tauri app: a file path in, an editor out | [Tauri app](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/TAURI.md) |
+| 👁️ | `viewer` and `view` | Any of the editors without its bars, and a handle for zoom, pages and find | [viewer](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#viewer) |
 | 🧮 | `useSheetGrid` (`amba-office-vue/sheet`) | The canvas grid's controller: layout, tiles, scroll, zoom, paint loop, behind a host port | [grid controller](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#grid-controller) |
 | 🌗 | Theme | Every colour and size is a `--ao-*` variable, light and dark | [theme](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/COMPONENTS.md#theme) |
 
