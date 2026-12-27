@@ -8,6 +8,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-27
+
 Nothing here breaks code written for 0.11. What a host changes in the session and the npm packages is in
 [Moving to 0.12](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-012). New beside the engine is the crate
 [`amba-office-tauri`](https://github.com/ltdangkhoa/amba-office/blob/main/crates/amba-office-tauri/README.md): the Rust side of the editors in an app on Tauri 2.
@@ -2959,7 +2961,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.0...v0.10.1

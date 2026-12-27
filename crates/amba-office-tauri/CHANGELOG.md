@@ -9,6 +9,8 @@ same release.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-27
+
 The first version. It goes with `amba-office-vue` 0.5.
 
 ### Added

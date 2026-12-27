@@ -16,9 +16,9 @@ viewing, rendering to canvas tiles, PNG and PDF.
 
 ## In numbers
 
-![27 ms to the first cells of a 100 MB workbook; 2 ms for each new screen of cells; 3 MB of memory for 160,000 cells; 33 ms for the preview of a 300-page document; more than 7,200 automatic tests; 3.5 million broken inputs in one test run without a crash](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/numbers.svg)
+![24 ms to the first cells of a 100 MB workbook; 2 ms for each new screen of cells; 3 MB of memory for 160,000 cells; 34 ms for the preview of a 300-page document; more than 7,700 automatic tests; 3 million broken inputs in one test run without a crash](https://raw.githubusercontent.com/ltdangkhoa/amba-office/main/docs/img/numbers.svg)
 
-Measured on GitHub's own machines with made-up files, for release 0.11.0; each time is the middle one of eight runs. [How, and the slower ones too](https://github.com/ltdangkhoa/amba-office/blob/main/BENCH.md).
+Measured on GitHub's own machines with made-up files, for release 0.12.0; each time is the middle one of seven runs. [How, and the slower ones too](https://github.com/ltdangkhoa/amba-office/blob/main/BENCH.md).
 
 ## In a Tauri app
 

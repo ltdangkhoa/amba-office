@@ -9,13 +9,12 @@ problem is repaired before any item below, in a patch release that changes no AP
 
 ```mermaid
 flowchart LR
-    A["0.11.x<br/>repairs"] --> C["0.12<br/>easy to embed"] --> D["0.13<br/>everyday<br/>spreadsheets"] --> E["0.14<br/>documents<br/>and slides"] --> F["0.15<br/>very large files,<br/>OpenDocument"] --> G["1.0<br/>stable API"]
+    A["0.12.x<br/>repairs"] --> D["0.13<br/>everyday<br/>spreadsheets"] --> E["0.14<br/>documents<br/>and slides"] --> F["0.15<br/>very large files,<br/>OpenDocument"] --> G["1.0<br/>stable API"]
 ```
 
 | Release | Theme | What it brings |
 |---|---|---|
-| **0.11.x** | Repairs | <ul><li>small losses of text and formatting that we know of</li><li>what apps report after the change to protected files and to numbers with the signs of a region</li></ul> |
-| **0.12** | Easy to embed | <ul><li>a Tauri 2 plugin and one component: a path in, an editor out</li><li>a way to use it in a page that is not written with Vue</li><li>a small sample app, and measured figures for size and memory</li></ul> |
+| **0.12.x** | Repairs | <ul><li>small losses of text and formatting that we know of</li><li>what apps report about the Tauri plugin and the toolbars with tabs</li></ul> |
 | **0.13** | Everyday spreadsheets | <ul><li>the rest of AutoFilter</li><li>editing conditional formats, all kinds of data validation, defined names</li><li>inserting charts</li><li>hiding and showing rows and columns, sorting by several columns, new files</li><li>a mark on numbers stored as text</li></ul> |
 | **0.14** | Documents and slides | <ul><li>documents: equations on the page, changes recorded as you type, links, line breaks closer to Word's, PDF from the editor</li><li>slides: pictures, fills and lines, aligning and grouping, replace, new decks, a full-screen show</li></ul> |
 | **0.15** | Very large files, OpenDocument | <ul><li>faster pasting, formatting and opening in very large workbooks</li><li>`.odt` and `.odp`: view, and edit by converting to `.docx` and `.pptx`</li></ul> |

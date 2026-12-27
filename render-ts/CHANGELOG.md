@@ -9,6 +9,8 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
 ### Breaking
 
 - `EditOpsMenuKey` has one key more, `fmt_underline`: the cell menu of `EditOps` has underline (`fmt-underline`) beside bold

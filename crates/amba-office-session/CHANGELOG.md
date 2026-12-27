@@ -8,6 +8,8 @@ may break the API.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Breaking
 
 - PDF output, the older formats and files with a password are now the features `pdf`, `legacy` and `encryption`, all on by
