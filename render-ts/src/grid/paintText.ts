@@ -6,12 +6,12 @@
 import type { TileStyle } from "./tileCodec.js";
 import { cssColor } from "./borders.js";
 import type { CellRef } from "./cellSource.js";
-import { clusters, fitCellWidth, innerWidth, neededWidth, textLeft } from "./cellFit.js";
+import { baseDirection, fitCellWidth, hasRtl, innerWidth, isShaped, neededWidth, pieces, textLeft } from "./cellFit.js";
 import { decimalOf, generalFit } from "./generalFit.js";
 import type { Region } from "./geometry.js";
 import type { Ctx2D, PaintOptions, PaintStats } from "./paintCells.js";
 import type { TilePad } from "./tileCodec.js";
-import { CELL_PAD, expandFill, FIT_EPS, fitsWidth, fontFor, fontPx, hashes, INDENT_PX, LINE_HEIGHT, overflowSpan, padExtra, paddedWidth, shiftPads, validPads, wrapLines, type MeasureCache } from "./textLayout.js";
+import { CELL_PAD, expandFill, fillCount, fillStep, FIT_EPS, fitsWidth, fontFor, fontPx, hashes, INDENT_PX, LINE_HEIGHT, LONG_LINE, MAX_FILL, overflowSpan, paddedExcelWidth, paddedWidth, shiftPads, validPads, type MeasureCache } from "./textLayout.js";
 
 /** Text of a cell as painted: the formula in formula view, else the display text. */
 export function cellText(ref: CellRef, showFormulas = false): string {
@@ -100,13 +100,14 @@ export function paintText(
   }
 
   if (s.rotation !== 0) {
-    paintRotated(ctx, text, s, font, size, fillStyle, x0, y0, cellW, cellH, h, measure);
+    paintRotated(ctx, text, s, font, size, fillStyle, x0, y0, cellW, cellH, h, measure, reg);
     o.state.font = "";
     stats.texts++;
     return;
   }
 
   let lines: string[];
+  let repeat: Repeat | null = null;
   // A number that fits by Excel's whole-pixel layout but not by the screen's snapped one is
   // drawn on Excel's pens, inside its padding (Excel's saved bestFit widths are that tight).
   let excelPens = false;
@@ -114,7 +115,7 @@ export function paintText(
   let clipR = x1 - 1;
   if (wraps(s) && !isNumber) {
     pads = null;
-    lines = wrapLines(measure, font, text, inner);
+    lines = measure.lines(font, text, inner);
     if (h === "fill" || h === "justify") h = "left";
   } else {
     // A `General` number takes as many digits as the cell shows, as in Excel.
@@ -142,17 +143,23 @@ export function paintText(
     } else if (ref.cell.fill && !o.showFormulas) {
       // On Excel's pens the text already takes the whole cell: no room for the fill.
       if (!excelPens) {
-        const plain = text.length;
-        text = expandFill(measure, font, text, ref.cell.fill, inner, pads);
-        if (pads) pads = shiftPads(pads, ref.cell.fill.at, text.length - plain);
+        const { at, ch } = ref.cell.fill;
+        repeat = repeatOf(measure, font, text, ch, at, inner - w);
+        if (!repeat) {
+          const plain = text.length;
+          text = expandFill(measure, font, text, ref.cell.fill, inner, pads);
+          if (pads) pads = shiftPads(pads, at, text.length - plain);
+        }
       }
     } else if (h === "fill") {
       pads = null;
-      const fw = measure.width(font, text) || 1;
-      text = text.repeat(Math.max(1, Math.floor(inner / fw + 1e-9)));
+      // The first copy is the text itself; one more for each time it fits beside it.
+      const step = fillStep(measure, font, text);
+      repeat = repeatOf(measure, font, text, text, text.length, inner - step);
+      if (!repeat) text = text.repeat(Math.max(1, fillCount(inner, step)));
       h = "left";
     }
-    if (!hashed) w = paddedWidth(measure, font, text, pads);
+    if (!hashed) w = paddedWidth(measure, font, text, pads) + (repeat ? repeat.n * repeat.step : 0);
     if (!hashed && w > inner + FIT_EPS && !s.shrink && span.row === span.lastRow && span.col === span.lastCol && ref.cell.value.kind === "text") {
       const align = h === "right" ? "right" : h === "center" ? "center" : "left";
       const sp = overflowSpan({ row: span.row, col: span.col, need: neededWidth(w, indent), align, cols: geo.cols, source: o.source, isMerged: inMerge });
@@ -185,7 +192,7 @@ export function paintText(
   else top = y1 - 1 - blockH - 1;
   if (lines.length > 1 && top < y0 + 1 && v !== "bottom") top = y0 + 1;
 
-  const textW = lines.length !== 1 ? 0 : excelPens ? measure.excelWidth(font, lines[0]) + padExtra(measure, font, pads, true) : paddedWidth(measure, font, lines[0], pads);
+  const textW = lines.length !== 1 ? 0 : excelPens ? paddedExcelWidth(measure, font, lines[0], pads) : paddedWidth(measure, font, lines[0], pads) + (repeat ? repeat.n * repeat.step : 0);
   const needsClip = lines.length > 1 || textW > clipR - clipL - 2 * CELL_PAD || blockH > cellH;
   // Set before `save` so a `restore` keeps it.
   if (o.state.font !== font) {
@@ -200,15 +207,24 @@ export function paintText(
   }
   ctx.fillStyle = fillStyle;
   ctx.textBaseline = "alphabetic";
-  for (let i = 0; i < lines.length; i++) {
+  // What can be seen of the text, with room for ink beside a glyph's own box.
+  const seen: Seen = { left: Math.max(clipL, reg.x) - 2 * size, right: Math.min(clipR, reg.x + reg.w) + 2 * size };
+  let first = 0;
+  let last = lines.length - 1;
+  if (last > 0) {
+    first = Math.max(0, Math.floor((Math.max(y0, reg.y) - top) / lineH) - 1);
+    last = Math.min(last, Math.ceil((Math.min(y1, reg.y + reg.h) - top) / lineH) + 1);
+  }
+  for (let i = first; i <= last; i++) {
     const line = lines[i];
     const lw = lines.length === 1 ? textW : measure.width(font, line);
     const x = h === "right" ? textLeft("right", x0, clipR, lw, indent) : h === "center" ? textLeft("center", x0, x1 - 1, lw) : textLeft("left", x0, clipR, lw, indent);
     const baseline = top + i * lineH + (lineH - (ascent + descent)) / 2 + ascent;
     ctx.textAlign = "left";
     if (excelPens) drawOnExcelPens(ctx, measure, font, line, pads, x, baseline);
-    else if (pads) drawPadded(ctx, measure, font, line, pads, x, baseline);
-    else for (const [run, dx] of measure.runs(font, line)) ctx.fillText(run, x + dx, baseline);
+    else if (repeat) drawRepeat(ctx, measure, font, line, pads, repeat, x, baseline, seen);
+    else if (pads) drawPadded(ctx, measure, font, line, pads, x, baseline, seen);
+    else drawLine(ctx, measure, font, line, x, baseline, seen);
     decorate(ctx, s, x, baseline, lw, size, x0 + CELL_PAD, x1 - 1 - CELL_PAD);
     stats.texts++;
   }
@@ -222,8 +238,12 @@ export function paintText(
  * and `?` blanks count at their characters' widths.
  */
 export function autofitTextWidth(measure: Pick<MeasureCache, "excelWidth" | "width">, font: string, text: string): number {
-  return Math.max(measure.excelWidth(font, text), measure.width(font, text));
+  const w = Math.max(measure.excelWidth(font, text), measure.width(font, text));
+  // The painter rounds the parts between the pads of such text one by one, this the whole line.
+  return hasRtl(text) ? w + RTL_SLACK : w;
 }
+
+const RTL_SLACK = 2;
 
 /**
  * `ref` as AutoFit measures it: each pad's placeholder space replaced by its character. Both
@@ -239,29 +259,119 @@ export function autofitRef(ref: CellRef | null): CellRef | null {
   return { ...ref, cell: { ...ref.cell, text: chars.join("") } };
 }
 
-/** `text` drawn glyph by glyph on Excel's whole-pixel pens from `x`; a pad advances the pen
+/** The x range in which text can be seen. */
+interface Seen {
+  left: number;
+  right: number;
+}
+
+/** Draws one piece of text. The browser orders right-to-left letters, from the line's own base direction. */
+function drawRun(ctx: Ctx2D, run: string, x: number, baseline: number) {
+  if (!hasRtl(run)) {
+    ctx.fillText(run, x, baseline);
+    return;
+  }
+  ctx.direction = baseDirection(run);
+  ctx.fillText(run, x, baseline);
+  ctx.direction = "ltr";
+}
+
+function drawRuns(ctx: Ctx2D, runs: ReadonlyArray<[string, number]>, x: number, baseline: number) {
+  // A line with right-to-left letters is one piece, so one run.
+  if (runs.length === 1) drawRun(ctx, runs[0][0], x + runs[0][1], baseline);
+  else for (const [run, dx] of runs) ctx.fillText(run, x + dx, baseline);
+}
+
+/** A line from `x`. Of a long one, only the parts that can be seen are measured as drawn, and drawn. */
+function drawLine(ctx: Ctx2D, measure: MeasureCache, font: string, line: string, x: number, baseline: number, seen: Seen) {
+  if (line.length <= LONG_LINE) {
+    drawRuns(ctx, measure.runs(font, line), x, baseline);
+    return;
+  }
+  for (const p of measure.parts(font, line)) {
+    if (x + p.x > seen.right) break;
+    if (x + p.x + p.w < seen.left) continue;
+    drawRuns(ctx, measure.runs(font, p.text), x + p.x, baseline);
+  }
+}
+
+/** `n` copies of `ch`, each `step` wide, put into a line at `at`. */
+interface Repeat {
+  at: number;
+  ch: string;
+  n: number;
+  step: number;
+}
+
+/**
+ * A fill that is drawn apart from its line, in `room` pixels: a long one, of which only the visible copies are
+ * drawn, and one whose copies are not as wide side by side as alone. Null for all others: they are
+ * written into the line.
+ */
+function repeatOf(measure: MeasureCache, font: string, text: string, ch: string, at: number, room: number): Repeat | null {
+  const step = fillStep(measure, font, ch);
+  const n = fillCount(room + FIT_EPS, step);
+  const inLine = measure.width(font, ch) > 0 && !isShaped(ch) && !hasRtl(text) && text.length + n * ch.length <= LONG_LINE;
+  return inLine ? null : { at, ch, n, step };
+}
+
+/** A line with a repeated part: what is before it, the copies that can be seen, what is after it. */
+function drawRepeat(ctx: Ctx2D, measure: MeasureCache, font: string, line: string, pads: readonly TilePad[] | null, r: Repeat, x: number, baseline: number, seen: Seen) {
+  const head = line.slice(0, r.at);
+  const headPads = pads?.filter((p) => p.at < r.at) ?? [];
+  if (head) drawPadded(ctx, measure, font, head, headPads, x, baseline, seen);
+  const from = x + paddedWidth(measure, font, head, headPads);
+  drawCopies(ctx, measure, font, r, from, baseline, seen);
+  const rest = line.slice(r.at);
+  const restPads = pads?.filter((p) => p.at >= r.at).map((p) => ({ at: p.at - r.at, ch: p.ch })) ?? [];
+  if (rest) drawPadded(ctx, measure, font, rest, restPads, from + r.n * r.step, baseline, seen);
+}
+
+/** The copies of a fill that can be seen, the first at `from`. */
+function drawCopies(ctx: Ctx2D, measure: MeasureCache, font: string, r: Repeat, from: number, baseline: number, seen: Seen) {
+  if (r.n === 0 || r.ch.trim() === "") return;
+  // Several copies to a call, but one at a time where they would change each other.
+  const snapped = measure.width(font, r.ch) > 0;
+  const each = isShaped(r.ch) ? 1 : Math.max(1, Math.floor(LONG_LINE / 2 / r.ch.length));
+  // Counted from the first copy, so that they stay in their places while the sheet scrolls.
+  let i = Math.max(0, Math.floor((seen.left - from) / (each * r.step))) * each;
+  let left = MAX_FILL;
+  for (; i < r.n && from + i * r.step <= seen.right && left > 0; i += each) {
+    const copies = r.ch.repeat(Math.min(each, r.n - i));
+    left -= copies.length;
+    if (snapped) drawLine(ctx, measure, font, copies, from + i * r.step, baseline, seen);
+    else drawRun(ctx, copies, from + i * r.step, baseline);
+  }
+}
+
+/** `text` drawn piece by piece on Excel's whole-pixel pens from `x`; a pad advances the pen
  * by its character's width and draws nothing. */
 function drawOnExcelPens(ctx: Ctx2D, measure: MeasureCache, font: string, text: string, pads: readonly TilePad[] | null, x: number, baseline: number) {
-  const padAt = new Map(pads?.map((p) => [p.at, p.ch]));
   let pen = 0;
-  let at = 0;
-  for (const c of clusters(text)) {
-    const pad = padAt.get(at);
-    if (pad === undefined && c.trim()) ctx.fillText(c, x + pen, baseline);
-    pen += measure.excelWidth(font, pad ?? c);
-    at += c.length;
+  let from = 0;
+  const draw = (end: number) => {
+    for (const c of end > from ? pieces(text.slice(from, end)) : []) {
+      if (c.trim()) drawRun(ctx, c, x + pen, baseline);
+      pen += measure.excelWidth(font, c);
+    }
+  };
+  for (const p of pads ?? []) {
+    draw(p.at);
+    pen += measure.excelWidth(font, p.ch);
+    from = p.at + 1;
   }
+  draw(text.length);
 }
 
 /** A line whose pads (sorted placeholder spaces) take their characters' widths: the pieces
  * between them are drawn with their snapped runs, each pad leaves a gap. */
-function drawPadded(ctx: Ctx2D, measure: MeasureCache, font: string, line: string, pads: readonly TilePad[], x: number, baseline: number) {
+function drawPadded(ctx: Ctx2D, measure: MeasureCache, font: string, line: string, pads: readonly TilePad[], x: number, baseline: number, seen: Seen) {
   let from = 0;
   let dx = 0;
   const piece = (end: number) => {
     if (end <= from) return;
     const seg = line.slice(from, end);
-    for (const [run, rx] of measure.runs(font, seg)) ctx.fillText(run, x + dx + rx, baseline);
+    drawLine(ctx, measure, font, seg, x + dx, baseline, seen);
     dx += measure.width(font, seg);
   };
   for (const p of pads) {
@@ -305,6 +415,7 @@ function paintRotated(
   h: number,
   hAlign: string,
   measure: MeasureCache,
+  reg: Region,
 ) {
   ctx.save();
   ctx.beginPath();
@@ -315,14 +426,14 @@ function paintRotated(
   ctx.textBaseline = "middle";
   const lineH = size * LINE_HEIGHT;
   if (s.rotation === 255) {
-    const chars = [...text.replace(/\s+/g, " ")];
+    const chars = measure.letters(text.replace(/\s+/g, " "));
     const blockH = chars.length * lineH;
-    let top = s.vAlign === "top" ? y0 + 2 : s.vAlign === "center" ? y0 + (h - blockH) / 2 : y0 + h - 2 - blockH;
+    const top = s.vAlign === "top" ? y0 + 2 : s.vAlign === "center" ? y0 + (h - blockH) / 2 : y0 + h - 2 - blockH;
     ctx.textAlign = "center";
-    for (const ch of chars) {
-      ctx.fillText(ch, x0 + w / 2, top + lineH / 2);
-      top += lineH;
-    }
+    const above = Math.max(y0, reg.y) - top;
+    const below = Math.min(y0 + h, reg.y + reg.h) - top;
+    const last = Math.min(chars.length - 1, Math.ceil(below / lineH) + 1);
+    for (let i = Math.max(0, Math.floor(above / lineH) - 1); i <= last; i++) ctx.fillText(chars[i], x0 + w / 2, top + lineH / 2 + i * lineH);
     ctx.restore();
     return;
   }
@@ -336,6 +447,6 @@ function paintRotated(
   ctx.translate(cx, cy);
   ctx.rotate(-a);
   ctx.textAlign = "center";
-  ctx.fillText(text, 0, 0);
+  drawRun(ctx, text, 0, 0);
   ctx.restore();
 }
