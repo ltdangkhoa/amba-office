@@ -1,6 +1,7 @@
 //! A copy of an older spreadsheet as `.xlsx`: [`Session::copy_as_xlsx`].
 
 use crate::error::read_error;
+use crate::older;
 use crate::write::{exists, unprotected};
 use crate::{
     legacy_sheet, unlock, Precondition, Session, SessionError, Target, Version, WriteMeta,
@@ -69,6 +70,7 @@ pub(crate) fn source_of(
     }
     // Without the lock: a writer replaces a file in one step, so this is one whole version.
     let bytes = std::fs::read(&from.path).map_err(read_error)?;
+    older::readable(&bytes)?;
     if unlock::is_protected(&bytes) {
         if !o.unprotected && unlock::has_chosen_password(&bytes) {
             return Err(unprotected("the copy will have no password"));

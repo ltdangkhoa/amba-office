@@ -29,6 +29,7 @@ use crate::document_links::{is_current, other_layout};
 use crate::error::read_error;
 use crate::held;
 use crate::lock::{lock, lock_within, FileLock};
+use crate::older;
 use crate::seen;
 use crate::view_cache::ViewCache;
 use crate::{
@@ -384,6 +385,10 @@ impl Session {
                 }
                 now_hash = Some(hash);
             }
+        }
+        if let Some((bytes, _)) = &now {
+            // Only a build that reads the file knows whether it has a password to keep.
+            older::readable(bytes)?;
         }
         Ok(Writing {
             session: self,

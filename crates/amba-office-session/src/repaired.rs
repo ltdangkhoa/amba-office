@@ -28,7 +28,7 @@ fn key(p: &Path) -> Option<PathBuf> {
 /// presentation's records (false for a file that cannot be opened at all).
 fn needs_repair(bytes: &[u8]) -> bool {
     amba_office::cfb::repairs(bytes).is_ok_and(|r| !r.is_empty())
-        || !amba_office::ppt::repairs(bytes).is_empty()
+        || !crate::older::ppt::repairs(bytes).is_empty()
 }
 
 /// Whether the compound file at `dst` needs the lenient readers' repairs (false when it is

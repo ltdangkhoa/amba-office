@@ -1087,12 +1087,14 @@ nothing changes.
 | `encryption` | yes | Password-protected `.docx`, `.xlsx`, `.pptx` and `.xlsb`: `encrypted`, and `preview::Document::open_with_password` for them. |
 | `test-support` | no | Test helpers for the AMBA app. Do not use it. |
 
-`amba-office-session` has the two font features too, on by default. A host with fonts of its own turns them off
-in both crates: one dependency that still asks for them brings them back.
+`amba-office-session` has the first five too, on by default. A host with fonts of its own turns the two of them off
+in both crates: one dependency that still asks for them brings them back. Without `pdf`, `legacy` or `encryption`
+the functions of the session stay, and what needs one is refused with the code `pdf_not_in_build`,
+`legacy_not_in_build` or `encryption_not_in_build`; `left_out()` names those a build is without.
 
 ```toml
 amba-office = { version = "0.11", default-features = false, features = ["pdf", "legacy", "encryption"] }
-amba-office-session = { version = "0.2", default-features = false }
+amba-office-session = { version = "0.2", default-features = false, features = ["pdf", "legacy", "encryption"] }
 ```
 
 The licences of the fonts ask that their texts come with each copy, so an app that ships the fonts

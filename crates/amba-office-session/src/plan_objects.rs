@@ -5,9 +5,7 @@
 //! [`DrawingChange`] rewrites the file's bytes, a `.xlsx` in its package and a `.xls` in its own
 //! records. [`Session::change_drawing`] writes one.
 
-use amba_office::edit::{Edited, EditedXls};
-use amba_office::xls::drawing_edit::{edit_drawing, DrawingEdit};
-use amba_office::xls::SaveError;
+use amba_office::edit::Edited;
 use amba_office::xlsx::drawing_edit::{delete_drawing, move_drawing, Placement};
 use amba_office::xlsx::drawing_link_edit::set_drawing_link;
 use amba_office::xlsx::ops::{parse_ops, Op};
@@ -15,6 +13,8 @@ use amba_office::xlsx::view::DrawingLink;
 use serde_json::Value;
 
 use crate::edit::{EditStep, Format};
+use crate::older::xls::drawing_edit::{edit_drawing, DrawingEdit};
+pub use crate::older::{xls::SaveError, EditedXls};
 use crate::{Precondition, Session, SessionError, Target, Version, WriteMeta, WriteOutcome};
 
 /// The operations [`chart_op`] makes.

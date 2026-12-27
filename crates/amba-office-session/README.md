@@ -88,6 +88,18 @@ fn main() -> Result<(), SessionError> {
   password-protected files of every type, unlocked for as long as the app runs and saved with the
   password they have. A copy never replaces a file.
 
+## Features
+
+All are on by default. Without one of the last three the functions stay, and what needs it is refused with the code
+`pdf_not_in_build`, `legacy_not_in_build` or `encryption_not_in_build`.
+
+| Feature | Holds |
+|---|---|
+| `bundled-fonts`, `fallback-fonts` | the fonts of `amba-office`, about 9 MB |
+| `pdf` | the PDF of a workbook or a deck |
+| `legacy` | `.xls`, `.xlsb`, `.doc` and `.ppt`, also with a password |
+| `encryption` | `.xlsx`, `.docx`, `.pptx` and `.xlsb` with a password |
+
 It has no UI and no async runtime. Call it from a thread that may block.
 
 **Status:** the API is young. Before 1.0 a minor version may change it.

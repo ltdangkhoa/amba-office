@@ -1,8 +1,7 @@
 use std::fmt;
 
-use amba_office::offcrypto::Format;
-
 use crate::lock::LockError;
+use crate::older::offcrypto::Format;
 use crate::{held, Holder, Version};
 
 /// The step at which a [`SessionError::Failed`] operation stopped.

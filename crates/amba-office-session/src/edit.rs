@@ -5,9 +5,8 @@ use std::path::Path;
 
 use amba_office::activity::intent_xlsx;
 use amba_office::clock::LocalTime;
-use amba_office::edit::{edit_at, edit_styles_at, Edited, EditedXls};
+use amba_office::edit::{edit_at, edit_styles_at, Edited};
 use amba_office::gate::verify_xlsx_edit;
-use amba_office::xls::SaveError;
 use amba_office::xlsx::cell_patch::edit_cells_fast_at;
 use amba_office::xlsx::ops::Op;
 use amba_office::xlsx::view::ViewWorkbook;
@@ -15,6 +14,7 @@ use amba_office::xlsx::{EResult, Workbook};
 
 use crate::cells::keep_styled;
 use crate::error::read_error;
+use crate::older::{self, xls::SaveError, EditedXls};
 use crate::same_content::same_content;
 use crate::write::{exists, port, same_version, Made, Writing};
 use crate::{
@@ -148,13 +148,13 @@ pub(crate) fn edit(
     hook: impl FnOnce(&mut Workbook) -> EResult<()>,
 ) -> Result<Made, SessionError> {
     match format {
-        Format::Xlsb => amba_office::edit::edit_xlsb_at(input, ops, clock, hook, |_| {})
+        Format::Xlsb => older::edit_xlsb_at(input, ops, clock, hook, |_| {})
             .map(saved)
             .map_err(not_saved),
         // A protected workbook keeps its password.
         Format::Xls => match unlock::key_for(input)? {
-            Some(key) => amba_office::edit::edit_locked_xls_at(input, &key, ops, clock, hook),
-            None => amba_office::edit::edit_xls_at(input, ops, clock, hook, |_| {}),
+            Some(key) => older::edit_locked_xls_at(input, &key, ops, clock, hook),
+            None => older::edit_xls_at(input, ops, clock, hook, |_| {}),
         }
         .map(saved)
         .map_err(not_saved),

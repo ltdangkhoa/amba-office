@@ -6,7 +6,7 @@ use tauri::{Runtime, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::error::OfficeError;
-use crate::files::{format_of, DECKS, DOCUMENTS, TYPES};
+use crate::files::{format_of, readable_types, DECKS, DOCUMENTS};
 
 fn local(path: FilePath) -> Option<PathBuf> {
     path.into_path().ok()
@@ -19,13 +19,14 @@ pub fn open<R: Runtime>(window: &WebviewWindow<R>) -> Result<Vec<PathBuf>, Offic
         return answer;
     }
     let dialog = window.dialog().file().set_parent(window);
+    let sheets = readable_types();
     // The first one is chosen when the dialog opens.
     let picked = dialog
         .add_filter(
             "Spreadsheets, documents and slide decks",
-            &[&TYPES[..], &DOCUMENTS, &DECKS].concat(),
+            &[&sheets[..], &DOCUMENTS, &DECKS].concat(),
         )
-        .add_filter("Spreadsheets", &TYPES)
+        .add_filter("Spreadsheets", &sheets)
         .add_filter("Word documents", &DOCUMENTS)
         .add_filter("Slide decks", &DECKS)
         .blocking_pick_files();

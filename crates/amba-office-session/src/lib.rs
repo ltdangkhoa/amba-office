@@ -94,20 +94,30 @@ pub mod document_text;
 mod document_typed;
 mod document_view;
 mod edit;
+// Encrypted packages, or a stand-in that opens none.
+#[cfg_attr(not(feature = "encryption"), path = "encrypted_left_out.rs")]
+mod encrypted;
 mod error;
 mod event;
 mod find;
 pub mod formula_format;
 mod held;
 mod kept_lines;
+mod left_out;
 pub mod legacy_sheet;
 mod limits;
 // For app writers that do not go through a session yet. Not a second way to write files:
 // hidden, and private once every writer has moved.
 #[doc(hidden)]
 pub mod lock;
+// The older binary formats, or a stand-in that refuses them.
+#[cfg_attr(not(feature = "legacy"), path = "older_left_out.rs")]
+mod older;
 pub mod page_layout;
 mod page_update;
+// PDF output, or a stand-in that refuses.
+#[cfg_attr(not(feature = "pdf"), path = "pdf_left_out.rs")]
+pub mod pdf;
 pub mod plan_clear;
 pub mod plan_fill;
 pub mod plan_paste;
@@ -187,6 +197,7 @@ pub use edit::OpsOptions;
 pub use error::{OpenError, SessionError, Stage, StoreError};
 pub use event::{EventSink, SessionEvent};
 pub use find::{FindAsk, FindMatches};
+pub use left_out::left_out;
 pub use limits::Limits;
 pub use page_update::PageUpdate;
 pub use ports::{

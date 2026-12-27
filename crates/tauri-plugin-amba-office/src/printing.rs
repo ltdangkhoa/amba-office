@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use amba_office::display::pdf::collect_missing_scripts;
 use amba_office::numfmt::Locale;
+use amba_office_session::pdf::collect_missing_scripts;
 use amba_office_session::print::{
     check_page_setup, plan_page_setup, print_options, PrintLayout, PrintOverrides, PrintSheets,
 };

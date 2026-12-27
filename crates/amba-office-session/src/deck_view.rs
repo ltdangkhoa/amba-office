@@ -5,12 +5,12 @@
 use std::sync::Arc;
 
 use amba_office::display::encode;
-use amba_office::pptx_layout::pdf::{slides_pdf, DeckPdfOptions};
 use amba_office::pptx_layout::{Slide, SlideText, SlideTextLook};
 use serde::Serialize;
 
 use crate::deck_cache::{check_drawable, DeckLocale, DrawnDeck};
 use crate::page_layout::PtRect;
+use crate::pdf::{self, slides_pdf, DeckPdfOptions};
 use crate::session::version_of;
 use crate::{Session, SessionError, Target, Version};
 
@@ -376,6 +376,7 @@ impl Session {
     /// The deck as a PDF, a page for each slide or for its notes. The labels have the language
     /// [`DeckPdfOptions::locale`]; a deck a viewer shows in that language is not drawn again.
     pub fn deck_pdf(&self, t: &Target, o: &DeckPdfOptions) -> Result<Vec<u8>, SessionError> {
+        pdf::needed()?;
         let l = DeckLocale {
             language: &o.locale,
             numbers: o.numbers,

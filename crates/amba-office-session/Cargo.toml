@@ -15,14 +15,21 @@ categories = ["filesystem"]
 name = "amba_office_session"
 
 [features]
-default = ["bundled-fonts", "fallback-fonts"]
+default = ["bundled-fonts", "fallback-fonts", "pdf", "legacy", "encryption"]
 # The fonts of `amba-office` that are compiled in: twins of the usual Office fonts (about 7 MB), and Noto Sans
 # and Fira Mono (about 2.2 MB). A host that turns them off adds faces itself (`text::FontLibrary`).
 bundled-fonts = ["amba-office/bundled-fonts"]
 fallback-fonts = ["amba-office/fallback-fonts"]
+# Without one of these, what needs it is refused with a code of its own; the functions stay.
+# PDF output.
+pdf = ["amba-office/pdf"]
+# The older binary formats `.xls`, `.xlsb`, `.doc` and `.ppt`, with their passwords.
+legacy = ["amba-office/legacy"]
+# `.xlsx`, `.docx`, `.pptx` and `.xlsb` files with a password.
+encryption = ["amba-office/encryption"]
 
 [dependencies]
-amba-office = { version = "0.11.0", path = "../..", default-features = false, features = ["encryption", "legacy", "pdf"] }
+amba-office = { version = "0.11.0", path = "../..", default-features = false }
 # The caret model that the text of a page is handed to.
 amba-office-view = { version = "0.1.1", path = "../amba-office-view" }
 # Content hashes of file versions.

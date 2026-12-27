@@ -6,13 +6,22 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use amba_office::edit_pptx::check_ext;
-use amba_office_session::{Hash, Target, DOCUMENT_EXTENSIONS};
+use amba_office_session::{left_out, Hash, Target, DOCUMENT_EXTENSIONS};
 use serde::Serialize;
 
 use crate::error::OfficeError;
 
 /// The spreadsheets a person can open.
 pub const TYPES: [&str; 7] = ["xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv"];
+
+/// The [`TYPES`] this build reads, for the dialogs. Another one that is opened all the same is refused
+/// when it is read, with the reason.
+pub fn readable_types() -> Vec<&'static str> {
+    let older = |t: &str| matches!(t, "xls" | "xlsb");
+    let without = left_out().contains(&"legacy");
+    let types = TYPES.into_iter();
+    types.filter(|t| !(without && older(t))).collect()
+}
 
 /// The text documents a person can open.
 pub const DOCUMENTS: [&str; 1] = ["docx"];
@@ -41,6 +50,9 @@ pub struct FileInfo {
     /// The extension in lower case, without the dot.
     pub format: String,
     pub read_only: Option<ReadOnly>,
+    /// The features among `pdf`, `legacy` and `encryption` that this build is without.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<&'static str>,
 }
 
 struct Entry {
@@ -155,6 +167,7 @@ impl Files {
             folder: name_of(path.parent()),
             format,
             read_only,
+            left_out: left_out(),
         };
         let entry = Entry {
             info: info.clone(),
