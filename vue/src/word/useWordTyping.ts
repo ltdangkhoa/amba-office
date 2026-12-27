@@ -470,7 +470,7 @@ export function useWordTyping(o: WordTypingOptions) {
     joinedSeen: (s, dir, text) => seen.joined(s, dir, text),
     rescue: () => held.rescue(),
   };
-  const held = typingHeld({ core, leaving: end.leaving, unwritten, untaken, skip: () => skipped++, enqueue, leave, giveUp, at: () => aiming.at(), certain: () => away.certain() });
+  const held = typingHeld({ core, leaving: end.leaving, unwritten, untaken, skip: () => skipped++, enqueue, leave, giveUp, at: () => aiming.at(), certain: () => away.certain(), toCaret: (s, at) => away.toCaret(s, at) });
   ed.held.value = held.bar;
   const { toPage, syncPage, caretOf, holdsCaret, aimed } = typingCaret(core, held);
   const aiming = typingAim(core, held, FRESH_TIMEOUT_MS);
@@ -564,6 +564,7 @@ export function useWordTyping(o: WordTypingOptions) {
   const { undo, redo } = typingUndo({
     ed, session, held, enqueue: (job) => enqueue(() => (forget(), job())), leave, stopped,
     acted: () => moves.acted(),
+    spot: () => moves.spot(),
     act: (step) => act(step, false),
     asks: () => asks > 0,
     asked: (job) => asked(job),
@@ -642,10 +643,15 @@ export function useWordTyping(o: WordTypingOptions) {
   let asks = 0; // actions and undos of the user not worked off yet
   const asked = <T>(job: () => Promise<T>) => (asks++, job().finally(() => asks--));
   /** Runs `job` in the input queue once what was typed is written and laid out (the page
-   * caret then at the typing caret): the format bar's writes. `own` false: it is no action of the user's. */
-  function exclusive(job: () => Promise<unknown>, from?: Aim, own = true): Promise<unknown> {
+   * caret then at the typing caret): the format bar's writes. `own` false: it is no action of the user's;
+   * `writes`: whether it would be an undo step; `typed`: right behind letters the page does not show. */
+  function exclusive(job: () => Promise<unknown>, from?: Aim, own = true, writes: (typed: boolean) => boolean = () => true): Promise<unknown> {
     moves.acted();
-    const run = () => queued(() => act(job), from);
+    const spot = moves.spot();
+    const run = () => queued(() => act(job), from, () => {
+      if (own && writes(held.typedAt(spot))) held.missed();
+      held.stays(spot);
+    });
     return own ? asked(run) : run();
   }
   /** Tab in a table or a list, which is an action until its turn has come. */
@@ -655,12 +661,12 @@ export function useWordTyping(o: WordTypingOptions) {
     void enqueue(() => void asks--);
     return done;
   };
-  /** The same for a paste, which types on at the place of the keys around it. */
-  function queued(job: () => Promise<unknown>, from?: Aim): Promise<unknown> {
+  /** The same for a paste, which types on at the place of the keys around it; `not`: it is not carried out. */
+  function queued(job: () => Promise<unknown>, from?: Aim, not?: () => void): Promise<unknown> {
     if (givingUp) return Promise.resolve();
     return enqueue(async () => {
       forget();
-      if (stopped() || held.inTheWay() || !(await leave())) return halt();
+      if (stopped() || held.inTheWay() || !(await leave())) return (not?.(), halt());
       session.value = null;
       await job();
     }, from);

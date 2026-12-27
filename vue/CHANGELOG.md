@@ -41,6 +41,11 @@ may break the API. Changes up to 0.2.0 are in the
 
 - Sheets: in a page without a CSS reset the formula row had a frame 3 px thick; it has a thin line below and nothing else.
 - Word: the menu of number styles has an icon of its own; it showed two arrows side by side.
+- Word: ⌘Z and ⇧⌘Z behind a Tab, a format or a list level while another writer has the file for longer than a write waits.
+  What was taken back was offered again, and Save could write the next letter over the text of the next cell. The undo now
+  counts in what is offered, and never takes back an earlier step of the file instead.
+- Word: behind a Tab in the last cell of a table, whose row is not added while a text is not saved, letters typed in cells
+  counted from there could be saved into a wrong cell. They can only be copied.
 - Notices and [?] tips name the keys of the person's own system: ⌘Z on a Mac, Ctrl+Z elsewhere. Many said ⌘ everywhere. A text
   is written with the Mac's signs (`⌘Z`, `⌥⌘M`) and shown in the other form where it has to be. `WordEditor` and `SlideEditor`
   do so for a host's own texts too; a sheet host with its own `text` passes them through the new `systemKeys(text)`.

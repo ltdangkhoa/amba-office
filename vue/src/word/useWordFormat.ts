@@ -45,8 +45,9 @@ export const PENDING_COMMIT_MS = 450;
 
 export interface WordFormatOptions {
   editor: ReturnType<typeof useWordEditor>;
-  /** Runs a write once typing is written (`useWordTyping.exclusive`); `own` false: it belongs to the text typed. */
-  exclusive: (job: () => Promise<unknown>, from?: Aim, own?: boolean) => Promise<unknown>;
+  /** Runs a write once typing is written (`useWordTyping.exclusive`); `own` false: it belongs to the text typed;
+   * `writes`: whether it would be an undo step. */
+  exclusive: (job: () => Promise<unknown>, from?: Aim, own?: boolean, writes?: (typed: boolean) => boolean) => Promise<unknown>;
   /** The action the queue is at is asked for again on new pages (`useWordTyping.moved`). */
   moved?: () => boolean;
   port: Pick<WordPort, "file" | "host" | "locale">;
@@ -334,6 +335,11 @@ export function useWordFormat(o: WordFormatOptions) {
       }
       if (res.revisionId) ed.push({ kind: "format", range, action, revisionId: res.revisionId, keep: s });
       ok = true;
+    }, undefined, true, (typed) => {
+      // At a caret with no word around it the format waits for the text typed next.
+      const s = span();
+      // What was typed over a selection has its caret at the end.
+      return !!s && (!run || (!(typed && o.range()) && !!runRange(s)));
     });
     return ok;
   }

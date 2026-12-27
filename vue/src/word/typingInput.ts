@@ -77,7 +77,7 @@ export function typingInput(c: TypingInputOptions) {
   function insert(typed: string, own = false, from?: Aim, unless?: () => Promise<boolean>) {
     const raw = writableText(typed);
     if (!raw) return;
-    const key: TypedKey = { text: raw, at: spot(from) };
+    const key: TypedKey = { text: raw, at: spot(from), time: Date.now() };
     if (end.leaving()) untaken.add(key);
     if (!writable()) return;
     const waits = waiting(key);
@@ -87,10 +87,8 @@ export function typingInput(c: TypingInputOptions) {
       if (unless && (await unless())) return waits(true);
       const t = await target(placed);
       if (!t) return waits(false);
-      if (own && !t.s.held) {
-        void save(t.s.text);
-        t.s.burst = sealedBurst();
-      } else t.s.burst = burstFor(t.s.burst, at);
+      if (own && !t.s.held) void save(t.s.text);
+      burst(t.s, at, own);
       const [a, b] = t.s.range ?? [t.s.caret, t.s.caret];
       const taken = edit(t.s, a, b, raw);
       waits(taken || !end.leaving());
@@ -100,6 +98,14 @@ export function typingInput(c: TypingInputOptions) {
       if (taken && t.cut) t.s.typedOver = true;
       if (own) void save();
     }, from);
+  }
+
+  /** A key pressed `at` changes `s`: with it an undo step begins, or it goes on; `own`: it is one of its own. */
+  function burst(s: Session, at: number, own = false) {
+    const was = s.burst;
+    s.burst = own ? sealedBurst() : burstFor(was, at);
+    if (s.burst !== was) held.began(s);
+    return s.burst;
   }
 
   const items = typingItem(c.core, held);
@@ -121,7 +127,7 @@ export function typingInput(c: TypingInputOptions) {
   }
 
   function remove(dir: 1 | -1, kind: DeleteKind, copied?: Promise<boolean>) {
-    const key: TypedKey = { text: "", at: spot(), takes: { dir, kind } };
+    const key: TypedKey = { text: "", at: spot(), takes: { dir, kind }, time: Date.now() };
     if (end.leaving() && !copied) untaken.add(key);
     if (!writable()) return;
     const waits = copied ? () => {} : waiting(key);
@@ -130,9 +136,11 @@ export function typingInput(c: TypingInputOptions) {
       if (copied && !(await copied)) return aiming.notCopied(c.more());
       const t = await target();
       waits(!!t);
+      // A cut is no key that is kept.
+      if (!t && copied) held.missed();
       if (!t || t.cut) return;
       let { s } = t;
-      s.burst = burstFor(s.burst, at);
+      burst(s, at);
       if (s.range && s.range[0] !== s.range[1]) return edit(s, s.range[0], s.range[1], "");
       if (copied) return (halt(), ed.notify("canvas_edit_conflict", true));
       const span = deleteSpan(s, dir, kind);
@@ -168,13 +176,14 @@ export function typingInput(c: TypingInputOptions) {
    * the text before it is written. A new paragraph is like the text before it in the file: a format
    * that waits for that text is written between the two, and one no text was typed under waits in the new paragraph. */
   function enter() {
-    const key: TypedKey = { text: "\n", at: spot() };
+    const key: TypedKey = { text: "\n", at: spot(), time: Date.now() };
     if (end.leaving()) untaken.add(key);
     if (!writable()) return;
     const waits = waiting(key);
     const keyAt = Date.now();
     void enqueue(async () => {
       const t = await target();
+      if (t) burst(t.s, keyAt);
       const [from, to] = (!t?.s.held && t?.s.range) || [0, 0];
       // What is selected goes first: writing the format leaves a caret.
       const gone = !t || from === to || edit(t.s, from, to, "");
@@ -196,7 +205,7 @@ export function typingInput(c: TypingInputOptions) {
       const waiter = formatAt(s);
       if ((s.fields ?? []).some(([fs, fe]) => at > fs && at < fe)) return (halt(), ed.notify("word_edit_refused_field", true));
       const text = s.text;
-      const burst = (s.burst = burstFor(s.burst, keyAt));
+      const typing = burst(s, keyAt);
       // Text typed before the Enter is written with the split, one edit; text typed over
       // a cut selection keeps its own undo step, and so does text that gets a format.
       const taken = waiter?.len ? o.takeFormat?.() : null;
@@ -217,9 +226,9 @@ export function typingInput(c: TypingInputOptions) {
       const fields = (s.fields ?? []).filter(([fs]) => fs >= at).map(([x, y]): [number, number] => [x - at, y - at]);
       const breaks = s.breaks.filter((k) => k >= at).map((k) => k - at);
       const second = cpSlice(text, at, cpLength(text));
-      session.value = { paragraph: s.paragraph + 1, saved: second, text: second, caret: 0, range: null, links, fields, breaks, owned, aim, item: s.item, origin: pending, made, burst, story: s.story, seen: afterEnter(s.seen, cpSlice(text, 0, at)) };
+      session.value = { paragraph: s.paragraph + 1, saved: second, text: second, caret: 0, range: null, links, fields, breaks, owned, aim, item: s.item, origin: pending, made, burst: typing, story: s.story, seen: afterEnter(s.seen, cpSlice(text, 0, at)) };
       if (taken) chain(() => writeFormat(s, made, text, taken));
-      chain(() => writeSplit(s, pending, made, text, at, burst, key.at));
+      chain(() => writeSplit(s, pending, made, text, at, typing, key.at));
       if (waiter && !waiter.len && !(await c.carried(waiter.change))) halt();
     });
   }
