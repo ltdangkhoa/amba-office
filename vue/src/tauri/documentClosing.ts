@@ -125,18 +125,25 @@ export function useDocumentClosing(office: Office, { keepsRefused, kept = () => 
   watch(running, (now, before) => (now && !before ? saving.begin() : now || saving.end()));
   watch(saving.shown, (on) => (file.saving = on));
 
+  const lastWrites: DocumentClosing["lastWrites"] = async (job, window) => {
+    await job.run().catch((e: unknown) => console.error("The last writes failed:", e));
+    const owed = job.owed();
+    if (!owed) return;
+    // `finish` asks as a window does, for then the editor keeps what it can in its place.
+    if (window && left) return void left.push(owed);
+    // `finish` has given up waiting, or the pane is gone.
+    if (owed.text && !(window && keepsRefused)) say("text_dropped", { value: owed.text, place: file.name }, true);
+  };
+
   const closing: DocumentClosing = {
     // A file gets its editor once, and another id when it is opened again.
     held: () => null,
     isOther: () => false,
-    async lastWrites(job, window) {
-      await job.run().catch((e: unknown) => console.error("The last writes failed:", e));
-      const owed = job.owed();
-      if (!owed) return;
-      // `finish` asks as a window does, for then the editor keeps what it can in its place.
-      if (window && left) return void left.push(owed);
-      // `finish` has given up waiting, or the pane is gone.
-      if (owed.text && !(window && keepsRefused)) say("text_dropped", { value: owed.text, place: file.name }, true);
+    lastWrites(job, window) {
+      const done = lastWrites(job, window);
+      // Between two of them no write is on its way.
+      office.writing(done);
+      return done;
     },
     onWindowClose: (flush) => void flushes.push(flush),
     typedBy: (t) => void (typing = t),
