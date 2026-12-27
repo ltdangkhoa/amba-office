@@ -23,10 +23,10 @@ may break the API. Changes up to 0.3.0 are in the
 - The tile client goes back to its budget when tiles leave the screen, not only when the next one arrives.
 - AutoFit of a column in a sheet larger than the tile budget left out rows that were evicted meanwhile. It measures the
   column block by block now.
-- Cell text of the grid is drawn right in every script: Arabic and Hebrew joined and in their order (a line takes its
-  direction from its first letter), Thai, Khmer, Myanmar and the Indic scripts with their letters whole, and an emoji made of
-  several as one picture, also in wrapped and stacked text. Widths, alignment and underlines are of what is drawn.
-  Latin text, digits and Vietnamese stay where they were.
+- Cell text of the grid is drawn right in every script: Arabic and Hebrew joined and in their order (a cell reads from
+  right to left when its first character that is not a blank is a right-to-left one), Thai, Khmer, Myanmar and the Indic
+  scripts with their letters whole, and an emoji made of several as one picture, also in wrapped and stacked text. Widths,
+  alignment and underlines are of what is drawn. Latin text, digits and Vietnamese stay where they were.
 - `clusters` gives extended grapheme clusters: an emoji with its parts, a flag, a Thai letter with its vowel.
 - A cell with a very long text no longer stops the page. Of a long line only the part on screen is measured and drawn,
   and wrapping takes time by the length of the text. Lines of a wrapped cell out of view are not drawn.

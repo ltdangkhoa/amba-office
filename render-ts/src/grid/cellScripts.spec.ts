@@ -101,7 +101,36 @@ describe("cell text of every script", () => {
     expect(pieces(THAI)).toEqual([THAI]);
     for (const line of [ARABIC, HEBREW, `Total ${ARABIC} 12`]) expect(pieces(line)).toEqual([line]);
     expect(pieces("Ti\u1EBFng 1.234")).toEqual([..."Ti\u1EBFng 1.234"]);
-    expect([ARABIC, `12 ${HEBREW} abc`, `abc ${HEBREW}`, "12"].map(baseDirection)).toEqual(["rtl", "rtl", "ltr", "ltr"]);
+    expect([ARABIC, `12 ${HEBREW} abc`, `abc ${HEBREW}`, "12"].map(baseDirection)).toEqual(["rtl", "ltr", "ltr", "ltr"]);
+  });
+
+  const SAR = "\u0631.\u0633";
+  it.each([
+    [`1,234.50 ${SAR}`, "ltr"],
+    [`${SAR} 1,234.50`, "rtl"],
+    [`  ${SAR} 1,234.50`, "rtl"],
+    [`(${SAR})`, "ltr"],
+    ["\u200F1,234.50", "rtl"],
+    [`\u200E${SAR} 1,234.50`, "ltr"],
+    ["\u0661\u0662", "ltr"],
+    ["\u{1E900}\u{1E901}", "rtl"],
+    ["", "ltr"],
+  ])("the first character that is not a blank gives the reading order: %j is %s", (text, dir) => {
+    expect(baseDirection(text)).toBe(dir);
+    if (text) expect(new Set(shoot({ text, over: 4 }).directions)).toEqual(new Set([dir]));
+  });
+
+  it("all lines of a wrapped cell, and the parts beside a fill, follow the cell's direction", () => {
+    const wrapped = shoot({ text: `${ARABIC} (abc) 12.`, style: { wrap: true }, rowPt: 90 });
+    expect(wrapped.drawn.length).toBeGreaterThan(1);
+    expect(new Set(wrapped.directions)).toEqual(new Set(["rtl"]));
+    const shot = (text: string, at: number) => {
+      const s = shoot({ text, value: 12, over: 3, fill: { at, ch: " " } });
+      return s.calls.filter((c) => String(c.args[0]).trim()).sort((a, b) => Number(a.args[1]) - Number(b.args[1])).map((c) => String(c.args[0]).trim());
+    };
+    expect(shot(`${SAR} 12`, 3)).toEqual(["12", SAR]);
+    const ltr = shot(`12 ${SAR}`, 2);
+    expect(ltr[ltr.length - 1]).toBe(SAR);
   });
 
   it.each([["Arabic", ARABIC, "rtl"], ["Hebrew", HEBREW, "rtl"], ["mixed", `Total: ${ARABIC} (12)`, "ltr"]])("%s is drawn by one call in its own direction", (_n, text, dir) => {

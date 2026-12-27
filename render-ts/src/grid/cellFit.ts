@@ -49,8 +49,8 @@ export function graphemes(text: string): string[] {
 
 /** Letters written from right to left (Hebrew, Arabic, Syriac, Thaana, N'Ko, Adlam, …) and the marks that ask for it. */
 const RTL = /[\u0590-\u08FF\u200F\u202B\u202E\u2067\uFB1D-\uFDFF\uFE70-\uFEFC\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
-/** The first character with a direction of its own. */
-const STRONG = /[\u200E\u200F\p{L}]/u;
+/** A strong right-to-left character: a letter of these scripts, a few signs, a digit of N'Ko, or the mark U+200F. */
+const STRONG_RTL = /^(?:[\u05BE\u05C0\u05C3\u05C6\u05F3\u05F4\u0608\u060B\u060D\u061B-\u061F\u066D\u06D4\u07C0-\u07C9\u200F]|(?=\p{L})[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}])/u;
 /**
  * Scripts written from left to right whose letters take their form from their neighbours: the Indic scripts,
  * Sinhala, Thai, Lao, Tibetan, Myanmar, Khmer, Mongolian and their relatives.
@@ -75,10 +75,14 @@ export function hasRtl(text: string): boolean {
   return RTL.test(text);
 }
 
-/** The base direction of a line: that of its first letter. */
+/**
+ * The base direction of a cell whose reading order is "context dependent" (0 in the file, and the default): right to
+ * left when the first character that is not a blank is a strong right-to-left one, else left to right.
+ * So `1,234 \u0631.\u0633` reads from left to right.
+ */
 export function baseDirection(text: string): "ltr" | "rtl" {
-  const first = STRONG.exec(text);
-  return first && RTL.test(first[0]) ? "rtl" : "ltr";
+  const at = text.search(/\S/);
+  return at >= 0 && STRONG_RTL.test(String.fromCodePoint(text.codePointAt(at)!)) ? "rtl" : "ltr";
 }
 
 /** Layout clusters: what a reader takes for one character (a letter with its marks, an emoji with its parts). */

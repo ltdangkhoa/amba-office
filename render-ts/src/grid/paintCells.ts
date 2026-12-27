@@ -107,7 +107,7 @@ export function paintRegion(ctx: Ctx2D, reg: Region, o: PaintOptions, stats: Pai
   ctx.beginPath();
   ctx.rect(reg.x, reg.y, reg.w, reg.h);
   ctx.clip();
-  // Not the page's: a line of a right-to-left script sets its own (`drawLine`).
+  // Not the page's: a cell that reads from right to left sets its own (`paintText`).
   ctx.direction = "ltr";
   ctx.fillStyle = palette.paper;
   ctx.fillRect(reg.x, reg.y, reg.w, reg.h);
