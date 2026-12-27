@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-copy-as-xlsx"
+description = "Enables the copy_as_xlsx command without any pre-configured scope."
+commands.allow = ["copy_as_xlsx"]
+
+[[permission]]
+identifier = "deny-copy-as-xlsx"
+description = "Denies the copy_as_xlsx command without any pre-configured scope."
+commands.deny = ["copy_as_xlsx"]

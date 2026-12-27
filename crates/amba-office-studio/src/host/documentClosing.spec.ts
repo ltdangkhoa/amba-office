@@ -94,7 +94,7 @@ describe("closing a document", () => {
     const { state } = await open();
     state.typed = "Last words";
     await closeFile("f1");
-    expect([state.text, files.length, asked("studio_close")]).toEqual(["Last words", 0, [{ id: "f1" }]]);
+    expect([state.text, files.length, asked("plugin:amba-office|close")]).toEqual(["Last words", 0, [{ id: "f1" }]]);
   });
 
   it("writes what is typed during the last write, too", async () => {
@@ -116,7 +116,7 @@ describe("closing a document", () => {
       await closeFile("f1");
       expect([files.length, state.typed, notice.value]).toEqual([1, "Precious", { text: STAYS(), warn: true }]);
     }
-    expect([shown.unsaved, asked("studio_close")]).toEqual([true, []]);
+    expect([shown.unsaved, asked("plugin:amba-office|close")]).toEqual([true, []]);
     state.write = async () => {};
     await closeFile("f1");
     expect([state.text, files.length]).toEqual(["Precious", 0]);
@@ -148,7 +148,7 @@ describe("closing a document", () => {
     const format = state.edit("bold").catch(() => {});
     const closed = closeFile("f1");
     await wait(80);
-    expect(asked("studio_close")).toEqual([]);
+    expect(asked("plugin:amba-office|close")).toEqual([]);
     end();
     await Promise.all([format, closed]);
     expect([files.length, notice.value?.text]).toEqual([1, STAYS()]);
@@ -169,7 +169,7 @@ describe("closing a document", () => {
     await closeFile("f1");
     expect([files.length, notice.value]).toEqual([1, { text: t("comment_waits", { name: NAME, value: "Why?" }), warn: true }]);
     await saveCopy("f1");
-    expect(asked("studio_save_copy")).toHaveLength(1);
+    expect(asked("plugin:amba-office|save_copy")).toHaveLength(1);
     state.comment = "";
     await closeFile("f1");
     expect(files).toEqual([]);
@@ -180,10 +180,10 @@ describe("closing a document", () => {
     state.typed = "In the copy";
     state.write = fail();
     await saveCopy("f1");
-    expect(asked("studio_save_copy")).toEqual([]);
+    expect(asked("plugin:amba-office|save_copy")).toEqual([]);
     state.write = async () => {};
     await saveCopy("f1");
-    expect([state.text, asked("studio_save_copy").length]).toEqual(["In the copy", 1]);
+    expect([state.text, asked("plugin:amba-office|save_copy").length]).toEqual(["In the copy", 1]);
   });
 });
 

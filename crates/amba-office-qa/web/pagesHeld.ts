@@ -5,6 +5,7 @@
  * wrapped, as `traceIpc` does; the app itself is not changed.
  */
 import { waitFor } from "./dom";
+import { commandOf } from "./ipc";
 
 interface Gate {
   commands: readonly string[];
@@ -21,10 +22,9 @@ function wrap() {
   wrapped = true;
   const orig = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const m = /^(?:ipc:\/\/localhost|https?:\/\/ipc\.localhost)\/([^/?#]+)/.exec(url);
+    const cmd = commandOf(input);
     const g = gate;
-    if (!g || !m || !g.commands.includes(decodeURIComponent(m[1]))) return orig(input, init);
+    if (!g || !cmd || !g.commands.includes(cmd)) return orig(input, init);
     g.asked++;
     const res = await orig(input, init);
     await g.opened;

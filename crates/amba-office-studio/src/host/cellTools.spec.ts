@@ -8,8 +8,8 @@ describe("the format bar", () => {
   function formats(write: () => Promise<unknown> = async () => {}) {
     const sent: { areas: object[]; action: { kind: string } }[] = [];
     rust((cmd, args) => {
-      if (cmd === "studio_cell_format") return Promise.resolve(FORMAT);
-      if (cmd !== "studio_format") return undefined;
+      if (cmd === "plugin:amba-office|cell_format") return Promise.resolve(FORMAT);
+      if (cmd !== "plugin:amba-office|format") return undefined;
       sent.push(args as (typeof sent)[number]);
       return write().then(() => ({ fileVersion: "v1", revisionId: `r${sent.length}`, cleared: 0 }));
     });
@@ -67,8 +67,8 @@ describe("find and replace", () => {
   it("opens under the find box, searches with its options, and is one step to undo", async () => {
     const sent: object[] = [];
     rust((cmd, args) => {
-      if (cmd === "studio_replace_find" || cmd === "studio_replace") sent.push(args);
-      return cmd === "studio_replace" ? Promise.resolve({ fileVersion: "v1", revisionId: "r1", replaced: 2, skipped: 0, capped: false, recalculated: 0 }) : undefined;
+      if (cmd === "plugin:amba-office|replace_find" || cmd === "plugin:amba-office|replace") sent.push(args);
+      return cmd === "plugin:amba-office|replace" ? Promise.resolve({ fileVersion: "v1", revisionId: "r1", replaced: 2, skipped: 0, capped: false, recalculated: 0 }) : undefined;
     });
     const e = await open();
     e.grid.dispatchEvent(new KeyboardEvent("keydown", { key: "h", ctrlKey: true, bubbles: true, cancelable: true }));
@@ -88,7 +88,7 @@ describe("find and replace", () => {
   });
 
   it("keeps no step when no cell changed, and is not offered where it cannot write", async () => {
-    rust((cmd) => (cmd === "studio_replace" ? Promise.resolve({ fileVersion: "v1", revisionId: null, replaced: 0, skipped: 0, capped: false, recalculated: 0 }) : undefined));
+    rust((cmd) => (cmd === "plugin:amba-office|replace" ? Promise.resolve({ fileVersion: "v1", revisionId: null, replaced: 0, skipped: 0, capped: false, recalculated: 0 }) : undefined));
     const e = await open();
     e.shell.find.query.value = "gone";
     await e.replace.replaceAll();
@@ -107,9 +107,9 @@ describe("tables", () => {
   function sheet(write: (change: { kind: string; allowRefErrors?: boolean }) => Promise<unknown> = async () => {}) {
     const sent: { table: string; change: { kind: string } }[] = [];
     const state = rust((cmd, args) => {
-      if (cmd === "studio_layout")
+      if (cmd === "plugin:amba-office|layout")
         return Promise.resolve({ lastRow: 9, lastCol: 9, defaultRowHeight: 15, defaultColWidth: 9, rowsHiddenByDefault: false, rows: [], cols: [], frozen: null, showGridLines: true, merges: [], tables: [TABLE], sheetIndex: 0, fileVersion: `v${state.version}` });
-      if (cmd !== "studio_change_table") return undefined;
+      if (cmd !== "plugin:amba-office|change_table") return undefined;
       const call = args as (typeof sent)[number];
       sent.push(call);
       return write(call.change).then(() => ({ fileVersion: `v${++state.version}`, revisionId: `r${sent.length}`, recalculated: 0 }));
@@ -204,8 +204,8 @@ describe("the number check", () => {
     let found = NUMBERS;
     const sent: object[] = [];
     rust((cmd, args) => {
-      if (cmd === "studio_check_numbers") return Promise.resolve(found);
-      if (cmd !== "studio_accept_numbers") return undefined;
+      if (cmd === "plugin:amba-office|check_numbers") return Promise.resolve(found);
+      if (cmd !== "plugin:amba-office|accept_numbers") return undefined;
       sent.push(args);
       return Promise.resolve({ fileVersion: "v1", revisionId: "r1", recalculated: 1 });
     });
@@ -223,7 +223,7 @@ describe("the number check", () => {
   });
 
   it("is offered for newer workbooks only, and says why it failed", async () => {
-    rust((cmd) => (cmd === "studio_check_numbers" ? Promise.reject(error("read")) : undefined));
+    rust((cmd) => (cmd === "plugin:amba-office|check_numbers" ? Promise.reject(error("read")) : undefined));
     const e = await open();
     await e.numberCheck.run();
     expect(e.numberCheck.open.value).toBe(false);
@@ -243,13 +243,13 @@ describe("sort and filter", () => {
     const sent: [string, object][] = [];
     let on = false;
     const state = rust((cmd, args) => {
-      if (cmd === "studio_sort_plan") return wait(20).then(() => ({ range: DATA, header: true, headers: ["a", "b", "c"] }));
-      if (cmd === "studio_filters") return Promise.resolve({ sheet: on ? { range: DATA, columns: [] } : null, tables: [] });
-      if (cmd === "studio_filter_values") return Promise.resolve({ items: ["x", "y"], blank: false, truncated: false, kind: "text" });
-      if (cmd !== "studio_sort" && cmd !== "studio_filter") return undefined;
+      if (cmd === "plugin:amba-office|sort_plan") return wait(20).then(() => ({ range: DATA, header: true, headers: ["a", "b", "c"] }));
+      if (cmd === "plugin:amba-office|filters") return Promise.resolve({ sheet: on ? { range: DATA, columns: [] } : null, tables: [] });
+      if (cmd === "plugin:amba-office|filter_values") return Promise.resolve({ items: ["x", "y"], blank: false, truncated: false, kind: "text" });
+      if (cmd !== "plugin:amba-office|sort" && cmd !== "plugin:amba-office|filter") return undefined;
       sent.push([cmd, args]);
       return write().then(() => {
-        if (cmd === "studio_filter") on = (args as { action: { kind: string } }).action.kind !== "off";
+        if (cmd === "plugin:amba-office|filter") on = (args as { action: { kind: string } }).action.kind !== "off";
         return { fileVersion: `v${++state.version}`, revisionId: `r${sent.length}`, recalculated: 0 };
       });
     });
@@ -283,7 +283,7 @@ describe("sort and filter", () => {
     await wait(5);
     expect(sent).toEqual([]);
     expect(await e.typing.finish()).toBe(true);
-    expect(sent).toMatchObject([["studio_sort", { sheet: "Jan", sort: { range: DATA, keyCol: 0, descending: true, header: true }, base: "v1" }]]);
+    expect(sent).toMatchObject([["plugin:amba-office|sort", { sheet: "Jan", sort: { range: DATA, keyCol: 0, descending: true, header: true }, base: "v1" }]]);
     expect(e.shell.editor.undoStack.value).toHaveLength(1);
   });
 
@@ -291,7 +291,7 @@ describe("sort and filter", () => {
     const sent = sheet();
     const e = await open();
     const answers = tauri.invoke.getMockImplementation()!;
-    tauri.invoke.mockImplementation(async (c: string, args: object) => (c === "studio_edit_cells" && (await wait(40)), answers(c, args)));
+    tauri.invoke.mockImplementation(async (c: string, args: object) => (c === "plugin:amba-office|edit_cells" && (await wait(40)), answers(c, args)));
     void e.type("12");
     await wait(5);
     for (const press of [() => e.filter.toggle(), () => e.bar.run("sort", "asc"), () => e.tools.menuItems!().find((i) => i.id === "sort-asc")!.run!()]) {

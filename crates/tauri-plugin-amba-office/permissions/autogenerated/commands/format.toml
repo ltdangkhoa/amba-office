@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-format"
+description = "Enables the format command without any pre-configured scope."
+commands.allow = ["format"]
+
+[[permission]]
+identifier = "deny-format"
+description = "Denies the format command without any pre-configured scope."
+commands.deny = ["format"]

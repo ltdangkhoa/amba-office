@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-accept-numbers"
+description = "Enables the accept_numbers command without any pre-configured scope."
+commands.allow = ["accept_numbers"]
+
+[[permission]]
+identifier = "deny-accept-numbers"
+description = "Denies the accept_numbers command without any pre-configured scope."
+commands.deny = ["accept_numbers"]

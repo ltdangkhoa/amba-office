@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "The page only listens to the app's events. Dialogs and files are the Rust side's.",
+  "description": "The page listens to the events of the app and asks the plugin for its files, by an id. Dialogs and paths are the Rust side's.",
   "windows": ["main"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "amba-office:default"]
 }

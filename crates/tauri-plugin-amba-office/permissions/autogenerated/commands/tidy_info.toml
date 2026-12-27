@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-tidy-info"
+description = "Enables the tidy_info command without any pre-configured scope."
+commands.allow = ["tidy_info"]
+
+[[permission]]
+identifier = "deny-tidy-info"
+description = "Denies the tidy_info command without any pre-configured scope."
+commands.deny = ["tidy_info"]

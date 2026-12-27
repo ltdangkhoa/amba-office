@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-pivot-fields"
+description = "Enables the pivot_fields command without any pre-configured scope."
+commands.allow = ["pivot_fields"]
+
+[[permission]]
+identifier = "deny-pivot-fields"
+description = "Denies the pivot_fields command without any pre-configured scope."
+commands.deny = ["pivot_fields"]

@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-sort"
+description = "Enables the sort command without any pre-configured scope."
+commands.allow = ["sort"]
+
+[[permission]]
+identifier = "deny-sort"
+description = "Denies the sort command without any pre-configured scope."
+commands.deny = ["sort"]

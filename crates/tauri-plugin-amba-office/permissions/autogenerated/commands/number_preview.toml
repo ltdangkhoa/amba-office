@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-number-preview"
+description = "Enables the number_preview command without any pre-configured scope."
+commands.allow = ["number_preview"]
+
+[[permission]]
+identifier = "deny-number-preview"
+description = "Denies the number_preview command without any pre-configured scope."
+commands.deny = ["number_preview"]

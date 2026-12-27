@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-replace-find"
+description = "Enables the replace_find command without any pre-configured scope."
+commands.allow = ["replace_find"]
+
+[[permission]]
+identifier = "deny-replace-find"
+description = "Denies the replace_find command without any pre-configured scope."
+commands.deny = ["replace_find"]

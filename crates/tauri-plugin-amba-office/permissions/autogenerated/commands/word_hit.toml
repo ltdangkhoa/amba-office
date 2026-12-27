@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-word-hit"
+description = "Enables the word_hit command without any pre-configured scope."
+commands.allow = ["word_hit"]
+
+[[permission]]
+identifier = "deny-word-hit"
+description = "Denies the word_hit command without any pre-configured scope."
+commands.deny = ["word_hit"]

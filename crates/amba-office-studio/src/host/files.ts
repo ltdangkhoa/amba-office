@@ -207,7 +207,7 @@ export async function closeFile(id: string) {
 export async function start() {
   try {
     await listenForSheets();
-    await onStudio("studio-file-changed", ({ id, fileVersion }) => {
+    await onStudio("amba-office://file-changed", ({ id, fileVersion }) => {
       const file = files.find((f) => f.id === id);
       if (!file) return;
       file.outside = fileVersion;
@@ -215,7 +215,7 @@ export async function start() {
       markPassword(file);
       say("file_changed", { name: file.name });
     });
-    await onStudio("studio-file-gone", ({ id }) => {
+    await onStudio("amba-office://file-gone", ({ id }) => {
       const file = files.find((f) => f.id === id);
       if (!file) return;
       file.gone = true;

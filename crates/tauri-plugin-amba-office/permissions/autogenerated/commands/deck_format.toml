@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-deck-format"
+description = "Enables the deck_format command without any pre-configured scope."
+commands.allow = ["deck_format"]
+
+[[permission]]
+identifier = "deny-deck-format"
+description = "Denies the deck_format command without any pre-configured scope."
+commands.deny = ["deck_format"]

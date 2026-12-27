@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-default-size"
+description = "Enables the default_size command without any pre-configured scope."
+commands.allow = ["default_size"]
+
+[[permission]]
+identifier = "deny-default-size"
+description = "Denies the default_size command without any pre-configured scope."
+commands.deny = ["default_size"]

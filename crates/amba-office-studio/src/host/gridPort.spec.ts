@@ -37,7 +37,7 @@ describe("gridPort", () => {
     tauri.invoke.mockResolvedValue(bytes);
     const area = { row: 1, col: 2, rows: 3, cols: 4, extra: true };
     expect(await gridPort(file).source()!.tile("Data", area, "vi")).toBe(bytes);
-    expect(tauri.invoke).toHaveBeenCalledWith("studio_tile", { id: "f1", sheet: "Data", area: { row: 1, col: 2, rows: 3, cols: 4 }, locale: "vi" });
+    expect(tauri.invoke).toHaveBeenCalledWith("plugin:amba-office|tile", { id: "f1", sheet: "Data", area: { row: 1, col: 2, rows: 3, cols: 4 }, locale: "vi" });
   });
 
   it("asks for a tile of a version", async () => {
@@ -46,7 +46,7 @@ describe("gridPort", () => {
     const area = { row: 1, col: 2, rows: 3, cols: 4 };
     const { tile } = gridPort(file).source()!;
     await expect(tile("Data", area, "vi", "1:1")).resolves.toBe(bytes);
-    expect(tauri.invoke).toHaveBeenCalledWith("studio_tile", { id: "f1", sheet: "Data", area, locale: "vi", version: "1:1" });
+    expect(tauri.invoke).toHaveBeenCalledWith("plugin:amba-office|tile", { id: "f1", sheet: "Data", area, locale: "vi", version: "1:1" });
     tauri.invoke.mockRejectedValueOnce({ kind: "invalid", code: "password", message: "raw", currentVersion: null });
     await expect(tile("Data", area, "vi", "1:1")).rejects.toThrow("This file has a password.");
   });
@@ -66,7 +66,7 @@ describe("gridPort", () => {
     await listenForSheets();
     const got: SheetComplete[] = [];
     const stop = await gridPort(file).onSheetComplete((e) => got.push(e));
-    const send = (id: string) => tauri.heard.get("studio-sheet-complete")!({ payload: complete(id) });
+    const send = (id: string) => tauri.heard.get("amba-office://sheet-complete")!({ payload: complete(id) });
     send("f2");
     expect(got).toHaveLength(0);
     send("f1");

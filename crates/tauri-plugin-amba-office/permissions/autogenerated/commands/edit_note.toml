@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-edit-note"
+description = "Enables the edit_note command without any pre-configured scope."
+commands.allow = ["edit_note"]
+
+[[permission]]
+identifier = "deny-edit-note"
+description = "Denies the edit_note command without any pre-configured scope."
+commands.deny = ["edit_note"]

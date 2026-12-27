@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-word-step"
+description = "Enables the word_step command without any pre-configured scope."
+commands.allow = ["word_step"]
+
+[[permission]]
+identifier = "deny-word-step"
+description = "Denies the word_step command without any pre-configured scope."
+commands.deny = ["word_step"]

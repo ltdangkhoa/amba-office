@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-fill"
+description = "Enables the fill command without any pre-configured scope."
+commands.allow = ["fill"]
+
+[[permission]]
+identifier = "deny-fill"
+description = "Denies the fill command without any pre-configured scope."
+commands.deny = ["fill"]

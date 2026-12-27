@@ -1,4 +1,4 @@
-/** The commands and events of the studio's Rust side, with their types. */
+/** The commands and events of the plugin `amba-office` and of the studio's own Rust side, with their types. */
 import { listen } from "@tauri-apps/api/event";
 import type {
   CellShift,
@@ -81,7 +81,7 @@ import type {
   WordTypedAsk,
 } from "amba-office-vue/word";
 import type { SheetComplete, SheetFindCells, SheetLayoutData, SheetPdfSheets, SheetPrintLayout, SheetPrintOverrides } from "amba-office-vue/sheet";
-import { invoke } from "./invoke";
+import { invoke, office } from "./invoke";
 
 /** An open file. The page knows its id, never its path. */
 export interface StudioFile {
@@ -245,142 +245,142 @@ type Chart = Omit<SheetDrawingJson, "ambd"> & { list: string };
 
 export const commands = {
   startup: () => invoke<{ opened: OpenedFiles; language: string | null; numbers: NumberLocale | null }>("studio_startup"),
-  openDialog: () => invoke<OpenedFiles>("studio_open_dialog"),
+  openDialog: () => office<OpenedFiles>("open_dialog"),
   /** Null when the person cancelled. */
-  saveCopy: (id: string) => invoke<StudioFile | null>("studio_save_copy", { id }),
+  saveCopy: (id: string) => office<StudioFile | null>("save_copy", { id }),
   /** The `.xlsx` copy of an older file; null when the person cancelled. `unprotected`: they agreed that it has no password. */
-  copyAsXlsx: (id: string, unprotected: boolean) => invoke<{ file: StudioFile; macrosDropped: boolean } | null>("studio_copy_as_xlsx", { id, unprotected }),
+  copyAsXlsx: (id: string, unprotected: boolean) => office<{ file: StudioFile; macrosDropped: boolean } | null>("copy_as_xlsx", { id, unprotected }),
   /** Opens a file that has a password. The password is kept nowhere. `attempt` names the try for `cancelUnlock`. */
-  unlock: (id: string, password: string, attempt: number) => invoke<void>("studio_unlock", { id, password, attempt }),
-  cancelUnlock: (id: string, attempt: number) => invoke<void>("studio_unlock_cancel", { id, attempt }),
+  unlock: (id: string, password: string, attempt: number) => office<void>("unlock", { id, password, attempt }),
+  cancelUnlock: (id: string, attempt: number) => office<void>("unlock_cancel", { id, attempt }),
   /** Whether the file was opened with a password, which a save keeps. */
-  hasPassword: (id: string) => invoke<boolean>("studio_has_password", { id }),
+  hasPassword: (id: string) => office<boolean>("has_password", { id }),
   /** True once after a save made a damaged file whole. */
-  repaired: (id: string) => invoke<boolean>("studio_repaired", { id }),
-  close: (id: string) => invoke<void>("studio_close", { id }),
-  tabs: (id: string) => invoke<SheetTabList>("studio_tabs", { id }),
-  layout: (id: string, sheet: string | null) => invoke<SheetLayoutData>("studio_layout", { id, sheet }),
+  repaired: (id: string) => office<boolean>("repaired", { id }),
+  close: (id: string) => office<void>("close", { id }),
+  tabs: (id: string) => office<SheetTabList>("tabs", { id }),
+  layout: (id: string, sheet: string | null) => office<SheetLayoutData>("layout", { id, sheet }),
   tile: (id: string, sheet: string | null, { row, col, rows, cols }: TileRequest, locale: OfficeLocale, version?: string) =>
-    invoke<ArrayBuffer>("studio_tile", { id, sheet, area: { row, col, rows, cols }, locale, version }),
-  charts: (id: string, sheet: string | null, locale: OfficeLocale) => invoke<{ charts: Chart[] }>("studio_charts", { id, sheet, locale }),
+    office<ArrayBuffer>("tile", { id, sheet, area: { row, col, rows, cols }, locale, version }),
+  charts: (id: string, sheet: string | null, locale: OfficeLocale) => office<{ charts: Chart[] }>("charts", { id, sheet, locale }),
   find: (id: string, sheet: string | null, query: string, locale: OfficeLocale, page: { from: [number, number] | null; limit: number; searchId: string }) =>
-    invoke<SheetFindCells>("studio_find", { id, sheet, query, locale, page }),
-  findCancel: (searchId: string, release: boolean) => invoke<void>("studio_find_cancel", { searchId, release }),
+    office<SheetFindCells>("find", { id, sheet, query, locale, page }),
+  findCancel: (searchId: string, release: boolean) => office<void>("find_cancel", { searchId, release }),
   editCells: (id: string, sheet: string, cells: CellInput[], base: string, locale: OfficeLocale) =>
-    invoke<SpreadsheetCellEditResult>("studio_edit_cells", { id, sheet, cells, base, locale }),
-  fill: (id: string, sheet: string, drag: Drag, base: string) => invoke<SpreadsheetFillResult>("studio_fill", { id, sheet, drag, base }),
-  fillPreview: (id: string, sheet: string, drag: Drag, locale: OfficeLocale) => invoke<SpreadsheetFillPreview>("studio_fill_preview", { id, sheet, drag, locale }),
-  putCells: (id: string, sheet: string, cells: RawCell[], base: string) => invoke<SpreadsheetStructureResult>("studio_put_cells", { id, sheet, cells, base }),
-  spills: (id: string, sheet: string) => invoke<SpreadsheetSpillRange[]>("studio_spills", { id, sheet }),
+    office<SpreadsheetCellEditResult>("edit_cells", { id, sheet, cells, base, locale }),
+  fill: (id: string, sheet: string, drag: Drag, base: string) => office<SpreadsheetFillResult>("fill", { id, sheet, drag, base }),
+  fillPreview: (id: string, sheet: string, drag: Drag, locale: OfficeLocale) => office<SpreadsheetFillPreview>("fill_preview", { id, sheet, drag, locale }),
+  putCells: (id: string, sheet: string, cells: RawCell[], base: string) => office<SpreadsheetStructureResult>("put_cells", { id, sheet, cells, base }),
+  spills: (id: string, sheet: string) => office<SpreadsheetSpillRange[]>("spills", { id, sheet }),
   /** The list rule of a cell; null when it has none. */
-  validationList: (id: string, sheet: string, at: { row: number; col: number }, locale: OfficeLocale) => invoke<SpreadsheetValidationList | null>("studio_validation_list", { id, sheet, at, locale }),
+  validationList: (id: string, sheet: string, at: { row: number; col: number }, locale: OfficeLocale) => office<SpreadsheetValidationList | null>("validation_list", { id, sheet, at, locale }),
   /** Whether that rule allows `value`, also past the values it offers. */
   validationAccepts: (id: string, sheet: string, at: { row: number; col: number }, value: string, locale: OfficeLocale) =>
-    invoke<boolean | null>("studio_validation_list_accepts", { id, sheet, at, value, locale }),
-  paste: (id: string, sheet: string, block: PasteBlock, base: string, locale: OfficeLocale) => invoke<SpreadsheetPasteResult>("studio_paste", { id, sheet, block, base, locale }),
+    office<boolean | null>("validation_list_accepts", { id, sheet, at, value, locale }),
+  paste: (id: string, sheet: string, block: PasteBlock, base: string, locale: OfficeLocale) => office<SpreadsheetPasteResult>("paste", { id, sheet, block, base, locale }),
   changeLines: (id: string, sheet: string, lines: { axis: StructureAxis; action: StructureAction; at: number; count: number }, base: string) =>
-    invoke<SpreadsheetStructureResult>("studio_change_lines", { id, sheet, lines, base }),
-  shiftCells: (id: string, sheet: string, area: SheetRange, shift: CellShift, base: string) => invoke<SpreadsheetStructureResult>("studio_shift_cells", { id, sheet, area, shift, base }),
-  clear: (id: string, sheet: string, areas: SheetRange[], base: string) => invoke<SpreadsheetStructureResult>("studio_clear", { id, sheet, areas, base }),
-  format: (id: string, sheet: string, areas: SheetRange[], action: FormatAction, base: string) => invoke<SpreadsheetFormatResult>("studio_format", { id, sheet, areas, action, base }),
+    office<SpreadsheetStructureResult>("change_lines", { id, sheet, lines, base }),
+  shiftCells: (id: string, sheet: string, area: SheetRange, shift: CellShift, base: string) => office<SpreadsheetStructureResult>("shift_cells", { id, sheet, area, shift, base }),
+  clear: (id: string, sheet: string, areas: SheetRange[], base: string) => office<SpreadsheetStructureResult>("clear", { id, sheet, areas, base }),
+  format: (id: string, sheet: string, areas: SheetRange[], action: FormatAction, base: string) => office<SpreadsheetFormatResult>("format", { id, sheet, areas, action, base }),
   /** The format of a cell, for the format bar. */
-  cellFormat: (id: string, sheet: string, at: { row: number; col: number }, locale: OfficeLocale) => invoke<SpreadsheetCellFormat>("studio_cell_format", { id, sheet, at, locale }),
+  cellFormat: (id: string, sheet: string, at: { row: number; col: number }, locale: OfficeLocale) => office<SpreadsheetCellFormat>("cell_format", { id, sheet, at, locale }),
   /** A cell as the number format `code` would show it. */
   numberPreview: (id: string, sheet: string, at: { row: number; col: number }, code: string, locale: OfficeLocale) =>
-    invoke<SpreadsheetNumberPreview>("studio_number_preview", { id, sheet, at, code, locale }),
+    office<SpreadsheetNumberPreview>("number_preview", { id, sheet, at, code, locale }),
   /** A size of 0 hides; a row without a height fits its content. */
   resize: (id: string, sheet: string, sizes: { cols: SpreadsheetColSize[]; rows: SpreadsheetRowSize[] }, base: string) =>
-    invoke<SpreadsheetResizeResult>("studio_resize", { id, sheet, sizes, base }),
-  defaultSize: (id: string, sheet: string, size: SpreadsheetDefaultSize, base: string) => invoke<SpreadsheetDefaultSizeResult>("studio_default_size", { id, sheet, size, base }),
-  freeze: (id: string, sheet: string, rows: number, cols: number, base: string) => invoke<SpreadsheetStructureResult>("studio_freeze", { id, sheet, rows, cols, base }),
+    office<SpreadsheetResizeResult>("resize", { id, sheet, sizes, base }),
+  defaultSize: (id: string, sheet: string, size: SpreadsheetDefaultSize, base: string) => office<SpreadsheetDefaultSizeResult>("default_size", { id, sheet, size, base }),
+  freeze: (id: string, sheet: string, rows: number, cols: number, base: string) => office<SpreadsheetStructureResult>("freeze", { id, sheet, rows, cols, base }),
   /** What a sort works on: the selection, or the cells around `at`; null when there is nothing to sort. */
   sortPlan: (id: string, sheet: string, selection: SheetRange, at: { row: number; col: number }, locale: OfficeLocale) =>
-    invoke<SortPlan | null>("studio_sort_plan", { id, sheet, selection, at, locale }),
-  sort: (id: string, sheet: string, sort: Sort, base: string) => invoke<SpreadsheetStructureResult>("studio_sort", { id, sheet, sort, base }),
+    office<SortPlan | null>("sort_plan", { id, sheet, selection, at, locale }),
+  sort: (id: string, sheet: string, sort: Sort, base: string) => office<SpreadsheetStructureResult>("sort", { id, sheet, sort, base }),
   /** The sheet's own filter and those of its tables. */
-  filters: (id: string, sheet: string) => invoke<SheetFiltersState>("studio_filters", { id, sheet }),
+  filters: (id: string, sheet: string) => office<SheetFiltersState>("filters", { id, sheet }),
   /** What the checklist of a column offers. `table`: the filter of that table; null: the sheet's own. */
-  filterValues: (id: string, sheet: string, table: string | null, col: number, reader: Reader) => invoke<FilterValues>("studio_filter_values", { id, sheet, table, col, reader }),
+  filterValues: (id: string, sheet: string, table: string | null, col: number, reader: Reader) => office<FilterValues>("filter_values", { id, sheet, table, col, reader }),
   filter: (id: string, sheet: string, table: string | null, action: FilterAction, reader: Reader, base: string) =>
-    invoke<SpreadsheetStructureResult>("studio_filter", { id, sheet, table, action, reader, base }),
+    office<SpreadsheetStructureResult>("filter", { id, sheet, table, action, reader, base }),
   /** The cells a replace with the same options would visit. */
-  replaceFind: (id: string, sheet: string, find: string, options: ReplaceOptions, locale: OfficeLocale) => invoke<ReplaceMatches>("studio_replace_find", { id, sheet, find, options, locale }),
+  replaceFind: (id: string, sheet: string, find: string, options: ReplaceOptions, locale: OfficeLocale) => office<ReplaceMatches>("replace_find", { id, sheet, find, options, locale }),
   /** Writes nothing, and names no revision, when no cell changes. */
-  replace: (id: string, sheet: string, replace: Replace, base: string, locale: OfficeLocale) => invoke<ReplaceResult>("studio_replace", { id, sheet, replace, base, locale }),
+  replace: (id: string, sheet: string, replace: Replace, base: string, locale: OfficeLocale) => office<ReplaceResult>("replace", { id, sheet, replace, base, locale }),
   /** `table` is not used for a new table. */
-  changeTable: (id: string, sheet: string, table: string, change: TableChange, base: string) => invoke<SpreadsheetStructureResult>("studio_change_table", { id, sheet, table, change, base }),
+  changeTable: (id: string, sheet: string, table: string, change: TableChange, base: string) => office<SpreadsheetStructureResult>("change_table", { id, sheet, table, change, base }),
   /** `anchor`: the place of the object among those of its sheet. */
-  changeObject: (id: string, sheet: string, anchor: number, change: ObjectChange, base: string) => invoke<SpreadsheetStructureResult>("studio_change_object", { id, sheet, anchor, change, base }),
-  editChart: (id: string, sheet: string, anchor: number, edit: ChartEditRequest, base: string) => invoke<SpreadsheetStructureResult>("studio_edit_chart", { id, sheet, anchor, edit, base }),
+  changeObject: (id: string, sheet: string, anchor: number, change: ObjectChange, base: string) => office<SpreadsheetStructureResult>("change_object", { id, sheet, anchor, change, base }),
+  editChart: (id: string, sheet: string, anchor: number, edit: ChartEditRequest, base: string) => office<SpreadsheetStructureResult>("edit_chart", { id, sheet, anchor, edit, base }),
   /** Opens a web or mail address outside the app; any other is refused. */
-  openLink: (address: string) => invoke<void>("studio_open_link", { address }),
+  openLink: (address: string) => office<void>("open_link", { address }),
   /** The notes and the links of the cells of a sheet. */
-  notes: (id: string, sheet: string) => invoke<SpreadsheetSheetNotes>("studio_notes", { id, sheet }),
+  notes: (id: string, sheet: string) => office<SpreadsheetSheetNotes>("notes", { id, sheet }),
   /** `author` signs a note or a reply. */
-  editNote: (id: string, sheet: string, at: { row: number; col: number }, edit: SpreadsheetNoteEdit, author: string, base: string) => invoke<SpreadsheetStructureResult>("studio_edit_note", { id, sheet, at, edit, author, base }),
-  pivots: (id: string) => invoke<PivotList>("studio_pivots", { id }),
-  pivotFields: (id: string, sheet: string, name: string) => invoke<PivotPanelResult>("studio_pivot_fields", { id, sheet, name }),
-  createPivot: (id: string, pivot: PivotCreateInput, base: string) => invoke<PivotCreateResult>("studio_create_pivot", { id, pivot, base }),
-  editPivot: (id: string, pivot: PivotEditInput, base: string) => invoke<SpreadsheetStructureResult>("studio_edit_pivot", { id, pivot, base }),
+  editNote: (id: string, sheet: string, at: { row: number; col: number }, edit: SpreadsheetNoteEdit, author: string, base: string) => office<SpreadsheetStructureResult>("edit_note", { id, sheet, at, edit, author, base }),
+  pivots: (id: string) => office<PivotList>("pivots", { id }),
+  pivotFields: (id: string, sheet: string, name: string) => office<PivotPanelResult>("pivot_fields", { id, sheet, name }),
+  createPivot: (id: string, pivot: PivotCreateInput, base: string) => office<PivotCreateResult>("create_pivot", { id, pivot, base }),
+  editPivot: (id: string, pivot: PivotEditInput, base: string) => office<SpreadsheetStructureResult>("edit_pivot", { id, pivot, base }),
   /** Without a name every pivot of the sheet; with an empty sheet every one of the file. */
-  refreshPivot: (id: string, sheet: string, name: string | null, base: string) => invoke<SpreadsheetStructureResult>("studio_refresh_pivot", { id, sheet, name, base }),
+  refreshPivot: (id: string, sheet: string, name: string | null, base: string) => office<SpreadsheetStructureResult>("refresh_pivot", { id, sheet, name, base }),
   /** The saved results of the formulas against a fresh calculation. */
-  checkNumbers: (id: string) => invoke<NumberCheckResult>("studio_check_numbers", { id }),
+  checkNumbers: (id: string) => office<NumberCheckResult>("check_numbers", { id }),
   /** Saves the calculated results of `cells` (`Sheet!A1`); none: of every cell that differs. */
-  acceptNumbers: (id: string, cells: string[], base: string) => invoke<SpreadsheetStructureResult>("studio_accept_numbers", { id, cells, base }),
-  printLayout: (id: string, job: PrintJob) => invoke<SheetPrintLayout>("studio_print_layout", { id, job }),
+  acceptNumbers: (id: string, cells: string[], base: string) => office<SpreadsheetStructureResult>("accept_numbers", { id, cells, base }),
+  printLayout: (id: string, job: PrintJob) => office<SheetPrintLayout>("print_layout", { id, job }),
   /** A page of the job, from 0, as an encoded drawing. */
-  printPage: (id: string, job: PrintJob, page: number) => invoke<ArrayBuffer>("studio_print_page", { id, job, page }),
+  printPage: (id: string, job: PrintJob, page: number) => office<ArrayBuffer>("print_page", { id, job, page }),
   /** Null when the person cancelled the save dialog. */
-  exportPdf: (id: string, job: PrintJob) => invoke<{ name: string; missingScripts: string[] } | null>("studio_export_pdf", { id, job }),
-  pageSetup: (id: string, sheets: string[], overrides: SheetPrintOverrides, base: string) => invoke<SpreadsheetStructureResult>("studio_page_setup", { id, sheets, overrides, base }),
+  exportPdf: (id: string, job: PrintJob) => office<{ name: string; missingScripts: string[] } | null>("export_pdf", { id, job }),
+  pageSetup: (id: string, sheets: string[], overrides: SheetPrintOverrides, base: string) => office<SpreadsheetStructureResult>("page_setup", { id, sheets, overrides, base }),
   /** What a cleaning would remove. */
-  tidyInfo: (id: string) => invoke<Answer<TidyTransport["tidyInfo"]>>("studio_tidy_info", { id }),
-  /** `own`: empty cells with a format of their own go too. Says each phase as `studio-tidy`. */
-  tidy: (id: string, own: boolean, base: string) => invoke<Answer<TidyTransport["tidy"]>>("studio_tidy", { id, own, base }),
+  tidyInfo: (id: string) => office<Answer<TidyTransport["tidyInfo"]>>("tidy_info", { id }),
+  /** `own`: empty cells with a format of their own go too. Says each phase as `amba-office://tidy`. */
+  tidy: (id: string, own: boolean, base: string) => office<Answer<TidyTransport["tidy"]>>("tidy", { id, own, base }),
   /** The filled cells around a cell. */
-  region: (id: string, sheet: string, at: { row: number; col: number }) => invoke<SheetRange>("studio_region", { id, sheet, at }),
+  region: (id: string, sheet: string, at: { row: number; col: number }) => office<SheetRange>("region", { id, sheet, at }),
   /** Sum, average and count over the whole sheet. */
-  stats: (id: string, sheet: string, areas: SheetRange[], locale: OfficeLocale) => invoke<SpreadsheetSelectionStats>("studio_stats", { id, sheet, areas, locale }),
-  changeSheets: (id: string, ops: SheetOp[], base: string) => invoke<SpreadsheetSheetsResult>("studio_change_sheets", { id, ops, base }),
-  sheetDeletePreview: (id: string, sheet: string) => invoke<SheetDeletePreview>("studio_sheet_delete_preview", { id, sheet }),
+  stats: (id: string, sheet: string, areas: SheetRange[], locale: OfficeLocale) => office<SpreadsheetSelectionStats>("stats", { id, sheet, areas, locale }),
+  changeSheets: (id: string, ops: SheetOp[], base: string) => office<SpreadsheetSheetsResult>("change_sheets", { id, ops, base }),
+  sheetDeletePreview: (id: string, sheet: string) => office<SheetDeletePreview>("sheet_delete_preview", { id, sheet }),
   undo: (id: string, revision: string, base: string) =>
-    invoke<{ fileVersion: string; revisionId: string | null }>("studio_undo", { id, revision, base }),
-  fontFaces: () => invoke<FontFace[]>("studio_font_faces"),
-  font: (face: number) => invoke<ArrayBuffer>("studio_font", { face }),
-  licences: () => invoke<{ name: string; text: string }[]>("studio_licences"),
+    office<{ fileVersion: string; revisionId: string | null }>("undo", { id, revision, base }),
+  fontFaces: () => office<FontFace[]>("font_faces"),
+  font: (face: number) => office<ArrayBuffer>("font", { face }),
+  licences: () => office<{ name: string; text: string }[]>("licences"),
   /** The pages of a document. `markup`: with tracked changes shown; `lines`: with text lines, for an editor. */
-  wordLayout: (id: string, markup?: boolean, lines?: boolean, firstPages?: number) => invoke<DocxPageLayout>("studio_word_layout", { id, markup, lines, firstPages }),
+  wordLayout: (id: string, markup?: boolean, lines?: boolean, firstPages?: number) => office<DocxPageLayout>("word_layout", { id, markup, lines, firstPages }),
   /** What changed since the layout `base`; `basePartial`: it has the first pages only. */
-  wordLayoutUpdate: (id: string, base: string, basePartial: boolean, markup?: boolean, lines?: boolean) => invoke<DocxLayoutUpdate>("studio_word_layout_update", { id, base, basePartial, markup, lines }),
-  wordPage: (id: string, page: number, version: string, markup?: boolean, lines?: boolean) => invoke<ArrayBuffer>("studio_word_page", { id, page, version, markup, lines }),
+  wordLayoutUpdate: (id: string, base: string, basePartial: boolean, markup?: boolean, lines?: boolean) => office<DocxLayoutUpdate>("word_layout_update", { id, base, basePartial, markup, lines }),
+  wordPage: (id: string, page: number, version: string, markup?: boolean, lines?: boolean) => office<ArrayBuffer>("word_page", { id, page, version, markup, lines }),
   /** The place under a point, and where a step leads, in the layout that goes by `seen`. */
-  wordHit: (id: string, seen: string, at: { page: number; x: number; y: number; area: WordArea }, markup?: boolean) => invoke<WordAnswer | null>("studio_word_hit", { id, seen, at, markup }),
-  wordStep: (id: string, seen: string, step: WordStep, markup?: boolean) => invoke<WordAnswer | null>("studio_word_step", { id, seen, step, markup }),
+  wordHit: (id: string, seen: string, at: { page: number; x: number; y: number; area: WordArea }, markup?: boolean) => office<WordAnswer | null>("word_hit", { id, seen, at, markup }),
+  wordStep: (id: string, seen: string, step: WordStep, markup?: boolean) => office<WordAnswer | null>("word_step", { id, seen, step, markup }),
   /** The lines a typed text will have. Nothing is written. */
-  wordTypedLines: (id: string, version: string, typed: WordTypedAsk, markup?: boolean, target?: DocxParaTarget) => invoke<ArrayBuffer>("studio_word_typed_lines", { id, version, typed, markup, target }),
-  wordFormat: (id: string, range: DocxRange, target?: DocxParaTarget) => invoke<DocxRunFormat>("studio_word_format", { id, range, target }),
+  wordTypedLines: (id: string, version: string, typed: WordTypedAsk, markup?: boolean, target?: DocxParaTarget) => office<ArrayBuffer>("word_typed_lines", { id, version, typed, markup, target }),
+  wordFormat: (id: string, range: DocxRange, target?: DocxParaTarget) => office<DocxRunFormat>("word_format", { id, range, target }),
   /** `section`: from 1; null: the last. */
-  wordPageSetup: (id: string, section: number | null, version: string) => invoke<DocxPageReadout>("studio_word_page_setup", { id, section, version }),
+  wordPageSetup: (id: string, section: number | null, version: string) => office<DocxPageReadout>("word_page_setup", { id, section, version }),
   /** Both are refused as the edit would be. */
   wordCheckParagraph: (id: string, paragraph: number, expected: string, base: string, target?: DocxParaTarget) =>
-    invoke<DocxParagraphCheck>("studio_word_check_paragraph", { id, paragraph, expected, base, target }),
-  wordCheckRange: (id: string, range: DocxRange, base: string) => invoke<{ fileVersion: string; text: string }>("studio_word_check_range", { id, range, base }),
+    office<DocxParagraphCheck>("word_check_paragraph", { id, paragraph, expected, base, target }),
+  wordCheckRange: (id: string, range: DocxRange, base: string) => office<{ fileVersion: string; text: string }>("word_check_range", { id, range, base }),
   /** One change of a document. `target`: the header, footer, note or text box whose paragraphs are meant. */
-  wordEdit: <T>(id: string, edit: WordEdit, base: string, target?: DocxParaTarget) => invoke<T>("studio_word_edit", { id, edit, base, target }),
-  wordInsertPicture: <T>(id: string, at: WordAt, bytes: number[], base: string, target?: DocxParaTarget) => invoke<T>("studio_word_insert_picture", { id, at, bytes, base, target }),
+  wordEdit: <T>(id: string, edit: WordEdit, base: string, target?: DocxParaTarget) => office<T>("word_edit", { id, edit, base, target }),
+  wordInsertPicture: <T>(id: string, at: WordAt, bytes: number[], base: string, target?: DocxParaTarget) => office<T>("word_insert_picture", { id, at, bytes, base, target }),
   /** Answers `closing`: false keeps the window open, because something could not be saved. */
   closeReady: (ready: boolean) => invoke<void>("studio_close_ready", { ready }),
 };
 
 interface Events {
   /** The whole read of a large sheet has ended. */
-  "studio-sheet-complete": SheetComplete & { id: string };
+  "amba-office://sheet-complete": SheetComplete & { id: string };
   /** Another program changed the file. */
-  "studio-file-changed": { id: string; fileVersion: string };
-  "studio-file-gone": { id: string };
+  "amba-office://file-changed": { id: string; fileVersion: string };
+  "amba-office://file-gone": { id: string };
   /** How far the cleaning of a file is. */
-  "studio-tidy": { id: string; phase: TidyPhase };
+  "amba-office://tidy": { id: string; phase: TidyPhase };
   /** The window wants to close: finish the open cell, then call `closeReady`. */
   "studio-closing": null;
 }
@@ -389,17 +389,17 @@ export function onStudio<K extends keyof Events>(event: K, cb: (payload: Events[
   return listen<Events[K]>(event, (e) => cb(e.payload));
 }
 
-const completed = new Set<(e: Events["studio-sheet-complete"]) => void>();
+const completed = new Set<(e: Events["amba-office://sheet-complete"]) => void>();
 
 /** Hears the ends of whole reads. No event is missed once `listenForSheets` has resolved. */
-export function onSheetComplete(cb: (e: Events["studio-sheet-complete"]) => void): () => void {
+export function onSheetComplete(cb: (e: Events["amba-office://sheet-complete"]) => void): () => void {
   completed.add(cb);
   return () => completed.delete(cb);
 }
 
 /** Called once, before the first file opens: a grid that listens later could miss an answer. */
 export async function listenForSheets(): Promise<void> {
-  await onStudio("studio-sheet-complete", (e) => {
+  await onStudio("amba-office://sheet-complete", (e) => {
     for (const cb of [...completed]) cb(e);
   });
 }

@@ -136,7 +136,7 @@ jobs:
   studio:
     name: studio (amba-office-studio)
     # The example app: its page on the packages as npm would deliver them, with the specs of the
-    # page, and its Rust side, with the QA crate of its scenarios. Nothing is started: the scenarios
+    # page, and its Rust side, with the plugin that has its files and the QA crate of its scenarios. Nothing is started: the scenarios
     # need a Mac with a window server. Linux only; the files it writes go through
     # amba-office-session, which the test job runs on three systems.
     if: github.event_name != 'schedule'
@@ -161,9 +161,13 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -p amba-office-studio -p amba-office-qa --check
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -p amba-office-studio -p tauri-plugin-amba-office -p amba-office-qa --check
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
+      # The plugin as another app may have it: without the fonts.
+      - run: cargo check --locked --manifest-path src-tauri/Cargo.toml -p tauri-plugin-amba-office --no-default-features
+      - name: The permissions of the plugin are those its build script makes
+        run: test -z "$(git status --porcelain -- ../tauri-plugin-amba-office/permissions)"
       # A use of the tests that a release would have does not resolve here.
       - run: cargo check --locked --release --manifest-path src-tauri/Cargo.toml
 

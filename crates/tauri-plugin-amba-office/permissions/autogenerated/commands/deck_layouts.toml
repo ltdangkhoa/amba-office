@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-deck-layouts"
+description = "Enables the deck_layouts command without any pre-configured scope."
+commands.allow = ["deck_layouts"]
+
+[[permission]]
+identifier = "deny-deck-layouts"
+description = "Denies the deck_layouts command without any pre-configured scope."
+commands.deny = ["deck_layouts"]

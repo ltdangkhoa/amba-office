@@ -27,14 +27,14 @@ async function open() {
   let [write, notes] = [async () => {}, [NOTE]];
   const state = rust((cmd, args) => {
     if (cmd === "studio_startup") return Promise.resolve({ opened: { files: [], failed: [] }, language: "en" });
-    if (cmd === "studio_tabs") return Promise.resolve({ sheets: ["Jan", "Feb"].map((name) => ({ name, state: "visible", tabColor: null, chart: false })), activeTab: 0 });
-    if (cmd === "studio_notes") return Promise.resolve({ comments: (args as { sheet: string }).sheet === "Jan" ? notes : [], links: [] });
-    if (cmd === "studio_edit_note")
+    if (cmd === "plugin:amba-office|tabs") return Promise.resolve({ sheets: ["Jan", "Feb"].map((name) => ({ name, state: "visible", tabColor: null, chart: false })), activeTab: 0 });
+    if (cmd === "plugin:amba-office|notes") return Promise.resolve({ comments: (args as { sheet: string }).sheet === "Jan" ? notes : [], links: [] });
+    if (cmd === "plugin:amba-office|edit_note")
       return write().then(() => {
         sent.push(args as (typeof sent)[number]);
         return { fileVersion: `v${++state.version}`, revisionId: `r${sent.length}`, recalculated: 0 };
       });
-    if (/^studio_(close|close_ready)$/.test(cmd)) return Promise.resolve();
+    if (/^(plugin:amba-office\|close|studio_close_ready)$/.test(cmd)) return Promise.resolve();
     return undefined;
   });
   await start();

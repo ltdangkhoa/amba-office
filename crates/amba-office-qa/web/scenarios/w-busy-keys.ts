@@ -24,6 +24,7 @@ import { closeAll, officeVerify, openFromTree, projectWith } from "../files";
 import type { Harness, StepContext } from "../harness";
 import { cellsOffered, cellsSavedEarly, cellsWritten, type CellHolder } from "../heldCells";
 import type { QaDocument, QaFixture } from "../host";
+import { commandOf } from "../ipc";
 import type { Scenario } from "../scenario";
 import { bodyParas, documentXml, paraIndex, placePoint, wordIdle, wordReady, wordView } from "../word";
 import { fireChar, fireKey } from "../wordFeel";
@@ -95,7 +96,7 @@ const busy: Array<{ cmd: string; at: number }> = [];
 /** The viewer's commands on the document that run right now. */
 const running: string[] = [];
 /** Those that only read and never take the file's lock (`check_paragraph` does take it). */
-const READS = /^(?:docx_(?:page|page_layout|page_layout_update|page_setup_read|run_format|hit|layout|step)|studio_word_(?:page|layout|layout_update|page_setup|format|hit|step|typed_lines))$/;
+const READS = /^(?:docx_(?:page|page_layout|page_layout_update|page_setup_read|run_format|hit|layout|step)|word_(?:page|layout|layout_update|page_setup|format|hit|step|typed_lines))$/;
 let watching = false;
 
 /** Notes every command on the document while it runs, and those answered `busy`. The IPC transport is wrapped, as `traceIpc` does. */
@@ -104,8 +105,8 @@ function watchBusy() {
   watching = true;
   const orig = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const cmd = /^(?:ipc:\/\/localhost|https?:\/\/ipc\.localhost)\/((?:docx|studio_word)_[^/?#]+)/.exec(url)?.[1];
+    const sent = commandOf(input);
+    const cmd = /^(?:docx|word)_/.test(sent) ? sent : "";
     if (cmd) running.push(cmd);
     const res = await orig(input, init).finally(() => cmd && running.splice(running.indexOf(cmd), 1));
     if (cmd && (res.headers.get("content-type") ?? "").includes("json")) {

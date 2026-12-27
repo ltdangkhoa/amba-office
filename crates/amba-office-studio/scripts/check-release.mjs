@@ -6,7 +6,7 @@
  *   node scripts/check-release.mjs --binary <path>  looks into a built program too
  *
  * The crate `amba-office-qa` is empty without debug assertions, and every use of it, and of the
- * studio's own module `qa`, sits right under GATE. A use without it still builds in a debug app, so
+ * modules `qa` of the studio and of its plugin, sits right under GATE. A use without it still builds in a debug app, so
  * only this check, or a release build, finds it.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 
 const STUDIO = join(import.meta.dirname, "..");
 const SOURCES = join(STUDIO, "src-tauri/src");
+const PLUGIN = join(STUDIO, "../tauri-plugin-amba-office/src");
 const CRATE = join(STUDIO, "../amba-office-qa/src/lib.rs");
 const GATE = '#[cfg(all(debug_assertions, feature = "qa"))]';
 /** Words only the tests put into a program. */
@@ -37,8 +38,12 @@ export function ungated(name, text) {
 export const emptyInRelease = (text) => text.startsWith("#![cfg(debug_assertions)]\n");
 
 export function sourceProblems() {
-  const files = readdirSync(SOURCES, { recursive: true }).filter((f) => f.endsWith(".rs") && f !== "qa.rs");
-  const found = files.flatMap((f) => ungated(f, readFileSync(join(SOURCES, f), "utf8")));
+  const found = [SOURCES, PLUGIN].flatMap((dir) => {
+    // The plugin has the crate of the tests for its unit tests only, so no build of it does.
+    const own = (f) => f.endsWith(".rs") && f !== "qa.rs" && !(dir === PLUGIN && f.endsWith("_tests.rs"));
+    const files = readdirSync(dir, { recursive: true }).filter(own);
+    return files.flatMap((f) => ungated(f, readFileSync(join(dir, f), "utf8")));
+  });
   if (!emptyInRelease(readFileSync(CRATE, "utf8"))) found.push("amba-office-qa/src/lib.rs must start with #![cfg(debug_assertions)]");
   return found;
 }

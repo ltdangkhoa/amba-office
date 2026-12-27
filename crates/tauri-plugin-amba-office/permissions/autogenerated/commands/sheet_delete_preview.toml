@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-sheet-delete-preview"
+description = "Enables the sheet_delete_preview command without any pre-configured scope."
+commands.allow = ["sheet_delete_preview"]
+
+[[permission]]
+identifier = "deny-sheet-delete-preview"
+description = "Denies the sheet_delete_preview command without any pre-configured scope."
+commands.deny = ["sheet_delete_preview"]

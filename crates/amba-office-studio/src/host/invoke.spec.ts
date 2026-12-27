@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { commands } from "./commands";
 import { deckCommands } from "./deckCommands";
-import { invoke as call } from "./invoke";
+import { invoke as call, office } from "./invoke";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -27,4 +27,9 @@ it("a call with nothing to leave out passes the very same arguments, bytes too",
   expect(invoke.mock.lastCall![1]).toBe(args);
   await call("studio_any");
   expect(invoke.mock.lastCall).toEqual(["studio_any"]);
+});
+
+it("a command of the plugin is called by its full name", async () => {
+  await office("tabs", { id: "f1" });
+  expect(invoke.mock.lastCall).toEqual(["plugin:amba-office|tabs", { id: "f1" }]);
 });

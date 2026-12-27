@@ -69,20 +69,20 @@ function rust(paragraphs = ["First line", "Second line"]) {
       return { text: "" };
     });
   tauri.invoke.mockImplementation(async (command: string, a: Args) => {
-    if (command === "studio_word_layout") return api.fetchDocxPageLayout("p", "f", a.markup, a.lines);
-    if (command === "studio_word_layout_update") return { kind: "full", layout: await api.fetchDocxPageLayout("p", "f", a.markup, a.lines) };
-    if (command === "studio_word_page") return api.fetchDocxPage("p", "f", a.page, a.version, a.markup, a.lines);
-    if (command === "studio_word_step") return api.stepDocx("p", "f", a.seen, a.step);
-    if (command === "studio_word_typed_lines") return api.fetchDocxTypedLines("p", "f", a.version, a.typed, a.markup, a.target);
-    if (command === "studio_word_format") return { align: "left", styles: [], list: "none", listLevel: null, bold: false };
-    if (command === "studio_word_check_paragraph") return { fileVersion: a.base, paragraph: a.paragraph, links: [] };
-    if (command === "studio_word_edit") return edit(a);
-    if (command === "studio_undo")
+    if (command === "plugin:amba-office|word_layout") return api.fetchDocxPageLayout("p", "f", a.markup, a.lines);
+    if (command === "plugin:amba-office|word_layout_update") return { kind: "full", layout: await api.fetchDocxPageLayout("p", "f", a.markup, a.lines) };
+    if (command === "plugin:amba-office|word_page") return api.fetchDocxPage("p", "f", a.page, a.version, a.markup, a.lines);
+    if (command === "plugin:amba-office|word_step") return api.stepDocx("p", "f", a.seen, a.step);
+    if (command === "plugin:amba-office|word_typed_lines") return api.fetchDocxTypedLines("p", "f", a.version, a.typed, a.markup, a.target);
+    if (command === "plugin:amba-office|word_format") return { align: "left", styles: [], list: "none", listLevel: null, bold: false };
+    if (command === "plugin:amba-office|word_check_paragraph") return { fileVersion: a.base, paragraph: a.paragraph, links: [] };
+    if (command === "plugin:amba-office|word_edit") return edit(a);
+    if (command === "plugin:amba-office|undo")
       return written(a, () => {
         state.text = [...before.get(a.revision)!];
         return {};
       });
-    if (command === "studio_save_copy") return { id: "f2", name: "Copy.docx", folder: "Work", format: "docx", readOnly: null };
+    if (command === "plugin:amba-office|save_copy") return { id: "f2", name: "Copy.docx", folder: "Work", format: "docx", readOnly: null };
     return undefined;
   });
   return state;
@@ -178,7 +178,7 @@ describe("a document in the studio", () => {
     await type("!");
     await closeFile("f1");
     expect([state.text[1], files.length]).toEqual(["Second line!", 0]);
-    expect(tauri.invoke).toHaveBeenCalledWith("studio_close", { id: "f1" });
+    expect(tauri.invoke).toHaveBeenCalledWith("plugin:amba-office|close", { id: "f1" });
   });
 
   it("stays open with a text the file refuses, which stays in its place until it is saved or discarded", async () => {
@@ -266,7 +266,7 @@ describe("a document in the studio", () => {
     let had = "";
     const answer = tauri.invoke.getMockImplementation()!;
     tauri.invoke.mockImplementation(async (c: string, a: Args) => {
-      if (c === "studio_save_copy") had = state.text[0];
+      if (c === "plugin:amba-office|save_copy") had = state.text[0];
       return answer(c, a);
     });
     await saveCopy("f1");
@@ -310,8 +310,8 @@ describe("a document in the studio", () => {
     };
     const known = tauri.invoke.getMockImplementation()!;
     tauri.invoke.mockImplementation(async (command: string, a: Args) => {
-      if (command === "studio_has_password") return !locked;
-      if (command !== "studio_unlock") return known(command, a);
+      if (command === "plugin:amba-office|has_password") return !locked;
+      if (command !== "plugin:amba-office|unlock") return known(command, a);
       if (a.password !== "right one") throw error("crypto_wrong_password", "invalid");
       locked = false;
     });

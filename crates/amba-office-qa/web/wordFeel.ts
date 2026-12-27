@@ -10,6 +10,7 @@
  * - scrolling that also records, per page, the longest stretch it was in view but blank.
  */
 import { frames, sleep } from "./dom";
+import { commandOf } from "./ipc";
 import { nextPaint, r1 } from "./officePerf";
 import { gaps, taskTicks } from "./openPerf";
 import { placePoint, wordView } from "./word";
@@ -67,9 +68,7 @@ export function traceIpc(): string {
   if (traced) return "fetch";
   const orig = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const m = /^(?:ipc:\/\/localhost|https?:\/\/ipc\.localhost)\/([^/?#]+)/.exec(url);
-    const cmd = m ? decodeURIComponent(m[1]) : "";
+    const cmd = commandOf(input);
     if (!cmd || cmd.startsWith("qa_") || cmd.startsWith("plugin")) return orig(input, init);
     const c = record(cmd);
     try {

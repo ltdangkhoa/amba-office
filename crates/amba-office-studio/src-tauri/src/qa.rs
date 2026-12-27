@@ -24,11 +24,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, WebviewWindow};
-
-use crate::error::StudioError;
-use crate::files::{format_of, target_of};
-use crate::printing::{self, Job};
-use crate::App;
+use tauri_plugin_amba_office::qa::{self as plugin, Hooks};
+use tauri_plugin_amba_office::OfficeExt;
 
 type Answer<T> = Result<T, String>;
 
@@ -74,7 +71,17 @@ fn text(e: impl std::fmt::Display) -> String {
     format!("qa: {e}")
 }
 
-// ─── What the app asks ───
+// ─── What the app and the plugin ask ───
+
+/// The plugin asks here in a QA run, and outside of it goes on as it does without this.
+pub(crate) fn hook() {
+    plugin::set(Hooks {
+        dialog,
+        opened,
+        ports: with_faults,
+        tile: amba_office_qa::perf::record_tile,
+    });
+}
 
 pub(crate) fn log_level(usual: tracing::Level) -> tracing::Level {
     if enabled() {
@@ -116,17 +123,17 @@ fn window_size(text: &str) -> Option<(f64, f64)> {
 }
 
 /// The answer of a dialog in a QA run, which never shows one. `None` outside of it.
-pub(crate) fn dialog() -> Option<Result<Vec<PathBuf>, StudioError>> {
+fn dialog() -> Option<Answer<Vec<PathBuf>>> {
     if !enabled() {
         return None;
     }
     let next = faults().dialogs.pop_front();
-    let answer = next.ok_or_else(|| StudioError::failed("qa", "qa: no answer for this dialog"));
+    let answer = next.map_or_else(|| refuse("no answer for this dialog"), Ok);
     Some(answer.map(Option::unwrap_or_default))
 }
 
 /// Whether a link was kept for the scenario instead of opened: always so in a QA run.
-pub(crate) fn opened(url: &tauri::Url) -> bool {
+fn opened(url: &tauri::Url) -> bool {
     if enabled() {
         faults().opened.push(url.to_string());
     }
@@ -141,7 +148,7 @@ pub(crate) fn closed() {
 }
 
 /// The store and the guard of the session, with the faults of a QA run.
-pub(crate) fn with_faults(
+fn with_faults(
     store: Arc<dyn RevisionStore>,
     guard: Arc<dyn BusyGuard>,
 ) -> (Arc<dyn RevisionStore>, Arc<dyn BusyGuard>) {
@@ -237,14 +244,10 @@ pub(crate) fn qa_memory(app: AppHandle) -> Answer<MemReport> {
 
 /// The PDF of every sheet of an open file, by its own page setup, without a dialog and a file.
 #[tauri::command(async)]
-pub(crate) fn qa_pdf_bytes(app: App<'_>, id: String, locale: Locale) -> Answer<Response> {
+pub(crate) fn qa_pdf_bytes(app: AppHandle, id: String, locale: Locale) -> Answer<Response> {
     config()?;
-    let job = Job {
-        locale,
-        ..Job::default()
-    };
-    let (pdf, _) = printing::bytes(&app, &id, &job).map_err(|e| text(e.message))?;
-    Ok(Response::new(pdf))
+    let pdf = plugin::pdf_bytes(&app.office(), &id, locale);
+    pdf.map(Response::new).map_err(|e| text(e.message))
 }
 
 /// Queues the answer of the next dialog: the chosen paths, or `null` for Cancel.
@@ -265,9 +268,12 @@ pub(crate) fn qa_opened_links() -> Answer<Vec<String>> {
 
 /// The id of a file, which then counts as open for the Rust side only.
 #[tauri::command(async)]
-pub(crate) fn qa_target(app: App<'_>, path: String) -> Answer<String> {
-    let info = app.files.add(&at(&path)?);
-    info.map(|i| i.id).map_err(|e| text(e.message))
+pub(crate) fn qa_target(app: AppHandle, path: String) -> Answer<String> {
+    let mut opened = app.office().open(&[at(&path)?]);
+    match opened.failed.pop() {
+        Some(f) => Err(text(f.error.message)),
+        None => Ok(opened.files.remove(0).id),
+    }
 }
 
 /// Another program copies over, moves or removes a file. It is really another one: the change
@@ -344,7 +350,7 @@ fn names(folder: &Path) -> Answer<Vec<String>> {
 /// The names of the undo copies of the file at `path`. The file need not be there.
 #[tauri::command(async)]
 pub(crate) fn qa_revisions(app: AppHandle, path: String) -> Answer<Vec<String>> {
-    let key = target_of(at(&path)?).store_key.unwrap_or_default();
+    let key = plugin::store_key(&at(&path)?);
     let store = app.path().app_data_dir().map_err(text)?.join("revisions");
     let folder = store.join(key);
     if folder.is_dir() {
@@ -534,7 +540,8 @@ fn probed(book: &ViewWorkbook, cells: Vec<CellProbe>) -> Answer<Vec<ProbedCell>>
 pub(crate) fn qa_office_check(path: String, cells: Vec<CellProbe>) -> Answer<OfficeCheck> {
     let path = at(&path)?;
     let bytes = std::fs::read(&path).map_err(text)?;
-    checked(&format_of(&path), bytes, cells)
+    let format = path.extension().unwrap_or_default().to_string_lossy();
+    checked(&format.to_ascii_lowercase(), bytes, cells)
 }
 
 fn checked(format: &str, bytes: Vec<u8>, cells: Vec<CellProbe>) -> Answer<OfficeCheck> {

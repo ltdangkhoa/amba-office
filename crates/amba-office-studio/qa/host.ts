@@ -12,6 +12,7 @@ import { commands, onSheetComplete, type StudioError } from "../src/host/command
 import { deckCommands } from "../src/host/deckCommands";
 import { heldForTests } from "../src/host/devHook";
 import { activeFile, files, started } from "../src/host/files";
+import { office } from "../src/host/invoke";
 import { numbersOf } from "amba-office-render";
 import { catalogues, chooseLanguage, language, sheetTexts, slideTexts, startNumbers, wordTexts, type Language, type TextKey } from "../src/i18n";
 import { DIFFERENCES, WITHOUT_CONVERTER, WITHOUT_PDF_READER } from "./differences";
@@ -178,7 +179,7 @@ export const studioHost: QaHost = {
   layout: async (f) => (await commands.layout(await idOf(f.path), f.sheet)) as unknown as QaLayout,
   async find(f, query, locale, page) {
     const id = await idOf(f.path);
-    if (!page) return invoke("studio_find", { id, sheet: f.sheet, query, locale, page: {} });
+    if (!page) return office("find", { id, sheet: f.sheet, query, locale, page: {} });
     return commands.find(id, f.sheet, query, locale, { from: page.from ?? null, limit: page.limit, searchId: page.searchId }).catch((e: StudioError) => {
       throw e.code === "cancelled" ? e.code : e;
     });

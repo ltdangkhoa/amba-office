@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-deck-slide"
+description = "Enables the deck_slide command without any pre-configured scope."
+commands.allow = ["deck_slide"]
+
+[[permission]]
+identifier = "deny-deck-slide"
+description = "Denies the deck_slide command without any pre-configured scope."
+commands.deny = ["deck_slide"]

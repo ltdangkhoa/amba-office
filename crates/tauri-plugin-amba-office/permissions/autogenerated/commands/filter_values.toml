@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-filter-values"
+description = "Enables the filter_values command without any pre-configured scope."
+commands.allow = ["filter_values"]
+
+[[permission]]
+identifier = "deny-filter-values"
+description = "Denies the filter_values command without any pre-configured scope."
+commands.deny = ["filter_values"]

@@ -1,0 +1,256 @@
+//! Spreadsheets, Word documents and slide decks in a Tauri app: this plugin opens them, reads them for
+//! the editors of `amba-office-vue`, writes every edit into the file and keeps a copy to undo it with.
+//!
+//! ```no_run
+//! tauri::Builder::default().plugin(tauri_plugin_amba_office::Builder::new().build());
+//! ```
+//!
+//! The capability of the window needs `"amba-office:default"`. The [`Builder`] and what it takes are the
+//! interface of this crate; the commands belong to the page's side of the same version and may change
+//! with it.
+//!
+//! The page draws; this side owns the files. The page names a file by an id (`files`), reads it through
+//! `views`, `word` and `slides` and writes it through `edits`, `word_edits` and `slide_edits`. Every edit
+//! is a finished save. The bytes from before each one go to the `store` first, and `watch` tells the page
+//! when another program changed a file.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tauri::plugin::{Plugin, TauriPlugin};
+use tauri::{Manager, RunEvent, Runtime, WindowEvent};
+use tauri_plugin_dialog::Dialog;
+
+mod changes;
+mod cleaning;
+mod commands;
+mod dialogs;
+mod edits;
+mod error;
+mod files;
+mod fonts;
+mod links;
+mod looks;
+mod newer_copy;
+mod notes;
+mod numbers;
+mod objects;
+mod office;
+mod pivots;
+mod ports;
+mod printing;
+// For the tests in a running app: debug builds only.
+#[cfg(all(debug_assertions, feature = "qa"))]
+pub mod qa;
+mod region;
+mod replace;
+mod slide_edits;
+mod slides;
+mod sort_filter;
+mod store;
+mod tables;
+mod unlock;
+mod views;
+mod watch;
+mod word;
+mod word_ask;
+mod word_edits;
+mod xlsx_copy;
+
+#[cfg(test)]
+mod changes_tests;
+#[cfg(test)]
+mod cleaning_tests;
+#[cfg(test)]
+mod edits_tests;
+#[cfg(test)]
+mod notes_tests;
+#[cfg(test)]
+mod numbers_tests;
+#[cfg(test)]
+mod objects_tests;
+#[cfg(test)]
+mod pivots_tests;
+#[cfg(test)]
+mod plugin_tests;
+#[cfg(test)]
+mod printing_tests;
+#[cfg(test)]
+mod replace_tests;
+#[cfg(test)]
+mod sort_filter_tests;
+#[cfg(test)]
+mod store_tests;
+#[cfg(test)]
+mod tables_tests;
+#[cfg(test)]
+mod unlock_tests;
+#[cfg(test)]
+mod watch_tests;
+// The documents of the tests exist in debug builds only.
+#[cfg(all(test, debug_assertions))]
+mod locked_tests;
+#[cfg(all(test, debug_assertions))]
+mod slide_tests;
+#[cfg(all(test, debug_assertions))]
+mod word_tests;
+#[cfg(test)]
+mod xlsx_copy_tests;
+
+pub use amba_office::numfmt::NumberLocale;
+pub use edits::Close;
+pub use error::{Kind, OfficeError, Refusal};
+pub use files::{FileInfo, ReadOnly};
+pub use office::{FailedFile, Office, OfficeExt, OpenedFiles};
+pub use region::system_numbers;
+pub use store::Limits;
+
+#[cfg(test)]
+use office::Signals;
+use office::{blocking, tell, App, Result};
+
+/// How long the app waits for a running write when it is made to quit.
+const QUIT_WAIT: Duration = Duration::from_secs(30);
+
+/// The plugin with what the app chooses.
+#[derive(Default)]
+pub struct Builder {
+    revisions: Option<(PathBuf, Limits)>,
+}
+
+impl Builder {
+    pub fn new() -> Builder {
+        Builder::default()
+    }
+
+    /// Keeps the undo copies in `folder`, at most as many as `limits` says. The folder must hold nothing
+    /// else: old copies in it are removed. Without this it is `amba-office/revisions` in the app's data
+    /// folder.
+    pub fn revisions(mut self, folder: impl Into<PathBuf>, limits: Limits) -> Builder {
+        self.revisions = Some((folder.into(), limits));
+        self
+    }
+
+    pub fn build<R: Runtime>(self) -> TauriPlugin<R> {
+        tauri::plugin::Builder::new("amba-office")
+            .invoke_handler(tauri::generate_handler![
+                commands::open_dialog_command,
+                commands::save_copy_command,
+                commands::close_command,
+                commands::tabs_command,
+                commands::layout_command,
+                commands::tile_command,
+                commands::charts_command,
+                commands::find_command,
+                commands::find_cancel_command,
+                commands::validation_list_command,
+                commands::validation_list_accepts_command,
+                commands::spills_command,
+                commands::edit_cells_command,
+                commands::undo_command,
+                changes::fill_command,
+                changes::fill_preview_command,
+                changes::put_cells_command,
+                changes::paste_command,
+                changes::change_lines_command,
+                changes::shift_cells_command,
+                changes::clear_command,
+                changes::change_sheets_command,
+                changes::sheet_delete_preview_command,
+                looks::format_command,
+                looks::cell_format_command,
+                looks::number_preview_command,
+                looks::resize_command,
+                looks::default_size_command,
+                looks::freeze_command,
+                sort_filter::sort_plan_command,
+                sort_filter::sort_command,
+                sort_filter::filters_command,
+                sort_filter::filter_values_command,
+                sort_filter::filter_command,
+                replace::replace_find_command,
+                replace::replace_command,
+                tables::change_table_command,
+                objects::change_object_command,
+                objects::edit_chart_command,
+                links::open_link_command,
+                notes::notes_command,
+                notes::edit_note_command,
+                pivots::pivots_command,
+                pivots::pivot_fields_command,
+                pivots::create_pivot_command,
+                pivots::edit_pivot_command,
+                pivots::refresh_pivot_command,
+                numbers::check_numbers_command,
+                numbers::accept_numbers_command,
+                printing::print_layout_command,
+                printing::print_page_command,
+                printing::export_pdf_command,
+                printing::page_setup_command,
+                cleaning::tidy_info_command,
+                cleaning::tidy_command,
+                unlock::unlock_command,
+                unlock::unlock_cancel_command,
+                unlock::has_password_command,
+                xlsx_copy::copy_as_xlsx_command,
+                xlsx_copy::repaired_command,
+                newer_copy::copy_as_newer_command,
+                word::word_layout_command,
+                word::word_layout_update_command,
+                word::word_page_command,
+                word::word_format_command,
+                word::word_page_setup_command,
+                word::word_check_paragraph_command,
+                word::word_check_range_command,
+                word_ask::word_hit_command,
+                word_ask::word_step_command,
+                word_ask::word_typed_lines_command,
+                word_edits::word_edit_command,
+                word_edits::word_insert_picture_command,
+                slides::deck_layout_command,
+                slides::deck_slide_command,
+                slides::deck_layouts_command,
+                slides::deck_chart_command,
+                slides::deck_table_command,
+                slides::deck_format_command,
+                slides::deck_export_pdf_command,
+                slides::new_deck_command,
+                slide_edits::deck_edit_command,
+                slide_edits::deck_insert_picture_command,
+                views::region_command,
+                views::stats_command,
+                commands::font_faces_command,
+                commands::font_command,
+                commands::licences_command,
+            ])
+            .setup(move |app, _| {
+                if app.try_state::<Dialog<R>>().is_none() {
+                    // For this side only. The page gets no command of it.
+                    tauri_plugin_dialog::init::<R>().initialize(app, serde_json::Value::Null)?;
+                }
+                let (folder, limits) = match self.revisions {
+                    Some(chosen) => chosen,
+                    None => {
+                        let data = app.path().app_data_dir()?;
+                        (data.join("amba-office/revisions"), Limits::default())
+                    }
+                };
+                let (office, signals) = Office::new(folder, limits);
+                let office = Arc::new(office);
+                app.manage(Arc::clone(&office));
+                office::listen(app, &office, signals)?;
+                Ok(())
+            })
+            .on_event(|app, event| match event {
+                RunEvent::WindowEvent {
+                    event: WindowEvent::Focused(true),
+                    ..
+                } => app.office().look_now(),
+                // Made to quit, by the Dock or a logout: a write in progress still lands.
+                RunEvent::Exit => app.office().writes.wait(QUIT_WAIT),
+                _ => {}
+            })
+            .build()
+    }
+}

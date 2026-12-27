@@ -19,7 +19,7 @@ export function useFileTools(shell: SheetShell<SheetTab>, place: Place) {
   });
 
   const tidy = useSheetTidy(place);
-  const heard = onStudio("studio-tidy", ({ id, phase }) => id === place.file.key() && tidy.progress(phase));
+  const heard = onStudio("amba-office://tidy", ({ id, phase }) => id === place.file.key() && tidy.progress(phase));
   onBeforeUnmount(() => void heard.then((stop) => stop()));
 
   // A damaged .xls is read all the same, and a save writes it anew.

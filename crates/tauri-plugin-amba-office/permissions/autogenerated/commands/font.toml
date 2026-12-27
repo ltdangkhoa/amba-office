@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-font"
+description = "Enables the font command without any pre-configured scope."
+commands.allow = ["font"]
+
+[[permission]]
+identifier = "deny-font"
+description = "Denies the font command without any pre-configured scope."
+commands.deny = ["font"]

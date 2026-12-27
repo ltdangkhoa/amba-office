@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-page-setup"
+description = "Enables the page_setup command without any pre-configured scope."
+commands.allow = ["page_setup"]
+
+[[permission]]
+identifier = "deny-page-setup"
+description = "Denies the page_setup command without any pre-configured scope."
+commands.deny = ["page_setup"]

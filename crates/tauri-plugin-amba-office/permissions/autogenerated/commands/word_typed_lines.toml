@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-word-typed-lines"
+description = "Enables the word_typed_lines command without any pre-configured scope."
+commands.allow = ["word_typed_lines"]
+
+[[permission]]
+identifier = "deny-word-typed-lines"
+description = "Denies the word_typed_lines command without any pre-configured scope."
+commands.deny = ["word_typed_lines"]

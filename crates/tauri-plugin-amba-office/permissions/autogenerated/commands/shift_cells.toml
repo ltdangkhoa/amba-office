@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-shift-cells"
+description = "Enables the shift_cells command without any pre-configured scope."
+commands.allow = ["shift_cells"]
+
+[[permission]]
+identifier = "deny-shift-cells"
+description = "Denies the shift_cells command without any pre-configured scope."
+commands.deny = ["shift_cells"]

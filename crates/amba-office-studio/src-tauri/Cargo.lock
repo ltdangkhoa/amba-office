@@ -151,18 +151,13 @@ dependencies = [
  "amba-office",
  "amba-office-qa",
  "amba-office-session",
- "chrono",
- "rust_xlsxwriter",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
+ "tauri-plugin-amba-office",
  "tracing",
  "tracing-subscriber",
- "uuid",
- "zip",
 ]
 
 [[package]]
@@ -4367,6 +4362,27 @@ dependencies = [
  "serde_json",
  "tauri-utils",
  "walkdir",
+]
+
+[[package]]
+name = "tauri-plugin-amba-office"
+version = "0.1.0"
+dependencies = [
+ "amba-office",
+ "amba-office-qa",
+ "amba-office-session",
+ "chrono",
+ "rust_xlsxwriter",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "zip",
 ]
 
 [[package]]

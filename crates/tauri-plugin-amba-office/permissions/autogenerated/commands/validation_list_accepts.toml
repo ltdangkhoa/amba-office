@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-validation-list-accepts"
+description = "Enables the validation_list_accepts command without any pre-configured scope."
+commands.allow = ["validation_list_accepts"]
+
+[[permission]]
+identifier = "deny-validation-list-accepts"
+description = "Denies the validation_list_accepts command without any pre-configured scope."
+commands.deny = ["validation_list_accepts"]

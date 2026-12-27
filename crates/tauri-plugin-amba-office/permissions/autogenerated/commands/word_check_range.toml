@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-word-check-range"
+description = "Enables the word_check_range command without any pre-configured scope."
+commands.allow = ["word_check_range"]
+
+[[permission]]
+identifier = "deny-word-check-range"
+description = "Denies the word_check_range command without any pre-configured scope."
+commands.deny = ["word_check_range"]

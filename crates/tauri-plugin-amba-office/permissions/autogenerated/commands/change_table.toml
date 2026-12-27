@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-change-table"
+description = "Enables the change_table command without any pre-configured scope."
+commands.allow = ["change_table"]
+
+[[permission]]
+identifier = "deny-change-table"
+description = "Denies the change_table command without any pre-configured scope."
+commands.deny = ["change_table"]

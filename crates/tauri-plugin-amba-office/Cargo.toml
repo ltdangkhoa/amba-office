@@ -1,0 +1,56 @@
+[package]
+name = "tauri-plugin-amba-office"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Opens, edits and saves spreadsheets, Word documents and slide decks in a Tauri app: the Rust side of the amba-office editors, with undo copies and a watch for changes of other programs."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ltdangkhoa/amba-office"
+readme = "README.md"
+keywords = ["tauri", "xlsx", "docx", "pptx", "office"]
+categories = ["gui"]
+links = "tauri-plugin-amba-office"
+# Goes out with 0.12.
+publish = false
+# One build with the studio, its first user. Never in the workspace of the root: the tests of the engine
+# must not build Tauri.
+workspace = "../amba-office-studio/src-tauri"
+
+[features]
+default = ["bundled-fonts", "fallback-fonts"]
+# The fonts that are compiled in: twins of the usual Office fonts (about 7 MB), and Noto Sans and Fira
+# Mono (about 2.2 MB).
+bundled-fonts = ["amba-office/bundled-fonts", "amba-office-session/bundled-fonts"]
+fallback-fonts = ["amba-office/fallback-fonts", "amba-office-session/fallback-fonts"]
+# What the tests in a running app may change (`src/qa.rs`). Nothing of it exists without debug assertions.
+qa = []
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[dependencies]
+amba-office = { version = "0.11.0", path = "../..", default-features = false, features = ["encryption", "legacy", "pdf"] }
+amba-office-session = { version = "0.2.0", path = "../amba-office-session", default-features = false }
+# The local date and time for `TODAY()` and `NOW()`.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tauri = { version = "2.11", default-features = false }
+tauri-plugin-dialog = "2"
+# Only its function that hands an address to the system; the page cannot call it.
+tauri-plugin-opener = "2"
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+# The tab colours, read from the package.
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+amba-office = { version = "0.11.0", path = "../..", features = ["test-support"] }
+# The documents of the tests. Empty without debug assertions.
+amba-office-qa = { path = "../amba-office-qa" }
+# Workbooks for the tests.
+rust_xlsxwriter = { version = "0.105", default-features = false }
+# Its runtime without windows.
+tauri = { version = "2.11", features = ["test"] }
+# Reads the log of a test that looks for a password in it.
+tracing-subscriber = "0.3"

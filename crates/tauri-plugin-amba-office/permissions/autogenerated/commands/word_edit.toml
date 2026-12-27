@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-word-edit"
+description = "Enables the word_edit command without any pre-configured scope."
+commands.allow = ["word_edit"]
+
+[[permission]]
+identifier = "deny-word-edit"
+description = "Denies the word_edit command without any pre-configured scope."
+commands.deny = ["word_edit"]

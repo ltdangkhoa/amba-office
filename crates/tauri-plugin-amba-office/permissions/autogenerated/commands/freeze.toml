@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-freeze"
+description = "Enables the freeze command without any pre-configured scope."
+commands.allow = ["freeze"]
+
+[[permission]]
+identifier = "deny-freeze"
+description = "Denies the freeze command without any pre-configured scope."
+commands.deny = ["freeze"]

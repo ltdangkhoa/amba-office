@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-deck-table"
+description = "Enables the deck_table command without any pre-configured scope."
+commands.allow = ["deck_table"]
+
+[[permission]]
+identifier = "deny-deck-table"
+description = "Denies the deck_table command without any pre-configured scope."
+commands.deny = ["deck_table"]

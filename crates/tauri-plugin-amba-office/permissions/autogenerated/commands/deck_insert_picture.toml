@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-deck-insert-picture"
+description = "Enables the deck_insert_picture command without any pre-configured scope."
+commands.allow = ["deck_insert_picture"]
+
+[[permission]]
+identifier = "deny-deck-insert-picture"
+description = "Denies the deck_insert_picture command without any pre-configured scope."
+commands.deny = ["deck_insert_picture"]

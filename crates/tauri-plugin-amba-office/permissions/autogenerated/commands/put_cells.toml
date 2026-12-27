@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-put-cells"
+description = "Enables the put_cells command without any pre-configured scope."
+commands.allow = ["put_cells"]
+
+[[permission]]
+identifier = "deny-put-cells"
+description = "Denies the put_cells command without any pre-configured scope."
+commands.deny = ["put_cells"]

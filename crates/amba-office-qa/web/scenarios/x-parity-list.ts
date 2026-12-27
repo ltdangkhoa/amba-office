@@ -335,7 +335,7 @@ async function longList(h: Harness, p: Awaited<ReturnType<typeof projectWith>>) 
   });
 
   await h.step(LONG_STEPS[3], "Typing on while a value is being checked", "The answer to the check is held back. Type sku-10300 in B2 + Enter and at once ghi chú: once the check ends, B2 and B3 hold both texts in the file. Then SKU-99999 in B2 + Enter and at once còn đây + Enter: B3 is written, and SKU-99999 is back in the editor of B2, unwritten.", async (s) => {
-    const checks = holdAnswers("_validation_list_accepts");
+    const checks = holdAnswers("validation_list_accepts");
     try {
       await clickCell(1, 1);
       let prev = version();

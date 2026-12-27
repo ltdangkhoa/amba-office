@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-region"
+description = "Enables the region command without any pre-configured scope."
+commands.allow = ["region"]
+
+[[permission]]
+identifier = "deny-region"
+description = "Denies the region command without any pre-configured scope."
+commands.deny = ["region"]
