@@ -171,6 +171,24 @@ jobs:
       # A use of the tests that a release would have does not resolve here.
       - run: cargo check --locked --release --manifest-path src-tauri/Cargo.toml
 
+  tauri-editor:
+    name: tauri-editor (the sample's page)
+    # The smallest app on the packages, installed from the files npm would deliver: what they lack
+    # fails here. Its page only; the plugin is built by the studio job.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/tauri-editor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node pack.mjs
+      - run: npm run typecheck
+      - run: npm run build
+
   render-ts:
     name: render-ts (amba-office-render)
     # The TypeScript viewer package: typecheck and its Vitest specs under jsdom (some read
