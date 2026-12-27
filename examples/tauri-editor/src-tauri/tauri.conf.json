@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Tauri Editor",
+  "version": "0.0.0",
+  "identifier": "io.github.ltdangkhoa.amba-office-tauri-editor",
+  "build": { "frontendDist": "../dist" },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "With Vue", "width": 1100, "height": 760 },
+      { "label": "plain", "title": "Without Vue", "url": "plain.html", "width": 1100, "height": 760 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'",
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
+}

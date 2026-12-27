@@ -1,0 +1,21 @@
+@import "amba-office-vue/dist/amba-office-vue.css";
+@import "amba-office-vue/dist/word.css";
+@import "amba-office-vue/dist/slides.css";
+@import "amba-office-vue/dist/tauri.css";
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+}
+#app {
+  display: contents;
+}
+header {
+  padding: 8px;
+}
+main {
+  flex: 1;
+  min-height: 0;
+}

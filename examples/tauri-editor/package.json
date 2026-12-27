@@ -1,0 +1,25 @@
+{
+  "name": "amba-office-tauri-editor",
+  "private": true,
+  "version": "0.0.0",
+  "description": "The smallest Tauri app that opens, edits and saves an Office file, with Vue and without.",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "amba-office-render": "file:packed/amba-office-render.tgz",
+    "amba-office-vue": "file:packed/amba-office-vue.tgz",
+    "reka-ui": "^2.10.4",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.1",
+    "typescript": "~5.6.2",
+    "vite": "^8.4.4",
+    "vue-tsc": "^3.4.3"
+  }
+}

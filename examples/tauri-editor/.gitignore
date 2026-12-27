@@ -1,0 +1,6 @@
+node_modules
+packed
+files
+dist
+src-tauri/gen
+src-tauri/target

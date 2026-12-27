@@ -1,0 +1,25 @@
+[package]
+name = "amba-office-tauri-editor"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.89"
+description = "The smallest Tauri app that opens, edits and saves an Office file."
+license = "MIT OR Apache-2.0"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-amba-office = { version = "0.1.0", path = "../../../crates/tauri-plugin-amba-office" }
+
+# On its own: the workspace of the repository's root must not build Tauri.
+[workspace]
+
+# As in the root of the repository: laying out pages is slow without it.
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.dev.package.amba-office]
+opt-level = 2

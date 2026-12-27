@@ -1,0 +1,5 @@
+{
+  "identifier": "main",
+  "windows": ["main", "plain"],
+  "permissions": ["core:default", "amba-office:default", "core:window:allow-destroy"]
+}
