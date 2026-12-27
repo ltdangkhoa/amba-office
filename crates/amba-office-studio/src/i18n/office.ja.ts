@@ -15,6 +15,8 @@ export const office: OfficeMessages = {
   tool_tab_table: "表",
   tool_tab_slide: "スライド",
   tool_tab_shape: "図形",
+  tool_tab_data: "データ",
+  tool_tab_chart: "グラフ",
   tool_undo: "元に戻す",
   tool_redo: "やり直し",
   tool_zoom: "ズーム",

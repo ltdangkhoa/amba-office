@@ -141,7 +141,7 @@ control's `fold` changes that order: the lowest number goes first, equal numbers
 
 ## Toolbar with tabs
 
-`OfficeToolTabs` is a row of tabs over the format bar of the open one. The Word and slide editors use it. A click opens a
+`OfficeToolTabs` is a row of tabs over the format bar of the open one. The Word, slide and sheet editors use it. A click opens a
 tab, a double-click hides the commands, the arrow keys go from tab to tab. The `status` slot and the `end` commands
 are shown with every tab.
 
@@ -568,6 +568,41 @@ const note = useSheetComputedNote(shell);
   date. Set the shell's `computedMarks` to mark such cells on the grid too. The label is also part of
   the active cell's name for screen readers.
 
+### The toolbar
+
+`useSheetTools` puts what a host has into the tabs of an `OfficeToolTabs`, and `SheetToolbar` draws it over the formula
+row. Make it after `shell.attach`; every tool is optional, and a missing one has no command:
+
+```vue
+<script setup lang="ts">
+shell.attach(tools);
+const toolbar = useSheetTools({ shell, menuItems: tools.menuItems, format, sort, filter, chart: drawings.chart, numberCheck, refreshPivots: () => pivot.fileAction(), pdf, tidy });
+</script>
+
+<template>
+  <SheetEditor :shell="shell">
+    <template #bar><SheetToolbar :tools="toolbar" /></template>
+  </SheetEditor>
+</template>
+```
+
+| Tab | Commands |
+|---|---|
+| `home` | `undo` `redo` `painter`, `font` `size`, `bold` `italic` `underline` `strike` `fontColor` `fill`, `borders` `merge` `align` `valign` `wrap`, `number` `date` `thousands` `decimalsUp` `decimalsDown`, `cellStyle` `clear` `clearContents` |
+| `insert` | `insertCells` `deleteCells`, `table` `pivot`, `comment` `link` |
+| `data` | `sort` `filter`, `checkNumbers` `refreshPivots` `pivotFields`, `tidy` |
+| `view` | `zoom`, `freeze`, `exportPdf` |
+| `chart` | Only with a chart selected: `chart-title` `chart-axis` `chart-legend` `chart-type` `chart-data` |
+| `end` | `find` |
+
+- `menuItems` gives the entries of the cell menu, the same function as in `shell.attach`. Rows, cells, tables, the pivot,
+  the comment, the link and the freeze run those entries, so the toolbar and the menu do the same.
+- A file that is not edited has only View. While a write runs nothing turns grey: a command then says why nothing happens.
+- `toolbar` of the shell's port hides, moves and adds commands ([how](#toolbar-with-tabs)). `hide: ["zoom"]` for a zoom in
+  a header of your own. The `status` slot of `SheetToolbar` is shown beside the tabs. `testids` gives commands test ids of
+  your own.
+- The dialogs stay the host's, as with the tools below. A host that draws an `OfficeFormatBar` in the `bar` slot keeps it.
+
 ### Format bar, freeze panes, sizes and stats
 
 Four tools that write or read through the calls of `SheetEditTransport`. Each call is optional: a
@@ -738,6 +773,7 @@ and the menus from the refs it returns.
 | `useSheetEditorView`, `useSheetFormulaPoint`, `useSheetFormulaHints` | The editor's box, references by click, the function list |
 | `useSheetPaste`, `useSheetFillHandle`, `useSheetFind`, `useSheetTabs` | Paste and cut, fill, find, sheet tabs |
 | `useSheetStructure` | Insert and delete rows, columns and cells: menu entries, keys, the dialog's port |
+| `useSheetTools`, `SheetToolbar` | The toolbar with tabs, from the shell and the tools a host has ([above](#the-toolbar)) |
 | `useSheetFormat`, `useSheetFreeze`, `useSheetResize`, `useSheetStats` | Format bar, freeze panes, column and row sizes, stats of the selection ([above](#format-bar-freeze-panes-sizes-and-stats)) |
 | `useSheetSort`, `useSheetFilter`, `useSheetReplace`, `useSheetTableDesign`, `useSheetNumberCheck` | Sort, filter, replace, table design, the check of stored numbers ([above](#sort-filter-replace-tables-and-the-number-check)) |
 | `useSheetDrawings`, `useSheetLinks`, `useSheetCellActions`, `useSheetPivot`, `useSheetPivotCreate`, `useSheetPivotFields` | Drawings, charts, links, notes, pivot tables ([above](#drawings-charts-links-notes-and-pivot-tables)) |

@@ -465,4 +465,8 @@ export const sheet: SheetMessages = {
   sheet_pdf_title: "PDF 내보내기",
   sheet_pdf_titles: "제목 행 반복",
   sheet_pdf_titles_none: "없음",
+  sheet_tool_check_numbers: "숫자 검사",
+  sheet_tool_delete: "행, 열, 셀 삭제",
+  sheet_tool_insert: "행, 열, 셀 삽입",
+  sheet_tool_refresh_pivots: "피벗 새로 고침",
 };

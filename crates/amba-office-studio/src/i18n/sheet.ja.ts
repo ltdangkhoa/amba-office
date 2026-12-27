@@ -465,4 +465,8 @@ export const sheet: SheetMessages = {
   sheet_pdf_title: "PDF出力",
   sheet_pdf_titles: "タイトル行の繰り返し",
   sheet_pdf_titles_none: "なし",
+  sheet_tool_check_numbers: "数値をチェック",
+  sheet_tool_delete: "行・列・セルの削除",
+  sheet_tool_insert: "行・列・セルの挿入",
+  sheet_tool_refresh_pivots: "ピボットを更新",
 };

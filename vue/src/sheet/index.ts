@@ -23,6 +23,8 @@ export { boxStyle, useSheetOverlayBoxes } from "./useSheetOverlayBoxes";
 export { useSheetPaste } from "./useSheetPaste";
 export { useSheetPointer } from "./useSheetPointer";
 export { useSheetShell, type SheetShell, type SheetShellOptions, type SheetTools } from "./useSheetShell";
+export { default as SheetToolbar } from "./SheetToolbar.vue";
+export { useSheetTools, type SheetToolbarModel, type SheetToolsOptions } from "./useSheetTools";
 export { useSheetSelection } from "./useSheetSelection";
 export { cellMenuLabels, fileMark, useSheetStructure, type SheetStructureEditor } from "./useSheetStructure";
 export { sheetTabsPort, useSheetTabs, type SheetTabsModel } from "./useSheetTabs";

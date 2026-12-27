@@ -20,12 +20,15 @@ may break the API. Changes up to 0.2.0 are in the
   is in the Insert tab under its old test ids. The class `sdv-toolbar` is gone.
 - Texts more, for a host that brings all of them: `tool_*` in `OfficeMessages`, `word_review_markup` in `WordMessages`, and
   `slides_insert_table_rows`, `slides_insert_table_cols` and `slides_table_help` in `SlideMessages`, which has no
-  `slides_fmt_label` any more.
+  `slides_fmt_label` any more; and `sheet_tool_*` in `SheetMessages`.
 
 ### Added
 
 - `OfficeToolTabs`, a toolbar with tabs for every editor, and `ToolbarSetup`: a host hides, moves and adds commands by id. The
   Word and slide editors take it as `toolbar` of their ports.
+- Sheets: `useSheetTools` and `SheetToolbar`, a toolbar with the tabs Home, Insert, Data and View, and Chart with a chart
+  selected. A host gives it the shell and its tools, and hides, moves and adds commands with `toolbar` of the shell's port.
+  A bar of the host's own keeps working.
 - Slides: buttons for undo and redo, for new, duplicate, delete and move of slides, for the layout, and for what the
   right-click menus of a shape and a table have.
 - Word: buttons for undo and redo (grey while there is nothing to undo or redo), for footnote, endnote and comment, and for the usual edits of a table.

@@ -472,6 +472,10 @@ export const sheetMessages: SheetMessages = {
   sheet_pdf_title: "Export PDF",
   sheet_pdf_titles: "Repeat title rows",
   sheet_pdf_titles_none: "None",
+  sheet_tool_check_numbers: "Check numbers",
+  sheet_tool_delete: "Delete rows, columns and cells",
+  sheet_tool_insert: "Insert rows, columns and cells",
+  sheet_tool_refresh_pivots: "Refresh pivots",
 };
 
 /** The text of `key` in `messages`, else in English, with its `{name}` placeholders filled. */

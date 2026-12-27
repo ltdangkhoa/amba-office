@@ -465,4 +465,8 @@ export const sheet: SheetMessages = {
   sheet_pdf_title: "Xuất PDF",
   sheet_pdf_titles: "Lặp dòng tiêu đề",
   sheet_pdf_titles_none: "Không",
+  sheet_tool_check_numbers: "Kiểm tra số",
+  sheet_tool_delete: "Xóa hàng, cột và ô",
+  sheet_tool_insert: "Chèn hàng, cột và ô",
+  sheet_tool_refresh_pivots: "Làm mới pivot",
 };
