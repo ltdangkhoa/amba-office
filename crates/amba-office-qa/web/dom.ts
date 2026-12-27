@@ -55,8 +55,18 @@ function pointer(type: string, target: EventTarget, x: number, y: number, m: Mod
   return target.dispatchEvent(new Ctor(type, init));
 }
 
-/** A left click at the element's centre: pointerdown, mousedown, pointerup, mouseup, click. */
+/** Opens the toolbar tab `el` is in, when another one is open or the commands are folded away. */
+export function openTabOf(el: Element): boolean {
+  const panel = el.closest("[data-tool-tab]");
+  if (!panel?.closest("[hidden]")) return false;
+  const tab = document.getElementById(panel.getAttribute("aria-labelledby") ?? "");
+  if (tab) click(tab);
+  return !!tab;
+}
+
+/** A left click at the element's centre: pointerdown, mousedown, pointerup, mouseup, click. A command in a toolbar tab that is not open: that tab first. */
 export function click(el: Element, m: Mods = {}) {
+  openTabOf(el);
   const { x, y } = center(el);
   clickAt(x, y, m, el);
 }
