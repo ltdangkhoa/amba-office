@@ -314,6 +314,26 @@ describe("two editors on one page", () => {
     p.answers.close = closing;
   });
 
+  it("loses nothing when the plugin does not free a file: it opens again, and the person hears nothing", async () => {
+    const p = plugin();
+    p.answers.close = () => {
+      throw error("internal");
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const a = editor({ path: "/a/One.xlsx" });
+    await shown(a);
+    await type(a, "7");
+    await a.w.setProps({ path: "/a/Two.xlsx" });
+    await vi.waitFor(() => expect(a.last()[1].file?.name).toBe("Two.xlsx"));
+    await shown(a);
+    expect([p.of("f1").writes, warn.mock.calls.filter(([text]) => text === "A file could not be closed:")]).toEqual([["0,0=7"], [[expect.anything(), error("internal")]]]);
+    expect([a.w.emitted("error"), a.w.emitted("attention"), a.w.find("[data-testid='office-notice']").exists()]).toEqual([undefined, undefined, false]);
+    const b = editor({ path: "/a/One.xlsx" });
+    await shown(b);
+    await type(b, "8");
+    expect([b.last()[1].file?.id, p.of("f1").writes]).toEqual(["f1", ["0,0=7", "0,0=8"]]);
+  });
+
   it("keeps the place, the text and the undo steps of the one that is not in front", async () => {
     plugin();
     const page = reactive({ front: "One" });

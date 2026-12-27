@@ -36,6 +36,8 @@ async function close(id: string) {
   try {
     await commands.close(id);
   } catch (e) {
+    // Nothing of the person's is lost: every write has ended, and no lock is held between two writes. The file stays open
+    // in the plugin until the app ends; opened again it works as before, one with a password without asking for it.
     console.warn("A file could not be closed:", e);
   }
 }
