@@ -105,13 +105,16 @@ impl Write for Log {
     }
 }
 
-/// Every file below `folder`.
+/// Every file below `folder`. The one that holds the undo folder is locked while the app runs, and Windows
+/// lets nobody read it then: it has to be empty.
 pub(crate) fn files_in(folder: &Path) -> Vec<Vec<u8>> {
     let mut all = Vec::new();
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
             all.extend(files_in(&path));
+        } else if path.file_name().is_some_and(|name| name == ".lock") {
+            assert_eq!(path.metadata().unwrap().len(), 0);
         } else {
             all.push(std::fs::read(path).unwrap());
         }
