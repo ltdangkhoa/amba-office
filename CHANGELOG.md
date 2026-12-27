@@ -8,6 +8,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-27
+
 ### Breaking
 
 - `numfmt::Locale` is a struct: a `Language` with the signs of numbers and dates beside it
@@ -2933,7 +2935,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.2...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.9.0...v0.10.0

@@ -9,6 +9,8 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
 ### Breaking
 
 - Where a host gives or gets a `locale`, its type is `OfficeLocale`: a tag as before, or

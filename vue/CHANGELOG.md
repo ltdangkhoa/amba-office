@@ -9,6 +9,8 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 ### Breaking
 
 - The `locale` of the sheet and slide ports is an `OfficeLocale`: a tag as before, or `{ language, numbers }` with the

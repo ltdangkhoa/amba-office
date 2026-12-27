@@ -8,6 +8,8 @@ may break the API.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Breaking
 
 - The readers of a deck take a `DeckLocale`: a language, and the signs of the numbers on its charts. A `&str` still
