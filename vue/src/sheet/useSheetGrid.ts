@@ -31,6 +31,10 @@ export interface SheetGridOptions {
   drawing?: () => GridChart | null;
   /** Mark the cells whose value the crate computed because the file stored none; absent: off. */
   computedMarks?: () => boolean;
+  /** The file is only shown: fewer cells are kept (`VIEW_CELL_BYTES`). */
+  viewing?: boolean;
+  /** Cells in use beside those on screen: they stay loaded. */
+  inUse?: () => CellRect[];
   /** Find matches to mark; a change repaints. */
   find?: () => FindMarks | null;
   scroller: Ref<HTMLElement | null>;
@@ -62,6 +66,10 @@ export const clampZoom = (z: number) => (Number.isFinite(z) && z > 0 ? Math.min(
 const FRAME_SAMPLES = 240;
 /** Sheets up to this many cells (used range) are loaded whole in the background. */
 export const WARM_MAX_CELLS = 1_500_000;
+/** Cells kept, by their estimated size with texts and styles: about 32 MB. */
+export const CELL_BYTES = 32 * 1024 * 1024;
+/** The same for a file that is only shown: about 16 MB. */
+export const VIEW_CELL_BYTES = 16 * 1024 * 1024;
 /** The warm-up starts this long after a sheet is shown, so it never competes with the open. */
 const WARM_DELAY_MS = 400;
 
@@ -193,6 +201,8 @@ export function useSheetGrid(o: SheetGridOptions) {
         schedule();
       },
       onDecoded: (tile) => host.live?.tile(tile),
+      budgetBytes: o.viewing ? VIEW_CELL_BYTES : CELL_BYTES,
+      inUse: o.inUse,
       trace: host.perf ? { tile: (p) => host.perf?.sink()?.tile?.(p), request: (r) => host.perf?.sink()?.request?.(r) } : undefined,
     });
     return t;
@@ -751,6 +761,12 @@ export function useSheetGrid(o: SheetGridOptions) {
     fileGeometry = null;
     layout.value = null;
     geometry.value = null;
+    chartSeq++;
+    awaiting = null;
+    painted = null;
+    measure?.clear();
+    measure = null;
+    ctx = null;
   });
 
   // Compared as a string: a host refresh handing over equal values is no change.

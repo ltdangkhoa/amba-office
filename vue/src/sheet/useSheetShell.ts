@@ -21,6 +21,7 @@ import { hostFindPages, useSheetFind } from "./useSheetFind";
 import { useSheetFormulaHints } from "./useSheetFormulaHints";
 import { useSheetFormulaPoint } from "./useSheetFormulaPoint";
 import { useSheetFormulaState } from "./useSheetFormulaState";
+import { cellsInUse } from "./cellsInUse";
 import { useSheetGrid } from "./useSheetGrid";
 import { useSheetHostPorts } from "./useSheetHostPorts";
 import { useSheetKept } from "./useSheetKept";
@@ -199,6 +200,8 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     zoomChoice: () => zoom.choice.value,
     frozenView: o.frozenView,
     drawing: () => tools.drawing?.() ?? null,
+    viewing,
+    inUse: () => cellsInUse(sheetName(), sel.usedRanges.value, editor.owed(), editor.editing.value),
     onRead: (old, next, version) => editor.sheetRead(old, next, version),
   });
   const { geometry, view } = grid;

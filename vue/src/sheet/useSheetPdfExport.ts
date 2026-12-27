@@ -189,6 +189,7 @@ export function useSheetPdfExport(o: SheetPdfExportOptions) {
     open.value = false;
     seq++;
     shows++;
+    pageList.value = null;
     stop();
   }
   watch(

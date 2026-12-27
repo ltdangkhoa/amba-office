@@ -4,7 +4,7 @@
  * pixel ratio. A page without its list yet is a blank white box of the right size.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { cssFont, loadDisplayListImages, paintDisplayList, releaseCanvas, type DisplayList, type FontRecord } from "amba-office-render";
+import { cssFont, loadDisplayListImages, paintDisplayList, releaseCanvas, releaseDisplayListImages, type DisplayList, type FontRecord } from "amba-office-render";
 import { documentFonts } from "../document/fonts";
 
 const props = defineProps<{
@@ -67,9 +67,11 @@ function loadImages(list: DisplayList | null) {
 
 watch(
   () => [props.list, props.scale, props.dpr, props.widthPt, props.heightPt] as const,
-  ([list]) => {
+  ([list], [before]) => {
     schedule();
     loadImages(list);
+    // A page is read again each time it is shown.
+    if (before && before !== list) releaseDisplayListImages([before]);
   },
 );
 
@@ -84,6 +86,7 @@ onBeforeUnmount(() => {
   if (frame && typeof cancelAnimationFrame !== "undefined") cancelAnimationFrame(frame);
   // Its pixels go now, not when the detached element is collected.
   releaseCanvas(canvasRef.value);
+  if (props.list) releaseDisplayListImages([props.list]);
 });
 </script>
 
