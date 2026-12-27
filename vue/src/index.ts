@@ -29,3 +29,4 @@ export { normalizeText, findQuote, sameText, containsText, findAllText, type Fol
 export { foldWithMap } from "./text/fold";
 export { MENU_TEXT_CHARS, QUOTE_PLACE_CHARS } from "./text/limits";
 export * from "./context-menu";
+export type { OfficeView, OfficeViewer, OfficeViewFind, OfficeViewParts, OfficeViewZoom } from "./document/viewer";

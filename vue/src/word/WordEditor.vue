@@ -21,13 +21,16 @@ registerIconCollections([WORD_ICONS]);
  * toolbar when the document has changes; Accept/Reject also in the place menu on a change.
  * The format bar (`useWordFormat`): the shared office toolbar, ⌘B / ⌘I / ⌘U.
  * A layout error emits `fallback`; the host may show another view.
+ * With `viewer` of the port only the pages are there, and `view` drives them.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { HelpTip } from "../help-tip";
 import { PlaceHistory } from "../history";
+import ViewerNotice from "../document/ViewerNotice.vue";
 import { withWholeCalls } from "../document/wholePort";
+import { officeView, readsOnly, viewerOf } from "../document/viewer";
 import { withSystemKeys } from "../lib/systemKeys";
-import { provideWordPort, useWordPort, type WordTarget, type WordTargetResult, type WordMenuRequest } from "./port";
+import { provideWordPort, useWordPort, WORD_READS, type WordTarget, type WordTargetResult, type WordMenuRequest } from "./port";
 import WordPageCanvas from "./WordPageCanvas.vue";
 import WordPagesSidebar from "./WordPagesSidebar.vue";
 import { useWordPages } from "./useWordPages";
@@ -93,7 +96,10 @@ const emit = defineEmits<{
 }>();
 
 /** What the pages, the bars and the edits ask of the host; it names the file shown. */
-const texted = withSystemKeys(useWordPort<WordTextKey>());
+const given = useWordPort<WordTextKey>();
+/** Only shown: no write goes past this line, whatever the parts below do. */
+const { viewing, navigator } = viewerOf(given);
+const texted = withSystemKeys(viewing ? withWholeCalls(given, (calls) => readsOnly(calls, WORD_READS)) : given);
 provideWordPort(texted);
 const port = withWholeCalls(texted, wholeCalls);
 const { t, PicturePicker } = port;
@@ -102,6 +108,7 @@ const rootRef = ref<HTMLElement | null>(null);
 const bodyRef = ref<HTMLElement | null>(null);
 const bars = ref<InstanceType<typeof WordViewerBars> | null>(null);
 const sidebarOpen = ref(false);
+const sidebarShown = computed(() => (viewing ? navigator.value : sidebarOpen.value));
 const sidebarTab = ref<"pages" | "outline">("pages");
 const thumbsWanted = ref<number[]>([]);
 /** "All markup" (true) or "Final". */
@@ -126,7 +133,7 @@ watch(pages.error, (e) => {
   if (e) emit("fallback", e);
 });
 watch(wanted, (w) => pages.ensure(w));
-watch(thumbsWanted, (w) => sidebarOpen.value && pages.ensure(w));
+watch(thumbsWanted, (w) => sidebarShown.value && pages.ensure(w));
 
 // ─── Page text (selection, find, exact highlights) ───
 const measure = pageMeasure(() => pages.lists.value.values());
@@ -179,11 +186,12 @@ watch(pages.lists, () => {
   caret.pagesChanged();
 });
 /** The file shown is locked. The next one waits for the last writes to this one: its lock is not theirs. */
-const locked = computed<boolean>((last) => (last !== undefined && port.closing.isOther() ? last : !!props.readOnly));
+const locked = computed<boolean>((last) => viewing || (last !== undefined && port.closing.isOther() ? last : !!props.readOnly));
 const editor = useWordEditor({
   port,
   layout: () => layout.value,
   readOnly: () => locked.value,
+  viewing,
   lockedNotice: () => "office_locked_tip",
   // A view going away shows no new layout; its typing asks for one when it needs it.
   reload: () => (port.closing.leaving() ? undefined : pages.reload()),
@@ -385,7 +393,7 @@ const { onPagePointerDown, clickPage, onPageContextMenu } = useWordPointer({
   },
   editItems: () => [...menu.items(), ...(editor.locked.value ? [] : [...page.menuItems(), ...notes.menuItems(), ...comments.menuItems()])],
   groupMenu: port.groupMenu,
-  openFind: () => void openFind(),
+  openFind: viewing ? null : () => void openFind(),
   t,
   emitPlace: (place) => emit("placeSelected", place),
   emitMenu: (req) => emit("requestContextMenu", req),
@@ -412,15 +420,17 @@ function caretKey(e: KeyboardEvent): boolean {
 function onKeydown(e: KeyboardEvent) {
   const mod = e.metaKey || e.ctrlKey;
   const inInput = (e.target as HTMLElement | null)?.tagName === "INPUT";
-  if (!inInput && comments.handleKey(e)) {
+  /** A viewer has no commands, and find is its host's. */
+  const commands = !viewing && !inInput;
+  if (commands && comments.handleKey(e)) {
     // ⌥⌘M: a comment on the selection.
-  } else if (!inInput && notes.handleKey(e)) {
+  } else if (commands && notes.handleKey(e)) {
     // ⌥⌘F / ⌥⌘D: a footnote or endnote at the caret; before ⌘F (Ctrl+Alt+F reads "f").
-  } else if ((mod && e.shiftKey && e.key.toLowerCase() === "h") || (e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "h")) {
+  } else if (!viewing && ((mod && e.shiftKey && e.key.toLowerCase() === "h") || (e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "h"))) {
     // Find and Replace: ⌘⇧H / Ctrl+H, as in Word (⌥⌘F is a footnote).
     e.preventDefault();
     void openReplace();
-  } else if (mod && e.key.toLowerCase() === "f") {
+  } else if (!viewing && mod && e.key.toLowerCase() === "f") {
     e.preventDefault();
     void openFind();
   } else if (mod && (e.key === "=" || e.key === "+")) {
@@ -452,11 +462,11 @@ function onKeydown(e: KeyboardEvent) {
       selection.collapse();
       emit("placeSelected", null);
     }
-  } else if (!inInput && fmt.handleKey(e)) {
+  } else if (commands && fmt.handleKey(e)) {
     // ⌘B / ⌘I / ⌘U: prevented by the format bar.
-  } else if (!inInput && list.handleKey(e)) {
+  } else if (commands && list.handleKey(e)) {
     // Tab / Shift+Tab in a list: one level in or out; prevented by the list.
-  } else if (!inInput && table.handleKey(e)) {
+  } else if (commands && table.handleKey(e)) {
     // ⌘Enter: a page break at the caret.
   } else if (!inInput && typingOn.value && typing.onKey(e)) {
     e.preventDefault();
@@ -511,13 +521,51 @@ onMounted(() => {
 });
 onBeforeUnmount(() => releaseDevHook());
 
-defineExpose({ editor, typing, image, review, comments, fmt, zoom, scale, zoomPercent, setZoom, zoomStep, anchorAt, currentPage, visibleRange, wanted, find, selection, caret, openFind, applyTarget, clearTarget, goPage, scrollToY, sidebarOpen, layout, lists: pages.lists });
+// ─── What a host with bars of its own works with ───
+const pageLabels = computed(() => layout.value?.pages.map((p) => p.label) ?? []);
+const handle = officeView({
+  kind: "word",
+  zoom: {
+    get percent() { return zoomPercent.value; },
+    get fitted() { return zoom.value === "fit"; },
+    set: (percent) => setZoom(percent),
+    step: (direction) => zoomStep(direction),
+    fit: () => setZoom("fit"),
+  },
+  parts: {
+    get count() { return pageCount(); },
+    get current() { return pageCount() ? currentPage.value : -1; },
+    get names() { return pageLabels.value; },
+    go: (index) => void (pageCount() && goPage(Math.min(pageCount() - 1, Math.max(0, index)))),
+  },
+  find: {
+    get query() { return find.open.value ? find.query.value : ""; },
+    get count() { return find.hits.value.length; },
+    more: false,
+    get current() { return find.hits.value.length ? find.index.value : -1; },
+    get options() { return { matchCase: find.matchCase.value, wholeWord: find.wholeWord.value }; },
+    search(query, options = {}) {
+      find.matchCase.value = options.matchCase ?? find.matchCase.value;
+      find.wholeWord.value = options.wholeWord ?? find.wholeWord.value;
+      find.query.value = query;
+      find.open.value = true;
+    },
+    next: find.next,
+    previous: find.prev,
+    clear: () => (find.close(), void (find.query.value = "")),
+  },
+});
+/** The one thing a viewer has to say: a copy that the clipboard did not take. */
+const copyFailed = computed(() => viewing && editor.notice.value?.text === "office_kept_copy_failed");
+
+defineExpose({ view: handle, editor, typing, image, review, comments, fmt, zoom, scale, zoomPercent, setZoom, zoomStep, anchorAt, currentPage, visibleRange, wanted, find, selection, caret, openFind, applyTarget, clearTarget, goPage, scrollToY, sidebarOpen, layout, lists: pages.lists });
 </script>
 
 <template>
   <div ref="rootRef" class="word-pages-viewer ao:flex ao:flex-col ao:h-full" tabindex="0" data-testid="word-pages-viewer" @keydown="onKeydown"
     @focusin="caret.focused.value = true" @focusout="caret.focused.value = rootRef?.contains($event.relatedTarget as Node | null) ?? false">
     <WordViewerBars
+      v-if="!viewing"
       ref="bars"
       :layout="layout"
       :current-page="currentPage"
@@ -544,7 +592,7 @@ defineExpose({ editor, typing, image, review, comments, fmt, zoom, scale, zoomPe
       @fit="setZoom('fit')"
       @format-done="focusViewer"
     />
-    <div v-if="legacy" class="ao:flex ao:items-center ao:gap-2 ao:px-3 ao:py-1 ao:text-xs ao:border-b ao:border-border ao:bg-muted ao:shrink-0" data-testid="word-legacy-banner">
+    <div v-if="legacy && !viewing" class="ao:flex ao:items-center ao:gap-2 ao:px-3 ao:py-1 ao:text-xs ao:border-b ao:border-border ao:bg-muted ao:shrink-0" data-testid="word-legacy-banner">
       <span class="ao:text-muted-foreground ao:whitespace-nowrap">{{ t("word_legacy_banner") }}</span>
       <HelpTip :text="t('word_legacy_tip')" testid="word-legacy-help" side="bottom" />
       <button v-if="saveCopy && editor.docRefused.value" type="button" class="ao:underline ao:text-foreground ao:whitespace-nowrap" data-testid="word-doc-save-copy" @click="emit('upgradeLegacy')">{{ t("word_doc_save_copy") }}</button>
@@ -552,9 +600,10 @@ defineExpose({ editor, typing, image, review, comments, fmt, zoom, scale, zoomPe
 
     <PicturePicker v-if="PicturePicker && image.picking.value" :title="t('wimg_pick_title')" @pick="image.pick" @close="image.picking.value = false" />
 
+    <ViewerNotice v-if="copyFailed" :text="t('office_kept_copy_failed')" />
     <div class="ao:flex ao:grow ao:min-h-0">
       <WordPagesSidebar
-        v-if="sidebarOpen && layout"
+        v-if="sidebarShown && layout"
         v-model:tab="sidebarTab"
         :layout="layout"
         :lists="pages.lists.value"

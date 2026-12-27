@@ -41,3 +41,4 @@ export type {
   WordWrites,
 } from "./port";
 export type * from "./types";
+export type { OfficeView, OfficeViewer, OfficeViewFind, OfficeViewParts, OfficeViewZoom } from "../document/viewer";
