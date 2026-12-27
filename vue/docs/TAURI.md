@@ -103,7 +103,7 @@ It takes the [props](#props) in camelCase (`readOnly`, `startAt`) and the [event
 | `author` | the name on new notes and comments; without it they are signed "User" |
 | `language` | of the texts: `en`, `vi`, `ja` or `ko`; without it that of the browser |
 | `locale` | how numbers and dates are written: a tag, or `{ language, numbers }`; without it as the plugin says |
-| `read-only` | the file is only shown; the View tab stays |
+| `read-only` | the file is only shown; the View tab stays. What is typed is saved first |
 | `viewer` | the file is only shown, without any bar of ours, for an app that has its own; `{ navigator: true }` keeps the sheet tabs, the slide strip or the side panel. It may change: what is typed is saved first |
 | `shown` | `false` for a tab that is not in front: the editor keeps its place, zoom and undo steps beside the page. Its parent needs `position: relative; overflow: clip`, and the editor `position: absolute; inset: 0` |
 | `text` | words in place of ours: `{ editor, sheet, word, slides, parts }`, each with the keys to replace |

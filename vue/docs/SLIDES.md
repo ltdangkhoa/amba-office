@@ -232,6 +232,7 @@ writers from overwriting each other. The editor reads the layout again after eac
 | Read | Answer |
 |---|---|
 | `layout` | The slides with their shapes, notes, text lines and empty placeholders. `lines`: the text lines of each slide as bytes in base64; without them a line of text is selected only as a whole. `digest`: a slide that keeps it is not fetched again |
+| `firstSlides` | Optional: the first `count` slides of a deck that was not read yet, as a `layout` with `partial` set to the number of slides the whole deck is likely to have (a number, not the object of a Word layout). Without `partial` it is the whole deck. The editor shows them and asks for `layout`; until that is there nothing is edited, and a slide, a place or a text asked for beyond them is shown when it comes |
 | `slide` | The display list of one slide of a version, as bytes |
 | `layouts` | The layouts of the deck, and which one each slide has |
 | `chartData`, `tableGrid` | The numbers of a chart; the column widths and row heights of a table |

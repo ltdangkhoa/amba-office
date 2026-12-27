@@ -11,6 +11,8 @@ may break the API. Changes up to 0.2.0 are in the
 
 ### Breaking
 
+- Needs the version of `amba-office-render` that is released with this one: update both together. With an older one a selection or an
+  open edit in a large sheet can lose its cells from memory, and right-click › Format has no Underline.
 - Word: the two bars over the pages are one toolbar with tabs: Home, Insert, Page, View, and Table while the caret is in a table.
   A host that looks up controls in the page finds them under the same ids, those of other tabs hidden; the test id
   `office-format-bar` is the row under the tabs now, each tab's bar is `tool-bar-<tab>`, and the class `wpv-toolbar` is gone.
@@ -38,7 +40,8 @@ may break the API. Changes up to 0.2.0 are in the
   export, or says that this app does not open such a file.
 - `dist/tauri.css`, the stylesheet of that entry.
 - Slides: a long deck shows its first slides while the rest is read. A host offers it with `firstSlides` among its
-  `SlideReads`, whose answer has `partial` set; the deck is edited once all slides are there.
+  `SlideReads`, whose answer has `partial` set; the deck is edited once all slides are there. A slide, a place or a text asked for
+  beyond the first ones is shown when it comes.
 - `amba-office-vue/tauri` says in its four languages when a file is over a limit of the app, with the numbers, or took too
   long to read.
 - Word: a document whose first pages came but not the rest says why, and is not left as a part.
@@ -68,8 +71,7 @@ may break the API. Changes up to 0.2.0 are in the
   - Word and slides: decoded pictures of pages that are not on screen are kept up to 24 megapixels, those seen last.
   - Slides: decoded slides are kept up to 64 MB; one that went is asked for again when the view comes near it.
   - Sheets: about 32 MB of cells are kept, 16 MB with `viewer`; it was 64 MB. Cells on screen, a selection of up to 10,000 cells
-    and those around a text that is not written stay. `useSheetGrid` takes `viewing` and `inUse` for this; the latter needs the
-    next version of `amba-office-render`.
+    and those around a text that is not written stay. `useSheetGrid` takes `viewing` and `inUse` for this.
   - A closed sheet lets go of what it painted last and of its measured texts.
 
 ### Fixed
@@ -84,6 +86,8 @@ may break the API. Changes up to 0.2.0 are in the
 - Word: ⌘Z and ⇧⌘Z behind a Tab, a format or a list level while another writer has the file for longer than a write waits.
   What was taken back was offered again, and Save could write the next letter over the text of the next cell. The undo now
   counts in what is offered, and never takes back an earlier step of the file instead.
+- Word: keys pressed right before the editor goes away, behind ⌘Z or a format and an arrow key or Tab, were written where the caret
+  stood before. They go where the caret was moved to.
 - Word: behind a Tab in the last cell of a table, whose row is not added while a text is not saved, letters typed in cells
   counted from there could be saved into a wrong cell. They can only be copied.
 - Notices and [?] tips name the keys of the person's own system: ⌘Z on a Mac, Ctrl+Z elsewhere. Many said ⌘ everywhere. A text
@@ -95,7 +99,7 @@ may break the API. Changes up to 0.2.0 are in the
 - Sheets: the tooltip of Filter says ⇧⌘L on a Mac. It said Ctrl+Shift+L everywhere.
 - Slides: the font colour menu no longer offers "Automatic", which did nothing. A colour control of the format bar
   takes `required: true` for this.
-- Sheets: right-click › Format has Underline too, beside Bold and Italic. It needs the next version of `amba-office-render`.
+- Sheets: right-click › Format has Underline too, beside Bold and Italic.
 
 ## [0.4.0] - 2026-12-27
 

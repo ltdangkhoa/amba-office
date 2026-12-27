@@ -241,8 +241,8 @@ A page whose lines cannot be had is still shown, but cannot be edited.
 
 | Read | Answer |
 |---|---|
-| `layout`, `firstPages` | The whole layout; the first pages of a file not laid out yet, with `partial` set |
-| `layoutUpdate` | What changed since a layout the editor holds, or a whole one (`kind: "full"`) |
+| `layout`, `firstPages` | The whole layout; the first pages of a file not laid out yet, with `partial: { estimate }` set, the number of pages the whole file is likely to have |
+| `layoutUpdate` | What changed since a layout the editor holds, or a whole one (`kind: "full"`). Where it rejects, `layout` is asked, unless the error says that the file is too large, took too long, was cancelled or cannot be read |
 | `page` | The bytes of one page |
 | `hit`, `step` | Optional: the place under a point, and where a key leads, when the lines of the loaded pages do not tell |
 | `typedLines` | Optional: the lines of typed text before the file has it. Rejects where there are none; typed text then stands in the lines of the page until it is written |
