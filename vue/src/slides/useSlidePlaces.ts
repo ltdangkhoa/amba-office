@@ -35,7 +35,8 @@ export function useSlidePlaces(o: {
   /** A press on the slide at slide point (x, y): the shape there is selected. */
   onPress?: (x: number, y: number, alt: boolean) => void;
   shapeItems?: (shape: SlideShapeInfo | null, pt: { x: number; y: number } | null) => DocumentMenuItem[];
-  openFind: () => void;
+  /** Null: the host has a find of its own. */
+  openFind: (() => void) | null;
   /** Puts text on the clipboard. */
   copy: (text: string) => void;
   emitPlace: (place: DocumentTarget | null) => void;
@@ -108,7 +109,8 @@ export function useSlidePlaces(o: {
     const out: DocumentMenuItem[] = [];
     const l = o.labels();
     if (text) out.push({ id: "copy", label: l.copy, icon: "mdi:content-copy", run: () => o.copy(text) });
-    out.push({ id: "find", label: l.find, icon: "mdi:magnify", run: () => o.openFind() });
+    const { openFind } = o;
+    if (openFind) out.push({ id: "find", label: l.find, icon: "mdi:magnify", run: () => openFind() });
     out.push(...(o.extraItems?.() ?? []));
     return out;
   }

@@ -21,14 +21,17 @@ registerIconCollections([SLIDE_ICONS]);
  * shape edits one paragraph in place, saved on idle, blur and Esc; each save is one undo step.
  * "Export PDF" (toolbar and context menu, `SlideExportPdf`) emits `exportPdf`; the host
  * runs `pptx_export_pdf` and shows the same notice as the Word export.
+ * With `viewer` of the port only the slide is there, and `view` drives it.
  */
 import { wholeCalls } from "amba-office-render";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { Icon } from "../icon";
 import { PlaceHistory } from "../history";
+import ViewerNotice from "../document/ViewerNotice.vue";
 import { withWholeCalls } from "../document/wholePort";
+import { officeView, readsOnly, viewerOf } from "../document/viewer";
 import { withSystemKeys } from "../lib/systemKeys";
-import { provideSlidePort, useSlidePort } from "./port";
+import { provideSlidePort, SLIDE_READS, useSlidePort } from "./port";
 import type { DocumentTarget, DocumentTargetResult, DocumentMenuItem, DocumentMenuRequest } from "../document/host";
 import type { SlidePtRect, SlideShapeInfo } from "./types";
 import SlideCanvas, { type SlideMark } from "./SlideCanvas.vue";
@@ -94,7 +97,10 @@ const emit = defineEmits<{
 }>();
 
 /** What the slides, the bars and the edits ask of the host; it names the file shown. */
-const texted = withSystemKeys(useSlidePort<SlideTextKey>());
+const given = useSlidePort<SlideTextKey>();
+/** Only shown: no write goes past this line, whatever the parts below do. */
+const { viewing, navigator } = viewerOf(given);
+const texted = withSystemKeys(viewing ? withWholeCalls(given, (calls) => readsOnly(calls, SLIDE_READS)) : given);
 provideSlidePort(texted);
 const port = withWholeCalls(texted, wholeCalls);
 const { t, PicturePicker, barEnd } = port;
@@ -111,6 +117,7 @@ const bodyH = ref(500);
 const dpr = ref(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
 const zoom = ref<ZoomMode>("fit");
 const thumbsOpen = ref(true);
+const stripShown = computed(() => (viewing ? navigator.value : thumbsOpen.value));
 const notesOpen = ref(port.setting.load("notesOpen") !== "0");
 watch(notesOpen, (open) => port.setting.save("notesOpen", open ? "1" : "0"));
 const current = ref(Math.max(0, props.initialSlideIndex ?? 0));
@@ -158,14 +165,14 @@ function go(i: number) {
 const thumbStrip = ref<InstanceType<typeof SlideThumbStrip> | null>(null);
 const stripWindow = shallowRef<StripWindow | null>(null);
 watch(
-  [layout, current, thumbsOpen, stripWindow],
+  [layout, current, stripShown, stripWindow],
   () => {
     const n = count.value;
     if (!n) return;
     if (current.value >= n) current.value = n - 1;
     const c = current.value;
     const first = [c, c + 1, c - 1];
-    const w = thumbsOpen.value ? stripWindow.value : null;
+    const w = stripShown.value ? stripWindow.value : null;
     deck.ensure(w ? [...first, ...fetchOrder(w)] : first, true);
   },
   { immediate: true },
@@ -242,7 +249,7 @@ const places = useSlidePlaces({
   shapeItems: menuOf,
   onPress: (x, y, alt) => (objects.pressAt(x, y, alt), cell.pressed(x, y)),
   extraItems: () => !props.pdfExport ? [] : [{ id: "export-pdf", label: t("slides_export_pdf"), icon: "mdi:file-pdf-box", disabled: !!props.exportingPdf, run: pdf.run }],
-  openFind: () => void openFind(),
+  openFind: viewing ? null : () => void openFind(),
   copy: (text) => void copyText(text),
   emitPlace: (place) => emit("placeSelected", place),
   emitMenu: (req) => emit("requestContextMenu", req),
@@ -254,7 +261,7 @@ watch(layout, () => {
 onBeforeUnmount(() => places.dispose());
 
 /** The file shown is locked. The next one waits for the last writes to this one: its lock is not theirs. */
-const locked = computed<boolean>((last) => (last !== undefined && port.closing.isOther() ? last : !!props.readOnly));
+const locked = computed<boolean>((last) => viewing || (last !== undefined && port.closing.isOther() ? last : !!props.readOnly));
 
 // ─── Slide structure edits from the strip ───
 const strip = useSlideStrip({
@@ -421,7 +428,7 @@ function onKeydown(e: KeyboardEvent) {
   if (places.onKey(e)) return;
   if (strip.handleKey(e)) return e.preventDefault();
   const mod = e.metaKey || e.ctrlKey;
-  if (mod && e.key.toLowerCase() === "f") {
+  if (!viewing && mod && e.key.toLowerCase() === "f") {
     e.preventDefault();
     void openFind();
     return;
@@ -470,12 +477,45 @@ onMounted(() => {
 });
 onBeforeUnmount(() => (observer?.disconnect(), releaseDevHook()));
 
-defineExpose({ ...extras.exposed, selection, current, go, zoom, scale, zoomPercent, setZoom, zoomStep, hits, hitIndex, openFind, query, findOpen, layout, lists: deck.lists, notesOpen, thumbsOpen, strip, edits, typing, notes, objects, insert, format, placeholders });
+// ─── What a host with bars of its own works with ───
+const titles = computed(() => layout.value?.slides.map((s) => s.title) ?? []);
+const handle = officeView({
+  kind: "slides",
+  zoom: {
+    get percent() { return zoomPercent.value; },
+    get fitted() { return zoom.value === "fit"; },
+    set: (percent) => setZoom(percent),
+    step: (direction) => zoomStep(direction),
+    fit: () => setZoom("fit"),
+  },
+  parts: {
+    get count() { return count.value; },
+    get current() { return count.value ? current.value : -1; },
+    get names() { return titles.value; },
+    go: (index) => go(index),
+  },
+  find: {
+    get query() { return findOpen.value ? query.value : ""; },
+    get count() { return hits.value.length; },
+    more: false,
+    get current() { return hits.value.length ? hitIndex.value : -1; },
+    options: null,
+    search: (text) => ((query.value = text), void (findOpen.value = true)),
+    next: () => stepHit(1),
+    previous: () => stepHit(-1),
+    clear: () => ((findOpen.value = false), void (query.value = "")),
+  },
+});
+/** The one thing a viewer has to say: a copy that the clipboard did not take. */
+const copyFailed = computed(() => viewing && edits.notice.value?.text === "office_kept_copy_failed");
+
+defineExpose({ ...extras.exposed, view: handle, selection, current, go, zoom, scale, zoomPercent, setZoom, zoomStep, hits, hitIndex, openFind, query, findOpen, layout, lists: deck.lists, notesOpen, thumbsOpen, strip, edits, typing, notes, objects, insert, format, placeholders });
 </script>
 
 <template>
   <div ref="rootRef" class="slide-deck-viewer ao:flex ao:flex-col ao:h-full" tabindex="0" data-testid="slide-deck-viewer" @keydown="onKeydown">
     <SlideToolbar
+      v-if="!viewing"
       :tools="tools"
       :edits="edits"
       :format="format"
@@ -493,7 +533,7 @@ defineExpose({ ...extras.exposed, selection, current, go, zoom, scale, zoomPerce
       @upgrade-legacy="emit('upgradeLegacy')"
     />
 
-    <div v-if="findOpen" class="sdv-findbar" data-testid="slides-findbar">
+    <div v-if="findOpen && !viewing" class="sdv-findbar" data-testid="slides-findbar">
       <Icon icon="mdi:magnify" width="14" class="ao:text-muted-foreground" />
       <input
         :ref="keepFindInput"
@@ -515,12 +555,13 @@ defineExpose({ ...extras.exposed, selection, current, go, zoom, scale, zoomPerce
       </button>
     </div>
 
-    <SlideHeldBar :held="typing.held.value" :notify="edits.notify" @save="typing.saveHeld" @discard="typing.discardHeld" />
-    <SlideHeldBar :held="notes.held.value" notes :notify="edits.notify" @save="notes.saveHeld" @discard="notes.discardHeld" />
+    <SlideHeldBar v-if="!viewing" :held="typing.held.value" :notify="edits.notify" @save="typing.saveHeld" @discard="typing.discardHeld" />
+    <SlideHeldBar v-if="!viewing" :held="notes.held.value" notes :notify="edits.notify" @save="notes.saveHeld" @discard="notes.discardHeld" />
+    <ViewerNotice v-if="copyFailed" :text="t('office_kept_copy_failed')" />
 
     <div class="ao:flex ao:grow ao:min-h-0">
       <SlideThumbStrip
-        v-if="thumbsOpen && layout"
+        v-if="stripShown && layout"
         ref="thumbStrip"
         :layout="layout"
         :lists="deck.lists.value"
@@ -570,7 +611,7 @@ defineExpose({ ...extras.exposed, selection, current, go, zoom, scale, zoomPerce
           </div>
         </div>
         <SlideNotesPane
-          v-if="notesOpen && layout"
+          v-if="notesOpen && layout && !viewing"
           :typed="notes"
           :notes="info?.notes ?? ''"
           :editable="edits.editable.value"

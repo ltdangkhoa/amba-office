@@ -10,6 +10,7 @@
 import type { OfficeLocale } from "amba-office-render";
 import { inject, provide, type Component, type InjectionKey, type MaybeRefOrGetter, type Ref } from "vue";
 import type { ToolbarSetup } from "../tool-tabs";
+import type { OfficeViewer } from "../document/viewer";
 import type { DocumentClosing, DocumentDialog, DocumentFile, DocumentHostMark, DocumentMenuItem, DocumentPlaceHistory } from "../document/host";
 import type {
   NewTextSpec,
@@ -46,6 +47,9 @@ export interface SlideReads {
   /** The format at a caret or over `from..to` (code points) of a paragraph. */
   textFormat(slide: number, shapeId: number, para: number, from: number, to: number, cell?: [number, number] | null): Promise<SlideFormatReadout>;
 }
+
+/** The calls that write nothing: all that a viewer may make. */
+export const SLIDE_READS: Record<keyof SlideReads, true> = { layout: true, slide: true, layouts: true, chartData: true, tableGrid: true, textFormat: true };
 
 /**
  * The writes of one file. Each is based on the version `base` the view has seen, is refused when
@@ -162,6 +166,8 @@ export interface SlidePort<K extends string = string> {
   barEnd: Ref<HTMLElement | null> | null;
   /** Commands the host hides, moves and adds in the toolbar; absent: the editor's own order. */
   toolbar?: MaybeRefOrGetter<ToolbarSetup | undefined>;
+  /** The file is only shown, without any bar of the editor: the host drives it with the handle `view`. */
+  viewer?: MaybeRefOrGetter<OfficeViewer | undefined>;
   /** Pictures dropped on the view; null when the host brings none. */
   drop: {
     pictures(o: { editable: () => boolean; insert: (path: string) => Promise<boolean>; failed: () => void }): SlideDrop;
