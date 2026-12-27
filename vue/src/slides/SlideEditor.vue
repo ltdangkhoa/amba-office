@@ -123,8 +123,13 @@ watch(notesOpen, (open) => port.setting.save("notesOpen", open ? "1" : "0"));
 const current = ref(Math.max(0, props.initialSlideIndex ?? 0));
 const copied = ref(false);
 
-const deck = useSlideDeck({ port, first: () => [current.value] });
+/** A slide asked for while only the first ones are there: shown once all are. */
+const wanted = ref<number | null>(null);
+
+const deck = useSlideDeck({ port, first: () => (wanted.value === null ? [current.value] : [current.value, wanted.value]) });
 const layout = deck.layout;
+/** Only the first slides are there. */
+const partial = () => !!layout.value?.partial;
 const count = computed(() => layout.value?.slideCount ?? 0);
 const paragraphs = computed(() => (layout.value ? paragraphsOf(layout.value) : []));
 
@@ -146,9 +151,16 @@ function zoomStep(dir: 1 | -1) {
 }
 
 // ─── Navigation ───
+/** Counts the slides asked for: a place or a hit found later does not take the person away from a newer one. */
+let asked = 0;
 function go(i: number) {
+  if (!count.value) return;
+  asked++;
+  wanted.value = partial() && i >= count.value ? i : null;
+  if (wanted.value === null) show(i);
+}
+function show(i: number) {
   const n = count.value;
-  if (!n) return;
   const next = Math.min(n - 1, Math.max(0, i));
   if (next !== current.value) {
     current.value = next;
@@ -169,6 +181,13 @@ watch(
   () => {
     const n = count.value;
     if (!n) return;
+    if (partial()) {
+      if (current.value >= n) wanted.value ??= current.value;
+    } else if (wanted.value !== null) {
+      const slide = wanted.value;
+      wanted.value = null;
+      show(slide);
+    }
     if (current.value >= n) current.value = n - 1;
     const c = current.value;
     const first = [c, c + 1, c - 1];
@@ -178,10 +197,12 @@ watch(
   { immediate: true },
 );
 
+watch(port.file.key, () => (wanted.value = null), { flush: "sync" });
+
 const info = computed(() => layout.value?.slides[current.value] ?? null);
 
 // ─── Find ───
-const { findOpen, query, hits, hitIndex, findInput, stepHit, findCount, openFind, closeFind, onFindKeydown } = useSlideFind({ paragraphs: () => paragraphs.value, go, focusRoot: () => rootRef.value?.focus(), t });
+const { findOpen, query, hits, hitIndex, findMore, findInput, stepHit, findCount, openFind, closeFind, onFindKeydown } = useSlideFind({ paragraphs: () => paragraphs.value, partial, asked: () => asked, go, focusRoot: () => rootRef.value?.focus(), t });
 const keepFindInput = (el: unknown) => void (findInput.value = el as HTMLInputElement | null);
 
 // ─── "Go to a place" targets ───
@@ -197,22 +218,40 @@ function clearTarget() {
 }
 port.useHighlightDismiss(targetActive, clearTarget);
 
+/** The target waits for the slides that are not there yet; `asked` then. */
+let waitsSince: number | null = null;
 function applyTarget() {
   clearTarget();
   const target = props.target;
   const l = layout.value;
   if (!target || !l) return;
+  const since = waitsSince;
+  waitsSince = null;
   const place = resolveSlideTarget(l, paragraphs.value, target);
   if (place === "unsupported") return emit("targetResult", "unsupported");
+  if (!place && l.partial) {
+    if (since === null) wanted.value = null;
+    return void (waitsSince = since ?? asked);
+  }
   if (!place) return emit("targetResult", "not_found");
-  go(place.slide);
+  if (since === null || since === asked) go(place.slide);
   refSlide.value = place.slide;
   refHit.value = place.hit;
   refShape.value = place.shape ?? null;
   targetActive.value = true;
   emit("targetResult", "found");
 }
-watch(() => [props.target, props.targetKey, layout.value] as const, applyTarget, { immediate: true });
+watch(
+  () => [props.target, props.targetKey, layout.value] as const,
+  ([target, key, now], before) => {
+    const same = before && target === before[0] && key === before[1];
+    if (!same) waitsSince = null;
+    // Found among the first slides: the others of the same version change nothing about it.
+    else if (waitsSince === null && before[2]?.partial && now?.fileVersion === before[2].fileVersion) return;
+    applyTarget();
+  },
+  { immediate: true },
+);
 
 const marks = computed<SlideMark[]>(() => {
   const out: SlideMark[] = [];
@@ -453,7 +492,7 @@ function onKeydown(e: KeyboardEvent) {
     go(0);
   } else if (e.key === "End") {
     e.preventDefault();
-    go(count.value - 1);
+    go((layout.value?.partial ?? count.value) - 1);
   }
 }
 
@@ -497,7 +536,7 @@ const handle = officeView({
   find: {
     get query() { return findOpen.value ? query.value : ""; },
     get count() { return hits.value.length; },
-    more: false,
+    get more() { return findMore.value; },
     get current() { return hits.value.length ? hitIndex.value : -1; },
     options: null,
     search: (text) => ((query.value = text), void (findOpen.value = true)),
