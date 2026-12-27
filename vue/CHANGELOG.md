@@ -54,6 +54,19 @@ may break the API. Changes up to 0.2.0 are in the
 - Format bar: `fold` of a control says what goes into the "more" menu first, `testid` replaces its test id, a `custom` control can
   bring its `component`, a menu's option its `testid`, and with `named` the menu is a list with the names of the commands.
 
+### Changed
+
+- The editors hold less memory in the page, most of all with `viewer`. Nothing looks different.
+  - Word: a page taller than the window has a canvas only for what is seen and half a window to a window above and below.
+    All canvases of the pages have 24 megapixels at most, or twice the window where that is more. With pages of Letter size at 200 % in a
+    window of 1200 × 800 on a screen of ratio 2 that is 14 megapixels instead of 55.
+  - Word and slides: decoded pictures of pages that are not on screen are kept up to 24 megapixels, those seen last.
+  - Slides: decoded slides are kept up to 64 MB; one that went is asked for again when the view comes near it.
+  - Sheets: about 32 MB of cells are kept, 16 MB with `viewer`; it was 64 MB. Cells on screen, a selection of up to 10,000 cells
+    and those around a text that is not written stay. `useSheetGrid` takes `viewing` and `inUse` for this; the latter needs the
+    next version of `amba-office-render`.
+  - A closed sheet lets go of what it painted last and of its measured texts.
+
 ### Fixed
 
 - An app type-checks whatever strict options it has: the package brings declaration files (`types/`), and the app's compiler no

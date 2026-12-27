@@ -118,7 +118,7 @@ const markup = ref(storedMarkup(port));
 // `pages` needs the visible range and the view needs its layout: the handle is set just below.
 const pagesHandle = shallowRef<ReturnType<typeof useWordPages> | null>(null);
 const view = useWordView({ layout: () => pagesHandle.value?.layout.value ?? null, bodyRef, onScrolled: (top) => emit("scroll", top) });
-const { dpr, scale, tops, contentW, pageLeft, wanted, currentPage, zoom, zoomPercent, scrollToY, reveal, goPage, goHeading, setZoom, zoomStep, anchorAt, visibleRange, scrollTop, bodyH, bodyW, onScroll } = view;
+const { dpr, scale, tops, contentW, pageLeft, wanted, parts, currentPage, zoom, zoomPercent, scrollToY, reveal, goPage, goHeading, setZoom, zoomStep, anchorAt, visibleRange, scrollTop, bodyH, bodyW, onScroll } = view;
 const pages = useWordPages({
   port,
   wanted: () => wanted.value,
@@ -637,6 +637,7 @@ defineExpose({ view: handle, editor, typing, image, review, comments, fmt, zoom,
               :height-pt="layout.pages[p].height"
               :scale="scale"
               :dpr="dpr"
+              :part="parts.get(p)"
               :marks="marksOf(p)"
               :caret="caretOn(p)"
               :caret-key="caret.blink.value"

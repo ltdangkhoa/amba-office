@@ -5,6 +5,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from "vue";
 import type { DocxHeadingInfo, DocxPageLayout } from "./types";
+import { pageParts, type PagePart } from "./pageParts";
 import { pinchZoom } from "./pinchZoom";
 
 /** Space around and between pages, CSS px. */
@@ -65,6 +66,23 @@ export function useWordView(o: { layout: () => DocxPageLayout | null; bodyRef: R
     const w = Math.round((layout.value?.pages[p]?.width ?? 0) * scale.value);
     return Math.max(PAD, Math.round((contentW.value - w) / 2));
   };
+
+  /** What of the wanted pages is drawn. The same map as long as nothing of it changes. */
+  const parts = computed<ReadonlyMap<number, PagePart>>((before) => {
+    const pages = layout.value?.pages ?? [];
+    return pageParts(
+      {
+        pages: wanted.value.filter((p) => p < pages.length),
+        top: (p) => tops.value[p],
+        height: (p) => Math.round(pages[p].height * scale.value),
+        width: Math.round(maxWidthPt.value * scale.value),
+        scrollTop: scrollTop.value,
+        view: bodyH.value,
+        dpr: dpr.value,
+      },
+      before,
+    );
+  });
 
   function updateRange() {
     const n = layout.value?.pageCount ?? 0;
@@ -194,5 +212,5 @@ export function useWordView(o: { layout: () => DocxPageLayout | null; bodyRef: R
     if (body) pinch.detach(body);
   });
 
-  return { bodyW, bodyH, scrollTop, dpr, zoom, visibleRange, wanted, scale, zoomPercent, tops, contentW, pageLeft, currentPage, updateRange, onScroll, scrollToY, reveal, goPage, goHeading, anchorAt, setZoom, zoomStep };
+  return { bodyW, bodyH, scrollTop, dpr, zoom, visibleRange, wanted, parts, scale, zoomPercent, tops, contentW, pageLeft, currentPage, updateRange, onScroll, scrollToY, reveal, goPage, goHeading, anchorAt, setZoom, zoomStep };
 }

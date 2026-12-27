@@ -7,11 +7,13 @@ let clipSeq = 0;
  * One Word page of the page view: its display list painted on a canvas at the
  * device pixel ratio, with highlight boxes (find hits, the reference, the selection) laid over
  * it as elements, and the blinking text caret. A page without its list yet is a
- * blank sheet of the right size.
+ * blank sheet of the right size. With `part` only that strip of the page has pixels.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { kernedFont, cssFont, type DisplayList, type FontRecord, loadDisplayListImages, paintDisplayList, releaseCanvas } from "amba-office-render";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { kernedFont, cssFont, type DisplayList, type FontRecord, paintDisplayList, releaseCanvas } from "amba-office-render";
+import { pictures } from "./pictures";
 import { runKerning } from "./pageMeasure";
+import { pagePixels, type PagePart } from "./pageParts";
 import { wordFonts } from "./port";
 import type { DocxPtRect } from "./types";
 import type { PageMark } from "./pageText";
@@ -25,6 +27,8 @@ const props = defineProps<{
   /** CSS px per point. */
   scale: number;
   dpr: number;
+  /** The part to draw; without it the whole page. */
+  part?: PagePart;
   marks: PageMark[];
   /** Outline the whole page (a page reference). */
   outlined?: boolean;
@@ -46,10 +50,22 @@ const clipId = `word-patch-clip-${++clipSeq}`;
 const cssW = computed(() => Math.round(props.widthPt * props.scale));
 const cssH = computed(() => Math.round(props.heightPt * props.scale));
 
+/** Points drawn beyond a strip's edges, for letters larger than their run says. */
+const SPARE = 12;
+
 /** The bundled family first, then Noto Sans (the engine's fallback) and the system's. */
 function resolveFont(font: FontRecord, size: number): string {
   return `${cssFont(font, size)}, "Noto Sans", sans-serif`;
 }
+
+/** The strip the canvas shows, when that is not the whole page. */
+const strip = shallowRef<(PagePart & { scale: number; dpr: number }) | null>(null);
+const canvasStyle = computed(() => {
+  const s = strip.value;
+  if (!s) return { width: `${cssW.value}px`, height: `${cssH.value}px` };
+  const px = (n: number) => `${((n / s.dpr) * props.scale) / s.scale}px`;
+  return { position: "absolute" as const, left: "0", top: px(s.top), width: `${cssW.value}px`, height: px(s.height) };
+});
 
 let frame = 0;
 let queued = false;
@@ -58,8 +74,18 @@ function paint() {
   queued = false;
   const canvas = canvasRef.value;
   if (!canvas) return;
-  const w = Math.max(1, Math.round(cssW.value * props.dpr));
-  const h = Math.max(1, Math.round(cssH.value * props.dpr));
+  const w = pagePixels(cssW.value, props.dpr);
+  const full = pagePixels(cssH.value, props.dpr);
+  if (props.part?.height === 0) {
+    strip.value = null;
+    return releaseCanvas(canvas);
+  }
+  // A reflow moves what is painted across the page, so it needs all of it.
+  const part = props.patch?.reflow.length ? undefined : props.part;
+  const top = Math.min(part?.top ?? 0, full - 1);
+  const h = Math.min(part?.height ?? full, full - top);
+  // Set in the frame that paints: Vue moves the canvas before the browser shows it.
+  strip.value = h === full ? null : { top, height: h, scale: props.scale, dpr: props.dpr };
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
   let ctx: CanvasRenderingContext2D | null = null;
@@ -75,7 +101,15 @@ function paint() {
   const list = props.list;
   if (!list) return;
   for (const f of list.fonts) wordFonts.request(resolveFont(f, 12));
-  paintDisplayList(ctx, list, { scale: props.scale, dpr: props.dpr, resolveFont, kerned: runKerning(list) });
+  const k = props.scale * props.dpr;
+  paintDisplayList(ctx, list, {
+    scale: props.scale,
+    dpr: props.dpr,
+    resolveFont,
+    kerned: runKerning(list),
+    // Whole device pixels: a letter has the same pixels in every strip.
+    ...(h === full ? {} : { origin: { x: 0, y: -top / props.dpr }, viewport: { x: -SPARE, y: top / k - SPARE, w: props.widthPt + 2 * SPARE, h: h / k + 2 * SPARE } }),
+  });
   if (props.patch) reflowPainted(ctx, canvas, props.patch, props.scale * props.dpr, props.widthPt);
 }
 
@@ -86,9 +120,9 @@ function reflowPainted(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement,
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#ffffff";
   // A picture is taken from the page as it was before the steps.
-  const pictures = patch.reflow.some((s) => s.kind === "picture");
-  const before = pictures ? document.createElement("canvas") : canvas;
-  if (pictures) {
+  const copied = patch.reflow.some((s) => s.kind === "picture");
+  const before = copied ? document.createElement("canvas") : canvas;
+  if (copied) {
     Object.assign(before, { width: canvas.width, height: canvas.height });
     before.getContext("2d")?.drawImage(canvas, 0, 0);
   }
@@ -111,7 +145,7 @@ function reflowPainted(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement,
     if (dy > 0) ctx.fillRect(x, y, w, Math.min(dy, bottom - y));
     else ctx.fillRect(x, end + dy, w, -dy);
   }
-  if (pictures) releaseCanvas(before);
+  if (copied) releaseCanvas(before);
 }
 
 /** What the reflow of the painted page depends on (a repaint when it changes). */
@@ -129,19 +163,26 @@ function schedule() {
 }
 
 watch(
-  () => [props.list, props.scale, props.dpr, props.widthPt, props.heightPt] as const,
-  ([list]) => {
-    schedule();
-    if (list && list.images.length) void loadDisplayListImages(list).then(() => props.list === list && schedule());
+  () => [props.list, props.scale, props.dpr, props.widthPt, props.heightPt, props.part] as const,
+  () => schedule(),
+);
+watch(
+  () => props.list,
+  (list, before) => {
+    showList(list);
+    if (before) pictures.hide(before);
   },
 );
+function showList(list: DisplayList | null) {
+  if (list?.images.length) void pictures.show(list).then(() => props.list === list && schedule());
+}
 
 watch(reflowKey, () => schedule());
 
 let offFonts: (() => void) | null = null;
 onMounted(() => {
   schedule();
-  if (props.list?.images.length) void loadDisplayListImages(props.list).then(schedule);
+  showList(props.list);
   offFonts = wordFonts.onLoaded(schedule);
 });
 onBeforeUnmount(() => {
@@ -149,6 +190,7 @@ onBeforeUnmount(() => {
   if (frame && typeof cancelAnimationFrame !== "undefined") cancelAnimationFrame(frame);
   // Its pixels go now, not when the detached element is collected.
   releaseCanvas(canvasRef.value);
+  if (props.list) pictures.hide(props.list);
 });
 
 const outline = (r: DocxPtRect) => `M${r.x} ${r.y}h${r.w}v${r.h}h${-r.w}z`;
@@ -168,7 +210,7 @@ const markStyle = (r: DocxPtRect) => ({
     :data-page="page"
     :data-painted="list ? 'true' : 'false'"
   >
-    <canvas ref="canvasRef" class="word-page-canvas" :style="{ width: `${cssW}px`, height: `${cssH}px` }" />
+    <canvas ref="canvasRef" class="word-page-canvas" :style="canvasStyle" />
     <template v-if="!thumb">
       <div
         v-for="(m, i) in marks"
