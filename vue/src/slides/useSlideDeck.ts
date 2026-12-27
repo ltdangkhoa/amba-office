@@ -17,6 +17,8 @@ import type { PptxSlideLayout } from "./types";
 const PARALLEL = 3;
 /** Decoded slides kept beside those wanted, about 64 MB. */
 export const SLIDE_BYTES = 64 * 1024 * 1024;
+/** Slides a deck is first shown with. */
+const FIRST_SLIDES = 12;
 
 export interface SlideDeckOptions {
   /** The file, its reads and the language chart and object stand-ins are labelled in.
@@ -171,10 +173,19 @@ export function useSlideDeck(o: SlideDeckOptions) {
       if (seq !== loadSeq) return;
     }
     try {
+      if (!keepSlides && host.firstSlides) {
+        const start = await host.firstSlides(Math.max(FIRST_SLIDES, ...(o.first?.() ?? []).map((s) => s + 1)), port.locale());
+        port.live?.layout(start);
+        if (seq !== loadSeq) return;
+        layout.value = start;
+        if (!start.partial) return;
+        loading.value = false;
+        keepSlides = true;
+      }
       const l = await host.layout(port.locale());
       port.live?.layout(l);
       if (seq !== loadSeq) return;
-      if (layout.value && l.fileVersion === layout.value.fileVersion) return;
+      if (layout.value && !layout.value.partial && l.fileVersion === layout.value.fileVersion) return;
       const next = keepSlides ? carried(layout.value, lists.value, l) : new Map<number, DisplayList>();
       // The slides shown first that changed are drawn before the swap: never a blank frame.
       const first = [...new Set(o.first?.() ?? [])].filter((s) => s >= 0 && s < l.slideCount && !next.has(s));
@@ -186,10 +197,17 @@ export function useSlideDeck(o: SlideDeckOptions) {
         await Promise.all([...got].map((r) => (r.status === "fulfilled" ? pictures.decode(r.value) : null)));
         if (seq !== loadSeq) return;
       }
+      // Slides on their way to the first layout are asked for again.
+      inflight = new Set();
       show(next);
       layout.value = l;
     } catch (e) {
       if (seq !== loadSeq) return;
+      // Its first slides alone are not the deck.
+      if (layout.value?.partial) {
+        layout.value = null;
+        show(new Map());
+      }
       if (!layout.value) error.value = port.errorText(e);
       else console.warn("Failed to draw the changed deck again:", port.errorText(e));
     } finally {

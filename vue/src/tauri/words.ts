@@ -72,12 +72,23 @@ export function isOfficeError(e: unknown): e is OfficeError {
   return typeof e === "object" && e !== null && "kind" in e && "message" in e;
 }
 
+/** The numbers of a failure as its text names them: bytes in MB. */
+function shownParams({ code, params = {} }: OfficeError): Record<string, string> {
+  if (code !== "too_large" && code !== "document_too_large") return params;
+  const mb = (bytes: string) => String(Math.max(0.1, Math.round(Number(bytes) / 1024 / 102.4) / 10));
+  return Object.fromEntries(Object.entries(params).map(([name, bytes]) => [name, mb(bytes)]));
+}
+
 /** `texts`: read again for every text, so a new language shows at once. */
 export function wordsOf(texts: ComputedRef<OfficeTexts>): Words {
   const t: Words["t"] = (key, params = {}) => (texts.value.editor?.[key] ?? editorMessages[key]).replace(/\{(\w+)\}/g, (all, name: string) => params[name] ?? all);
   function errorText(e: unknown): string {
     const code = isOfficeError(e) ? `error_${e.code}` : "";
-    if (code in editorMessages) return t(code as EditorTextKey);
+    if (isOfficeError(e) && code in editorMessages) {
+      const said = t(code as EditorTextKey, shownParams(e));
+      // A text with a number that the failure does not say is of no use.
+      if (!/\{\w+\}/.test(said)) return said;
+    }
     if (/_(unsupported|edit_failed)$/.test(code)) return t("binary_refused");
     if (/_(corrupt|not_\w+|too_old)$/.test(code)) return t("error_unreadable");
     console.error("No text for this error:", e);

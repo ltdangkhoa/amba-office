@@ -37,7 +37,9 @@ use crate::verifier::xml::{El, Node};
 use super::para_edit::{locate_paragraph, ParaError, ParaRefusal};
 use super::para_split::done;
 use super::{attr, Document};
-use crate::docx_layout::{layout_document, layout_docx, LayoutError, LayoutOptions, PagedDocument};
+use crate::docx_layout::{
+    layout_document, layout_document_once, layout_docx, LayoutError, LayoutOptions, PagedDocument,
+};
 use crate::edit_docx::DocEdited;
 use crate::text::FontLibrary;
 
@@ -613,13 +615,19 @@ pub fn layout_fresh(
     };
     let count = match find(&mut doc) {
         Ok(t) => t.len(),
-        Err(_) => return plain(0),
+        Err(_) => 0,
     };
-    if count == 0 {
-        return plain(0);
-    }
-    if opts.markup {
-        return plain(count);
+    if count == 0 || opts.markup {
+        // Nothing was changed: the document is not parsed a second time.
+        return layout_document_once(doc, fonts, opts).map(|d| {
+            (
+                d,
+                TocView {
+                    count,
+                    applied: false,
+                },
+            )
+        });
     }
     let before = doc.block_count().unwrap_or(0);
     let entries_before = entry_shape(&mut doc);
@@ -637,7 +645,10 @@ pub fn layout_fresh(
                 },
             ))
         }
-        _ => plain(count),
+        _ => {
+            drop(doc);
+            plain(count)
+        }
     }
 }
 

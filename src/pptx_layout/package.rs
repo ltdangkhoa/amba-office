@@ -44,13 +44,10 @@ impl Package {
         if let Some(r) = self.roots.get(part) {
             return r.clone();
         }
-        let r = if self.parts.has_part(part) {
-            self.parts.doc(part).ok().map(|d| Rc::new(d.root.clone()))
-        } else {
-            None
-        };
-        // The parsed copy in the part store is no longer needed.
-        self.parts.docs.remove(part);
+        // Taken out of the part store: one tree is enough.
+        let read = self.parts.has_part(part) && self.parts.doc(part).is_ok();
+        let doc = read.then(|| self.parts.docs.remove(part)).flatten();
+        let r = doc.map(|d| Rc::new(d.root));
         self.roots.insert(part.to_string(), r.clone());
         r
     }

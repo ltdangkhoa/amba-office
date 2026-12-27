@@ -56,6 +56,8 @@ export interface DeckWritten {
 
 export const deckCommands = {
   layout: (id: string, locale?: OfficeLocale) => office<PptxSlideLayout>("deck_layout", { id, locale }),
+  /** Only the first `first` slides of a deck that is not read yet. */
+  firstSlides: (id: string, first: number, locale?: OfficeLocale) => office<PptxSlideLayout>("deck_layout", { id, locale, first }),
   slide: (id: string, slide: number, version: string, locale?: OfficeLocale) => office<ArrayBuffer>("deck_slide", { id, slide, version, locale }),
   layouts: (id: string) => office<SlideLayouts>("deck_layouts", { id }),
   chart: (id: string, slide: number, shapeId: number) => office<SlideChartRead>("deck_chart", { id, slide, shapeId }),

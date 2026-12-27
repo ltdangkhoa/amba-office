@@ -122,6 +122,8 @@ export interface PptxSlideLayout {
    * without level text. A piece's paragraph is `SlideTextInfo.paragraph`. */
   lines?: string[];
   truncated: boolean;
+  /** Only the first slides are here: how many the whole deck is likely to have. */
+  partial?: number;
 }
 
 /** A refused read; `conflict` means the file changed since it was drawn. */

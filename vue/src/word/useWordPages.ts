@@ -217,7 +217,11 @@ export function useWordPages(o: WordPagesOptions) {
       let l: DocxPageLayout;
       if (fresh) l = await host.firstPages(FIRST_PAGES, asMarkup, true).catch(whole);
       else if (base && !!base.markup === asMarkup) {
-        update = await host.layoutUpdate(nameOf(base), !!base.partial, asMarkup, true).catch(() => null);
+        update = await host.layoutUpdate(nameOf(base), !!base.partial, asMarkup, true).catch((e) => {
+          // The rest of a file shown by its first pages: asked for again it would fail again.
+          if (base.partial && !isStale(e)) throw e;
+          return null;
+        });
         // Lines are held for one layout: an update of another one cannot be laid over them.
         if (update?.kind === "delta" && update.baseVersion !== nameOf(base)) update = null;
         l = update ? applyLayoutUpdate(base, update) : await whole();
@@ -280,7 +284,14 @@ export function useWordPages(o: WordPagesOptions) {
       return true;
     } catch (e) {
       if (seq !== loadSeq) return false;
-      if (fresh) error.value = port.errorText(e);
+      if (fresh || held?.partial) {
+        // The first pages alone are not the file.
+        layout.value = null;
+        lists.value = new Map();
+        held = null;
+        dropLines();
+        error.value = port.errorText(e);
+      }
       else console.warn("Failed to lay out the changed Word file again:", port.errorText(e));
       return false;
     } finally {

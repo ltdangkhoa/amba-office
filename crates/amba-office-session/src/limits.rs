@@ -19,6 +19,20 @@ pub struct Limits {
     pub deck_bytes: u64,
     /// The largest delimited file opened for viewing, bytes.
     pub csv_bytes: u64,
+    /// The largest main part (`document.xml`, unpacked) of a text document that is shown, bytes;
+    /// `None`: any. Laying a document out takes many times that memory. More is refused with the code
+    /// `document_too_large`, before it is unpacked as a whole.
+    pub document_xml_bytes: Option<u64>,
+    /// The most pages of a text document that is shown; `None`: any. More are refused with the code
+    /// `document_too_long` once that many are laid out. A viewer that asked for the first pages
+    /// may have those by then.
+    pub document_pages: Option<u32>,
+    /// The most slides of a deck that is shown; `None`: any. More are refused with the code
+    /// `deck_too_long` before one is read. (Without it the first 2,000 are drawn.)
+    pub deck_slides: Option<u32>,
+    /// How long one read for a viewer may take; `None`: as long as it needs. Then it ends with the
+    /// code `read_timeout` and keeps nothing. A read in the background has the time for itself.
+    pub read_time: Option<Duration>,
     /// Spreadsheets kept open for viewing, at least one. The one used longest ago is dropped
     /// first.
     pub open_files: usize,
@@ -46,6 +60,10 @@ impl Default for Limits {
             document_bytes: amba_office::edit_docx::MAX_DOC_BYTES,
             deck_bytes: amba_office::edit_pptx::MAX_DECK_BYTES,
             csv_bytes: 200 * 1024 * 1024,
+            document_xml_bytes: None,
+            document_pages: None,
+            deck_slides: None,
+            read_time: None,
             open_files: 3,
             open_documents: 4,
             open_decks: 4,
@@ -85,6 +103,30 @@ impl Limits {
     /// These limits with another [`csv_bytes`](Limits::csv_bytes).
     pub fn with_csv_bytes(mut self, bytes: u64) -> Self {
         self.csv_bytes = bytes;
+        self
+    }
+
+    /// These limits with [`document_xml_bytes`](Limits::document_xml_bytes).
+    pub fn with_document_xml_bytes(mut self, bytes: u64) -> Self {
+        self.document_xml_bytes = Some(bytes);
+        self
+    }
+
+    /// These limits with [`document_pages`](Limits::document_pages).
+    pub fn with_document_pages(mut self, pages: u32) -> Self {
+        self.document_pages = Some(pages);
+        self
+    }
+
+    /// These limits with [`deck_slides`](Limits::deck_slides).
+    pub fn with_deck_slides(mut self, slides: u32) -> Self {
+        self.deck_slides = Some(slides);
+        self
+    }
+
+    /// These limits with [`read_time`](Limits::read_time).
+    pub fn with_read_time(mut self, time: Duration) -> Self {
+        self.read_time = Some(time);
         self
     }
 

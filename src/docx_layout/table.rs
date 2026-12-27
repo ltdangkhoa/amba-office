@@ -217,7 +217,10 @@ pub(crate) fn measure_table(
         .collect();
 
     let mut rows = Vec::with_capacity(t.rows.len());
-    for r in &t.rows {
+    // A layout that is given up keeps the rows, without their texts; it is dropped.
+    let mut given_up = false;
+    for (ri, r) in t.rows.iter().enumerate() {
+        given_up = given_up || crate::preview::guard::expired_every(ri, 16);
         let mut g = r.fmt.grid_before as usize;
         let mut cells = Vec::with_capacity(r.cells.len());
         for c in &r.cells {
@@ -233,7 +236,7 @@ pub(crate) fn measure_table(
             let mut floats = CellFloats::default();
             let mut y = 0.0f32;
             let mut prev: Option<(f32, Option<String>, bool)> = None;
-            if c.fmt.vmerge != VMerge::Continue {
+            if c.fmt.vmerge != VMerge::Continue && !given_up {
                 for b in &c.blocks {
                     match b {
                         Block::Para(p) => {

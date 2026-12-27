@@ -44,6 +44,8 @@ pub enum SessionError {
         code: String,
         /// The reason in English.
         message: String,
+        /// The numbers, when the file is over one of the [`Limits`](crate::Limits).
+        over: Option<OverLimit>,
     },
     /// The disk or the revision store failed. Trying again is safe.
     #[non_exhaustive]
@@ -57,11 +59,36 @@ pub enum SessionError {
     NotFound,
     /// The file cannot be opened: it has a password, or it is damaged or not supported.
     Open(OpenError),
-    /// The search was stopped with [`Session::cancel_find`](crate::Session::cancel_find).
+    /// The search was stopped with [`Session::cancel_find`](crate::Session::cancel_find), or the
+    /// read with [`Session::cancel_reads`](crate::Session::cancel_reads).
     Cancelled,
 }
 
+/// How far a file is over a limit: in bytes, pages or slides, as the limit counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct OverLimit {
+    /// The limit.
+    pub max: u64,
+    /// What the file has, when it was counted to its end or declares it.
+    pub found: Option<u64>,
+}
+
 impl SessionError {
+    /// The file is over a limit.
+    pub(crate) fn over(
+        code: &str,
+        message: impl Into<String>,
+        max: u64,
+        found: Option<u64>,
+    ) -> SessionError {
+        SessionError::Invalid {
+            code: code.into(),
+            message: message.into(),
+            over: Some(OverLimit { max, found }),
+        }
+    }
+
     /// The file is no longer in the expected state.
     pub fn conflict(current: Option<Version>, reason: impl Into<String>) -> SessionError {
         SessionError::Conflict {
@@ -80,6 +107,7 @@ impl SessionError {
         SessionError::Invalid {
             code: code.into(),
             message: message.into(),
+            over: None,
         }
     }
 
@@ -106,10 +134,10 @@ impl fmt::Display for SessionError {
             } => write!(f, "{who} is working on the file"),
             SessionError::Busy { .. } => f.write_str("the file is busy"),
             // The engine's own texts may start with their code.
-            SessionError::Invalid { code, message } if message.starts_with(code) => {
+            SessionError::Invalid { code, message, .. } if message.starts_with(code) => {
                 f.write_str(message)
             }
-            SessionError::Invalid { code, message } => write!(f, "{code}: {message}"),
+            SessionError::Invalid { code, message, .. } => write!(f, "{code}: {message}"),
             SessionError::Failed { message, .. } => f.write_str(message),
             SessionError::NotFound => f.write_str("not found"),
             SessionError::Open(e) => e.fmt(f),

@@ -1,6 +1,6 @@
 //! The geometry and the cells of a sheet, from the open files.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use amba_office::numfmt::Locale;
@@ -8,6 +8,7 @@ use amba_office::xlsx::tile_codec::encode_tile;
 use amba_office::xlsx::view::{sheet_layout, LayoutTable, SheetLayout, ViewSheet, ViewWorkbook};
 
 use crate::csv_view::{CsvView, CSV_SHEET_NAME};
+use crate::reads::Reading;
 use crate::view_cache::ViewCache;
 use crate::{SessionError, Stage, Version};
 
@@ -116,6 +117,7 @@ impl SheetInfo {
 /// A sheet answered with its head, or without some marks of old values: the rest is still to run.
 #[derive(Clone)]
 pub struct PendingSheet {
+    pub(crate) path: PathBuf,
     pub(crate) wb: Arc<ViewWorkbook>,
     pub(crate) index: usize,
     pub(crate) version: Version,
@@ -155,14 +157,16 @@ pub(crate) fn layout_head(
     sheet: SheetRef<'_>,
     version: Version,
     head_rows: u32,
+    reading: &Reading,
 ) -> Result<(SheetInfo, Option<PendingSheet>), SessionError> {
-    let wb = views.get(path)?;
+    let wb = reading.run(|| views.get(path))?;
     wb.marks_later();
     let index = sheet.index_in(&wb)?;
     let (head, fresh) = match views.head(&wb, index) {
         Some(kept) => (kept, false),
         None => {
-            let head = wb.sheet_head(index, head_rows).map_err(unreadable)?;
+            let read = || wb.sheet_head(index, head_rows).map_err(unreadable);
+            let head = reading.run(read)?;
             if head.complete() {
                 (head, false)
             } else {
@@ -172,16 +176,25 @@ pub(crate) fn layout_head(
     };
     let info = SheetInfo::of_sheet(&wb, index, &version, &head.sheet, head.rows_read);
     let rest = fresh || head.complete() && wb.marks_open(index);
-    let pending = rest.then_some(PendingSheet { wb, index, version });
+    let pending = rest.then(|| PendingSheet {
+        path: path.to_path_buf(),
+        wb,
+        index,
+        version,
+    });
     Ok((info, pending))
 }
 
 /// Reads the whole sheet of `p` (the workbook keeps it; another reader of the sheet waits for
 /// this read), drops its head and returns the exact layout.
-pub(crate) fn complete(views: &ViewCache, p: &PendingSheet) -> Result<SheetInfo, SessionError> {
-    let read = p.wb.sheet_at(p.index);
+pub(crate) fn complete(
+    views: &ViewCache,
+    p: &PendingSheet,
+    reading: &Reading,
+) -> Result<SheetInfo, SessionError> {
+    let read = reading.run(|| p.wb.sheet_at(p.index).map_err(unreadable));
     views.drop_head(&p.wb, p.index);
-    let sheet = read.map_err(unreadable)?;
+    let sheet = read?;
     Ok(SheetInfo::of_sheet(
         &p.wb, p.index, &p.version, &sheet, None,
     ))
@@ -196,20 +209,21 @@ pub(crate) fn tile(
     sheet: SheetRef<'_>,
     area: TileArea,
     locale: Locale,
+    reading: &Reading,
 ) -> Result<Vec<u8>, SessionError> {
     let rows = area.row..area.row.saturating_add(area.rows);
     let cols = area.col..area.col.saturating_add(area.cols);
     if kind == Kind::Csv {
         return Ok(views.get_csv(path)?.tile(rows, cols));
     }
-    let wb = views.get(path)?;
+    let wb = reading.run(|| views.get(path))?;
     let index = sheet.index_in(&wb)?;
     let head = views
         .head(&wb, index)
         .filter(|h| h.rows_read.is_none_or(|read| rows.end <= read));
     let sheet = match head {
         Some(h) => h.sheet,
-        None => wb.sheet_at(index).map_err(unreadable)?,
+        None => reading.run(|| wb.sheet_at(index).map_err(unreadable))?,
     };
     let table = wb.style_table(locale).map_err(unreadable)?;
     Ok(encode_tile(&sheet, &table, index as u32, rows, cols))

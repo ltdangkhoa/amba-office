@@ -21,6 +21,7 @@ const worded =
 function reads(id: string): SlideReads {
   return {
     layout: (locale) => deck.layout(id, locale),
+    firstSlides: (count, locale) => deck.firstSlides(id, count, locale),
     slide: (slide, version, locale) => deck.slide(id, slide, version, locale),
     layouts: () => deck.layouts(id),
     chartData: (slide, shapeId) => deck.chart(id, slide, shapeId),

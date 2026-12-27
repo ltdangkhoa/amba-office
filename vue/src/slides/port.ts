@@ -38,6 +38,9 @@ import type {
 export interface SlideReads {
   /** `locale`: the language of the labels of what is drawn as a stand-in (charts, objects). */
   layout(locale?: OfficeLocale): Promise<PptxSlideLayout>;
+  /** The first `count` slides of a deck that was not read yet, with `partial` set when there are more;
+   * the view then asks for the whole `layout`. Left out: the view waits for that. */
+  firstSlides?(count: number, locale?: OfficeLocale): Promise<PptxSlideLayout>;
   /** The display list bytes of 0-based `slide` of `version`. */
   slide(slide: number, version: string, locale?: OfficeLocale): Promise<ArrayBuffer | Uint8Array>;
   /** The deck's layouts and which one each slide has. */
@@ -49,7 +52,7 @@ export interface SlideReads {
 }
 
 /** The calls that write nothing: all that a viewer may make. */
-export const SLIDE_READS: Record<keyof SlideReads, true> = { layout: true, slide: true, layouts: true, chartData: true, tableGrid: true, textFormat: true };
+export const SLIDE_READS: Record<keyof SlideReads, true> = { layout: true, firstSlides: true, slide: true, layouts: true, chartData: true, tableGrid: true, textFormat: true };
 
 /**
  * The writes of one file. Each is based on the version `base` the view has seen, is refused when

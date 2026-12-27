@@ -37,6 +37,11 @@ may break the API. Changes up to 0.2.0 are in the
 - With a plugin that was built without PDF output, the older formats or files with a password, that editor has no PDF
   export, or says that this app does not open such a file.
 - `dist/tauri.css`, the stylesheet of that entry.
+- Slides: a long deck shows its first slides while the rest is read. A host offers it with `firstSlides` among its
+  `SlideReads`, whose answer has `partial` set; the deck is edited once all slides are there.
+- `amba-office-vue/tauri` says in its four languages when a file is over a limit of the app, with the numbers, or took too
+  long to read.
+- Word: a document whose first pages came but not the rest says why, and is not left as a part.
 - `viewer`, an option of the three ports and a prop of `OfficeEditor`: the file is only shown, without any bar, and no call that
   writes is made. `{ navigator: true }` keeps the sheet tabs, the slide strip or the side panel. [Guide](docs/COMPONENTS.md#viewer).
 - `view`, a handle on every editor for an app with bars of its own: zoom, sheets or pages or slides, and find, with `onChange`.

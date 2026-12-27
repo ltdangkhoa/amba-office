@@ -239,6 +239,22 @@ fn a_deck_is_shown_by_slides_and_follows_its_edits() {
 }
 
 #[test]
+fn a_deck_comes_by_its_first_slides() {
+    let d = Desk::new();
+    let (id, _) = open(&d, "deck-pptx", "a.pptx");
+    let s = &d.office;
+    let first = slides::first_slides(s, &id, 2, "vi").unwrap();
+    assert_eq!(
+        (first.slide_count, first.partial),
+        (2, Some(decks::DECK_SLIDES as u32))
+    );
+    let whole = slides::layout(s, &id, "vi").unwrap();
+    assert_eq!(whole.partial, None);
+    assert_eq!(whole.slides[..2], first.slides[..]);
+    assert_eq!(whole.file_version, first.file_version);
+}
+
+#[test]
 fn what_the_slide_editor_asks_for() {
     let d = Desk::new();
     let (id, _) = open(&d, DECK, "a.pptx");

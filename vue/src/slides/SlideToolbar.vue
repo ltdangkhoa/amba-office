@@ -36,7 +36,7 @@ const { t, ZoomCluster, barEnd, toolbar } = useSlidePort<SlideTextKey>();
 
 const setup = computed(() => toValue(toolbar));
 const legacy = computed(() => props.edits.isPpt.value);
-const indicator = computed(() => (props.layout?.slideCount ? t("slides_slide_of", { slide: props.current + 1, total: props.layout.slideCount }) : ""));
+const indicator = computed(() => (props.layout?.slideCount ? t("slides_slide_of", { slide: props.current + 1, total: props.layout.partial ?? props.layout.slideCount }) : ""));
 const noticeText = computed(() => {
   const n = props.edits.notice.value;
   return n ? t(n.text, n.params) : "";
@@ -89,7 +89,7 @@ function step(dir: 1 | -1) {
           {{ t("office_locked") }}
           <HelpTip :text="t('office_locked_tip')" testid="slides-locked-tip" side="bottom" />
         </span>
-        <span v-else-if="edits.editable.value && !edits.locked.value && edits.readOnly.value" class="sdv-readonly" :title="t('canvas_edit_busy_tip')" data-testid="slides-readonly">
+        <span v-else-if="edits.editable.value && !edits.locked.value && edits.readOnly.value && !layout?.partial" class="sdv-readonly" :title="t('canvas_edit_busy_tip')" data-testid="slides-readonly">
           <Icon icon="mdi:lock-outline" width="14" />
           {{ t("canvas_edit_readonly") }}
         </span>

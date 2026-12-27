@@ -47,8 +47,12 @@ pub(crate) struct Signals {
 }
 
 impl Office {
-    /// Keeps the undo copies in `revisions`.
-    pub(crate) fn new(revisions: PathBuf, keep: store::Limits) -> (Office, Signals) {
+    /// Keeps the undo copies in `revisions` and shows files within `shown`.
+    pub(crate) fn limited(
+        revisions: PathBuf,
+        keep: store::Limits,
+        shown: Limits,
+    ) -> (Office, Signals) {
         let (files, watch) = (Arc::new(Files::default()), Arc::new(Watch::default()));
         let (wake, on_wake) = channel();
         let (to_page, events) = channel();
@@ -58,7 +62,7 @@ impl Office {
             watch: Arc::clone(&watch),
             to_page,
         };
-        let limits = Limits::default().with_edit_cells(edits::MAX_CELLS);
+        let limits = shown.with_edit_cells(edits::MAX_CELLS);
         let office = Office {
             session: Session::new(ports::ports(store.clone(), sink), limits),
             store,
@@ -87,6 +91,7 @@ impl Office {
     /// Drops what is kept in memory of a file nobody shows any more.
     pub(crate) fn forget(&self, t: &Target) {
         self.watch.stop(&t.path);
+        self.session.cancel_reads(t);
         self.session.close(t);
     }
 

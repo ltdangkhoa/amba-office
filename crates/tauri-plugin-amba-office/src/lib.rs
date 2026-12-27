@@ -67,6 +67,8 @@ mod cleaning_tests;
 #[cfg(test)]
 mod edits_tests;
 #[cfg(test)]
+mod limits_tests;
+#[cfg(test)]
 mod notes_tests;
 #[cfg(test)]
 mod numbers_tests;
@@ -125,6 +127,7 @@ pub struct Builder {
     folders: Vec<PathBuf>,
     locale: Option<Locale>,
     revisions: Option<(PathBuf, Limits)>,
+    shown: amba_office_session::Limits,
 }
 
 impl Builder {
@@ -179,6 +182,48 @@ impl Builder {
     /// folder.
     pub fn revisions(mut self, folder: impl Into<PathBuf>, limits: Limits) -> Builder {
         self.revisions = Some((folder.into(), limits));
+        self
+    }
+
+    /// Refuses files larger than this, with the code `too_large`. It can only lower the limits there are
+    /// (200 MB for a sheet, 300 MB for a document or a deck).
+    pub fn max_file_bytes(mut self, bytes: u64) -> Builder {
+        let l = &mut self.shown;
+        for most in [
+            &mut l.workbook_bytes,
+            &mut l.csv_bytes,
+            &mut l.document_bytes,
+            &mut l.deck_bytes,
+        ] {
+            *most = bytes.min(*most);
+        }
+        self
+    }
+
+    /// Refuses a Word document whose `document.xml` is larger than this once unpacked, with the code
+    /// `document_too_large`. This is what the memory depends on: showing it takes many times its size.
+    pub fn max_document_xml_bytes(mut self, bytes: u64) -> Builder {
+        self.shown.document_xml_bytes = Some(bytes);
+        self
+    }
+
+    /// Refuses a Word document with more pages than this, with the code `document_too_long`. That is
+    /// known once so many are laid out; the first ones may be on screen until then.
+    pub fn max_pages(mut self, pages: u32) -> Builder {
+        self.shown.document_pages = Some(pages);
+        self
+    }
+
+    /// Refuses a deck with more slides than this, with the code `deck_too_long`.
+    pub fn max_slides(mut self, slides: u32) -> Builder {
+        self.shown.deck_slides = Some(slides);
+        self
+    }
+
+    /// Ends a read that takes longer than this, with the code `read_timeout`. Without it a read ends
+    /// when it is done or when its file is closed.
+    pub fn read_time(mut self, time: Duration) -> Builder {
+        self.shown.read_time = Some(time);
         self
     }
 
@@ -288,7 +333,7 @@ impl Builder {
                         (data.join("amba-office/revisions"), Limits::default())
                     }
                 };
-                let (mut office, signals) = Office::new(folder, limits);
+                let (mut office, signals) = Office::limited(folder, limits, self.shown);
                 office.allow = open_path::either(self.folders, self.allow);
                 office.usual = self.locale.map(OnceLock::from).unwrap_or_default();
                 let office = Arc::new(office);

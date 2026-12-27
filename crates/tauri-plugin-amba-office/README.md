@@ -66,6 +66,33 @@ the call does nothing.
   without it the region of the computer counts, and US English when the computer does not say one. `TODAY()` and `NOW()`
   take the computer's clock and time zone.
 
+## Huge files
+
+For an app that only shows files, or runs where memory is short. Nothing is limited unless the app says so, beyond 200 MB
+for a sheet and 300 MB for a document or a deck.
+
+```rust,no_run
+# use std::time::Duration;
+let office = tauri_plugin_amba_office::Builder::new()
+    .max_file_bytes(100 * 1024 * 1024)
+    .max_document_xml_bytes(16 * 1024 * 1024)
+    .max_pages(2_000)
+    .max_slides(1_000)
+    .read_time(Duration::from_secs(20));
+```
+
+| Over it | Code | When it is known |
+|---|---|---|
+| `max_file_bytes` | `too_large` | before the file is read |
+| `max_document_xml_bytes` | `document_too_large` | before the text of a Word file is unpacked as a whole; showing it takes 35 to 75 times that memory |
+| `max_pages` | `document_too_long` | once so many pages are laid out; the first ones may be on screen until then |
+| `max_slides` | `deck_too_long` | before a slide is read |
+| `read_time` | `read_timeout` | then; nothing of the file is kept |
+
+The error carries the limit as `params.max` and, where it is known, what the file has as `params.found`. The editors say it
+in the person's language. A long document or deck shows its first pages or slides while the rest is read, and closing a file
+ends its reads.
+
 ## Features
 
 | Feature | Default | Holds |

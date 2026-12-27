@@ -125,6 +125,21 @@ pub fn layout<'a>(s: &Office, id: &str, locale: impl Into<DeckLocale<'a>>) -> Re
     Ok(layout)
 }
 
+/// The first `slides` slides of a deck that is not drawn yet; the page then asks for the whole
+/// [`layout`].
+pub fn first_slides<'a>(
+    s: &Office,
+    id: &str,
+    slides: u32,
+    locale: impl Into<DeckLocale<'a>>,
+) -> Result<DeckLayout> {
+    let t = s.files.target(id)?;
+    let session = &s.session;
+    let layout = session.deck_layout_first(&t, slides, true, spoken(locale))?;
+    shown(s, id, &t, &layout.file_version);
+    Ok(layout)
+}
+
 /// Slide `slide`, from 0, as an encoded drawing.
 pub fn slide<'a>(
     s: &Office,
@@ -222,10 +237,14 @@ pub async fn deck_layout_command(
     app: App<'_>,
     id: String,
     locale: Option<Reader>,
+    first: Option<u32>,
 ) -> Result<DeckLayout> {
     blocking(app, move |s| {
         let locale = Reader::or_usual(s, locale);
-        layout(s, &id, &locale)
+        match first {
+            Some(slides) => first_slides(s, &id, slides, &locale),
+            None => layout(s, &id, &locale),
+        }
     })
     .await
 }

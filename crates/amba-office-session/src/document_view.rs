@@ -7,6 +7,7 @@ use amba_office::docx_layout::{join_page, LineBytes};
 
 use crate::document_cache::check_layable;
 use crate::page_layout::PageLayout;
+use crate::reads::go_on;
 use crate::session::version_of;
 use crate::text_page::text_page;
 use crate::{LaidDocument, PageUpdate, Session, SessionError, Target, Version};
@@ -172,6 +173,10 @@ impl Session {
     /// [`document_update`](Session::document_update) then brings. A document that shows its page
     /// count or a table of contents is always answered whole: its first pages depend on the rest.
     pub fn document_layout(&self, t: &Target, ask: &LayoutAsk) -> Result<PageLayout, SessionError> {
+        self.reading(&t.path).run(|| self.lay_out(t, ask))
+    }
+
+    fn lay_out(&self, t: &Target, ask: &LayoutAsk) -> Result<PageLayout, SessionError> {
         let version = self.document_version(t)?;
         let docs = self.documents();
         docs.note_view(&t.path, ask.markup);
@@ -199,10 +204,14 @@ impl Session {
     /// Lays out the whole document while the viewer paints its first pages. Without a thread to
     /// be had, the viewer's update does it.
     fn lay_out_rest(&self, t: &Target, version: Version, markup: bool) {
-        let (session, path) = (self.clone(), t.path.clone());
+        let (session, path, reading) = (self.clone(), t.path.clone(), self.reading(&t.path));
+        // Closed before that was noted: this read is given up too.
+        if go_on().is_err() {
+            return;
+        }
         let thread = std::thread::Builder::new().name("document-rest".into());
         let _ = thread.spawn(move || {
-            let _ = session.documents().get(&path, &version, markup);
+            let _ = reading.run(|| session.documents().get(&path, &version, markup));
         });
     }
 
@@ -216,6 +225,10 @@ impl Session {
         t: &Target,
         held: &ShownLayout,
     ) -> Result<PageUpdate, SessionError> {
+        self.reading(&t.path).run(|| self.update(t, held))
+    }
+
+    fn update(&self, t: &Target, held: &ShownLayout) -> Result<PageUpdate, SessionError> {
         let version = self.document_version(t)?;
         let docs = self.documents();
         docs.note_view(&t.path, held.markup);
@@ -292,7 +305,8 @@ impl Session {
         page: u32,
         held: &ShownLayout,
     ) -> Result<amba_office_view::Page, SessionError> {
-        let (laid, lines) = self.laid_page(t, page, held, true)?;
+        let page_of = || self.laid_page(t, page, held, true);
+        let (laid, lines) = self.reading(&t.path).run(page_of)?;
         let lines = lines.as_ref().map(LineBytes::decode).transpose();
         let lines = lines.map_err(|e| SessionError::invalid("text_lines", e.to_string()))?;
         let turned = laid.lines.turned(page as usize);
@@ -311,7 +325,8 @@ impl Session {
         held: &ShownLayout,
         lines: bool,
     ) -> Result<DocumentPage, SessionError> {
-        let (laid, lines) = self.laid_page(t, page, held, lines)?;
+        let page_of = || self.laid_page(t, page, held, lines);
+        let (laid, lines) = self.reading(&t.path).run(page_of)?;
         Ok(DocumentPage {
             drawing: amba_office::display::encode(&laid.doc.pages[page as usize].list),
             lines,
@@ -387,7 +402,8 @@ impl Session {
         markup: bool,
     ) -> Result<Arc<LaidDocument>, SessionError> {
         let version = self.document_version(t)?;
-        self.documents().get(&t.path, &version, markup)
+        let read = || self.documents().get(&t.path, &version, markup);
+        self.reading(&t.path).run(read)
     }
 
     /// Lays out the document ahead of its viewer, in the view it was last shown in. Call it from
@@ -396,7 +412,11 @@ impl Session {
     /// nobody has shown.
     pub fn prepare_document(&self, t: &Target, version: &Version) {
         if check_layable(&t.path, self.limits().document_bytes).is_ok() {
-            self.documents().warm(&t.path, version);
+            let warm = || {
+                self.documents().warm(&t.path, version);
+                Ok(())
+            };
+            let _ = self.reading(&t.path).run(warm);
         }
     }
 

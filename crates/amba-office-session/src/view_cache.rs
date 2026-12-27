@@ -14,6 +14,7 @@ use amba_office::xlsx::view::{SheetHead, ViewWorkbook};
 use crate::csv_view::CsvView;
 use crate::error::read_error;
 use crate::held;
+use crate::reads::go_on;
 use crate::seen;
 use crate::{legacy_sheet, unlock, Clock, Limits, OpenError, SessionError, SheetCharts};
 
@@ -47,13 +48,15 @@ pub struct ViewCache {
 fn check_workbook_size(path: &Path, max: u64) -> Result<(), SessionError> {
     let size = std::fs::metadata(path).map_err(read_error)?.len();
     if size > max {
-        return Err(SessionError::invalid(
+        return Err(SessionError::over(
             "too_large",
             format!(
                 "This file is {:.1} MB; the canvas grid opens workbooks up to {} MB",
                 size as f64 / 1024.0 / 1024.0,
                 max / 1024 / 1024
             ),
+            max,
+            Some(size),
         ));
     }
     Ok(())
@@ -207,6 +210,7 @@ impl ViewCache {
         }
         // Parsed outside the lock: another file's request is not held up by this one.
         let entry = open(path)?;
+        go_on()?;
         let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
         entries.retain(|(k, _)| k.path != key.path);
         entries.insert(0, (key, entry.clone()));

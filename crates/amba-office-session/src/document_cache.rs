@@ -19,12 +19,14 @@ use amba_office::docx::toc::{layout_fresh, TocView};
 use amba_office::docx_layout::{
     layout_docx_first, CacheStats, LayoutCache, LayoutOptions, PagedDocument,
 };
+use amba_office::gauge;
 
 use crate::document::twin;
 use crate::document_links::{Generations, KeptLinks};
 use crate::document_typed::{KeptTyped, TypedViews};
 use crate::error::read_error;
 use crate::kept_lines::KeptLines;
+use crate::reads::go_on;
 use crate::seen;
 use crate::session::version_of;
 use crate::{unlock, Limits, OpenError, Ports, SessionError, SessionEvent, ShownLayout, Version};
@@ -115,13 +117,15 @@ pub fn check_layable(path: &Path, max: u64) -> Result<(), SessionError> {
     }
     let size = std::fs::metadata(path).map_err(read_error)?.len();
     if size > max {
-        return Err(SessionError::invalid(
+        return Err(SessionError::over(
             "too_large",
             format!(
                 "This file is {:.1} MB; the page view opens documents up to {} MB",
                 size as f64 / 1024.0 / 1024.0,
                 max / 1024 / 1024
             ),
+            max,
+            Some(size),
         ));
     }
     Ok(())
@@ -241,6 +245,7 @@ impl DocumentCache {
             .or_default()
             .clone();
         let one = lock(&gate);
+        go_on()?;
         if let Some(hit) = kept(version) {
             return Ok(hit);
         }
@@ -256,11 +261,8 @@ impl DocumentCache {
                 return Ok(hit);
             }
         }
-        let options = LayoutOptions {
-            markup,
-            lines,
-            ..Default::default()
-        };
+        self.check_xml(&bytes)?;
+        let options = self.options(markup, lines);
         let started = Instant::now();
         // The document is laid out as a whole, whatever part of it the caller works in: a layout
         // is kept for everybody.
@@ -270,6 +272,8 @@ impl DocumentCache {
             .layout_cache(path, markup)
             .run(lay_out)
             .map_err(unreadable)?;
+        go_on()?;
+        self.check_pages(&doc)?;
         let took = started.elapsed();
         if self.verifies() {
             assert!(
@@ -301,6 +305,51 @@ impl DocumentCache {
             bytes: bytes.len(),
         });
         Ok(laid)
+    }
+
+    fn options(&self, markup: bool, lines: bool) -> LayoutOptions {
+        let mut options = LayoutOptions {
+            markup,
+            lines,
+            ..Default::default()
+        };
+        if let Some(max) = self.limits.document_pages {
+            options.max_pages = options.max_pages.min(max as usize);
+        }
+        options
+    }
+
+    /// Refuses a package whose main part is over the limit, before it is unpacked as a whole.
+    fn check_xml(&self, package: &[u8]) -> Result<(), SessionError> {
+        let Some(max) = self.limits.document_xml_bytes else {
+            return Ok(());
+        };
+        match gauge::document_xml_bytes(package, max) {
+            Ok(size) if size > max => Err(SessionError::over(
+                "document_too_large",
+                format!("the text of the document is larger than {max} bytes"),
+                max,
+                // One more is where the count ends.
+                (size > max.saturating_add(1)).then_some(size),
+            )),
+            // What cannot be measured cannot be laid out either, which says why.
+            _ => Ok(()),
+        }
+    }
+
+    /// Refuses a layout that was cut at the most pages the host shows.
+    fn check_pages(&self, doc: &PagedDocument) -> Result<(), SessionError> {
+        match self.limits.document_pages {
+            Some(max) if doc.truncated && doc.pages.len() >= max as usize => {
+                Err(SessionError::over(
+                    "document_too_long",
+                    format!("the document has more than {max} pages"),
+                    max.into(),
+                    None,
+                ))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn tell(&self, event: SessionEvent) {
@@ -364,16 +413,17 @@ impl DocumentCache {
             return Ok(Some(hit));
         }
         let (bytes, version) = read_version(path)?;
-        let options = LayoutOptions {
-            markup,
-            lines,
-            ..Default::default()
-        };
+        self.check_xml(&bytes)?;
+        let options = self.options(markup, lines);
         let started = Instant::now();
         let first = self
             .layout_cache(path, markup)
             .run(|| layout_docx_first(&bytes, self.ports.fonts.fonts(), &options, pages as usize))
             .map_err(unreadable)?;
+        go_on()?;
+        if let Some(first) = &first {
+            self.check_pages(&first.doc)?;
+        }
         self.tell(SessionEvent::DocumentLaidOut {
             path: path.to_path_buf(),
             version: version.clone(),

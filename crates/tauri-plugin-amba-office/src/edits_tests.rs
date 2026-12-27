@@ -44,8 +44,14 @@ impl Desk {
     }
 
     fn with(limits: store::Limits) -> Desk {
+        Desk::showing(limits, amba_office_session::Limits::default())
+    }
+
+    /// With the limits an app sets on what is shown.
+    pub(crate) fn showing(limits: store::Limits, shown: amba_office_session::Limits) -> Desk {
         let dir = Folder::new();
-        let (office, signals) = Office::new(dir.path().join("app/revisions"), limits);
+        let folder = dir.path().join("app/revisions");
+        let (office, signals) = Office::limited(folder, limits, shown);
         Desk {
             dir,
             office,

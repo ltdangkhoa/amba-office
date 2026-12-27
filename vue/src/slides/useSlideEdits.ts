@@ -121,7 +121,8 @@ export function useSlideEdits(o: SlideEditsOptions) {
   /** The refusal's own phrase (`ppt_shape_unsupported`), else null: the generic text shows. */
   const pptRefusedText = ref<string | null>(null);
   let pptTimer: ReturnType<typeof setTimeout> | null = null;
-  const readOnly = computed(() => fileBusy.busy.value || busyUntil.value > now.value);
+  // A deck shown by its first slides is edited once all are there.
+  const readOnly = computed(() => !!o.layout()?.partial || fileBusy.busy.value || busyUntil.value > now.value);
   const canEdit = computed(() => editable.value && !readOnly.value && !saving.value && !!o.layout());
 
   function notify(text: SlideTextKey, warn = false, params?: Record<string, string>) {

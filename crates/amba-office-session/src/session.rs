@@ -10,6 +10,7 @@ use crate::deck_cache::{is_drawable, DeckCache};
 use crate::document_cache::{is_layable, DocumentCache};
 use crate::error::read_error;
 use crate::find::Finds;
+use crate::reads::{Reading, Reads};
 use crate::sheet::{self, Kind, PendingSheet};
 use crate::view_cache::ViewCache;
 use crate::{
@@ -68,6 +69,7 @@ struct Inner {
     documents: DocumentCache,
     decks: DeckCache,
     finds: Finds,
+    reads: Reads,
     /// The files between [`Session::open`] and [`Session::close`].
     open: Mutex<HashSet<PathBuf>>,
 }
@@ -97,6 +99,7 @@ impl Session {
                 ports,
                 limits,
                 finds: Finds::default(),
+                reads: Reads::default(),
                 open: Mutex::default(),
             }),
         }
@@ -108,6 +111,10 @@ impl Session {
 
     pub(crate) fn limits(&self) -> &Limits {
         &self.inner.limits
+    }
+
+    pub(crate) fn reads(&self) -> &Reads {
+        &self.inner.reads
     }
 
     pub(crate) fn emit(&self, event: SessionEvent) {
@@ -151,7 +158,10 @@ impl Session {
                 self.inner.views.get_csv(&t.path)?;
                 vec![CSV_SHEET_NAME.to_string()]
             }
-            Kind::Workbook => self.inner.views.get(&t.path)?.sheet_names(),
+            Kind::Workbook => {
+                let read = || self.inner.views.get(&t.path);
+                self.reading(&t.path).run(read)?.sheet_names()
+            }
         };
         Ok((version, names))
     }
@@ -183,6 +193,8 @@ impl Session {
     /// comes once more when cells of the sheet then turn out to show a value that may be out of
     /// date, for a sheet that was whole at once too: the cells are to be asked for again.
     pub fn layout(&self, t: &Target, sheet: SheetRef<'_>) -> Result<SheetInfo, SessionError> {
+        // From the start: a file closed before the thread runs is not read by it.
+        let reading = self.reading(&t.path);
         let (info, pending) = self.layout_head(t, sheet)?;
         let Some(pending) = pending else {
             return Ok(info);
@@ -190,7 +202,7 @@ impl Session {
         let (session, path, rest) = (self.clone(), t.path.clone(), pending.clone());
         let whole = info.complete;
         let reader = std::thread::Builder::new().name("sheet-rest".into());
-        let started = reader.spawn(move || session.read_rest(&path, &rest, whole));
+        let started = reader.spawn(move || session.read_rest(&path, &rest, whole, &reading));
         match started {
             Ok(_) => Ok(info),
             // No thread to be had: read the rest now.
@@ -199,20 +211,20 @@ impl Session {
     }
 
     /// Reads what is missing of a sheet that was answered `whole` or with its head, and says so.
-    fn read_rest(&self, path: &Path, rest: &PendingSheet, whole: bool) {
+    fn read_rest(&self, path: &Path, rest: &PendingSheet, whole: bool, reading: &Reading) {
         let ready = || {
             self.emit(SessionEvent::SheetReady {
                 path: path.to_path_buf(),
                 version: rest.version.clone(),
                 sheet: rest.index as u32,
-                layout: self.complete(rest).map(Box::new),
+                layout: sheet::complete(&self.inner.views, rest, reading).map(Box::new),
             });
         };
         if !whole {
             ready();
         }
         // Marks of a version that is gone are for nobody: the new one has its own.
-        let current = || version_of(path).is_ok_and(|now| now == rest.version);
+        let current = || reading.run(|| version_of(path)).ok().as_ref() == Some(&rest.version);
         if current() && rest.wb.finish_marks(rest.index) && current() {
             ready();
         }
@@ -231,7 +243,10 @@ impl Session {
             Some(p) => p,
             None if info.complete => return Ok(info),
             None => PendingSheet {
-                wb: self.inner.views.get(&t.path)?,
+                wb: self
+                    .reading(&t.path)
+                    .run(|| self.inner.views.get(&t.path))?,
+                path: t.path.clone(),
                 index: info.sheet_index as usize,
                 version: Version::from(info.file_version),
             },
@@ -253,7 +268,9 @@ impl Session {
         match kind {
             Kind::Csv => Ok((SheetInfo::of_csv(&*views.get_csv(&t.path)?, &version), None)),
             Kind::Workbook => {
-                sheet::layout_head(views, &t.path, sheet, version, self.inner.limits.head_rows)
+                let reading = self.reading(&t.path);
+                let rows = self.inner.limits.head_rows;
+                sheet::layout_head(views, &t.path, sheet, version, rows, &reading)
             }
         }
     }
@@ -261,7 +278,7 @@ impl Session {
     /// Reads the whole sheet of `p` and drops its head.
     #[doc(hidden)]
     pub fn complete(&self, p: &PendingSheet) -> Result<SheetInfo, SessionError> {
-        sheet::complete(&self.inner.views, p)
+        sheet::complete(&self.inner.views, p, &self.reading(&p.path))
     }
 
     /// The cells of a window of a sheet, encoded as [`amba_office::xlsx::tile_codec`] describes,
@@ -295,7 +312,18 @@ impl Session {
             },
         };
         check()?;
-        let bytes = sheet::tile(&self.inner.views, &t.path, kind, sheet, area, locale)?;
+        let bytes = {
+            let reading = self.reading(&t.path);
+            sheet::tile(
+                &self.inner.views,
+                &t.path,
+                kind,
+                sheet,
+                area,
+                locale,
+                &reading,
+            )?
+        };
         // Again: the file may have changed before it was read.
         check()?;
         Ok(bytes)

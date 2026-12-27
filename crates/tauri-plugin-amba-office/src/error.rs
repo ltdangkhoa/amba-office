@@ -35,7 +35,8 @@ pub struct OfficeError {
     pub message: String,
     /// The file's version now, for a conflict.
     pub current_version: Option<String>,
-    /// The values a refused pivot's sentence names, beside its `code`.
+    /// The values the sentence for the `code` names: those of a refused pivot, or `max` and `found` of
+    /// a file over a limit (bytes, pages or slides; `found` only when it is known).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub params: Option<BTreeMap<String, String>>,
     /// Why an edit of a document was [`Refused`](Kind::Refused). Its fields stand beside `code`.
@@ -107,6 +108,18 @@ impl From<SessionError> for OfficeError {
                 new(Kind::Busy, "open_elsewhere")
             }
             SessionError::Busy { .. } => new(Kind::Busy, "busy"),
+            SessionError::Invalid {
+                code,
+                over: Some(over),
+                ..
+            } => {
+                let max = ("max".to_string(), over.max.to_string());
+                let found = over.found.map(|n| ("found".to_string(), n.to_string()));
+                OfficeError {
+                    params: Some([max].into_iter().chain(found).collect()),
+                    ..new(Kind::Invalid, &code)
+                }
+            }
             SessionError::Invalid { code, .. } => match PivotRefusal::read(&message) {
                 Some((_, refusal)) => OfficeError {
                     params: Some(values_of(&refusal)),

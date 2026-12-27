@@ -170,6 +170,7 @@ pub mod plan_pivots;
 // Printing, and copies of older files in the newer types.
 mod newer_copy;
 pub mod print;
+mod reads;
 mod xlsx_copy;
 pub use xlsx_copy::{CopyOptions, XlsxCopy};
 
@@ -194,7 +195,7 @@ pub use document_view::{DocumentPage, LayoutAsk, ShownLayout};
 #[doc(hidden)]
 pub use edit::EditStep;
 pub use edit::OpsOptions;
-pub use error::{OpenError, SessionError, Stage, StoreError};
+pub use error::{OpenError, OverLimit, SessionError, Stage, StoreError};
 pub use event::{EventSink, SessionEvent};
 pub use find::{FindAsk, FindMatches};
 pub use left_out::left_out;

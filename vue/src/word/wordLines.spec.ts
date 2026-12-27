@@ -136,6 +136,18 @@ describe("Word page view: the text lines of the pages", () => {
     expect(v.asked.filter(([p]) => p === 1).pop()).toEqual([1, layoutName(6, "2")]);
   });
 
+  it("a file whose first pages come but not the rest is not shown by a part", async () => {
+    const first = doc(["Một", "Hai"], "1", 5);
+    first.layout.partial = { estimate: 9 };
+    const v = open(first);
+    v.host.layoutUpdate.mockImplementation(() => Promise.reject("too long"));
+    await settle();
+    await settle();
+    expect(v.host.firstPages).toHaveBeenCalledTimes(1);
+    expect(v.host.layout).not.toHaveBeenCalled();
+    expect([v.pages.layout.value, v.pages.error.value, v.pages.lists.value.size]).toEqual([null, "too long", 0]);
+  });
+
   it("a page of another layout is not shown: a new layout is asked for", async () => {
     const [one, two] = [doc(["Một"], "1", 5), doc(["Một"], "1", 6)];
     const v = open(one);

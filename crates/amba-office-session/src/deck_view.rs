@@ -9,8 +9,10 @@ use amba_office::pptx_layout::{Slide, SlideText, SlideTextLook};
 use serde::Serialize;
 
 use crate::deck_cache::{check_drawable, DeckLocale, DrawnDeck};
+use crate::deck_lines::with_lines;
 use crate::page_layout::PtRect;
 use crate::pdf::{self, slides_pdf, DeckPdfOptions};
+use crate::reads::go_on;
 use crate::session::version_of;
 use crate::{Session, SessionError, Target, Version};
 
@@ -184,6 +186,10 @@ pub struct DeckLayout {
     pub texts: Vec<SlideTextInfo>,
     /// The deck has more slides than are drawn.
     pub truncated: bool,
+    /// From [`Session::deck_layout_first`] only: the rest is not drawn yet, and this is how many
+    /// slides the whole deck is likely to have.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial: Option<u32>,
     /// From [`Session::deck_layout_with_lines`] only: for each slide its text lines and the links
     /// between them, as base64 of the bytes of a document's page (`AMBK` and `AMBL`), without a
     /// drawing. Pieces name [`SlideTextInfo::paragraph`]. Empty for a slide without level text.
@@ -211,6 +217,7 @@ impl DeckLayout {
                 .collect(),
             texts: texts.collect(),
             truncated: d.deck.truncated,
+            partial: d.first,
             lines: None,
         }
     }
@@ -345,6 +352,53 @@ impl Session {
         Ok(DeckLayout::of(&drawn))
     }
 
+    /// The first `slides` slides (at least one), for a viewer that shows them while another thread
+    /// draws the rest: [`DeckLayout::partial`] is set. [`deck_layout`](Session::deck_layout) then
+    /// waits for the whole deck, whose first slides have the same digests, and
+    /// [`deck_slide`](Session::deck_slide) gives the slides that are drawn meanwhile. A deck that is
+    /// drawn already, or has no more slides, is answered whole. With `lines` as
+    /// [`deck_layout_with_lines`](Session::deck_layout_with_lines) answers.
+    pub fn deck_layout_first<'a>(
+        &self,
+        t: &Target,
+        slides: u32,
+        lines: bool,
+        locale: impl Into<DeckLocale<'a>>,
+    ) -> Result<DeckLayout, SessionError> {
+        let l = locale.into();
+        let version = self.drawable_version(t)?;
+        let drawn = self.reading(&t.path).run(|| {
+            let drawn = self.decks().first(&t.path, &version, l, slides)?;
+            if drawn.first.is_some() {
+                self.draw_rest(t, version.clone(), l);
+            }
+            Ok(drawn)
+        })?;
+        Ok(match lines {
+            true => with_lines(&drawn),
+            false => DeckLayout::of(&drawn),
+        })
+    }
+
+    /// Draws the whole deck while the viewer shows its first slides. Without a thread to be had,
+    /// the viewer's next question does it.
+    fn draw_rest(&self, t: &Target, version: Version, l: DeckLocale<'_>) {
+        let (session, path, reading) = (self.clone(), t.path.clone(), self.reading(&t.path));
+        let (language, numbers) = (l.language.to_string(), l.numbers);
+        // Closed before that was noted: this read is given up too.
+        if go_on().is_err() {
+            return;
+        }
+        let thread = std::thread::Builder::new().name("deck-rest".into());
+        let _ = thread.spawn(move || {
+            let l = DeckLocale {
+                language: &language,
+                numbers,
+            };
+            let _ = reading.run(|| session.decks().get(&path, &version, l));
+        });
+    }
+
     /// Slide `slide` (from 0) of the version `held`, as [`amba_office::display::decode`] reads
     /// it. A file that is no longer at that version is a [`Conflict`](SessionError::Conflict), so
     /// a viewer does not mix slides of two versions.
@@ -362,7 +416,16 @@ impl Session {
                 format!("the slide was asked for version {held}"),
             ));
         }
-        let drawn = self.decks().get(&t.path, &now, locale)?;
+        let l = locale.into();
+        let kept = self.decks().kept(&t.path, &now, l);
+        let kept = kept.filter(|d| d.first.is_none() || d.deck.slides.len() > slide as usize);
+        let drawn = match kept {
+            Some(drawn) => drawn,
+            None => {
+                let read = || self.decks().get(&t.path, &now, l);
+                self.reading(&t.path).run(read)?
+            }
+        };
         let slides = &drawn.deck.slides;
         let shown = slides.get(slide as usize).ok_or_else(|| {
             SessionError::invalid(
@@ -399,7 +462,8 @@ impl Session {
         locale: impl Into<DeckLocale<'a>>,
     ) -> Result<Arc<DrawnDeck>, SessionError> {
         let version = self.drawable_version(t)?;
-        self.decks().get(&t.path, &version, locale)
+        let read = || self.decks().get(&t.path, &version, locale);
+        self.reading(&t.path).run(read)
     }
 
     /// The version of a deck the slide view draws.

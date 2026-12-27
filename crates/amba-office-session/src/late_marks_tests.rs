@@ -154,7 +154,8 @@ fn an_edit_during_the_look_gets_the_marks_of_its_own_version_only() {
     let look = look.expect("marks are missing");
     owner_types(&d.session, &d.target, (0, 1), "8", &look.version).unwrap();
     assert!(d.version() != look.version);
-    d.session.read_rest(&d.path, &look, true);
+    let reading = d.session.reading(&d.path);
+    d.session.read_rest(&d.path, &look, true, &reading);
     assert!(silent(&ready), "the old version is shown nowhere");
     let new = |d: &Desk| {
         let cells = tile(d, SheetRef::First).cells;

@@ -361,9 +361,11 @@ impl Session {
         if size <= max {
             return Ok(());
         }
-        Err(SessionError::invalid(
+        Err(SessionError::over(
             "too_large",
             format!("{} is larger than {} MB", path.display(), max / 1024 / 1024),
+            max,
+            Some(size),
         ))
     }
 }

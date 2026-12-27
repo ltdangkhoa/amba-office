@@ -119,7 +119,7 @@ pub(crate) use text::hlink_rid;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
@@ -393,7 +393,37 @@ pub(crate) fn layout_pptx_limited(
         return Err(SlideError::Text(TextError::NoFonts));
     }
     let parts = Parts::open_with_limits(bytes.to_vec(), limits).map_err(SlideError::Package)?;
-    layout_pptx_parts(parts, fonts, options)
+    Ok(layout_pptx_parts(parts, fonts, options, None)?.deck)
+}
+
+/// The first slides of a deck ([`layout_pptx_first`]).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FirstSlides {
+    /// The first slides, as the whole deck has them. With `complete`, the whole deck.
+    pub deck: SlideDeck,
+    /// There are no more slides to draw.
+    pub complete: bool,
+    /// How many slides the whole deck is likely to be drawn with: those it lists, up to
+    /// [`SlideOptions::max_slides`].
+    pub count: u32,
+}
+
+/// Lays out the first `slides` slides (at least one) of a deck, for a viewer that shows them
+/// while [`layout_pptx`] draws all. Only their own parts are read. [`SlideDeck::truncated`] and
+/// [`SlideDeck::fallbacks`] are those of the slides drawn.
+pub fn layout_pptx_first(
+    bytes: &[u8],
+    fonts: &FontLibrary,
+    options: &SlideOptions,
+    slides: usize,
+) -> Result<FirstSlides, SlideError> {
+    if fonts.is_empty() {
+        return Err(SlideError::Text(TextError::NoFonts));
+    }
+    let limits = crate::zip_limits::Limits::default();
+    let parts = Parts::open_with_limits(bytes.to_vec(), &limits).map_err(SlideError::Package)?;
+    layout_pptx_parts(parts, fonts, options, Some(slides.max(1)))
 }
 
 /// [`layout_pptx_limited`] over bytes shared with the caller (no copy of the package).
@@ -407,15 +437,16 @@ pub(crate) fn layout_pptx_shared(
         return Err(SlideError::Text(TextError::NoFonts));
     }
     let parts = Parts::open_shared(bytes, limits).map_err(SlideError::Package)?;
-    layout_pptx_parts(parts, fonts, options)
+    Ok(layout_pptx_parts(parts, fonts, options, None)?.deck)
 }
 
-/// Lays out the deck in `parts`.
+/// Lays out the deck in `parts`, or its first `first` slides.
 fn layout_pptx_parts(
     mut parts: Parts,
     fonts: &FontLibrary,
     options: &SlideOptions,
-) -> Result<SlideDeck, SlideError> {
+    first: Option<usize>,
+) -> Result<FirstSlides, SlideError> {
     let main = parts
         .rels_of("")
         .map_err(SlideError::Package)?
@@ -445,6 +476,12 @@ fn layout_pptx_parts(
         Rc::new(TableStyles::read(root.as_deref()))
     };
 
+    let rels = pkg.rels(&main);
+    // Looked up by id: a deck can have thousands.
+    let mut targets: HashMap<&str, &str> = HashMap::new();
+    for r in rels.iter().filter(|r| !r.external) {
+        targets.entry(&r.id).or_insert(&r.target);
+    }
     let slide_parts: Vec<String> = pres
         .child("sldIdLst")
         .map(|l| {
@@ -455,16 +492,19 @@ fn layout_pptx_parts(
                         .find(|(k, _)| k.ends_with(":id"))
                         .map(|(_, v)| v.clone())
                 })
-                .filter_map(|rid| pkg.target(&main, &rid))
+                .filter_map(|rid| targets.get(rid.as_str()).map(|t| t.to_string()))
                 .collect()
         })
         .unwrap_or_default();
     let mut truncated = slide_parts.len() > options.max_slides;
+    let count = slide_parts.len().min(options.max_slides);
+    let wanted = first.unwrap_or(count).min(count);
+    let mut complete = wanted == count;
     let mut themes: BTreeMap<String, Rc<Theme>> = BTreeMap::new();
     let mut fallbacks = BTreeMap::new();
     let mut slides = Vec::new();
     let mut repeats = Repeats::default();
-    for (i, part) in slide_parts.iter().take(options.max_slides).enumerate() {
+    for (i, part) in slide_parts.iter().take(wanted).enumerate() {
         // A preview's deadline (`crate::preview`) stops here; the preview discards the deck.
         if crate::preview::guard::expired() {
             break;
@@ -590,18 +630,24 @@ fn layout_pptx_parts(
         });
         if repeats.full() && slides.len() < slide_parts.len() {
             truncated = true;
+            complete = true;
             break;
         }
     }
     if !fallbacks.is_empty() {
         tracing::debug!(?fallbacks, "pptx_layout drew stand-ins");
     }
-    Ok(SlideDeck {
-        width,
-        height,
-        slides,
-        truncated,
-        fallbacks,
+    let count = if complete { slides.len() } else { count };
+    Ok(FirstSlides {
+        deck: SlideDeck {
+            width,
+            height,
+            slides,
+            truncated,
+            fallbacks,
+        },
+        complete,
+        count: count as u32,
     })
 }
 

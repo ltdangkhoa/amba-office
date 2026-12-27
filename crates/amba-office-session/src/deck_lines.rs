@@ -13,7 +13,7 @@ use amba_office_view::{PageLinks, Piece, Story, TextModel};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 
-use crate::deck_cache::DeckLocale;
+use crate::deck_cache::{DeckLocale, DrawnDeck};
 use crate::deck_view::{DeckLayout, SlideTextInfo};
 use crate::text_page::{piece_of, turn_letters};
 use crate::{Session, SessionError, Target};
@@ -55,6 +55,29 @@ pub(crate) fn slide_lines(slide: &Slide) -> String {
     STANDARD.encode(out)
 }
 
+/// The layout of `drawn` for an editor.
+pub(crate) fn with_lines(drawn: &DrawnDeck) -> DeckLayout {
+    let mut out = DeckLayout::of(drawn);
+    out.lines = Some(drawn.lines().to_vec());
+    for s in &drawn.deck.slides {
+        let blank = s.lines.iter().flat_map(|l| &l.blank);
+        let blank = blank.map(|t| SlideTextInfo::of(s.index, t));
+        out.texts.extend(blank);
+    }
+    let boxes = drawn.deck.slides.iter().flat_map(|s| {
+        let own = s.lines.iter().flat_map(|l| &l.turned_cells);
+        own.map(|(paragraph, r)| ((s.index, *paragraph), *r))
+    });
+    let boxes: HashMap<_, _> = boxes.collect();
+    out.texts.sort_by_key(|t| (t.slide, t.paragraph, t.start));
+    for t in &mut out.texts {
+        t.carets.clear();
+        t.cell_box = boxes.get(&(t.slide, t.paragraph)).map(|r| (*r).into());
+        t.runs.retain(|r| r.look.capitals);
+    }
+    out
+}
+
 impl Session {
     /// [`deck_layout`](Session::deck_layout) for an editor: with [`DeckLayout::lines`]. The places
     /// and the looks of the characters are in them, so the texts have no
@@ -68,25 +91,7 @@ impl Session {
         locale: impl Into<DeckLocale<'a>>,
     ) -> Result<DeckLayout, SessionError> {
         let drawn = self.drawn_deck(t, locale)?;
-        let mut out = DeckLayout::of(&drawn);
-        out.lines = Some(drawn.lines().to_vec());
-        for s in &drawn.deck.slides {
-            let blank = s.lines.iter().flat_map(|l| &l.blank);
-            let blank = blank.map(|t| SlideTextInfo::of(s.index, t));
-            out.texts.extend(blank);
-        }
-        let boxes = drawn.deck.slides.iter().flat_map(|s| {
-            let own = s.lines.iter().flat_map(|l| &l.turned_cells);
-            own.map(|(paragraph, r)| ((s.index, *paragraph), *r))
-        });
-        let boxes: HashMap<_, _> = boxes.collect();
-        out.texts.sort_by_key(|t| (t.slide, t.paragraph, t.start));
-        for t in &mut out.texts {
-            t.carets.clear();
-            t.cell_box = boxes.get(&(t.slide, t.paragraph)).map(|r| (*r).into());
-            t.runs.retain(|r| r.look.capitals);
-        }
-        Ok(out)
+        Ok(with_lines(&drawn))
     }
 }
 

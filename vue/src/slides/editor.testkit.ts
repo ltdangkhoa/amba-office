@@ -23,6 +23,8 @@ export interface OpenDeck {
   slides?: FakeSlide[];
   table?: boolean;
   port?: object;
+  /** Calls of the host in place of ours. */
+  host?: object;
   props?: object;
 }
 
@@ -59,6 +61,7 @@ export async function openDeck(o: OpenDeck = {}) {
     chartData: async () => ({ editable: true, data: { categories: [], series: [] } }),
     tableGrid: async () => ({ cols: [150 * 12700, 150 * 12700], rows: [30 * 12700, 30 * 12700, 30 * 12700] }),
     ...Object.fromEntries(names.map((n) => [n, write(n)])),
+    ...o.host,
   } as unknown as SlideHost;
   const port = { ...bareDocumentPort("a.pptx"), host: () => host, locale: () => "en", refusalText: () => null, drop: null, extras: () => ({ marks: ref([]), flashedSlides: ref([]), menuItems: () => [], history: noHistory }), ...o.port } as unknown as SlidePort;
   const w = mount(defineComponent({ setup: () => (provideSlidePort(port), () => h(SlideEditor, o.props as never)) }), { attachTo: document.body });

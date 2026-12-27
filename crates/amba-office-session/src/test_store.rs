@@ -357,7 +357,7 @@ pub(crate) fn assert_sound(path: &Path) {
 /// The code and the text of a refusal, the text alone (after `-`) of a failure.
 pub(crate) fn refusal<T: std::fmt::Debug>(r: Result<T, SessionError>) -> (String, String) {
     match r {
-        Err(SessionError::Invalid { code, message }) => (code, message),
+        Err(SessionError::Invalid { code, message, .. }) => (code, message),
         Err(SessionError::Failed { message, .. }) => ("-".into(), message),
         other => panic!("{other:?}"),
     }

@@ -93,4 +93,23 @@ describe("the texts of the editors", () => {
     log.mockRestore();
     expect(await officeErrorText(error("exists"), "vi")).toBe((await loadTexts("vi")).editor!.error_exists);
   });
+
+  it("says the numbers of a file over a limit in every language, bytes in MB", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const over = (code: string, params?: Record<string, string>) => ({ kind: "invalid", code, message: "as sent", currentVersion: null, params });
+    const { t, errorText } = wordsOf(computed(() => ({})));
+    expect(errorText(over("too_large", { max: String(100 * 1024 * 1024), found: "110205338" }))).toBe("The file is too large to be shown here: 105.1 MB, and at most 100 MB is shown.");
+    // Without its numbers the text is of no use.
+    expect(errorText(over("too_large"))).toBe(t("error_invalid"));
+    for (const language of ["en", "vi", "ja", "ko"]) {
+      const said = (code: string, params?: Record<string, string>) => officeErrorText(over(code, params), language);
+      expect(await said("document_too_large", { max: String(16 * 1024 * 1024) })).toMatch(/\b16\s?MB/);
+      expect(await said("document_too_long", { max: "2000" })).toContain("2000");
+      const deck = await said("deck_too_long", { max: "1000", found: "4000" });
+      expect(deck).toContain("1000");
+      expect(deck).toContain("4000");
+      expect(await said("read_timeout")).not.toBe(await said("something_else"));
+    }
+    log.mockRestore();
+  });
 });

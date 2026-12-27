@@ -181,9 +181,11 @@ impl CsvView {
     pub fn open(path: &Path, max_bytes: u64) -> Result<Self, SessionError> {
         let size = std::fs::metadata(path).map_err(read_error)?.len();
         if size > max_bytes {
-            return Err(SessionError::invalid(
+            return Err(SessionError::over(
                 "too_large",
                 format!("File too large to view: {size} bytes"),
+                max_bytes,
+                Some(size),
             ));
         }
         let ext = path

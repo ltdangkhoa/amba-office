@@ -598,7 +598,10 @@ impl Session {
         let kept = kept.or_else(|| first().filter(|l| may_be_first && is_it(l)));
         let laid = match kept {
             Some(laid) => laid,
-            None => docs.get(&t.path, &now, held.markup)?,
+            None => {
+                let read = || docs.get(&t.path, &now, held.markup);
+                self.reading(&t.path).run(read)?
+            }
         };
         same_version(&laid.version, &held.version)?;
         if !is_it(&laid) {

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use crate::verifier::xml::El;
+use crate::verifier::xml::{El, Node};
 
 use super::doc_fonts::DocTheme;
 use super::drawing::Float;
@@ -422,12 +422,24 @@ pub(crate) fn read(
 ) -> EResult<DocModel> {
     // The main part's tree is lent to the reader and put back, not copied (a long document's
     // tree is several times its XML).
-    let root = std::mem::take(&mut parts.doc(main)?.root);
-    let out = read_main(parts, main, &root, markup, fonts, None);
+    let mut root = std::mem::take(&mut parts.doc(main)?.root);
+    let out = read_main(parts, main, &mut root, true, markup, fonts, None);
     if let Ok(doc) = parts.doc(main) {
         doc.root = root;
     }
     Ok(out?.0)
+}
+
+/// [`read`] for a caller that needs the main part's tree no more: each block of the body is
+/// dropped once it is read, so the tree and the model are never both whole in memory.
+pub(crate) fn read_once(
+    parts: &mut Parts,
+    main: &str,
+    markup: bool,
+    fonts: &crate::text::FontLibrary,
+) -> EResult<DocModel> {
+    let mut root = std::mem::take(&mut parts.doc(main)?.root);
+    Ok(read_main(parts, main, &mut root, false, markup, fonts, None)?.0)
 }
 
 /// Reads the package without its pictures, and what stands in front of paragraph `paragraph`, a
@@ -440,8 +452,8 @@ pub(crate) fn read_at(
     fonts: &crate::text::FontLibrary,
     paragraph: u32,
 ) -> EResult<(DocModel, Option<Place>)> {
-    let root = std::mem::take(&mut parts.doc(main)?.root);
-    let out = read_main(parts, main, &root, markup, fonts, Some(paragraph));
+    let mut root = std::mem::take(&mut parts.doc(main)?.root);
+    let out = read_main(parts, main, &mut root, true, markup, fonts, Some(paragraph));
     if let Ok(doc) = parts.doc(main) {
         doc.root = root;
     }
@@ -451,7 +463,8 @@ pub(crate) fn read_at(
 fn read_main(
     parts: &mut Parts,
     main: &str,
-    doc: &El,
+    doc: &mut El,
+    keep: bool,
     markup: bool,
     fonts: &crate::text::FontLibrary,
     watch: Option<u32>,
@@ -532,8 +545,12 @@ fn read_main(
     }
 
     let body_el = doc
-        .child("body")
+        .child_mut("body")
         .ok_or_else(|| format!("{main} has no w:body"))?;
+    let final_sect = body_el.els().filter(|e| e.local() == "sectPr").last();
+    let last = final_sect
+        .map(|s| Section::of(s, &rels))
+        .unwrap_or_default();
     let mut r = Reader::new(
         &mut styles,
         numbering.fresh(),
@@ -543,13 +560,21 @@ fn read_main(
     );
     r.watch = watch;
     let mut body = Vec::new();
-    r.blocks(body_el, &mut body, 0);
+    if keep {
+        r.blocks(body_el, &mut body, 0);
+    } else {
+        for node in std::mem::take(&mut body_el.children) {
+            if crate::preview::guard::expired() {
+                break;
+            }
+            if let Node::El(e) = &node {
+                r.block(e, &mut body, 0);
+            }
+        }
+        super::frames::anchor(&mut body, 0);
+    }
     let mut met = r.met.take();
     trim_auto_spacing(&mut body, false);
-    let final_sect = body_el.els().filter(|e| e.local() == "sectPr").last();
-    let last = final_sect
-        .map(|s| Section::of(s, &rels))
-        .unwrap_or_default();
     r.sections.push(last);
     let sections = std::mem::take(&mut r.sections);
     super::frames::unfloat_tall(&mut body, &sections, fonts, default_tab);
@@ -697,35 +722,40 @@ impl Reader<'_> {
             if crate::preview::guard::expired() {
                 break;
             }
-            match e.local() {
-                "p" => {
-                    let p = self.para(e);
-                    // Final view: a paragraph deleted whole (content and mark) takes no room.
-                    let gone = !self.markup
-                        && revisions::mark_revision(e)
-                            .is_some_and(|(_, k)| k == RevisionKind::ParagraphDelete)
-                        && p.inlines.is_empty()
-                        && p.section_end.is_none();
-                    if !gone {
-                        out.push(Block::Para(Box::new(p)));
-                    }
-                }
-                "tbl" => {
-                    if let Some(t) = self.table(e, depth + 1) {
-                        out.push(Block::Table(Box::new(t)));
-                    }
-                }
-                "sdt" => {
-                    if let Some(c) = e.child("sdtContent") {
-                        self.blocks(c, out, depth + 1);
-                    }
-                }
-                "customXml" | "ins" | "moveTo" => self.blocks(e, out, depth + 1),
-                "commentRangeStart" | "commentRangeEnd" => self.comment_mark_between(e),
-                _ => {}
-            }
+            self.block(e, out, depth);
         }
         super::frames::anchor(out, from);
+    }
+
+    /// Reads the block `e`.
+    fn block(&mut self, e: &El, out: &mut Vec<Block>, depth: usize) {
+        match e.local() {
+            "p" => {
+                let p = self.para(e);
+                // Final view: a paragraph deleted whole (content and mark) takes no room.
+                let gone = !self.markup
+                    && revisions::mark_revision(e)
+                        .is_some_and(|(_, k)| k == RevisionKind::ParagraphDelete)
+                    && p.inlines.is_empty()
+                    && p.section_end.is_none();
+                if !gone {
+                    out.push(Block::Para(Box::new(p)));
+                }
+            }
+            "tbl" => {
+                if let Some(t) = self.table(e, depth + 1) {
+                    out.push(Block::Table(Box::new(t)));
+                }
+            }
+            "sdt" => {
+                if let Some(c) = e.child("sdtContent") {
+                    self.blocks(c, out, depth + 1);
+                }
+            }
+            "customXml" | "ins" | "moveTo" => self.blocks(e, out, depth + 1),
+            "commentRangeStart" | "commentRangeEnd" => self.comment_mark_between(e),
+            _ => {}
+        }
     }
 
     /// Reads a text box's content: its paragraphs are not body paragraphs.
