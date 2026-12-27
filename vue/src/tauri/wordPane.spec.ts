@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import { CHAR_W, fakeContext, fakeDocument } from "../word/word.testkit";
 import { linedPages } from "../word/wordLines.testkit";
-import { activeId, author, closeFile, error, file, files, notice, officeOf, saveCopy, t, tauri, wait } from "./shellPort.testkit";
+import { activeId, author, closeFile, error, file, files, notice, officeOf, saveCopy, t, tauri, toolbar, wait } from "./shellPort.testkit";
 
 const lists = vi.hoisted(() => new Map<number, unknown>());
 vi.mock("amba-office-render", async (orig) => ({
@@ -137,6 +137,17 @@ afterEach(() => {
 });
 
 describe("a document in its pane", () => {
+  it("has the toolbar the app wants, also when that changes", async () => {
+    rust();
+    toolbar.value = { word: { hide: ["pageSetup"] }, sheet: { hide: ["font"] } };
+    await open();
+    const has = () => ["pageSetup", "font"].map((id) => w!.findAll("[data-tool-tab] [data-testid]").some((c) => c.attributes("data-testid") === `fb-${id}`));
+    expect(has()).toEqual([false, true]);
+    toolbar.value = {};
+    await settle();
+    expect(has()).toEqual([true, true]);
+  });
+
   it("opens in the Word editor, a workbook in the sheet editor", async () => {
     expect([isDocument({ format: "docx" }), isDocument({ format: "xlsx" }), isDocument({ format: "constructor" })]).toEqual([true, false, false]);
     expect([await loadPane({ format: "docx" }) === WordPane, await loadPane({ format: "xlsx" }) === WordPane]).toEqual([true, false]);

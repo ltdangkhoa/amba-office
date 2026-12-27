@@ -10,52 +10,17 @@ import { HelpTip } from "../help-tip";
 import { provideOfficeI18n } from "../i18n";
 import { commands } from "./commands";
 import { useDarkMode } from "./darkMode";
-import type { OfficeDebug } from "./debug";
 import { usePluginFonts } from "./fonts";
-import { createOffice, type Office, type OfficeApp } from "./office";
-import { detailsOf, stateOf, type OfficeState, type OfficeStateDetails } from "./officeState";
-import type { CellPlace, OfficeFile, OfficeNotice } from "./openFile";
+import { createOffice, type Office } from "./office";
+import type { OfficeEvents, OfficeProps } from "./officeProps";
+import { detailsOf, stateOf, type OfficeState } from "./officeState";
+import type { OfficeFile, OfficeNotice } from "./openFile";
 import { loadPane } from "./panes";
 import { listenToFiles, openPath } from "./shownFiles";
-import { isOfficeError, useWords, type OfficeTexts } from "./words";
+import { isOfficeError, useWords } from "./words";
 
-const props = withDefaults(
-  defineProps<{
-    /** The absolute path of the file. The plugin's `allow` says which paths open. */
-    path?: string;
-    /** In place of `path`: a file the app has opened, as `openFiles` or the Rust side gave it. */
-    file?: OfficeFile;
-    /** Where a workbook is first shown. */
-    startAt?: CellPlace;
-    /** The name that new notes and comments are signed with. */
-    author?: string;
-    /** The language of the texts, such as `vi`: en, vi, ja or ko. Without it that of the browser. */
-    language?: string;
-    /** How numbers and dates are written: a tag, or the signs themselves. Without it as the plugin says. */
-    locale?: OfficeLocale;
-    /** The file is only shown. */
-    readOnly?: boolean;
-    /** False: it stays as it is, beside the page, while another editor is in front. */
-    shown?: boolean;
-    /** Words to use in place of ours. */
-    text?: OfficeTexts;
-    /** What the app does itself: notices, questions, links, saved copies. */
-    app?: OfficeApp;
-    /** What the names of the choices kept in `localStorage` start with. */
-    settings?: string;
-    /** For the tests in a running app. */
-    debug?: OfficeDebug;
-  }>(),
-  { shown: true, settings: "amba_office" },
-);
-const emit = defineEmits<{
-  /** The state of the file, now and at every change. */
-  state: [state: OfficeState, details: OfficeStateDetails];
-  /** The file could not be opened, read or copied. `message` is in the person's words. */
-  error: [error: { message: string; code?: string }];
-  /** The editor could not close, or not save a copy, and says why: bring it to the front. */
-  attention: [];
-}>();
+const props = withDefaults(defineProps<OfficeProps>(), { shown: true, settings: "amba_office" });
+const emit = defineEmits<OfficeEvents>();
 
 usePluginFonts();
 
@@ -97,6 +62,7 @@ const start = (file: OfficeFile) =>
     dark,
     author: () => props.author,
     app: () => props.app ?? {},
+    toolbar: () => props.toolbar ?? {},
     settings: props.settings,
     debug: props.debug,
     notice: (n) => (notice.value = n),

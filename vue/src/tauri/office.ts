@@ -5,6 +5,7 @@
 import type { NumberLocale, OfficeLocale } from "amba-office-render";
 import { reactive, type AppContext, type Ref } from "vue";
 import type { SheetQuestions } from "../sheet/sheetQuestions";
+import type { ToolbarSetup } from "../tool-tabs";
 import { commands } from "./commands";
 import type { OfficeDebug } from "./debug";
 import type { EditorTextKey } from "./editorMessages";
@@ -24,6 +25,13 @@ export interface OfficeApp {
   openCopy?(file: OfficeFile, at?: CellPlace): void;
 }
 
+/** What an app changes in the toolbars, by the kind of file. The ids of the commands are in the guide of each editor. */
+export interface OfficeToolbar {
+  sheet?: ToolbarSetup;
+  word?: ToolbarSetup;
+  slides?: ToolbarSetup;
+}
+
 export interface OfficeOptions {
   /** The Vue app that own dialogs belong to. */
   context?: AppContext;
@@ -36,6 +44,7 @@ export interface OfficeOptions {
   /** The name that new notes and comments are signed with. */
   author: () => string | undefined;
   app: () => OfficeApp;
+  toolbar?: () => OfficeToolbar;
   /** What the names of the kept choices, such as the zoom, start with. */
   settings: string;
   debug?: OfficeDebug;
@@ -52,6 +61,8 @@ export interface Office extends Words, Pick<OfficeOptions, "locale" | "dark" | "
   signature(): string;
   say(key: EditorTextKey, params?: TextParams, warn?: boolean, tip?: EditorTextKey): void;
   sayError(e: unknown): void;
+  /** What the app changes in the toolbar of this kind of file. */
+  toolbar(kind: keyof OfficeToolbar): ToolbarSetup | undefined;
   /** The app's own way to ask; undefined: the dialogs of this package. */
   questions(): SheetQuestions | undefined;
   openLink(address: string): Promise<void>;
@@ -207,6 +218,7 @@ export function createOffice(o: OfficeOptions): Office {
     signature: () => o.author()?.trim() || t("author_default"),
     say,
     sayError,
+    toolbar: (kind) => o.toolbar?.()[kind],
     questions: () => o.app().questions,
     openLink: async (address) => (o.app().openLink ?? commands.openLink)(address),
     onFinish(finish, waits = () => null) {

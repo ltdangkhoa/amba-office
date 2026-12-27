@@ -46,6 +46,7 @@ export function useWordPort(office: Office, kept: () => boolean, errorText = off
     PicturePicker: null,
     ZoomCluster: zoomCluster(office),
     barEnd: null,
+    toolbar: () => office.toolbar("word"),
     extras: () => ({ marksFor: () => [], menuItems: () => [], history: { view: ref(null), close: () => {}, undo: () => {} } }),
     debug: debug?.word,
   };

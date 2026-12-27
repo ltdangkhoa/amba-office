@@ -189,6 +189,24 @@ describe("one editor", () => {
     expect(e.w.find("[data-testid='office-notice']").exists()).toBe(false);
   });
 
+  it("changes the toolbar as the app says, also while the file is open", async () => {
+    plugin();
+    const run = vi.fn();
+    const share = { tab: "end", control: { kind: "button" as const, id: "share", icon: "mdi:link", label: "Share" }, run };
+    const e = editor({ path: "/a/Budget.xlsx", toolbar: { sheet: { hide: ["find"], add: [share] }, word: { hide: ["zoom"] } } });
+    await shown(e);
+    const has = (...ids: string[]) => ids.map((id) => e.w.find(`[data-testid='${id}']`).exists());
+    expect(has("studio-find", "fb-share", "canvas-zoom")).toEqual([false, true, true]);
+    await e.w.find("[data-testid='fb-share']").trigger("click");
+    expect(run).toHaveBeenCalledOnce();
+    const pane = e.pane().element;
+    await e.w.setProps({ toolbar: { sheet: { hide: ["zoom"] } } });
+    expect(has("studio-find", "fb-share", "canvas-zoom")).toEqual([true, false, false]);
+    await e.w.setProps({ toolbar: undefined });
+    expect(has("studio-find", "fb-share", "canvas-zoom")).toEqual([true, false, true]);
+    expect(e.pane().element).toBe(pane);
+  });
+
   it("shows the app's words in place of ours", async () => {
     plugin();
     const e = editor({ path: "/a/Budget.xlsx", text: { editor: { saved: "Safe" } } });

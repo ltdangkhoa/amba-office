@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
-import { nextTick } from "vue";
-import { error, file, notice, officeOf, t, tauri } from "./shellPort.testkit";
+import { nextTick, toValue } from "vue";
+import { error, file, notice, officeOf, t, tauri, toolbar } from "./shellPort.testkit";
 
 const { slidePort } = await import("./slidePort");
 
 const calls = (command: string) => tauri.invoke.mock.calls.filter(([name]) => name === command);
+
+it("changes the toolbar as the app says for slides", () => {
+  const port = slidePort(officeOf(file({ name: "Plan.pptx", format: "pptx" })), { closing: null as never, watchWrites: (writes) => writes, pick: null });
+  expect(toValue(port.toolbar)).toBeUndefined();
+  toolbar.value = { slides: { hide: ["textBox"] }, word: { hide: ["zoom"] } };
+  expect(toValue(port.toolbar)).toEqual({ hide: ["textBox"] });
+});
 
 describe("pictures", () => {
   const port = (pick: (() => Promise<Uint8Array | null>) | null) => {

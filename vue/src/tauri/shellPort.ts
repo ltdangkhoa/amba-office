@@ -80,6 +80,7 @@ export function shellPort(o: {
     dark: () => dark.value,
     placeKey: (place) => JSON.stringify(place),
     lockShownElsewhere: () => !file.viewOnly,
+    toolbar: () => office.toolbar("sheet"),
     // Unknown until the sheets are: the change makes the grid read the sheet, whichever list came first.
     fileVersion: () => (o.ready() ? (file.outside ?? "first") : undefined),
     // One person, one app: nobody else writes through it.

@@ -5,7 +5,7 @@ import { useSheetFrozenView, useSheetShell, type SheetShell, type SheetTextKey, 
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { computed, defineComponent, effectScope, h, nextTick, reactive, ref, toRaw, watch } from "vue";
 import type { CellInput } from "./commands";
-import type { Office } from "./office";
+import type { Office, OfficeToolbar } from "./office";
 import type { CellPlace, Finish, OfficeFile, OfficeNotice, OpenFile } from "./openFile";
 
 const tauri = vi.hoisted(() => ({
@@ -38,6 +38,7 @@ export const files = reactive<OpenFile[]>([]);
 export const activeId = ref<string | null>(null);
 export const notice = ref<OfficeNotice | null>(null);
 export const author = ref("");
+export const toolbar = ref<OfficeToolbar>({});
 const language = ref("en");
 export const words = effectScope(true).run(() => useWords(() => language.value, () => undefined))!;
 export const { t, errorText } = words;
@@ -69,6 +70,7 @@ export function file(over: Partial<OpenFile> = {}): OpenFile {
         activeId.value = copy.id;
       },
     }),
+    toolbar: () => toolbar.value,
     settings: "test",
     notice: () => {},
     failed: () => {},
@@ -196,6 +198,7 @@ beforeEach(() => {
   tauri.invoke.mockReset();
   language.value = "en";
   author.value = "";
+  toolbar.value = {};
 });
 afterEach(() => {
   close();
