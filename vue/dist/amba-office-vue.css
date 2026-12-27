@@ -286,6 +286,9 @@
 .ao\:-ml-\[2px\] {
   margin-left: calc(2px * -1);
 }
+.ao\:ml-\[4px\] {
+  margin-left: 4px;
+}
 .ao\:ml-\[24px\] {
   margin-left: 24px;
 }
@@ -507,6 +510,9 @@
 }
 .ao\:max-w-\[320px\] {
   max-width: 320px;
+}
+.ao\:max-w-\[420px\] {
+  max-width: 420px;
 }
 .ao\:max-w-\[calc\(100\%-36px\)\] {
   max-width: calc(100% - 36px);
@@ -993,6 +999,9 @@
 }
 .ao\:pt-\[6px\] {
   padding-top: 6px;
+}
+.ao\:pr-3 {
+  padding-right: calc(var(--ao-spacing) * 3);
 }
 .ao\:pb-\[4px\] {
   padding-bottom: 4px;

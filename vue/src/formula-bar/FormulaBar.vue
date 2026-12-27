@@ -171,7 +171,7 @@ const mirrorClass = computed(() =>
 // Classes are computed once per state change, never per keystroke (the value is not read here).
 const rootClass = computed(() =>
   cn(
-    "formula-bar ao:relative ao:flex ao:flex-nowrap ao:shrink-0 ao:items-start ao:gap-2 ao:px-3 ao:py-[5px] ao:min-h-[38px] ao:bg-card ao:border-b ao:border-solid ao:border-border",
+    "formula-bar ao:relative ao:flex ao:flex-nowrap ao:shrink-0 ao:items-start ao:gap-2 ao:px-3 ao:py-[5px] ao:min-h-[38px] ao:bg-card ao:border-b ao:border-border",
     expanded.value && "expanded",
   ),
 );
