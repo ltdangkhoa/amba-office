@@ -187,6 +187,8 @@ jobs:
           node-version: 24
       - run: node pack.mjs
       - run: npm run typecheck
+      # Every entry of both packages in an app with strict options, with vue-tsc and with tsc.
+      - run: node ../../.github/scripts/check-types.mjs .
       - run: npm run build
 
   render-ts:

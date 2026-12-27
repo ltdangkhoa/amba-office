@@ -117,7 +117,7 @@ request runs:
 | `doc` | `cargo doc --workspace --no-deps --all-features` with `RUSTDOCFLAGS=-D warnings` (allowed to fail until the documentation bar is met) |
 | `wasm` | `cargo check -p amba-office-view --target wasm32-unknown-unknown` |
 | `studio` | the example app: its page is packed, type-checked, tested and built, its Rust side linted and tested, with the plugin that has its files and the QA crate its scenarios use; a release build has nothing of them |
-| `tauri-editor` | the sample in `examples/tauri-editor`: packs the npm packages, installs the packed files, type-checks and builds its two pages |
+| `tauri-editor` | the sample in `examples/tauri-editor`: packs the npm packages, installs the packed files, type-checks and builds its two pages; the declaration files of both packages in an app with strict options (`vue/consumer`), with `vue-tsc` and with `tsc` |
 | `msrv` | builds the crates and their tests with the toolchain named by `rust-version` |
 | `deny` | `cargo-deny`: licences, advisories, bans and sources, configured in [`deny.toml`](deny.toml) |
 | `semver` | `cargo-semver-checks` against the last release on crates.io (from 0.1) |
