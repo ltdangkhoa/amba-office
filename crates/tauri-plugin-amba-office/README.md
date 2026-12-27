@@ -1,15 +1,21 @@
 # tauri-plugin-amba-office
 
 Spreadsheets, Word documents and slide decks in a [Tauri 2](https://tauri.app) app. This plugin is the Rust side of
-the editors of [`amba-office-vue`](../../vue/README.md): it opens the files, reads them for the page, writes every edit
+the editors of [`amba-office-vue`](https://www.npmjs.com/package/amba-office-vue): it opens the files, reads them for the page, writes every edit
 into the file and keeps a copy to undo it with. The page draws and never touches the disk.
 
-It is not on crates.io yet. The page's side is `OfficeEditor` of `amba-office-vue/tauri`: a file path in, an editor out
-([guide](../../vue/docs/TAURI.md)). The smallest app with both is
-[`examples/tauri-editor`](../../examples/tauri-editor/README.md); [`amba-office-studio`](../amba-office-studio/README.md) is a bigger one
-with file tabs.
+The page's side is `OfficeEditor` of `amba-office-vue/tauri`: a file path in, an editor out
+([guide](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/TAURI.md)). The smallest app with both is
+[`examples/tauri-editor`](https://github.com/ltdangkhoa/amba-office/blob/main/examples/tauri-editor/README.md);
+[`amba-office-studio`](https://github.com/ltdangkhoa/amba-office/blob/main/crates/amba-office-studio/README.md) is a bigger one with file tabs.
 
 ## Add it
+
+In `src-tauri`; version 0.1 goes with `amba-office-vue` 0.5:
+
+```sh
+cargo add tauri-plugin-amba-office
+```
 
 ```rust,no_run
 use tauri_plugin_amba_office::Builder;
@@ -30,7 +36,7 @@ The capability of the window lets the page call it:
 ```
 
 The page calls a command as `invoke("plugin:amba-office|tabs", { id })`. The commands belong to the page's side of the same
-version and may change with it. What stays stable is the `Builder` and what it takes.
+release and may change with it. What stays stable is the `Builder` and what it takes.
 
 ## Which files open
 

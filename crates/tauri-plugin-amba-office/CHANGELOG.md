@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to `tauri-plugin-amba-office` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this crate
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version
+may break the API. The commands of the page are not part of it: they belong to `amba-office-vue` of the
+same release.
+
+## [Unreleased]
+
+The first version. It goes with `amba-office-vue` 0.5.
+
+### Added
+
+- `Builder`, the plugin for Tauri 2: spreadsheets, Word documents and slide decks are opened, shown, edited and saved for
+  the page's `OfficeEditor`. The window needs the permission `amba-office:default`.
+- Files open by the system's dialogs, by the app (`Office::open`, and `Office::open_for` for one window), and by a path from
+  the page in the folders of `allow_folder` or where a rule of the app (`allow`) says yes. Without these two no path opens.
+- A page reads, changes and closes only the files that it opened or that the app opened for it.
+- Before each change a copy of the file is kept for undo: at most 200 copies and 500 MB for a file, 2 GB in all.
+  `revisions` chooses another folder or other `Limits`.
+- The page hears when another program changes or removes an open file. Such a file is not written over.
+- An app that is made to quit waits up to 30 seconds for a running write. `Office::may_close` tells whether a window can
+  close.
+- `locale` for numbers and dates; without it the region of the computer counts.
+- Limits for huge files, none by default beyond 200 MB for a sheet and 300 MB for a document or a deck: `max_file_bytes`,
+  `max_document_xml_bytes`, `max_pages`, `max_slides` and `read_time`.
+- `lean_memory()` makes macOS take back the memory of closed files.
+- Features `bundled-fonts`, `fallback-fonts`, `pdf`, `legacy` and `encryption`, all on by default. An app without some of
+  them is smaller, and the page says what it does not open.
