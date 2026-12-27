@@ -13,6 +13,7 @@ may break the API. Changes up to 0.2.0 are in the
 
 - The right-click menus of cells and shapes and the tooltips of Find in Word and slides name the keys of the person's
   system: Ctrl+C on Windows and Linux, ⌘C on a Mac. They said ⌘ everywhere.
+- Sheets: the tooltip of Filter says ⇧⌘L on a Mac. It said Ctrl+Shift+L everywhere.
 
 ## [0.4.0] - 2026-12-27
 

@@ -53,6 +53,7 @@ function within<T>(make: () => T): T {
   mount(defineComponent({ setup: () => ((made = make()), () => h("i")) }));
   return made;
 }
+afterEach(() => void vi.restoreAllMocks());
 const sortFilter = (o: ReturnType<typeof host>["base"]) =>
   within(() => {
     const sort = useSheetSort(o);
@@ -60,6 +61,19 @@ const sortFilter = (o: ReturnType<typeof host>["base"]) =>
   });
 
 afterEach(() => void (document.body.innerHTML = ""));
+
+describe("the filter's key", () => {
+  it.each([["MacIntel", "⇧⌘L", { metaKey: true }], ["Win32", "Ctrl+Shift+L", { ctrlKey: true }]])("on %s the bar shows %s, and that key switches the filter", async (platform, shown, mod) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    const { base, calls } = host();
+    const sf = sortFilter(base);
+    await flushPromises();
+    expect(sf.barControls().find((c) => c.id === "filter")).toMatchObject({ shortcut: shown });
+    expect(sf.handleKey(new KeyboardEvent("keydown", { key: "l", shiftKey: true, ...mod }))).toBe(true);
+    await flushPromises();
+    expect(calls.map((c) => c[0])).toContain("filter");
+  });
+});
 
 describe("sort and filter", () => {
   it("sorts the active cell's column as one undo step", async () => {

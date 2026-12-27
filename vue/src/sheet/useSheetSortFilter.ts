@@ -3,7 +3,7 @@
  * toggle, and Ctrl+Shift+L. Make `useSheetSort` and `useSheetFilter` first and hand them over; a
  * part whose calls the host lacks has no control.
  */
-import type { FormatControl } from "../format-bar";
+import { modKey, type FormatControl } from "../format-bar";
 import type { SheetMenuItem, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import type { SheetFilter } from "./useSheetFilter";
 import type { SheetSort } from "./useSheetSort";
@@ -33,7 +33,7 @@ export function useSheetSortFilter<S extends SheetSort, F extends SheetFilter>(o
         ],
       });
     if (filter.offered())
-      controls.push({ kind: "toggle", id: "filter", icon: "mdi:filter-outline", label: o.text("canvas_filter_on"), shortcut: "Ctrl+Shift+L", secondary: true, disabled: !filter.canEdit(), active: !!filter.state.value });
+      controls.push({ kind: "toggle", id: "filter", icon: "mdi:filter-outline", label: o.text("canvas_filter_on"), shortcut: modKey() === "⌘" ? "⇧⌘L" : "Ctrl+Shift+L", secondary: true, disabled: !filter.canEdit(), active: !!filter.state.value });
     return controls.length ? [{ kind: "separator", id: "sep-sort", secondary: true }, ...controls] : [];
   }
 
