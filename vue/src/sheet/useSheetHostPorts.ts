@@ -64,7 +64,7 @@ export function useSheetHostPorts(o: {
   /** Regroups the items for a compact menu with submenus (`layout: "grouped"`); absent: a flat menu. */
   groupMenu?: (items: SheetMenuItem[]) => SheetMenuItem[];
   /** The grid's own actions behind the items. */
-  actions: { copied: (cells: number) => void; /** Nothing was copied, or not all that was asked for. */ refused?: (why: CopyRefusal, params?: SheetTextParams) => void; find: (text: string) => void; edit: () => void; canEdit: () => boolean; hideEdit?: () => boolean };
+  actions: { copied: (cells: number) => void; /** Nothing was copied, or not all that was asked for. */ refused?: (why: CopyRefusal, params?: SheetTextParams) => void; /** Absent: the host has a find of its own. */ find?: (text: string) => void; edit: () => void; canEdit: () => boolean; hideEdit?: () => boolean };
   /** The copied block: a paste in this grid recognises its own copy. */
   copiedBlock?: (c: { text: string; sheet?: string; rows: number[]; firstCol: number; refs: Array<Array<CellRef | null>>; valuesOnly: boolean; cells?: PasteBlockCell[][] }) => void;
   /**
@@ -351,11 +351,12 @@ export function useSheetHostPorts(o: {
       return ref ? cellText(ref, false) : "";
     };
     const l = o.labels();
+    const { find } = o.actions;
     const items: SheetMenuItem[] = [
       ...(o.cut?.can() && l.cut ? [{ id: "cut", label: l.cut, icon: "mdi:content-cut", run: () => void cutSelection() }] : []),
       { id: "copy", label: l.copy, icon: "mdi:content-copy", run: () => void copy(false) },
       { id: "copy-values", label: l.copyValues, icon: "mdi:clipboard-text-outline", run: () => void copy(true) },
-      { id: "find", label: l.find, icon: "mdi:magnify", run: () => o.actions.find(activeText()) },
+      ...(find ? [{ id: "find", label: l.find, icon: "mdi:magnify", run: () => find(activeText()) }] : []),
     ];
     // A file the grid never edits (CSV) shows no edit item; a busy or template workbook shows it disabled.
     if (!o.actions.hideEdit?.()) items.push({ id: "edit-cell", label: l.edit, icon: "mdi:pencil-outline", disabled: !o.actions.canEdit(), run: () => o.actions.edit() });

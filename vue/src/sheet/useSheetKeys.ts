@@ -27,7 +27,8 @@ export function useSheetKeys(o: {
   /** Delete on cells a formula spilled into is refused. */
   spill?: Handles;
   cellActions: Handles;
-  find: { open: (text?: string) => void };
+  /** Absent: ⌘F is the host's. */
+  find?: { open: (text?: string) => void };
   replace: { show: () => void };
   editor: SheetEditor;
   sel: ReturnType<typeof useSheetSelection>;
@@ -67,7 +68,7 @@ export function useSheetKeys(o: {
       void o.ports.cutSelection();
       return;
     }
-    if (mod && !e.altKey && e.key.toLowerCase() === "f") {
+    if (o.find && mod && !e.altKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
       o.find.open();
       return;

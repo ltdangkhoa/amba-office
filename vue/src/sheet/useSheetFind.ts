@@ -167,5 +167,11 @@ export function useSheetFind(o: {
   /** The count as shown: "20000+" when the host stopped at its cap. */
   const total = computed(() => findTotalText(mirror.value.matches.length, mirror.value.truncated));
 
-  return { query, shown, index, matches, truncated, total, marks, input, open, close: core.close, onKey, refresh: core.refresh, next: core.next, prev: core.prev };
+  /** No query and no marks any more, and the host's finder is free. The bar and the focus stay as they are. */
+  function clear() {
+    core.setQuery("");
+    o.cancel?.(true);
+  }
+
+  return { clear, query, shown, index, matches, truncated, total, marks, input, open, close: core.close, onKey, refresh: core.refresh, next: core.next, prev: core.prev };
 }
