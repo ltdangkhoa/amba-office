@@ -6,7 +6,7 @@
  */
 import { computed, nextTick, ref } from "vue";
 import { Icon } from "../icon";
-import { OfficeFormatBar } from "../format-bar";
+import { modKey, OfficeFormatBar } from "../format-bar";
 import { HelpTip } from "../help-tip";
 import { useWordPort } from "./port";
 import type { WordTextKey } from "./wordMessages";
@@ -175,7 +175,7 @@ defineExpose({ focusFind, focusReplace });
     >
       <Icon icon="mdi:comment-text-multiple-outline" width="16" />
     </button>
-    <button type="button" class="wpv-btn" :title="`${t('canvas_menu_find')} (⌘F)`" :aria-label="t('canvas_menu_find')" data-testid="word-pages-find-open" @click="emit('openFind')">
+    <button type="button" class="wpv-btn" :title="`${t('canvas_menu_find')} (${modKey()}F)`" :aria-label="t('canvas_menu_find')" data-testid="word-pages-find-open" @click="emit('openFind')">
       <Icon icon="mdi:magnify" width="16" />
     </button>
     <template v-if="!inHeader">

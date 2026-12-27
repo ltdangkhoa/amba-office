@@ -25,6 +25,7 @@ registerIconCollections([SLIDE_ICONS]);
 import { wholeCalls } from "amba-office-render";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { Icon } from "../icon";
+import { modKey } from "../format-bar";
 import { HelpTip } from "../help-tip";
 import { PlaceHistory } from "../history";
 import { withWholeCalls } from "../document/wholePort";
@@ -495,7 +496,7 @@ defineExpose({ ...extras.exposed, selection, current, go, zoom, scale, zoomPerce
         <Icon icon="mdi:lock-outline" width="14" />
         {{ t("canvas_edit_readonly") }}
       </span>
-      <button type="button" class="sdv-btn" :title="`${t('canvas_menu_find')} (⌘F)`" :aria-label="t('canvas_menu_find')" data-testid="slides-find-open" @click="openFind">
+      <button type="button" class="sdv-btn" :title="`${t('canvas_menu_find')} (${modKey()}F)`" :aria-label="t('canvas_menu_find')" data-testid="slides-find-open" @click="openFind">
         <Icon icon="mdi:magnify" width="16" />
       </button>
       <button type="button" class="sdv-btn" :title="copied ? t('slides_copied') : t('slides_copy_text')" :aria-label="t('slides_copy_text')" data-testid="slides-copy" @click="copySlideText">

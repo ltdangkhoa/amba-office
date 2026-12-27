@@ -9,6 +9,11 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+### Fixed
+
+- The right-click menus of cells and shapes and the tooltips of Find in Word and slides name the keys of the person's
+  system: Ctrl+C on Windows and Linux, ⌘C on a Mac. They said ⌘ everywhere.
+
 ## [0.4.0] - 2026-12-27
 
 ### Breaking

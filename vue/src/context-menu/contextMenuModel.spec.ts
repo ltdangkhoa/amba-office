@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { flyoutPlacement, groupCellMenu, inSafeTriangle, type ContextMenuItem } from "./contextMenuModel";
 
 /** Every leaf item (groups replaced by their children), in menu order. */
@@ -18,9 +18,17 @@ const ALL_IDS = [
   "agent-accept", "agent-undo", "export-pdf", "tidy-file",
 ];
 
+const system = (platform: string) => vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+
 describe("groupCellMenu", () => {
-  const grouped = groupCellMenu(ALL_IDS.map(item), LABELS);
-  const top = grouped.filter((i) => i.section !== "agent");
+  let grouped: ContextMenuItem[];
+  let top: ContextMenuItem[];
+  beforeAll(() => {
+    system("MacIntel");
+    grouped = groupCellMenu(ALL_IDS.map(item), LABELS);
+    top = grouped.filter((i) => i.section !== "agent");
+  });
+  afterAll(() => void vi.restoreAllMocks());
 
   it("keeps every action id reachable, the new ones included", () => {
     expect(flattenItems(grouped).map((i) => i.id).sort()).toEqual([...ALL_IDS].sort());
@@ -81,6 +89,15 @@ describe("groupCellMenu", () => {
   it("right-aligns shortcut hints", () => {
     const hints = Object.fromEntries(top.filter((i) => i.shortcut).map((i) => [i.id, i.shortcut]));
     expect(hints).toEqual({ cut: "⌘X", copy: "⌘C", paste: "⌘V", link: "⌘K" });
+  });
+
+  it.each([["MacIntel", "⌘"], ["Win32", "Ctrl+"], ["Linux x86_64", "Ctrl+"]])("names the keys of the system: %s", (platform, mod) => {
+    system(platform);
+    const all = flattenItems(groupCellMenu([...ALL_IDS, "fmt-underline", "table-create"].map(item), LABELS));
+    system("MacIntel");
+    expect(Object.fromEntries(all.filter((i) => i.shortcut).map((i) => [i.id, i.shortcut]))).toEqual({
+      cut: `${mod}X`, copy: `${mod}C`, paste: `${mod}V`, "table-create": `${mod}T`, "fmt-bold": `${mod}B`, "fmt-italic": `${mod}I`, "fmt-underline": `${mod}U`, link: `${mod}K`, find: `${mod}F`, "edit-cell": "F2",
+    });
   });
 
   it("drops groups with no members (a read-only sheet) and lifts a lone row out of More", () => {
