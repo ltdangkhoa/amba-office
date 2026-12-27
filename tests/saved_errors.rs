@@ -189,6 +189,10 @@ fn sure_errors() {
         // A lookup of an equal value that finds none.
         ("=VLOOKUP(9,A1:A3,1,0)", "#N/A"),
         ("=MATCH(9,A1:A3,0)", "#N/A"),
+        // The error of the value it looks for.
+        ("=VLOOKUP(A5,A1:A3,1,0)", "#N/A"),
+        ("=MATCH(Other!A1,A1:A3)", "#NUM!"),
+        ("=TEXT(A5,\"0\")", "#N/A"),
         // An error is not equal to a text.
         ("=1/(COUNTIF(A1:A5,\"<>x\")-5)", "#DIV/0!"),
     ] {
@@ -214,7 +218,8 @@ fn errors_that_are_not_sure() {
         "=OR(A1,A5)",
         "=NOT(A5)",
         "=VLOOKUP(0,A1:A3,1)",
-        "=VLOOKUP(A5,A1:A3,1,0)",
+        "=XLOOKUP(A5,A1:A3,A1:A3)",
+        "=VLOOKUP(1,A1:A3,A5,0)",
         "=MATCH(0,A1:A3)",
         "=INDEX(A1:A3,9)",
         "=AGGREGATE(9,6,A1:A5)",
@@ -223,7 +228,6 @@ fn errors_that_are_not_sure() {
         "=SUM(A1:A5*1)",
         "=NOSUCH(A5)",
         "=LEN(A5)",
-        "=TEXT(A5,\"0\")",
         // Which error comes first is not certain.
         "=SUM(A1:C5)",
         "=\"x\"+A5",
