@@ -116,7 +116,7 @@ request runs:
 | `test` | `cargo test --workspace` on Linux, macOS and Windows with default features; on Linux also the root crate with `--no-default-features --features fallback-fonts,pdf,legacy,encryption` |
 | `doc` | `cargo doc --workspace --no-deps --all-features` with `RUSTDOCFLAGS=-D warnings` (allowed to fail until the documentation bar is met) |
 | `wasm` | `cargo check -p amba-office-view --target wasm32-unknown-unknown` |
-| `studio` | the example app: its page is packed, type-checked, tested and built, its Rust side linted and tested, with the QA crate its scenarios use; a release build has nothing of them |
+| `studio` | the example app: its page is packed, type-checked, tested and built, its Rust side linted and tested, with the plugin that has its files and the QA crate its scenarios use; a release build has nothing of them |
 | `msrv` | builds the crates and their tests with the toolchain named by `rust-version` |
 | `deny` | `cargo-deny`: licences, advisories, bans and sources, configured in [`deny.toml`](deny.toml) |
 | `semver` | `cargo-semver-checks` against the last release on crates.io (from 0.1) |

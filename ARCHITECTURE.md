@@ -58,6 +58,9 @@ flowchart TB
   reference renderer is TypeScript on a 2D canvas, for WebView hosts. A Rust GUI, wgpu, Swift
   or Kotlin renderer works the same way. Native Rust renderers read the `DisplayList` struct;
   renderers in other languages decode AMBD, whose format is specified in `display::codec`.
+- **Plugin ([`tauri-plugin-amba-office`](crates/tauri-plugin-amba-office/README.md)).** The session as
+  the commands of an app on Tauri 2: with a store of undo copies, a watch for changes of other programs,
+  and the system's dialogs. An app on something else calls the session itself.
 - **Products.** Menus, UX and app features, such as an agent, live in the host app and never
   move down into the stack. [`amba-office-studio`](crates/amba-office-studio/README.md) is a small one,
   kept here as an example of how the parts go together.

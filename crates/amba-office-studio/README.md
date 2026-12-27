@@ -103,14 +103,14 @@ the window or press Ctrl-C to stop. The page is served on port 1450.
 
 | Folder | Holds |
 |---|---|
-| `src-tauri/src` | files, reads, writes, undo copies, the watch for outside changes |
+| `src-tauri/src` | the window and how it closes, the menu, the files of the command line; the files themselves, their reads, writes and undo copies are in [`tauri-plugin-amba-office`](../tauri-plugin-amba-office/README.md) |
 | `src/host` | the page's side of the commands: ports for the grid and the editors, what is typed, fonts, theme |
 | `src` | the page |
 | `specs` | the tests of the editors in their panes: they use a test kit from the source of `amba-office-vue`, which the package does not deliver |
 | `scripts` | packing, starting, and the checks that nothing is imported from outside and that a release has nothing of the tests |
 | `qa` | the tests in the running app: the runner, the page's side and the scenarios |
 
-The Rust side also has the commands for `.doc` and `.ppt` files, for a new deck and for the pictures
+The plugin also has the commands for `.doc` and `.ppt` files, for a new deck and for the pictures
 of a deck. The page does not offer them yet.
 
 `amba-office-render` and `amba-office-vue` are not in `package.json`: the studio runs on the

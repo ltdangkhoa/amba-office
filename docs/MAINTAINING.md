@@ -16,10 +16,12 @@ the published crates and packages with exact versions, and hold no copy of the c
 | `crates/amba-office-session/` | open files, locks, safe writes, undo | crate `amba-office-session` |
 | `render-ts/` | canvas viewers and the parts of a grid without a framework | npm `amba-office-render` |
 | `vue/` | the sheet, Word and slide editors, and their parts | npm `amba-office-vue` |
+| `crates/tauri-plugin-amba-office/` | the files of an app on Tauri 2: commands, undo copies, the watch for outside changes | not yet |
 | `crates/amba-office-studio/` | an example app | never |
 
 The root is a workspace with the crates in `crates/`. The studio is a workspace of its own, with a
-second `Cargo.lock` in its `src-tauri/`.
+second `Cargo.lock` in its `src-tauri/`; the plugin belongs to it, so that the tests of the engine do not
+build Tauri.
 
 ## The normal cycle
 
@@ -53,9 +55,10 @@ test, and do not leave it out for that system, unless what it asks for does not 
 
    | Version of | Also in |
    |---|---|
-   | `amba-office` | `crates/amba-office-session/Cargo.toml`, the studio's `src-tauri/Cargo.toml`, `README.md`, the pairing lines in the READMEs of `render-ts/` and `vue/` |
-   | `amba-office-view` | `crates/amba-office-session/Cargo.toml`, the studio's `src-tauri/Cargo.toml` |
-   | `amba-office-session` | the studio's `src-tauri/Cargo.toml` |
+   | `amba-office` | `crates/amba-office-session/Cargo.toml`, `crates/tauri-plugin-amba-office/Cargo.toml`, the studio's `src-tauri/Cargo.toml`, `README.md`, the pairing lines in the READMEs of `render-ts/` and `vue/` |
+   | `amba-office-view` | `crates/amba-office-session/Cargo.toml` |
+   | `amba-office-session` | `crates/tauri-plugin-amba-office/Cargo.toml`, the studio's `src-tauri/Cargo.toml` |
+   | `tauri-plugin-amba-office` | the studio's `src-tauri/Cargo.toml` |
    | `amba-office-render` | its `package-lock.json`, `RENDER_VERSION` in `render-ts/src/grid/formatVersion.ts`, `peerDependencies` in `vue/package.json` |
    | `amba-office-vue` | its `package-lock.json` |
 
