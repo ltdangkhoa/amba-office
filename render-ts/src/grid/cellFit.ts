@@ -28,9 +28,89 @@ export function neededWidth(textW: number, indent = 0): number {
   return textW + 2 * CELL_PAD + GRIDLINE_PX + indent;
 }
 
-/** Layout clusters: a base character with the combining marks after it. */
+interface SegmenterLike {
+  segment(text: string): Iterable<{ segment: string }>;
+}
+
+let segmenter: SegmenterLike | null | undefined;
+
+/** A character with what belongs to it, where the platform has no `Intl.Segmenter`. */
+const GRAPHEME = /(?:\p{RI}{2}|[^])(?:[\p{M}\u200C\u200D\uFF9E\uFF9F\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]|(?<=\u200D)\p{Extended_Pictographic})*/gu;
+
+/** Extended grapheme clusters (`Intl.Segmenter`, or characters with their marks and joiners). */
+export function graphemes(text: string): string[] {
+  if (segmenter === undefined) {
+    const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => SegmenterLike }).Segmenter;
+    segmenter = Seg ? new Seg(undefined, { granularity: "grapheme" }) : null;
+  }
+  if (segmenter) return Array.from(segmenter.segment(text), (s) => s.segment);
+  return text.match(GRAPHEME) ?? [];
+}
+
+/** Letters written from right to left (Hebrew, Arabic, Syriac, Thaana, N'Ko, Adlam, …) and the marks that ask for it. */
+const RTL = /[\u0590-\u08FF\u200F\u202B\u202E\u2067\uFB1D-\uFDFF\uFE70-\uFEFC\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+/** The first character with a direction of its own. */
+const STRONG = /[\u200E\u200F\p{L}]/u;
+/**
+ * Scripts written from left to right whose letters take their form from their neighbours: the Indic scripts,
+ * Sinhala, Thai, Lao, Tibetan, Myanmar, Khmer, Mongolian and their relatives.
+ */
+const SHAPED =
+  /[\u0900-\u109F\u1700-\u18AF\u1900-\u1C4F\u1CD0-\u1CFF\uA800-\uA8FF\uA900-\uA95F\uA980-\uAAFF\uABC0-\uABFF\u{11000}-\u{11FFF}\u{16100}-\u{1613F}]/u;
+/**
+ * Text where a cluster can be more than a character and its combining marks, or that has a script of the two
+ * above. All other text (Latin, Vietnamese, Greek, Cyrillic, Chinese, Japanese, Hangul) takes the short way.
+ */
+const NOT_PLAIN = /[\u0590-\u18AF\u1900-\u1C4F\u1CD0-\u1CFF\u200B-\u200F\u202A-\u202E\u2060-\u206F\uA800-\uAAFF\uABC0-\uABFF\uD7B0-\uDFFF\uFB1D-\uFDFF\uFE70-\uFEFF\uFF9E\uFF9F]/;
+
+const ASCII = /^[ -~]*$/;
+
+/** A character and the combining marks after it, for text that is not `NOT_PLAIN`. */
+function plainClusters(text: string): string[] {
+  return ASCII.test(text) ? text.split("") : (text.match(/\P{M}\p{M}*|\p{M}+/gu) ?? []);
+}
+
+/** Whether `text` has right-to-left letters: such a line is measured and drawn as one piece. */
+export function hasRtl(text: string): boolean {
+  return RTL.test(text);
+}
+
+/** The base direction of a line: that of its first letter. */
+export function baseDirection(text: string): "ltr" | "rtl" {
+  const first = STRONG.exec(text);
+  return first && RTL.test(first[0]) ? "rtl" : "ltr";
+}
+
+/** Layout clusters: what a reader takes for one character (a letter with its marks, an emoji with its parts). */
 export function clusters(text: string): string[] {
-  return text.match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
+  return NOT_PLAIN.test(text) ? graphemes(text) : plainClusters(text);
+}
+
+/**
+ * The pieces a line can be cut into without a change of what is drawn: its clusters, but a stretch of a script
+ * whose letters join or change with their neighbours is one piece, and so is a whole line with
+ * right-to-left letters (their order depends on all of the line).
+ */
+export function pieces(text: string): string[] {
+  if (!NOT_PLAIN.test(text)) return plainClusters(text);
+  if (RTL.test(text)) return [text];
+  const out: string[] = [];
+  let stretch = "";
+  for (const c of graphemes(text)) {
+    if (SHAPED.test(c)) stretch += c;
+    else {
+      if (stretch) out.push(stretch);
+      stretch = "";
+      out.push(c);
+    }
+  }
+  if (stretch) out.push(stretch);
+  return out;
+}
+
+/** Whether `piece` (of `pieces`) is a stretch that is as wide as it is drawn, not as the sum of its clusters. */
+export function isShaped(piece: string): boolean {
+  return SHAPED.test(piece) || RTL.test(piece);
 }
 
 /**
@@ -41,10 +121,10 @@ export function snap(advance: number, dpr = 1): number {
   return Math.round(advance * dpr) / dpr;
 }
 
-/** Width of `text` with each cluster's advance snapped to device pixels. */
+/** Width of `text` with the advance of each of its `pieces` snapped to device pixels. */
 export function snappedWidth(raw: (cluster: string) => number, text: string, dpr = 1): number {
   let w = 0;
-  for (const c of clusters(text)) w += snap(raw(c), dpr);
+  for (const c of pieces(text)) w += snap(raw(c), dpr);
   return w;
 }
 
@@ -72,15 +152,19 @@ export function textLeft(align: "left" | "right" | "center", x0: number, right: 
   return x0 + CELL_PAD + indent;
 }
 
+/** UTF-16 units of a run measured again with each new piece; what comes before them is not. */
+const RUN_TAIL = 128;
+
 /**
- * Runs of clusters that can be drawn with one `fillText` and still land within `tol` px of
+ * Runs of `pieces` that can be drawn with one `fillText` and still land within `tol` px of
  * their snapped positions: `[text, x offset from the line's start]`.
  *
  * `whole`, when given, measures a run as `fillText` draws it. A browser kerns pairs (`To`,
  * `Te`) and may form ligatures inside one `fillText`, so a cluster's pen in a run is
  * `whole(run + cluster) − raw(cluster)`, not the sum of single advances; without `whole` the
  * sum is trusted, and a run that kerns ends short of where the next run starts (a gap inside
- * a word).
+ * a word). Of a long run only the last part is measured with each new piece, so the work grows
+ * with the text and not with its square.
  */
 export function snappedRuns(
   raw: (cluster: string) => number,
@@ -90,25 +174,33 @@ export function snappedRuns(
   whole?: (run: string) => number,
 ): Array<[string, number]> {
   const out: Array<[string, number]> = [];
-  let run = "";
   let runX = 0;
   let natural = 0;
   let snapped = 0;
-  for (const c of clusters(text)) {
+  // The run is `head + tail`: only its end is still measured, from the pen `tailX`.
+  let head = "";
+  let tail = "";
+  let tailX = 0;
+  for (const c of pieces(text)) {
     const a = raw(c);
-    if (run) {
-      const pen = whole ? runX + whole(run + c) - a : natural;
+    let next = tail + c;
+    if (tail) {
+      const pen = whole ? tailX + whole(next) - a : natural;
       if (Math.abs(pen - snapped) > tol) {
-        out.push([run, runX]);
-        run = "";
-        runX = snapped;
-        natural = snapped;
+        out.push([head + tail, runX]);
+        head = "";
+        next = c;
+        runX = tailX = natural = snapped;
+      } else if (tail.length >= RUN_TAIL) {
+        head += tail;
+        next = c;
+        tailX = pen;
       }
     }
-    run += c;
+    tail = next;
     natural += a;
     snapped += snap(a, dpr);
   }
-  if (run) out.push([run, runX]);
+  if (tail) out.push([head + tail, runX]);
   return out;
 }

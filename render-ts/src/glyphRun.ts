@@ -17,27 +17,9 @@
  * italic itself. {@link glyphRunDrift} measures the drift for a run with any measurer.
  */
 import type { GlyphRunItem } from "./ambd.js";
+import { graphemes } from "./grid/cellFit.js";
 
-interface SegmenterLike {
-  segment(text: string): Iterable<{ segment: string }>;
-}
-
-let segmenter: SegmenterLike | null | undefined;
-
-/** Extended grapheme clusters (`Intl.Segmenter`, or code points with combining marks attached). */
-export function graphemes(text: string): string[] {
-  if (segmenter === undefined) {
-    const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => SegmenterLike }).Segmenter;
-    segmenter = Seg ? new Seg(undefined, { granularity: "grapheme" }) : null;
-  }
-  if (segmenter) return Array.from(segmenter.segment(text), (s) => s.segment);
-  const out: string[] = [];
-  for (const ch of text) {
-    if (out.length > 0 && /^[\p{M}‍️]/u.test(ch)) out[out.length - 1] += ch;
-    else out.push(ch);
-  }
-  return out;
-}
+export { graphemes };
 
 /** A character without a width of its own, such as a direction mark. */
 const NO_WIDTH = /^[\p{Cf}\p{M}]+$/u;
