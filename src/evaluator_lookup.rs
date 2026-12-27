@@ -35,7 +35,8 @@ impl Parser<'_> {
     pub(super) fn lookup(&mut self, name: &str, args: &[Arg]) -> Option<Val> {
         match name {
             "MATCH" => {
-                let want = self.arg_value(args.first()?)?;
+                let want = self.arg_value(args.first()?);
+                let want = self.looked_for(want)?;
                 let Some(Arg::Range(rect)) = args.get(1) else {
                     return self.gap_error("#N/A", "MATCH needs a range");
                 };
@@ -81,7 +82,8 @@ impl Parser<'_> {
             _ => {
                 // VLOOKUP / HLOOKUP(value, table, index, [approximate])
                 let vertical = name == "VLOOKUP";
-                let want = self.arg_value(args.first()?)?;
+                let want = self.arg_value(args.first()?);
+                let want = self.looked_for(want)?;
                 let Some(Arg::Range(rect)) = args.get(1) else {
                     return self.gap_error("#VALUE!", &format!("{name} needs a range"));
                 };

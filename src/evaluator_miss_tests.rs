@@ -55,6 +55,12 @@ fn an_exact_lookup_that_finds_nothing_is_sure_of_it() {
             ("=IFERROR(VLOOKUP(D1,A1:B6,2,0),5)", "5"),
             ("=IFNA(MATCH(D1,A1:A6,0),5)", "5"),
             ("=ISNA(MATCH(D1,A1:A6,0))", "TRUE"),
+            (
+                "=CONCATENATE(D1,TEXT(1,0),TEXT(VLOOKUP(D1,A1:B6,2,0),\"000\"))",
+                "#N/A",
+            ),
+            ("=TEXT(D3,\"0\")", "#DIV/0!"),
+            ("=TEXT(\"a\",D3)", "#DIV/0!"),
         ],
     );
 }
@@ -66,7 +72,6 @@ fn other_errors_of_a_lookup_are_not_sure() {
         &[
             ("=VLOOKUP(D1,A1:B6,3,0)", "#REF! ?"),
             ("=VLOOKUP(D1,A1:B6,0,0)", "#VALUE! ?"),
-            ("=VLOOKUP(D3,A1:B6,2,0)", "#DIV/0! ?"),
             ("=XLOOKUP(D3,A1:A6,B1:B6)", "#DIV/0! ?"),
             ("=XLOOKUP(\"K1\",A1:A6,D3:D8)", "#DIV/0! ?"),
             ("=XLOOKUP(D1,A1:A6,B1:B6)+1", "#N/A ?"),
@@ -90,7 +95,6 @@ fn other_errors_of_a_lookup_are_not_sure() {
             // The elements of an array.
             ("=MATCH(9,E1:G1*2,0)", "#N/A ?"),
             // An error in the one place and a miss in the other: which comes first is not looked at.
-            ("=VLOOKUP(VLOOKUP(D1,A1:B6,2,0),A1:B6,2,0)", "#N/A ?"),
         ],
     );
     let long = "x".repeat(MAX_SOUGHT + 1);
@@ -195,6 +199,28 @@ fn a_sheet_in_a_circle_is_not_certain_for_another_one() {
     };
     assert_eq!(run(false), "#N/A");
     assert_eq!(run(true), "#N/A ?");
+}
+
+#[test]
+fn a_lookup_has_the_error_of_the_value_it_looks_for() {
+    check(
+        CELLS,
+        &[
+            ("=VLOOKUP(D3,A1:B6,2,0)", "#DIV/0!"),
+            ("=VLOOKUP(D3,A1:B6,2)", "#DIV/0!"),
+            ("=VLOOKUP(Data!#REF!,A1:B6,2,0)", "#REF!"),
+            ("=HLOOKUP(#REF!,E1:G2,2,0)", "#REF!"),
+            ("=MATCH(1/0,A1:A6,0)", "#DIV/0!"),
+            ("=MATCH(MATCH(D1,A1:A6,0),E1:G1,0)", "#N/A"),
+            ("=IFERROR(VLOOKUP(D3,A1:B6,2,0),5)", "5"),
+            // An error of another argument, or one that is not sure itself.
+            ("=VLOOKUP(\"k1\",A1:B6,D3,0)", "#DIV/0! ?"),
+            ("=VLOOKUP(\"k1\",A1:B6,2,1/0)", "#DIV/0! ?"),
+            ("=MATCH(\"k1\",#REF!,0)", "#REF! ?"),
+            ("=MATCH(INDEX(B1:B3,D3),E1:G1,0)", "#DIV/0! ?"),
+            ("=MATCH(IFERROR(D3,\"k1\"),#REF!,0)", "#REF! ?"),
+        ],
+    );
 }
 
 #[test]

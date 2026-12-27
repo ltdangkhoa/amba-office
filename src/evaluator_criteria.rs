@@ -346,7 +346,7 @@ impl Parser<'_> {
             n if spill_lift::IS_FNS.contains(&n) => Some(self.is_function(n)),
             "SUMPRODUCT" => Some(self.sumproduct().map(Val::Num)),
             "INDEX" | "MATCH" | "VLOOKUP" | "HLOOKUP" => {
-                let Some(args) = self.criteria_args() else {
+                let Some(args) = self.args_of(name) else {
                     self.note(format!("{name}: arguments not understood"));
                     return Some(None);
                 };
@@ -603,6 +603,10 @@ impl Parser<'_> {
                             Some(v) => v,
                             None => Val::Bool(false),
                         },
+                        "VLOOKUP" | "HLOOKUP" | "MATCH" if args.is_empty() => {
+                            let v = self.parse_expression();
+                            self.looked_for(v)?
+                        }
                         _ => self.parse_expression()?,
                     };
                     if v == Val::Empty && name == "COUNTA" && self.found_empty(from).is_some() {

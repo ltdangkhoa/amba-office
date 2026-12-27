@@ -26,7 +26,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   marked to be calculated later. A lookup stays so where a spreadsheet may find something: a cell with an error that is not
   certain, a text that differs only by accents or characters that are not seen, wildcards, an approximate match.
 - A deleted reference with the name of its sheet, `Sheet1!#REF!`, is `#REF!` like one without. A formula with it had no value.
-- `SUMIF` and the like go past the error that `CONCATENATE` takes from one of its arguments.
+- `SUMIF` and the like go past an error that `CONCATENATE` or `TEXT` takes from an argument, or a lookup from the
+  value it looks for.
 
 ## [0.12.0] - 2026-12-27
 

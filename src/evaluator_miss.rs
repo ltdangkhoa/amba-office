@@ -157,6 +157,13 @@ impl Parser<'_> {
         self.sure_error("#N/A", &why)
     }
 
+    /// The value an `HLOOKUP`, `MATCH` or `VLOOKUP` looks for. A sure error of it is surely the error of
+    /// the lookup, whatever the cells are.
+    pub(super) fn looked_for(&mut self, v: Option<Val>) -> Option<Val> {
+        self.missed = v.is_none() && self.error_value && self.sure;
+        v
+    }
+
     /// Whether a sheet that is read (`None`: this one) has a circular reference, as far as is known: its
     /// values may be others in a spreadsheet.
     pub(super) fn in_circle(&self, target: &Option<String>) -> bool {

@@ -31,8 +31,8 @@ pub(super) struct Parser<'a> {
     pub(super) error_kind: Option<&'static str>,
     /// The error in `error_kind` is surely the one a spreadsheet shows here.
     pub(super) sure: bool,
-    /// That error is the `#N/A` of a lookup that surely finds nothing ([`super::miss`]), for the call of
-    /// the lookup: no other error of it is sure.
+    /// That error is the `#N/A` of a lookup that surely finds nothing, or the error of the value it looks
+    /// for ([`super::miss`]), for the call of the lookup: no other error of it is sure.
     pub(super) missed: bool,
     /// The error in `error_kind` stands for a value a spreadsheet may well have, by a reason that can
     /// be named: `IFERROR` and the `IS` functions have no value over it.
@@ -636,6 +636,7 @@ const PASSES_ERRORS: &[&str] = &[
     "CHOOSE",
     "NA",
     "SUBSTITUTE",
+    "TEXT",
     "REPLACE",
     "SEARCH",
     "FIND",
