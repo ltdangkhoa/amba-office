@@ -1,7 +1,7 @@
 //! What a host of huge files uses: their size told before they are read, the first slides
 //! before the rest, and reads that are given up.
 
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 use std::time::{Duration, Instant};
 
 use amba_office::docx::toc::layout_fresh;
@@ -137,6 +137,65 @@ fn a_size_is_told_before_the_file_is_read() {
 
     assert!(document_xml_bytes(b"no package", 1).is_err());
     assert!(deck_slides(b"no package").is_err());
+}
+
+/// `bytes` with its part `name` as `change` makes it; `None` leaves it out.
+fn with_part(bytes: &[u8], name: &str, change: impl Fn(String) -> Option<String>) -> Vec<u8> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut parts = Vec::new();
+    for i in 0..zip.len() {
+        let mut part = zip.by_index(i).unwrap();
+        let mut text = String::new();
+        part.read_to_string(&mut text).unwrap();
+        let of = part.name().unwrap().to_string();
+        let text = if of == name { change(text) } else { Some(text) };
+        parts.extend(text.map(|t| (of, t)));
+    }
+    package(&parts)
+}
+
+#[test]
+fn what_is_measured_is_what_the_reader_reads() {
+    let fonts = FontLibrary::bundled();
+    let (doc, slides) = (document(&paragraphs(100)), deck(12));
+    let size = document_xml_bytes(&doc, u64::MAX).unwrap();
+    let doc_is_measured = |bytes: &[u8], why: &str| {
+        assert!(
+            layout_docx(bytes, &fonts, &LayoutOptions::default()).is_ok(),
+            "{why}"
+        );
+        assert_eq!(document_xml_bytes(bytes, u64::MAX), Ok(size), "{why}");
+    };
+    let deck_is_measured = |bytes: &[u8], why: &str| {
+        let read = layout_pptx(bytes, &fonts, &SlideOptions::default()).unwrap();
+        assert_eq!(read.slides.len(), 12, "{why}");
+        assert_eq!(deck_slides(bytes), Ok(12), "{why}");
+    };
+    let rels = "_rels/.rels";
+    for before in ["./", "/", "//", "x/../", "../"] {
+        let to = |t: String| Some(t.replace("Target=\"", &format!("Target=\"{before}")));
+        doc_is_measured(&with_part(&doc, rels, to), before);
+        deck_is_measured(&with_part(&slides, rels, to), before);
+    }
+    doc_is_measured(&with_part(&doc, rels, |_| None), "no relationships");
+    deck_is_measured(&with_part(&slides, rels, |_| None), "no relationships");
+    // One that is not where relationships stand is none.
+    let wrapped = |t: String| {
+        let other = "<Other><Relationship Type=\"x/officeDocument\" Target=\"other.xml\"/></Other>";
+        Some(t.replace("<Relationship ", &format!("{other}<Relationship ")))
+    };
+    doc_is_measured(&with_part(&doc, rels, wrapped), "nested");
+    // The sections of a deck name its slides again.
+    let sections = |t: String| {
+        let list = "<p:extLst><p:ext><p14:sectionLst xmlns:p14=\"urn:p14\"><p14:section>\
+                    <p14:sldIdLst><p14:sldId id=\"256\"/><p14:sldId id=\"257\"/></p14:sldIdLst>\
+                    </p14:section></p14:sectionLst></p:ext></p:extLst></p:presentation>";
+        Some(t.replace("</p:presentation>", list))
+    };
+    deck_is_measured(
+        &with_part(&slides, "ppt/presentation.xml", sections),
+        "sections",
+    );
 }
 
 #[test]
