@@ -118,6 +118,7 @@ export type EditOpsMenuKey =
   | "fmt_num_text"
   | "fmt_bold"
   | "fmt_italic"
+  | "fmt_underline"
   | "fmt_merge"
   | "fmt_unmerge"
   | "fmt_clear";
@@ -153,7 +154,7 @@ export interface EditOpsOptions {
     /** Applies one format action to the selection. */
     apply(action: EditOpsFormatAction): unknown;
     /** The active cell's bold and italic (the menu ticks them). */
-    current(): { bold?: boolean; italic?: boolean } | null | undefined;
+    current(): { bold?: boolean; italic?: boolean; underline?: boolean } | null | undefined;
   };
   /** Whether the file may be edited at all (no entries otherwise). */
   editable: () => boolean;
@@ -215,6 +216,7 @@ export function createEditOps(o: EditOpsOptions): EditOps {
       number("fmt-text", "text", "fmt_num_text"),
       { id: "fmt-bold", labelKey: "fmt_bold", icon: "mdi:format-bold", checked: !!f?.bold, disabled, run: () => void o.format.run("bold") },
       { id: "fmt-italic", labelKey: "fmt_italic", icon: "mdi:format-italic", checked: !!f?.italic, disabled, run: () => void o.format.run("italic") },
+      { id: "fmt-underline", labelKey: "fmt_underline", icon: "mdi:format-underline", checked: !!f?.underline, disabled, run: () => void o.format.run("underline") },
       { id: "fmt-merge", labelKey: "fmt_merge", icon: "mdi:table-merge-cells", disabled, run: () => void o.format.apply({ kind: "merge" }) },
       { id: "fmt-unmerge", labelKey: "fmt_unmerge", icon: "mdi:table-split-cell", disabled, run: () => void o.format.apply({ kind: "unmerge" }) },
       { id: "fmt-clear", labelKey: "fmt_clear", icon: "mdi:format-clear", disabled, run: () => void o.format.run("clear") },

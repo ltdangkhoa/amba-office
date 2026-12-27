@@ -16,6 +16,7 @@ may break the API. Changes up to 0.2.0 are in the
 - Sheets: the tooltip of Filter says ⇧⌘L on a Mac. It said Ctrl+Shift+L everywhere.
 - Slides: the font colour menu no longer offers "Automatic", which did nothing. A colour control of the format bar
   takes `required: true` for this.
+- Sheets: right-click › Format has Underline too, beside Bold and Italic. It needs the next version of `amba-office-render`.
 
 ## [0.4.0] - 2026-12-27
 

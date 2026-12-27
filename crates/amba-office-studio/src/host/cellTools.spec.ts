@@ -26,6 +26,16 @@ describe("the format bar", () => {
     expect(e.shell.editor.undoStack.value).toHaveLength(1);
   });
 
+  it("has underline in the cell menu too, as it has bold and italic", async () => {
+    const sent = formats();
+    const e = await open();
+    const entry = e.tools.menuItems!().find((i) => i.id === "fmt-underline")!;
+    expect(entry).toMatchObject({ label: sheetT("fmt_underline"), checked: false });
+    entry.run!();
+    await wait();
+    expect(sent.map((s) => s.action)).toEqual([{ kind: "style", style: { underline: true } }]);
+  });
+
   it("says why it does nothing while a write runs, and stays usable", async () => {
     const sent = formats(() => wait(60) as Promise<void>);
     const e = await open();
