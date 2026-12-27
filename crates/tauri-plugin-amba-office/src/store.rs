@@ -27,8 +27,16 @@ use serde::{Deserialize, Serialize};
 
 const MB: u64 = 1024 * 1024;
 
-/// How much is kept.
+/// How many undo copies are kept: 200 and 500 MB of a file, 2 GB in all, unless the app says otherwise.
+///
+/// ```
+/// use tauri_plugin_amba_office::Limits;
+///
+/// let few = Limits::default().with_copies(20).with_total_bytes(100 << 20);
+/// assert_eq!(few.file_bytes, Limits::default().file_bytes);
+/// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Limits {
     /// Copies of one file.
     pub copies: usize,
@@ -45,6 +53,26 @@ impl Default for Limits {
             file_bytes: 500 * MB,
             total_bytes: 2048 * MB,
         }
+    }
+}
+
+impl Limits {
+    /// These limits with [`copies`](Limits::copies).
+    pub fn with_copies(mut self, copies: usize) -> Limits {
+        self.copies = copies;
+        self
+    }
+
+    /// These limits with [`file_bytes`](Limits::file_bytes).
+    pub fn with_file_bytes(mut self, bytes: u64) -> Limits {
+        self.file_bytes = bytes;
+        self
+    }
+
+    /// These limits with [`total_bytes`](Limits::total_bytes).
+    pub fn with_total_bytes(mut self, bytes: u64) -> Limits {
+        self.total_bytes = bytes;
+        self
     }
 }
 

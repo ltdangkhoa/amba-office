@@ -10,6 +10,7 @@ use serde::Serialize;
 /// The ways a call fails, in the words `amba-office-render` and `amba-office-vue` read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum Kind {
     /// The file changed: read it again.
     Conflict,
@@ -27,6 +28,7 @@ pub enum Kind {
 /// Why a call failed. After any of these the file is unchanged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct OfficeError {
     pub kind: Kind,
     /// The page chooses its text by this.
@@ -44,7 +46,9 @@ pub struct OfficeError {
     pub refusal: Option<Box<Refusal>>,
 }
 
+/// Why a document does not take an edit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
 pub struct Refusal {
     /// The `code`, under the name the document editor reads.
     pub reason: String,

@@ -334,8 +334,11 @@ pub const CLOSE_AFTER: Duration = Duration::from_secs(3);
 
 /// What a window that was asked to close does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Close {
+    /// It closes.
     Now,
+    /// It asks again in a moment, as it does for an answer it does not know.
     Wait,
     /// A cell could not be saved. The person decides.
     Stay,
