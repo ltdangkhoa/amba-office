@@ -239,32 +239,43 @@ fn a_document_read_once_is_laid_out_as_one_that_is_kept() {
     }
 }
 
+/// The shortest of three runs: a shared machine may pause in the middle of any one of them.
+fn shortest(run: impl Fn()) -> Duration {
+    let times = (0..3).map(|_| {
+        let started = Instant::now();
+        run();
+        started.elapsed()
+    });
+    times.min().unwrap()
+}
+
 /// Runs `read` whole, then with a deadline and with a token cancelled meanwhile: both end well
 /// before the whole does.
 fn is_given_up<T>(read: impl Fn() -> T) {
-    let started = Instant::now();
-    assert!(Stop::new().run(&read).is_ok());
-    let whole = started.elapsed();
+    let whole = shortest(|| assert!(Stop::new().run(&read).is_ok()));
     let soon = whole / 10;
 
-    let started = Instant::now();
-    let stop = Stop::new().with_deadline(Instant::now() + soon);
-    assert_eq!(stop.run(&read).err(), Some(Stopped::TimedOut));
-    let took = started.elapsed();
+    let took = shortest(|| {
+        let stop = Stop::new().with_deadline(Instant::now() + soon);
+        assert_eq!(stop.run(&read).err(), Some(Stopped::TimedOut));
+    });
     assert!(took < whole * 8 / 10, "{took:?} of {whole:?}");
 
-    let cancel = Cancel::new();
-    let stop = Stop::new().with_cancel(cancel.clone());
-    let started = Instant::now();
-    std::thread::scope(|s| {
-        s.spawn(|| {
-            std::thread::sleep(soon);
-            cancel.cancel();
+    let took = shortest(|| {
+        let cancel = Cancel::new();
+        let stop = Stop::new().with_cancel(cancel.clone());
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(soon);
+                cancel.cancel();
+            });
+            assert_eq!(stop.run(&read).err(), Some(Stopped::Cancelled));
         });
-        assert_eq!(stop.run(&read).err(), Some(Stopped::Cancelled));
     });
-    let took = started.elapsed();
     assert!(took < whole * 8 / 10, "{took:?} of {whole:?}");
+    let cancel = Cancel::new();
+    cancel.cancel();
+    let stop = Stop::new().with_cancel(cancel);
     // Cancelled before it starts: nothing is read.
     let read_anyway = std::cell::Cell::new(false);
     assert!(stop.run(|| read_anyway.set(true)).is_err());
