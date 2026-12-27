@@ -1,14 +1,16 @@
 /**
  * Editors of files in a Tauri app, over the plugin `tauri-plugin-amba-office`: `OfficeEditor` takes a file and shows
- * its editor. The guide is docs/TAURI.md.
+ * its editor, and `mountOffice` does so on a page without Vue. The guide is docs/TAURI.md.
  */
 import { commands, type OpenedFiles } from "./commands";
 
 export { default as OfficeEditor } from "./OfficeEditor.vue";
+export { mountOffice, type MountedOffice, type OfficeListeners } from "./mountOffice";
 export { guardWindow } from "./guardWindow";
 export { canCloseAll } from "./shownFiles";
 export { officeErrorText, type OfficeTexts } from "./words";
-export type { OfficeApp } from "./office";
+export type { OfficeApp, OfficeToolbar } from "./office";
+export type { OfficeEvents, OfficeProps } from "./officeProps";
 export type { OfficeState, OfficeStateDetails } from "./officeState";
 export type { CellPlace, OfficeFile, OfficeNotice } from "./openFile";
 export type { OpenedFiles } from "./commands";
