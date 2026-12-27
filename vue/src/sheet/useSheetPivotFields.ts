@@ -31,6 +31,10 @@ export interface SheetPivotFieldsOptions {
   debounceMs?: number;
 }
 
+type FieldModel = typeof pivotFieldModel;
+/** The moves of the field panel. With a name of its own: declaration files cannot name a whole module of another package. */
+export interface SheetPivotFieldModel extends FieldModel {}
+
 export function useSheetPivotFields(o: SheetPivotFieldsOptions) {
   const offered = () => !!o.edit.pivotPanel && !!o.edit.editPivot;
   const core = createPivotFields({
@@ -75,7 +79,7 @@ export function useSheetPivotFields(o: SheetPivotFieldsOptions) {
     change: core.change,
     apply: core.apply,
     setDeferred: core.setDeferred,
-    model: pivotFieldModel,
+    model: pivotFieldModel as SheetPivotFieldModel,
     menuItems,
   };
 }

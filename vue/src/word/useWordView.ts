@@ -16,7 +16,7 @@ export type ZoomMode = "fit" | number;
 const ZOOMS = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200];
 
 /** A document point (page, points from its top-left) and where it sits in the view (CSS px). */
-interface ZoomAnchor {
+export interface ZoomAnchor {
   page: number;
   xPt: number;
   yPt: number;

@@ -17,12 +17,13 @@ const PACKED = join(STUDIO, ".packed");
 const WINDOWS = process.platform === "win32";
 
 export const PACKAGES = [
-  { name: "amba-office-render", dir: join(OFFICE, "render-ts"), build: true },
-  { name: "amba-office-vue", dir: join(OFFICE, "vue"), build: false },
+  { name: "amba-office-render", dir: join(OFFICE, "render-ts"), build: buildRender, built: ["dist"] },
+  // Its declaration files are made with the sources of amba-office-render too.
+  { name: "amba-office-vue", dir: join(OFFICE, "vue"), build: buildVueTypes, built: ["types"], reads: [join(OFFICE, "render-ts/src")] },
 ];
 
 /** For the tests in the running app, which `qa/` holds. `start.mjs` does without it. */
-export const QA_PACKAGE = { name: "amba-office-qa", dir: resolve(STUDIO, "../amba-office-qa"), build: false };
+export const QA_PACKAGE = { name: "amba-office-qa", dir: resolve(STUDIO, "../amba-office-qa") };
 
 const say = (text) => console.log(`[studio] ${text}`);
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -80,20 +81,31 @@ function install() {
   writeFileSync(stamp, lock);
 }
 
-function pack({ name, dir, build }) {
+function buildRender(dir) {
+  rmSync(join(dir, "dist"), { recursive: true, force: true });
+  const tsc = join(MODULES, "typescript/bin/tsc");
+  execFileSync(process.execPath, [tsc, "-p", join(dir, "tsconfig.build.json")], { stdio: "inherit" });
+}
+
+/** With the package's own tools: its sources find Vue and the others only beside them. */
+function buildVueTypes(dir) {
+  if (!existsSync(join(dir, "node_modules"))) npm(["ci", "--no-audit", "--no-fund"], dir);
+  npm(["run", "build:types"], dir);
+}
+
+function pack({ name, dir, build, built = [], reads = [] }) {
   const target = join(MODULES, name);
   const stamp = join(target, ".packed-from");
-  const hash = hashOf(dir, build ? ["node_modules", "dist"] : ["node_modules"]);
+  const hash = [hashOf(dir, ["node_modules", ...built]), ...reads.map((d) => hashOf(d))].join(" ");
   if (existsSync(stamp) && readFileSync(stamp, "utf8") === hash) return;
   if (build) {
     say(`Building ${name} …`);
-    rmSync(join(dir, "dist"), { recursive: true, force: true });
-    const tsc = join(MODULES, "typescript/bin/tsc");
-    execFileSync(process.execPath, [tsc, "-p", join(dir, "tsconfig.build.json")], { stdio: "inherit" });
+    build(dir);
   }
   say(`Packing ${name} …`);
   mkdirSync(PACKED, { recursive: true });
   const [{ filename }] = JSON.parse(npm(["pack", "--ignore-scripts", "--json", "--pack-destination", PACKED], dir, ["ignore", "pipe", "inherit"]));
+  if (build) execFileSync(process.execPath, [join(OFFICE, ".github/scripts/check-package.mjs"), join(PACKED, filename)], { stdio: "inherit" });
   // Unpacked beside its place first: a stop half way leaves the old package.
   const fresh = join(PACKED, name);
   rmSync(fresh, { recursive: true, force: true });

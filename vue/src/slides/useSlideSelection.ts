@@ -25,7 +25,7 @@ import {
   type SlideReading,
 } from "./slideSelection";
 
-interface Sel {
+export interface Sel {
   slide: number;
   anchor: SlideCaret;
   focus: SlideCaret;

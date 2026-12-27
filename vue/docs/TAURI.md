@@ -36,8 +36,8 @@ async function show(next: string) {
 ```
 
 A whole app to copy, with this and with `mountOffice`, is
-[`examples/tauri-editor`](../../examples/tauri-editor/README.md). An app with its Vue page is 164 lines to write, one with its
-page without Vue 151, blank lines not counted. Most are the usual settings of npm, TypeScript, Vite, Cargo and Tauri; the
+[`examples/tauri-editor`](../../examples/tauri-editor/README.md). An app with its Vue page is 167 lines to write, one with its
+page without Vue 154, blank lines not counted. Most are the usual settings of npm, TypeScript, Vite, Cargo and Tauri; the
 part about the editor is 19 lines of `App.vue` or 10 of `plain.ts`, and the 16 of `main.rs`.
 
 Besides, the app needs:
@@ -56,9 +56,6 @@ Besides, the app needs:
 - **Vite** with `@vitejs/plugin-vue`, also for a page without Vue. For its dev server add
   `optimizeDeps: { exclude: ["amba-office-vue", "amba-office-render"] }`, and for packages that are linked and not installed
   `resolve: { dedupe: ["vue", "reka-ui"] }`.
-- **`vue-tsc`** to check types; `tsc` cannot read the package, which comes as source. Your `tsconfig.json` counts for that
-  source too: it passes with `strict`, but not with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` or
-  `noPropertyAccessFromIndexSignature`.
 - **A content security policy**, if you set one, as in the
   [`tauri.conf.json`](../../examples/tauri-editor/src-tauri/tauri.conf.json) of the sample: the editors set styles in the page and
   show pictures from `blob:` and `data:`.
