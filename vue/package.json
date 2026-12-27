@@ -29,14 +29,32 @@
     "*.vue"
   ],
   "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "types": "./types/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./sheet": "./src/sheet/index.ts",
-    "./word": "./src/word/index.ts",
-    "./slides": "./src/slides/index.ts",
-    "./tauri": "./src/tauri/index.ts",
-    "./tauri/internal": "./src/tauri/internal.ts",
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.ts"
+    },
+    "./sheet": {
+      "types": "./types/sheet/index.d.ts",
+      "default": "./src/sheet/index.ts"
+    },
+    "./word": {
+      "types": "./types/word/index.d.ts",
+      "default": "./src/word/index.ts"
+    },
+    "./slides": {
+      "types": "./types/slides/index.d.ts",
+      "default": "./src/slides/index.ts"
+    },
+    "./tauri": {
+      "types": "./types/tauri/index.d.ts",
+      "default": "./src/tauri/index.ts"
+    },
+    "./tauri/internal": {
+      "types": "./types/tauri/internal.d.ts",
+      "default": "./src/tauri/internal.ts"
+    },
     "./dist/amba-office-vue.css": "./dist/amba-office-vue.css",
     "./dist/word.css": "./dist/word.css",
     "./dist/slides.css": "./dist/slides.css",
@@ -47,6 +65,7 @@
     "src",
     "!src/**/*.spec.ts",
     "!src/**/*.testkit.ts",
+    "types",
     "README.md",
     "CHANGELOG.md",
     "LICENSE-MIT",
@@ -55,6 +74,8 @@
   "scripts": {
     "build:css": "node scripts/build-css.mjs",
     "check:css": "node scripts/build-css.mjs --check",
+    "build:types": "node scripts/build-types.mjs",
+    "prepack": "npm run build:types",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run"
   },

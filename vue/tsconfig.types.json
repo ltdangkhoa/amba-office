@@ -1,0 +1,14 @@
+{
+  // The declaration files of the package. scripts/build-types.mjs runs it.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    // The sources of amba-office-render are read too, so that it need not be built first.
+    "rootDir": "..",
+    "outDir": "types"
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue"],
+  "exclude": ["src/**/*.spec.ts", "src/**/*.testkit.ts"]
+}

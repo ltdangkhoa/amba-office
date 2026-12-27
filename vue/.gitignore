@@ -1,3 +1,5 @@
 /node_modules/
 # The compiled sheet is committed (consumers get it without a build); the root ignores dist/.
 !/dist/
+# The declaration files are built when the package is packed (scripts/build-types.mjs).
+/types/

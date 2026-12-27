@@ -19,7 +19,7 @@ const SAVE_IDLE_MS = 400;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The notes of one 0-based slide as typed. */
-interface Note {
+export interface Note {
   id: number;
   slide: number;
   text: string;
