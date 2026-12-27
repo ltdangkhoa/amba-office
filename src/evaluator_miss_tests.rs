@@ -239,8 +239,8 @@ fn a_deleted_cell_of_a_sheet_is_a_deleted_cell() {
             ("=IF(B1<5,Other!#REF!,1)", "1"),
             ("=IFERROR(Other!#REF!,5)", "5"),
             ("=ISERROR('My Sheet'!#REF!)", "TRUE"),
-            // The function is not one that is known to pass a sure error on.
-            ("=CONCATENATE(D1,Other!#REF!)", "#REF! ?"),
+            ("=CONCATENATE(D1,Other!#REF!)", "#REF!"),
+            ("=CONCATENATE(B1:B3,1)", "#VALUE! ??"),
         ],
     );
 }
@@ -252,7 +252,7 @@ fn a_plain_formula_with_a_deleted_cell_of_a_sheet_has_its_error() {
     g.set_plain_formula(2, 2, "=CONCATENATE(A2,Data!#REF!)".into());
     g.set_plain_formula(3, 2, "=Data!#REF!*2".into());
     g.evaluate_all();
-    assert_eq!(show(&g, "B2"), "#REF! ?");
+    assert_eq!(show(&g, "B2"), "#REF!");
     assert_eq!(show(&g, "B3"), "#REF!");
 }
 

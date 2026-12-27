@@ -27,6 +27,7 @@ pub(super) fn wants_text(name: &str, at: usize) -> bool {
         "REPLACE" => at == 0 || at == 3,
         "SEARCH" | "FIND" => at < 2,
         "PROPER" | "REPT" | "CLEAN" | "CODE" | "UNICODE" => at == 0,
+        "CONCATENATE" => true,
         _ => false,
     }
 }

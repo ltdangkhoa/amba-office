@@ -640,6 +640,7 @@ const PASSES_ERRORS: &[&str] = &[
     "SEARCH",
     "FIND",
     "PROPER",
+    "CONCATENATE",
     "REPT",
     "CLEAN",
     "CHAR",
