@@ -60,6 +60,10 @@ use super::{
 };
 use crate::evaluator::decimal::same_number;
 
+/// From this many cells on a conditional sum is kept for the next formula that asks for it. In the tests
+/// nearly every one is, so that small sheets try that, too.
+const MANY_CELLS: usize = if cfg!(test) { 1 } else { 33 };
+
 /// Characters of a text a cell can hold.
 const MAX_TEXT: usize = 32_767;
 
@@ -872,27 +876,30 @@ impl Parser<'_> {
         rows: usize,
     ) -> Option<Sums> {
         if rows <= MIN_ROWS || !pairs.iter().all(|(r, _)| self.may_index(r)) {
-            return self.sums(name, pairs, values, rows, None);
-        }
-        let asked = format!("{name} {rows} {values:?} {pairs:?}");
-        if let Some(sums) = self.grid.index.sums(&asked) {
-            return self.grid.spend().then_some(sums);
+            return self.sums(name, pairs, values, rows, (vec![], 0));
         }
         let fills = self.grid.index.fills();
-        let test = self.cells_to_test(pairs, rows);
-        let sums = self.sums(name, pairs, values, rows, test)?;
+        let (test, rest) = self.cells_to_test(pairs, rows);
+        // Few cells are read again sooner than their sum is found.
+        let many = test.len() + rows * pairs[0].0.cols - rest >= MANY_CELLS;
+        let asked = many.then(|| format!("{name} {rows} {values:?} {pairs:?}"));
+        if let Some(sums) = asked.as_ref().and_then(|a| self.grid.index.sums(a)) {
+            return self.grid.spend().then_some(sums);
+        }
+        let sums = self.sums(name, pairs, values, rows, (test, rest))?;
         // With a result, every cell it read has a value or an error now, which stays. Only a formula in a
         // circle reads a cell as empty that has a value for others.
-        if !self.grid.circular {
+        if let Some(asked) = asked.filter(|_| !self.grid.circular) {
             self.grid.index.keep_sums(asked, sums, fills);
         }
         Some(sums)
     }
 
-    /// The cells in the first `rows` rows of the criteria blocks that may meet all criteria, as rows and
-    /// columns from 0 in the order of the scan; `None` when that may be any of them.
-    fn cells_to_test(&mut self, pairs: &[(Rect, Criterion)], rows: usize) -> Option<Vec<At>> {
-        let mut best: Option<Vec<At>> = None;
+    /// The cells in the first `rows` rows of the criteria blocks that are to be tested, in the order of
+    /// the scan: those listed, as rows and columns from 0, and then every one from the place on that is
+    /// given, counted row by row. No other cell meets all criteria.
+    fn cells_to_test(&mut self, pairs: &[(Rect, Criterion)], rows: usize) -> (Vec<At>, usize) {
+        let mut best = None;
         for (i, (r, c)) in pairs.iter().enumerate() {
             // A cell may be left out for a later criterion only when those before it, which the scan
             // reads first, cannot leave the formula without a value.
@@ -901,21 +908,29 @@ impl Parser<'_> {
             }
             let (start, want) = ((r.r1, r.c1), c.wanted());
             let size = (rows, r.cols);
-            let found = self
+            let like = self
                 .grid
                 .cells_like(&r.target, start, size, want.as_ref(), i);
-            match found {
-                None => break,
-                Some(Some(cells)) if best.as_ref().is_none_or(|b| cells.len() < b.len()) => {
-                    best = Some(cells);
+            let Some((clean, found)) = like else {
+                break;
+            };
+            let whole = clean == rows * r.cols;
+            if let Some(cells) = found.filter(|_| whole || i == 0) {
+                if best
+                    .as_ref()
+                    .is_none_or(|(b, _): &(Vec<At>, usize)| cells.len() < b.len())
+                {
+                    best = Some((cells, clean));
                 }
-                Some(_) => {}
+            }
+            if !whole {
+                break;
             }
         }
-        best
+        best.unwrap_or_default()
     }
 
-    /// Goes through the first `rows` rows of the blocks, or the cells of them in `test`: the sum of the
+    /// Goes through the first `rows` rows of the blocks, as [`Self::cells_to_test`] tells: the sum of the
     /// values beside the cells that meet all criteria, how many there are, and the largest or smallest.
     fn sums(
         &mut self,
@@ -923,16 +938,13 @@ impl Parser<'_> {
         pairs: &[(Rect, Criterion)],
         values: &Option<Rect>,
         rows: usize,
-        test: Option<Vec<At>>,
+        (test, rest): (Vec<At>, usize),
     ) -> Option<Sums> {
         let (mut sum, mut count) = (0.0, 0usize);
         let mut extreme: Option<f64> = None;
         let cols = pairs[0].0.cols;
-        for i in 0..test.as_ref().map_or(rows * cols, Vec::len) {
-            let (dr, dc) = match &test {
-                Some(test) => (test[i].0 as usize, test[i].1 as usize),
-                None => (i / cols, i % cols),
-            };
+        let listed = test.iter().map(|at| (at.0 as usize, at.1 as usize));
+        for (dr, dc) in listed.chain((rest..rows * cols).map(|i| (i / cols, i % cols))) {
             let mut hit = true;
             for (r, c) in pairs {
                 let met = match self.cell_or_error(r, dr, dc)? {

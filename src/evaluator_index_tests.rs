@@ -620,6 +620,37 @@ fn a_block_is_read_once_and_added_up_in_the_order_of_the_scan() {
     assert!(steps <= most, "{steps} steps, more than {most}");
 }
 
+/// A summary over a sheet with a formula that has no value: none of its sums has one, and each finds
+/// that out without reading what comes before.
+#[test]
+fn sums_over_a_cell_without_a_value_do_not_scan_up_to_it() {
+    let (rows, asks) = (1_000, 1_000);
+    for put in [
+        |g: &mut SheetGrid| g.set_formula(990, 3, "=NOSUCH(1)".into(), None),
+        |g: &mut SheetGrid| g.set_unsure_error(990, 3, "#VALUE!"),
+    ] {
+        let mut data = SheetGrid::named("Data");
+        for r in 1..=rows {
+            for c in 1..=4 {
+                data.set_number(r, c, (r * 4 + c) as f64);
+            }
+        }
+        put(&mut data);
+        let mut g = SheetGrid::named("S");
+        for r in 1..=asks {
+            let f = format!("=SUMIF(Data!A$1:D$1000,{},Data!B$1)", r * 3);
+            g.set_formula(r, 1, f, None);
+        }
+        let sheets = vec![data, g];
+        same(sheets.clone(), "a cell without a value");
+        let done = evaluated(sheets, false);
+        assert_eq!(done[1].formula_value(7, 1), None);
+        let steps = done[1].budget.steps;
+        let most = (ASKED_BEFORE + 1) * rows * 4 + asks * 6;
+        assert!(steps <= most, "{steps} steps, more than {most}");
+    }
+}
+
 #[test]
 fn short_ranges_and_ranges_that_move_get_no_index() {
     let mut g = SheetGrid::named("S");

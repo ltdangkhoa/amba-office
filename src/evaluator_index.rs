@@ -7,7 +7,7 @@
 //! - It holds *settled* cells: constants, and formulas that have a value or an error in this pass, which
 //!   they keep. It ends before the first formula without a value. A lookup that comes to that end goes
 //!   on with the scan from there, so the formula is calculated by the one that needs it, in the same
-//!   order as ever. A conditional sum scans the whole range then.
+//!   order as ever. A conditional sum does the same.
 //! - It lives for one pass over one sheet. An array that spills changes cells that were empty: the
 //!   indexes of the sheet begin anew.
 //! - A lookup takes from it the first cell that equals the value looked for, by the rule of
@@ -443,10 +443,10 @@ impl SheetGrid {
         })
     }
 
-    /// Whether none of the cells of a block waits for a value or has an error that is not sure, and those
-    /// that may equal `want`, if that is given, row by row. `None` when the block is to be scanned or the
-    /// budget is spent. `size`: its rows and columns; `more`: how many times it is scanned beyond
-    /// [`ASKED_BEFORE`].
+    /// How many cells of a block, row by row, come before the first one that waits for a value or has an
+    /// error that is not sure; and those among them that may equal `want`, if that is given. `None` when
+    /// the block is to be scanned or the budget is spent. `size`: its rows and columns; `more`: how many
+    /// times it is scanned beyond [`ASKED_BEFORE`].
     pub(super) fn cells_like(
         &mut self,
         target: &Option<String>,
@@ -454,31 +454,31 @@ impl SheetGrid {
         (rows, cols): (usize, usize),
         want: Option<&Wanted>,
         more: usize,
-    ) -> Option<Option<Vec<At>>> {
+    ) -> Option<(usize, Option<Vec<At>>)> {
         let mut found = Vec::new();
+        let mut clean = rows * cols;
         for c in 0..cols {
             let start = (start.0, start.1 + c);
             // The first column counts for the block.
             let before = if c == 0 { ASKED_BEFORE + more } else { 0 };
             let mut column = self.take_column(target, start, rows, before)?;
             let paid = self.read_on(target, start, &mut column, rows, |_| false);
-            let clean = column.rows >= rows && column.unsure.is_none_or(|at| at >= rows);
-            if let Some(want) = want.filter(|_| clean) {
-                for list in column.all(want) {
-                    let inside = list.iter().take_while(|r| (**r as usize) < rows);
-                    found.extend(inside.map(|r| (*r, c as u32)));
-                }
+            let end = column.unsure.map_or(column.rows, |at| at.min(column.rows));
+            if end < rows {
+                clean = clean.min(end * cols + c);
+            }
+            for list in want.map_or(vec![], |want| column.all(want)) {
+                let inside = list.iter().take_while(|r| (**r as usize) < end.min(rows));
+                found.extend(inside.map(|r| (*r, c as u32)));
             }
             self.put_column(target, start, column);
             paid?;
-            if !clean {
-                return None;
-            }
         }
+        found.retain(|at| at.0 as usize * cols + (at.1 as usize) < clean);
         // As the scan goes: the order in which numbers are added shows in the last digits of a sum.
         found.sort_unstable();
         self.index.answered(1, want.is_some());
-        Some(want.map(|_| found))
+        Some((clean, want.map(|_| found)))
     }
 }
 
