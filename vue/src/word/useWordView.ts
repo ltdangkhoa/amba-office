@@ -25,11 +25,17 @@ export interface ZoomAnchor {
   vy: number;
 }
 
+/** After so long without a scroll the view is at rest. */
+const REST_MS = 150;
+
 export function useWordView(o: { layout: () => DocxPageLayout | null; bodyRef: Ref<HTMLElement | null>; onScrolled: (scrollTop: number) => void }) {
   const { bodyRef } = o;
   const bodyW = ref(800);
   const bodyH = ref(600);
   const scrollTop = ref(0);
+  /** CSS px of the last scroll, down is positive; 0 at rest. */
+  const moving = ref(0);
+  let rest: ReturnType<typeof setTimeout> | undefined;
   const dpr = ref(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
   const zoom = ref<ZoomMode>("fit");
   const visibleRange = shallowRef<[number, number]>([0, -1]);
@@ -77,6 +83,7 @@ export function useWordView(o: { layout: () => DocxPageLayout | null; bodyRef: R
         height: (p) => Math.round(pages[p].height * scale.value),
         width: Math.round(maxWidthPt.value * scale.value),
         scrollTop: scrollTop.value,
+        moving: moving.value,
         view: bodyH.value,
         dpr: dpr.value,
       },
@@ -114,6 +121,9 @@ export function useWordView(o: { layout: () => DocxPageLayout | null; bodyRef: R
   function onScroll() {
     const el = bodyRef.value;
     if (!el) return;
+    moving.value = el.scrollTop - scrollTop.value;
+    clearTimeout(rest);
+    rest = setTimeout(() => (moving.value = 0), REST_MS);
     scrollTop.value = el.scrollTop;
     updateRange();
     o.onScrolled(el.scrollTop);
@@ -207,6 +217,7 @@ export function useWordView(o: { layout: () => DocxPageLayout | null; bodyRef: R
     }
   });
   onBeforeUnmount(() => {
+    clearTimeout(rest);
     observer?.disconnect();
     const body = bodyRef.value;
     if (body) pinch.detach(body);

@@ -57,7 +57,7 @@ may break the API. Changes up to 0.2.0 are in the
 ### Changed
 
 - The editors hold less memory in the page, most of all with `viewer`. Nothing looks different.
-  - Word: a page taller than the window has a canvas only for what is seen and half a window to a window above and below.
+  - Word: a page taller than the window has a canvas only for what is seen and half a window to a window above and below, most of it on the side a fast scroll goes to.
     All canvases of the pages have 24 megapixels at most, or twice the window where that is more. With pages of Letter size at 200 % in a
     window of 1200 × 800 on a screen of ratio 2 that is 14 megapixels instead of 55.
   - Word and slides: decoded pictures of pages that are not on screen are kept up to 24 megapixels, those seen last.

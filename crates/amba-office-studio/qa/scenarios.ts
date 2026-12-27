@@ -126,6 +126,7 @@ export const SCENARIOS: ScenarioTable = {
   "sort-filter": () => import("./scenarios/sort-filter"),
   "theme-languages": () => import("./scenarios/theme-languages"),
   "first-look": () => import("./scenarios/first-look"),
+  "word-fling": () => import("./scenarios/word-fling"),
   "word-everyday": () => import("./scenarios/word-everyday"),
   "deck-everyday": () => import("./scenarios/deck-everyday"),
   "deck-chart-data": () => import("./scenarios/deck-chart-data"),
