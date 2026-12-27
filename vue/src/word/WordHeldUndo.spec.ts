@@ -25,6 +25,8 @@ let before = new Map<string, string>();
 /** The file is taken until then; `agent`: by a writer the host knows of. */
 let until = 0;
 const agent = ref(false);
+/** How long the host takes for each call, ms. */
+let slow = 0;
 const now = () => `${version}:100`;
 const list = () => paras(doc) as Item[];
 const texts = () => list().map((p) => p.text);
@@ -112,7 +114,10 @@ const api = {
 function hostOf(): WordHost {
   const pages = { layout: vi.fn(async () => serve()), page: vi.fn(async (_p: string, _r: string, page: number) => new Uint8Array([page])) };
   const all = linedPages(pages, (b) => decoded.lists.get(`${b[0]}`), api) as unknown as Record<string, (...a: unknown[]) => Promise<never>>;
-  const to = (name: string) => (...a: unknown[]) => all[name]("p", "a", ...a);
+  const to = (name: string) => async (...a: unknown[]) => {
+    if (slow) await new Promise((done) => setTimeout(done, slow));
+    return all[name]("p", "a", ...a);
+  };
   const layout = (markup?: boolean) => to("fetchDocxPageLayout")(markup);
   return {
     layout, firstPages: (_: number, markup?: boolean) => layout(markup), layoutUpdate: () => Promise.reject(new Error("no updates")),
@@ -133,7 +138,7 @@ const saveButton = () => wrapper!.find("[data-testid='word-held-save']");
 async function open(file: Doc) {
   wrapper?.unmount();
   await tick(60_000);
-  [doc, version, before, until, agent.value] = [file, 1, new Map(), 0, false];
+  [doc, version, before, until, agent.value, slow] = [file, 1, new Map(), 0, false, 0];
   const host = hostOf();
   const bare = { ...bareDocumentPort(`cells ${++files}.docx`), useBusy: () => ({ busy: agent }) };
   const port = { ...bare, host: () => host, groupMenu: (items: unknown) => items, extras: () => ({ marksFor: () => [], menuItems: () => [], history: noHistory }) } as unknown as WordPort;
@@ -314,5 +319,36 @@ describe.each(KINDS)("⌘Z behind an action that was not carried out (%s)", (kin
     await press(keys);
     await tick(80_000);
     expect(looks()).toEqual(was);
+  });
+});
+
+describe("keys right behind each other, and the editor goes away before they are written", () => {
+  /** What the file says at the end. */
+  async function fast(keys: string[], goes: boolean) {
+    await open(HAI());
+    await click(1, 1);
+    await tick(1000);
+    slow = 80;
+    for (const k of keys) {
+      if (KEYS[k]) void KEYS[k]();
+      else input().dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: k, bubbles: true, cancelable: true }));
+      await tick(5);
+    }
+    if (goes) {
+      wrapper!.unmount();
+      wrapper = null;
+    }
+    await tick(20_000);
+    return looks();
+  }
+
+  it.each<[string, string[]]>([
+    ["Z ⌘Z ↓ Q", cells("Một", "HQai", "Ba", "Bốn")],
+    ["Z ⌘Z ↓ ⌫", cells("Một", "ai", "Ba", "Bốn")],
+    ["Z ⌘Z ⇥ ← W", cells("Một", "WHai", "Ba", "Bốn")],
+    ["Z ⌘B ↓ ↓ Q", cells("*MZột*", "Hai", "BaQ", "Bốn")],
+  ])("%s: each key acts where it does in an editor that stays", async (keys, file) => {
+    expect(await fast(keys.split(" "), false)).toEqual(file);
+    expect(await fast(keys.split(" "), true)).toEqual(file);
   });
 });

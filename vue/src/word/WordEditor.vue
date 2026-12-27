@@ -23,7 +23,7 @@ registerIconCollections([WORD_ICONS]);
  * A layout error emits `fallback`; the host may show another view.
  * With `viewer` of the port only the pages are there, and `view` drives them.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, effectScope, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { HelpTip } from "../help-tip";
 import { PlaceHistory } from "../history";
 import ViewerNotice from "../document/ViewerNotice.vue";
@@ -203,9 +203,11 @@ function setCaret(c: DocCaret, anchor?: DocCaret) {
   selection.setFocus(c, !!anchor);
   caret.touch();
 }
-const follow = useCaretFollow({ editor, layout, lists: pages.lists, sel: selection.sel, textOf, fragmentsOf, pageCount, ensure: (p) => pages.ensure([p]), unlined: pages.unlined, holdsCaret: () => typing.holdsCaret(), resolving: selection.resolving,
-  pointed: selection.pointed, answers: answers.count, onTold: () => emit("placeSelected", selection.place.value) });
-useWordEditView({ modeFor: stories.modeFor, pendingCaret: editor.pendingCaret, layout, lists: pages.lists, textOf, fragmentsOf, setCaret: (c, anchor) => follow.quietly(() => setCaret(c, anchor)), ensure: (p) => pages.ensure([p]), typedAhead: () => typing.typedAhead() });
+/** The caret goes along with the last writes, too: the keys still queued when the view goes away are for where it stands. */
+const carets = effectScope(true);
+const follow = carets.run(() => useCaretFollow({ editor, layout, lists: pages.lists, sel: selection.sel, textOf, fragmentsOf, pageCount, ensure: (p) => pages.ensure([p]), unlined: pages.unlined, holdsCaret: () => typing.holdsCaret(), resolving: selection.resolving,
+  pointed: selection.pointed, answers: answers.count, onTold: () => emit("placeSelected", selection.place.value) }))!;
+carets.run(() => useWordEditView({ modeFor: stories.modeFor, pendingCaret: editor.pendingCaret, layout, lists: pages.lists, textOf, fragmentsOf, setCaret: (c, anchor) => follow.quietly(() => setCaret(c, anchor)), ensure: (p) => pages.ensure([p]), typedAhead: () => typing.typedAhead() }));
 // What an action works on: the caret and the selection it was asked for at.
 const { range, caretPosition } = keyCaret({ away: () => typing.away(), range: () => selection.range.value, position: () => caret.position(), textOf, fragmentsOf });
 /** What a caret key makes of the selection `s`, the caret and the view staying where they are. */
@@ -520,6 +522,8 @@ onMounted(() => {
   if (port.debug) releaseDevHook = port.debug({ el: rootRef.value, layout, lists: pages.lists, textOf, fragmentsOf, stories, scale, selection, caret, editor, typing, image, comments, scrollTop, tops, bodyH });
 });
 onBeforeUnmount(() => releaseDevHook());
+// Behind the hook of `useWordTyping`, which begins the last writes.
+onBeforeUnmount(() => void Promise.resolve(typing.leaving()).then(() => carets.stop()));
 
 // ─── What a host with bars of its own works with ───
 const pageLabels = computed(() => layout.value?.pages.map((p) => p.label) ?? []);
