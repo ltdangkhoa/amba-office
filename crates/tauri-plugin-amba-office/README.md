@@ -37,13 +37,25 @@ version and may change with it. What stays stable is the `Builder` and what it t
 - **By the system's dialogs.** The plugin shows them; the page gets an id and a name, never a path. The app needs no
   dialog plugin of its own for this.
 - **By the app.** `app.office().open(&paths)`, with the trait `OfficeExt`, for the files of a command line for example.
+  They are for every page that is told the ids. In an app with several windows, `open_for(window.as_ref(), &paths)` in a
+  command that the page calls when it starts opens them for that window alone.
 - **By a path from the page.** Only in the folders of `allow_folder`, which may be called several times, and below them;
   without it no path opens. Neither `..` nor a link leads out of such a folder, and `Documents2` is not in `Documents`.
   The folder is looked up each time, so it may be made later. A refused path is refused in the same words whether a file
-  is there or not.
+  is there or not. On Windows a path to another computer (`\\server\share\…`, `//server/share`, `\\?\UNC\…`) or to a device
+  is refused by its text, before anything is asked of that computer: Windows would sign the person in there. It opens
+  when an allowed folder is on the same share, given in that form too. A drive letter that stands for a share is a drive.
 - **By a rule of the app's own**, `allow(|path| …)`, beside the folders or in place of them. It is asked about the place a
   path leads to, without links and `..`, as `std::fs::canonicalize` answers it (on Windows with `\\?\` in front), so
-  compare it only with a path that went through that function too.
+  compare it only with a path that went through that function too. On Windows it is not asked about another computer or
+  a device; `allow_folder` with a folder of the share opens the way.
+
+## Several windows
+
+A file has one id in the whole app. It stays open until the last window that has it closes it, and a window that is
+closed or loaded again gives back what it had. A page can read, change and close only the files that it opened itself or
+that the app opened with `open`; for any other id the answer is `closed`. A webview inside a window counts by itself,
+but when it is taken away alone its files stay open until its window closes.
 
 ## Memory on a Mac
 
@@ -52,14 +64,23 @@ memory back: twenty workbooks opened one after another left an app at 1,440 MB w
 fast. The setting counts only from the start of a program, so the app is started once more in the same process. Elsewhere
 the call does nothing.
 
+It also does nothing in an app with the App Sandbox, which the system may end when it starts itself again. Such an app
+sets the variable in its `Info.plist`; this counts when it is started from the Finder or the Dock:
+
+```xml
+<key>LSEnvironment</key>
+<dict><key>MallocSpaceEfficient</key><string>1</string></dict>
+```
+
 ## What it does by itself
 
 - **Undo copies.** Before a change is written, a full copy of the file goes to `amba-office/revisions` in the app's data
   folder: at most 200 copies and 500 MB for a file, 2 GB in all. `revisions(folder, limits)` chooses another folder,
-  which must hold nothing else, or other limits. If the copy cannot be kept, nothing is written.
+  which must hold nothing else, or other limits (`Limits::default().with_copies(20)`). If the copy cannot be kept, nothing is written.
 - **Whole files.** A file is replaced in one step. One that another program changed meanwhile is not written over.
 - **News.** The page hears `amba-office://file-changed` and `amba-office://file-gone` when another program changes or
-  removes an open file.
+  removes an open file. Only the windows that have the file are told; a page of your own that listens names itself,
+  `listen(event, heard, { target: getCurrentWebview().label })`, as a plain `listen` hears what is said to any window.
 - **Quitting.** An app that is made to quit waits up to 30 seconds for a running write. Before a *window* closes, ask the
   page to finish what is typed, then ask `office.may_close(…)`; `ask_to_close` of the studio shows how.
 - **Numbers and dates.** A call says how its person writes them. For those that do not, `locale(…)` is the app's choice;
@@ -90,8 +111,12 @@ let office = tauri_plugin_amba_office::Builder::new()
 | `read_time` | `read_timeout` | then; nothing of the file is kept |
 
 The error carries the limit as `params.max` and, where it is known, what the file has as `params.found`. The editors say it
-in the person's language. A long document or deck shows its first pages or slides while the rest is read, and closing a file
-ends its reads.
+in the person's language. A long document or deck shows its first pages or slides while the rest is read.
+
+Closing a file in its last window ends its reads, as `read_time` does: pages, slides, cells, charts, find, the lists of
+cells, filters and the format bar, the print preview, and the look for what a cleaning would remove. Not ended are changes
+with all they read, copies and PDF files, which are finished, and the reads of notes, of pivot tables, of delimited files,
+and the check of the numbers.
 
 ## Features
 
