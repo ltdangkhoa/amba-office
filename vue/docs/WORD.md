@@ -5,7 +5,7 @@ edits it in place: typing, formatting, lists, tables, pictures, headers and foot
 and tracked changes. It has an entry of its own, `amba-office-vue/word`; the main entry does not load it.
 
 **Contents:** [Overview](#overview) · [Smallest example](#smallest-example) · [Props, events and members](#props-events-and-members) ·
-[The port](#the-port) · [Reads and writes](#reads-and-writes) · [Closing](#closing) · [Texts](#texts) ·
+[The port](#the-port) · [Toolbar](#toolbar) · [Reads and writes](#reads-and-writes) · [Closing](#closing) · [Texts](#texts) ·
 [Fonts](#fonts) · [Marks and menu](#marks-and-menu) · [Theme](#theme) · [What it does not do](#what-it-does-not-do)
 
 ## Overview
