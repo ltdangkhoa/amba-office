@@ -1,4 +1,6 @@
+import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
+import { OfficeFormatBar } from "../format-bar";
 import type { SlideFormatReadout } from "./types";
 import { patched, slideAction, slideControls, slideKey, stepSize } from "./slideFormatAdapter";
 import { tabAction } from "./slideTyping";
@@ -36,6 +38,15 @@ describe("slide format adapter", () => {
     expect(slideAction("sizeUp", undefined, base)).toEqual({ size: 2000 });
     expect(slideAction("font", " Arial ", base)).toEqual({ font: "Arial" });
     expect(slideAction("font", `${"a".repeat(63)}😀`, base)).toEqual({ font: "a".repeat(63) });
+  });
+
+  it("offers in the font colour menu only what changes the text: colours, not Automatic", async () => {
+    const bar = mount(OfficeFormatBar, { props: { controls: slideControls(base, t, "⌘"), label: "Format" }, attachTo: document.body });
+    await bar.find("[data-testid='fb-fontColor']").trigger("click");
+    const picks = bar.findAll("[data-testid='fb-pop-fontColor'] button").map((b) => b.attributes("data-testid")!.replace("fb-color-", ""));
+    expect(picks.length).toBeGreaterThan(10);
+    for (const c of picks) expect(slideAction("fontColor", c, base), c).toEqual({ color: c });
+    bar.unmount();
   });
 
   it("steps the size along PowerPoint's ladder", () => {

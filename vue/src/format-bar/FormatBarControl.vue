@@ -192,6 +192,7 @@ const itemClass = (o: FormatOption) =>
         :recent="recent"
         :none-label="control.noneLabel"
         :recent-label="control.recentLabel"
+        :required="control.required"
         @pick="(c: string) => run(c)"
       />
       <FormatBarGrid

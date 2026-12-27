@@ -66,7 +66,8 @@ export function slideControls(f: SlideFormatReadout | null, t: T, mod: string): 
     { kind: "toggle", id: "italic", icon: "mdi:format-italic", label: t("fmt_italic"), shortcut: `${mod}I`, active: !!f?.italic },
     { kind: "toggle", id: "underline", icon: "mdi:format-underline", label: t("fmt_underline"), shortcut: `${mod}U`, active: !!f?.underline },
     { kind: "toggle", id: "strike", icon: "mdi:format-strikethrough-variant", label: t("fmt_strike"), active: !!f?.strike },
-    { kind: "color", id: "fontColor", icon: "mdi:format-color-text", label: t("fmt_font_color"), value: f?.color ?? null, noneLabel: t("fmt_color_auto"), recentLabel: t("fmt_color_recent") },
+    // The file's side can set a colour but not take it away, so "Automatic" is not offered.
+    { kind: "color", id: "fontColor", icon: "mdi:format-color-text", label: t("fmt_font_color"), value: f?.color ?? null, noneLabel: t("fmt_color_auto"), recentLabel: t("fmt_color_recent"), required: true },
     { kind: "separator", id: "sep-para" },
     ...ALIGN.map(([a, icon, key]): FormatControl => ({ kind: "toggle", id: `align:${a}`, icon, label: t(key), active: f?.align === a })),
     { kind: "toggle", id: "bullets", icon: "mdi:format-list-bulleted", label: t("wfmt_bullets"), active: !!f?.bullet },

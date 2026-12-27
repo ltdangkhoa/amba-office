@@ -1,8 +1,8 @@
 <script setup lang="ts">
-/** The colour grid of a format bar colour control: no colour, the palette, recent colours. `pick("")` is no colour. */
+/** The colour grid of a format bar colour control: no colour (unless `required`), the palette, recent colours. `pick("")` is no colour. */
 import { PALETTE } from "./formatBar";
 
-defineProps<{ value: string | null; recent: string[]; noneLabel: string; recentLabel: string }>();
+defineProps<{ value: string | null; recent: string[]; noneLabel: string; recentLabel: string; required?: boolean }>();
 const emit = defineEmits<{ (e: "pick", color: string): void }>();
 
 const SWATCH =
@@ -16,6 +16,7 @@ const NONE_BG =
 <template>
   <div class="fb-palette ao:flex ao:flex-col ao:gap-[2px] ao:p-[2px]">
     <button
+      v-if="!required"
       type="button"
       class="fb-none ao:flex ao:items-center ao:text-[12px] ao:px-[4px] ao:py-[3px] ao:rounded-[4px] ao:text-foreground ao:hover:bg-muted"
       data-testid="fb-color-none"

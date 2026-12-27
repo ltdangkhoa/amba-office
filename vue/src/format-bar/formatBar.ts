@@ -40,8 +40,8 @@ export type FormatControl =
   | (Base & { kind: "button"; icon: string; active?: boolean })
   /** A combobox: pick from `options` or type a value (font family, size). */
   | (Base & { kind: "select"; value: string; options: FormatOption[]; width: number; numeric?: boolean })
-  /** A colour button: the icon underlined in the current colour, a palette, recent colours. */
-  | (Base & { kind: "color"; icon: string; value: string | null; noneLabel: string; recentLabel: string })
+  /** A colour button: the icon underlined in the current colour, a palette, recent colours. `required`: no colour is not among the choices. */
+  | (Base & { kind: "color"; icon: string; value: string | null; noneLabel: string; recentLabel: string; required?: boolean })
   /** A dropdown of options; `icon` is the button. */
   | (Base & { kind: "menu"; icon: string; options: FormatOption[]; text?: string })
   /** A size picker (insert table): a hover grid of up to `GRID_ROWS` x `GRID_COLS` and two number fields up to `maxRows` x `maxCols`; the run value is `"<rows>x<cols>"`. */
