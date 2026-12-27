@@ -166,6 +166,7 @@ export const word: WordMessages = {
   word_review_kind_paragraph_insert: "段落の挿入",
   word_review_kind_row_delete: "行の削除",
   word_review_kind_row_insert: "行の挿入",
+  word_review_markup: "変更の表示",
   word_review_markup_all: "すべての変更",
   word_review_markup_final: "最終版",
   word_review_markup_tip: "すべての変更: 削除した文字は取り消し線、挿入した文字は下線で表示します。最終版: すべての変更を承諾した後の文書を表示します。",

@@ -166,6 +166,7 @@ export const word: WordMessages = {
   word_review_kind_paragraph_insert: "새 단락",
   word_review_kind_row_delete: "행 삭제",
   word_review_kind_row_insert: "행 삽입",
+  word_review_markup: "변경 내용 표시",
   word_review_markup_all: "모든 표시",
   word_review_markup_final: "최종본",
   word_review_markup_tip: "모든 표시: 삭제된 글자는 취소선, 삽입된 글자는 밑줄로 표시합니다. 최종본: 모든 변경 내용을 수락한 뒤의 문서를 표시합니다.",

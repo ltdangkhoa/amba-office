@@ -9,6 +9,21 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+### Breaking
+
+- Word: the two bars over the pages are one toolbar with tabs: Home, Insert, Page, View, and Table while the caret is in a table.
+  A host that looks up controls in the page finds them under the same ids, those of other tabs hidden; the test id
+  `office-format-bar` is the row under the tabs now, each tab's bar is `tool-bar-<tab>`, and the class `wpv-toolbar` is gone.
+- Texts more, for a host that brings all of them: `tool_*` in `OfficeMessages` and `word_review_markup` in `WordMessages`.
+
+### Added
+
+- `OfficeToolTabs`, a toolbar with tabs for every editor, and `ToolbarSetup`: a host hides, moves and adds commands by id. The
+  Word editor takes it as `toolbar` of its port.
+- Word: buttons for undo and redo, for footnote, endnote and comment, and for the usual edits of a table.
+- Format bar: `fold` of a control says what goes into the "more" menu first, `testid` replaces its test id, a `custom` control can
+  bring its `component`, and with `named` the menu is a list with the names of the commands.
+
 ### Fixed
 
 - Notices and [?] tips name the keys of the person's own system: ⌘Z on a Mac, Ctrl+Z elsewhere. Many said ⌘ everywhere. A text

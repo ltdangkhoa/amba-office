@@ -159,6 +159,20 @@ describe("a document in the studio", () => {
     await until(() => expect(state.text[0]).toBe("First new line"));
   });
 
+  it("undoes and redoes from the toolbar as the keys do, text that is not written yet too", async () => {
+    const state = rust();
+    await open();
+    await click(0, 5);
+    await type(" new");
+    await by("fb-undo").trigger("click");
+    await until(() => expect(state.text).toEqual(["First line", "Second line"]));
+    await settle();
+    expect(input().value.includes("new")).toBe(false);
+    expect(document.activeElement).toBe(input());
+    await by("fb-redo").trigger("click");
+    await until(() => expect(state.text[0]).toBe("First new line"));
+  });
+
   it("starts a paragraph with Enter, and formats", async () => {
     const state = rust();
     await open();

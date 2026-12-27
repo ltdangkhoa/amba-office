@@ -166,6 +166,7 @@ export const word: WordMessages = {
   word_review_kind_paragraph_insert: "Đoạn mới",
   word_review_kind_row_delete: "Xoá hàng",
   word_review_kind_row_insert: "Chèn hàng",
+  word_review_markup: "Đánh dấu thay đổi",
   word_review_markup_all: "Hiện đánh dấu",
   word_review_markup_final: "Bản cuối",
   word_review_markup_tip: "Hiện đánh dấu: chữ bị xoá có gạch ngang, chữ được chèn có gạch chân. Bản cuối: văn bản như sau khi chấp nhận mọi thay đổi.",

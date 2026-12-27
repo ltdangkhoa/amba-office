@@ -169,6 +169,7 @@ export const wordMessages = {
   word_review_kind_paragraph_insert: "New paragraph",
   word_review_kind_row_delete: "Row deleted",
   word_review_kind_row_insert: "Row inserted",
+  word_review_markup: "Markup",
   word_review_markup_all: "All markup",
   word_review_markup_final: "Final",
   word_review_markup_tip: "All markup shows deleted text struck through and inserted text underlined. Final shows the text as it reads after accepting every change.",

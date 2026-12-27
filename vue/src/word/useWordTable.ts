@@ -22,7 +22,7 @@
  * paste into a cell run on that part (`docx_table_edit`, `docx_paste_table_cells` with the part as `target`), and
  * the caret returns to the cell after.
  */
-import { computed, nextTick, shallowRef, watch, type Ref } from "vue";
+import { computed, nextTick, ref, shallowRef, watch, type Ref } from "vue";
 import type { WordTextKey } from "./wordMessages";
 import type { FormatControl } from "../format-bar";
 import type { WordMenuItem } from "./port";
@@ -100,6 +100,17 @@ export function useWordTable(o: WordTableOptions) {
     const p = o.caretPosition()?.paragraph;
     return p !== null && p !== undefined && !cellOfParagraph(allTables(o.layout.value), p);
   });
+
+  /** In a table, for the toolbar's tab: while an edit is laid out again the caret stands nowhere, and the tab stays. */
+  const shown = ref(false);
+  watch(
+    () => [state.value.inTable, caretOutside.value, !!o.range(), !o.layout.value],
+    ([inside, outside, selected, gone]) => {
+      if (inside) shown.value = true;
+      else if (outside || selected || gone) shown.value = false;
+    },
+    { immediate: true },
+  );
 
   /** The bar's table controls: enabled in a table, the page break outside one. */
   const controls = computed<FormatControl[]>(() => tableControls(state.value, o.t, ed.editable.value && !ed.readOnly.value && caretOutside.value, ed.editable.value && !ed.readOnly.value));
@@ -445,5 +456,5 @@ export function useWordTable(o: WordTableOptions) {
     }));
   }
 
-  return { state, controls, copyCells, run, act, write, sizeDialog, openSize, closeSize, applySize, pageBreak, insertTable, fillTable, handlePaste, handleKey, tabCell, menuItems, currentTarget };
+  return { state, shown, controls, copyCells, run, act, write, sizeDialog, openSize, closeSize, applySize, pageBreak, insertTable, fillTable, handlePaste, handleKey, tabCell, menuItems, currentTarget };
 }
