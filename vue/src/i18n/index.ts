@@ -1,4 +1,4 @@
-import { type App, computed, type ComputedRef, inject, type InjectionKey, isRef, provide, type Ref, ref } from "vue";
+import { type App, computed, type ComputedRef, inject, type InjectionKey, isRef, type MaybeRefOrGetter, provide, type Ref, ref, toValue } from "vue";
 import { defaultMessages, en, type OfficeMessageKey, type OfficeMessages } from "./messages";
 
 export { defaultMessages, en, vi, type OfficeMessageKey, type OfficeMessages } from "./messages";
@@ -23,11 +23,14 @@ function fill(text: string, params?: OfficeMessageParams): string {
 
 const KEY: InjectionKey<OfficeI18n> = Symbol("amba-office-vue.i18n");
 
-function createOfficeI18n(locale: Ref<string> | string, messages: Record<string, OfficeMessages> = {}): OfficeI18n {
+function createOfficeI18n(locale: Ref<string> | string, messages: MaybeRefOrGetter<Record<string, OfficeMessages>> = {}): OfficeI18n {
   const current = isRef(locale) ? locale : ref(locale);
-  const catalogues: Record<string, OfficeMessages> = { ...defaultMessages };
-  for (const [code, strings] of Object.entries(messages)) catalogues[code] = { ...catalogues[code], ...strings };
-  const lookup = (code: string, key: OfficeMessageKey) => catalogues[code]?.[key];
+  const catalogues = computed(() => {
+    const all: Record<string, OfficeMessages> = { ...defaultMessages };
+    for (const [code, strings] of Object.entries(toValue(messages))) all[code] = { ...all[code], ...strings };
+    return all;
+  });
+  const lookup = (code: string, key: OfficeMessageKey) => catalogues.value[code]?.[key];
   return {
     locale: computed(() => current.value),
     t: (key, params) => {
@@ -39,12 +42,12 @@ function createOfficeI18n(locale: Ref<string> | string, messages: Record<string,
 
 /**
  * Gives the package's components a locale and, optionally, extra or replacement strings per
- * locale. Pass a ref to follow the host's language. Call it in a root component's `setup`, or
+ * locale; as a ref or a getter they may come later. Pass a ref to follow the host's language. Call it in a root component's `setup`, or
  * pass the app as the third argument to provide it app-wide before mounting.
  */
 export function provideOfficeI18n(
   locale: Ref<string> | string,
-  messages: Record<string, OfficeMessages> = {},
+  messages: MaybeRefOrGetter<Record<string, OfficeMessages>> = {},
   app?: App,
 ): OfficeI18n {
   const i18n = createOfficeI18n(locale, messages);

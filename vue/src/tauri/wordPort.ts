@@ -1,67 +1,52 @@
-/** What the Word editor asks of the studio about one open document. */
-import { groupCellMenu } from "amba-office-vue";
-import { cellMenuLabels } from "amba-office-vue/sheet";
-import type { WordPort, WordTextKey } from "amba-office-vue/word";
+/** What the Word editor asks about one open document. */
+import { groupCellMenu } from "../context-menu";
+import { cellMenuLabels } from "../sheet/useSheetStructure";
+import { wordText, type WordPort, type WordTextKey } from "../word";
 import { computed, ref } from "vue";
-import { documentErrorText, isStudioError, locale, sheetT, wordT } from "../i18n";
-import { isHeld, showWord } from "./devHook";
 import { useDocumentClosing } from "./documentClosing";
-import { dialog, ZoomCluster } from "./documentParts";
+import { dialog, zoomCluster } from "./documentParts";
 import { elsewhereText } from "./elsewhere";
-import { say, type OpenFile } from "./files";
+import type { Office } from "./office";
+import { localSetting } from "./settings";
+import { sheetWords } from "./sheetWords";
 import { useUnsentComments } from "./unsentComments";
 import { wordHost } from "./wordHost";
+import { isOfficeError } from "./words";
 
-const KEYS = { markup: "studio_word_markup", comments: "studio_word_comments", copiedList: "studio_word_copied_list" };
-const setting: WordPort["setting"] = {
-  load(name) {
-    try {
-      return localStorage.getItem(KEYS[name]);
-    } catch {
-      return null;
-    }
-  },
-  save(name, value) {
-    try {
-      localStorage.setItem(KEYS[name], value);
-    } catch {
-      // No storage: it holds for this view only.
-    }
-  },
-};
+const KEYS = { markup: "markup", comments: "comments", copiedList: "copied_list" };
+const settingsOf = (settings: string): WordPort["setting"] => ({
+  load: (name) => localSetting.load(`${settings}_word_${KEYS[name]}`),
+  save: (name, value) => localSetting.save(`${settings}_word_${KEYS[name]}`, value),
+});
 
 /** Call it in the setup of the pane around the editor. `kept`: whether that shows a text the file refused. */
-export function useWordPort(file: OpenFile, kept: () => boolean, errorText = documentErrorText): WordPort<WordTextKey> {
-  const { unsent, waits } = useUnsentComments((value) => say("text_dropped", { value, place: file.name }, true));
-  const { closing, watchWrites } = useDocumentClosing(file, { keepsRefused: true, kept, waits });
-  const host = wordHost(file.id, watchWrites);
+export function useWordPort(office: Office, kept: () => boolean, errorText = office.documentErrorText): WordPort<WordTextKey> {
+  const { file, locale, say, debug } = office;
+  const sheetT = sheetWords(office);
+  const { unsent, waits } = useUnsentComments(office.signature, (value) => say("text_dropped", { value, place: file.name }, true));
+  const { closing, watchWrites } = useDocumentClosing(office, { keepsRefused: true, kept, waits });
+  const host = wordHost(office, watchWrites);
   return {
     // An own write does not change `outside`: the editor lays those out itself.
     file: { key: () => file.id, has: () => true, name: () => file.name, version: () => file.outside },
     host: () => host,
     errorText,
-    isStale: (e) => isStudioError(e) && e.kind === "conflict",
-    t: (key, params) => elsewhereText(file, key) ?? wordT(key, params),
+    isStale: (e) => isOfficeError(e) && e.kind === "conflict",
+    t: (key, params) => elsewhereText(office, key) ?? wordText(key, params, office.texts.value.word),
     locale: () => locale.value,
-    // One person, one app: nobody else writes through the studio.
-    useBusy: () => ({
-      busy: computed(
-        () =>
-          isHeld(file.id) ||
-          false,
-      ),
-    }),
+    // One person, one app: nobody else writes through it.
+    useBusy: () => ({ busy: computed(() => !!debug?.held?.(file.id)) }),
     closing,
     unsent: () => unsent,
-    setting,
+    setting: settingsOf(office.settings),
     groupMenu: (items) => groupCellMenu(items, cellMenuLabels((key) => sheetT(key))),
-    // The studio asks for no place.
+    // Nothing here asks for a place.
     useHighlightDismiss: () => {},
     dialog,
     PicturePicker: null,
-    ZoomCluster,
+    ZoomCluster: zoomCluster(office),
     barEnd: null,
     extras: () => ({ marksFor: () => [], menuItems: () => [], history: { view: ref(null), close: () => {}, undo: () => {} } }),
-    debug: import.meta.env.DEV ? showWord : undefined,
+    debug: debug?.word,
   };
 }

@@ -1,6 +1,6 @@
 /** Pivot tables: refreshed, made from the selected cells, and changed in the panel of their fields. */
 import { pivotFieldModel, type SheetTab } from "amba-office-render";
-import { useSheetPivot, useSheetPivotCreate, useSheetPivotFields, type SheetPivotCreateOptions, type SheetPivotFieldsOptions, type SheetPivotOptions, type SheetShell } from "amba-office-vue/sheet";
+import { useSheetPivot, useSheetPivotCreate, useSheetPivotFields, type SheetPivotCreateOptions, type SheetPivotFieldsOptions, type SheetPivotOptions, type SheetShell } from "../sheet";
 import { computed, watch } from "vue";
 
 type Place = SheetPivotOptions & Pick<SheetPivotCreateOptions, "edit" | "editor" | "selection" | "locale"> & Pick<SheetPivotFieldsOptions, "edit">;

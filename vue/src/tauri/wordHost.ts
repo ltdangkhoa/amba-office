@@ -1,20 +1,20 @@
-/** The reads and writes of one document for the Word editor, over the studio's commands. */
-import type { DocxParagraphEditError, WordHost, WordReads, WordWrites } from "amba-office-vue/word";
-import { documentErrorText, isStudioError } from "../i18n";
-import { signature } from "./author";
+/** The reads and writes of one document for the Word editor, over the commands of the plugin. */
+import type { DocxParagraphEditError, WordHost, WordReads, WordWrites } from "../word";
 import { commands, type WordEdit } from "./commands";
+import type { Office } from "./office";
+import { isOfficeError } from "./words";
 
 /** The editor words what it knows by `kind` and `reason`. Any other error it shows as `message`, so that is in the person's language. */
-function worded(e: unknown): unknown {
-  if (isStudioError(e) && ["conflict", "busy", "refused"].includes(e.kind)) return e;
-  return { kind: isStudioError(e) ? e.kind : "failed", message: documentErrorText(e) } as DocxParagraphEditError;
+function worded(e: unknown, documentErrorText: Office["documentErrorText"]): unknown {
+  if (isOfficeError(e) && ["conflict", "busy", "refused"].includes(e.kind)) return e;
+  return { kind: isOfficeError(e) ? e.kind : "failed", message: documentErrorText(e) } as DocxParagraphEditError;
 }
-function withWords<T extends object>(calls: T): T {
+function withWords<T extends object>(calls: T, documentErrorText: Office["documentErrorText"]): T {
   const call =
     (f: (...args: unknown[]) => Promise<unknown>) =>
     (...args: unknown[]) =>
       f(...args).catch((e: unknown) => {
-        throw worded(e);
+        throw worded(e, documentErrorText);
       });
   return Object.fromEntries(Object.entries(calls).map(([name, f]) => [name, call(f)])) as T;
 }
@@ -35,7 +35,9 @@ export function wordReads(id: string): WordReads {
   };
 }
 
-export function wordWrites(id: string): WordWrites {
+type Writer = Pick<Office, "file" | "signature" | "documentErrorText">;
+
+export function wordWrites({ file: { id }, signature, documentErrorText }: Writer): WordWrites {
   const edit = <T>(change: WordEdit, base: string, target?: Parameters<typeof commands.wordEdit>[3]) => commands.wordEdit<T>(id, change, base, target);
   return withWords<WordWrites>({
     editParagraph: (paragraph, expected, text, base, target, caret, burst) => edit({ kind: "type", paragraph, expected, text, caret, burst }, base, target),
@@ -61,7 +63,7 @@ export function wordWrites(id: string): WordWrites {
     deleteNoteRefs: (paragraph, expected, text, base) => edit({ kind: "deleteNoteRefs", paragraph, expected, text }, base),
     // Without a picker the editor has pasted pictures only.
     insertImage: async (paragraph, offset, expected, source, base, target) => {
-      if ("imagePath" in source) throw new Error("The studio reads no picture by its path.");
+      if ("imagePath" in source) throw new Error("No picture is read by its path.");
       return commands.wordInsertPicture(id, { paragraph, expected, offset }, source.bytes, base, target);
     },
     resizeImage: (paragraph, expected, index, widthPt, base, target) => edit({ kind: "resizePicture", picture: { paragraph, expected, index }, widthPt }, base, target),
@@ -76,8 +78,8 @@ export function wordWrites(id: string): WordWrites {
     insertPageField: (target, paragraph, offset, expected, field, prefix, base) => edit({ kind: "insertPageField", at: { paragraph, expected, offset }, field, prefix }, base, target),
     updateToc: (base) => edit({ kind: "updateToc" }, base),
     insertToc: (paragraph, expected, offset, base) => edit({ kind: "insertToc", at: { paragraph, expected, offset } }, base),
-  });
+  }, documentErrorText);
 }
 
 /** `watch`: counts the writes (`useDocumentClosing`). */
-export const wordHost = (id: string, watch: (writes: WordWrites) => WordWrites): WordHost => ({ ...wordReads(id), ...watch(wordWrites(id)) });
+export const wordHost = (office: Writer, watch: (writes: WordWrites) => WordWrites): WordHost => ({ ...wordReads(office.file.id), ...watch(wordWrites(office)) });

@@ -2,7 +2,7 @@
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { defineComponent, h, nextTick } from "vue";
-import { activeId, closeFile, error, file, files, notice, onFinish, saveCopy, start, t, tauri, wait } from "./shellPort.testkit";
+import { activeId, canCloseAll as closeWindow, closeFile, error, file, files, notice, officeOf, onFinish, saveCopy, t, tauri, wait } from "./shellPort.testkit";
 
 // After the testkit, whose mocks it needs.
 const { useDocumentClosing } = await import("./documentClosing");
@@ -38,7 +38,7 @@ async function open({ letsGo = false } = {}) {
   let leaving: Promise<void> | null = null;
   const Pane = defineComponent({
     setup() {
-      const { closing, watchWrites } = useDocumentClosing(shown, { keepsRefused: !letsGo, waits: () => state.comment || null });
+      const { closing, watchWrites } = useDocumentClosing(officeOf(shown), { keepsRefused: !letsGo, waits: () => state.comment || null });
       const host = watchWrites({
         async edit(text: string) {
           await state.write();
@@ -79,14 +79,6 @@ const asked = (name: string) => tauri.invoke.mock.calls.filter(([c]) => c === na
 const fail = (code = "write", kind = "failed") => async () => {
   throw error(code, kind);
 };
-/** Asks the window to close; its answer. */
-async function closeWindow(): Promise<boolean> {
-  tauri.invoke.mockImplementation(async (c: string) => (c === "studio_startup" ? { opened: { files: [], failed: [] }, language: "en" } : undefined));
-  await start();
-  tauri.heard.get("studio-closing")!({ payload: null });
-  while (!asked("studio_close_ready").length) await wait(20);
-  return (asked("studio_close_ready")[0] as { ready: boolean }).ready;
-}
 const STAYS = () => t("stays_open", { name: NAME });
 
 describe("closing a document", () => {

@@ -16,10 +16,10 @@ describe("the slides entry", () => {
     expect(Object.keys(main).filter((name) => name in slides)).toEqual([]);
   });
 
-  it("no file outside slides/ imports it, and it imports no other view", () => {
+  it("no file outside slides/ imports it but the Tauri entry, and it imports no other view", () => {
     const files = sources();
     expect(files.length).toBeGreaterThan(10);
-    expect(files.filter((f) => !f.startsWith("slides/") && imports(f, "slides"))).toEqual([]);
+    expect(files.filter((f) => !/^(slides|tauri)\//.test(f) && imports(f, "slides"))).toEqual([]);
     expect(files.filter((f) => f.startsWith("slides/") && (imports(f, "word") || imports(f, "sheet")))).toEqual([]);
   });
 });

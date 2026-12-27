@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { nextTick } from "vue";
-import { author } from "./author";
-import { chooseLanguage, error, file, open, rust, sheetT, t, wait } from "./shellPort.testkit";
+import { author, chooseLanguage, error, file, open, rust, sheetT, t, wait } from "./shellPort.testkit";
 
 const NOTE = { place: "Jan!A1", row: 0, col: 0, author: "Ann", text: "why?", at: null, byAgent: false, done: false, replies: [] };
 const WEB = { row: 1, col: 0, lastRow: 1, lastCol: 0, url: "https://example.com/a", location: null, tooltip: null };
@@ -31,7 +30,7 @@ describe("notes and links of cells", () => {
     e.shell.sel.select(4, 1);
     e.cells.openComment();
     await e.cells.saveComment("new");
-    expect(e.sent[0]).toEqual({ id: "f1", sheet: "Jan", at: { row: 4, col: 1 }, edit: { kind: "setComment", text: "new" }, author: "Studio user", base: "v1" });
+    expect(e.sent[0]).toEqual({ id: "f1", sheet: "Jan", at: { row: 4, col: 1 }, edit: { kind: "setComment", text: "new" }, author: "User", base: "v1" });
     expect(e.shell.editor.undoStack.value).toHaveLength(1);
     await wait();
     author.value = " Bob ";
@@ -41,7 +40,7 @@ describe("notes and links of cells", () => {
     await e.cells.sendReply("so");
     expect(e.sent[1]).toMatchObject({ edit: { kind: "reply", text: "so" }, author: "Bob", base: "v2" });
     author.value = "";
-    chooseLanguage("vi");
+    await chooseLanguage("vi");
     await nextTick();
     await wait();
     e.cells.openComment();

@@ -1,5 +1,5 @@
 /**
- * The fonts that stand in for Calibri, Cambria, Arial, Times New Roman and Courier New. The app
+ * The fonts that stand in for Calibri, Cambria, Arial, Times New Roman and Courier New. The plugin
  * has them; the page loads a family when a cell first needs it. A canvas does not wait for a
  * font, so the grids are told when one has arrived and paint again.
  */
@@ -50,7 +50,7 @@ export function onFontsLoaded(cb: () => void): () => void {
   return () => listeners.delete(cb);
 }
 
-/** Starts loading the families that a CSS font names and the app has. */
+/** Starts loading the families that a CSS font names and the plugin has. */
 export function requestFonts(cssFont: string): void {
   if (seen.has(cssFont)) return;
   seen.add(cssFont);

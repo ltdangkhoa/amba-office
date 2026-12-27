@@ -1,20 +1,20 @@
 /**
- * The studio's side of the sheet editor: `shellPort` answers what `useSheetShell` asks about one
+ * The sheet editor of one file: `shellPort` answers what `useSheetShell` asks about one
  * open file, and `useTyping` sees to it that nothing typed is lost when a save fails or the file
  * closes.
  */
 import { cellA1, rememberCopy, type CellWaiting, type SheetTab } from "amba-office-render";
-import { groupCellMenu } from "amba-office-vue";
-import { cellMenuLabels, type SheetCellActions, type SheetEditTransport, type SheetMenuRequest, type SheetShell, type SheetShellPort, type SheetTextKey, type SheetTextParams } from "amba-office-vue/sheet";
+import { groupCellMenu } from "../context-menu";
+import { cellMenuLabels, type SheetCellActions, type SheetEditTransport, type SheetMenuRequest, type SheetShell, type SheetShellPort, type SheetTextKey, type SheetTextParams } from "../sheet";
 import { computed, ref, watch } from "vue";
-import { locale, sheetT, t } from "../i18n";
 import { commands } from "./commands";
-import { isHeld } from "./devHook";
 import { editTransport } from "./editTransport";
-import { elsewhereText, noteWrite } from "./elsewhere";
-import { copyAsXlsx, saveCopy, say, type Closing, type OpenFile, type Waiting } from "./files";
+import { elsewhereText, noteFailure, noteWritten } from "./elsewhere";
 import { gridPort, zoomStore } from "./gridPort";
-import { dark } from "./theme";
+import type { Office } from "./office";
+import { isReadOnly, type Closing, type OpenFile, type Waiting } from "./openFile";
+import { sheetWords } from "./sheetWords";
+import type { Words } from "./words";
 
 type Kind = Pick<OpenFile, "format" | "readOnly">;
 
@@ -25,16 +25,16 @@ type Kind = Pick<OpenFile, "format" | "readOnly">;
 const copiesAsXlsx = ({ format, readOnly }: Kind) => readOnly !== "disk" && ["xls", "xlsb", "ods"].includes(format);
 
 /** The text of `key` for `file`. */
-export function editorText(file: Kind, key: SheetTextKey, params?: SheetTextParams): string {
+export function editorText({ file, t, texts }: Pick<Words, "t" | "texts"> & { file: Kind }, key: SheetTextKey, params?: SheetTextParams): string {
   if (!copiesAsXlsx(file)) {
     if (key === "canvas_legacy_save_as") return t(file.readOnly === "format" ? "save_copy" : "save_copy_to_edit");
     if (key === "canvas_legacy_tip") return t(file.readOnly === "format" ? "read_only_format_tip" : "read_only_disk_tip");
   }
-  return sheetT(key, params);
+  return sheetWords({ texts })(key, params);
 }
 
 export function shellPort(o: {
-  file: OpenFile;
+  office: Office;
   /** The sheet to read is known. Until then the grid has nothing to read. */
   ready: () => boolean;
   /** The name of the sheet at this place of the tab bar. */
@@ -44,22 +44,24 @@ export function shellPort(o: {
   /** Shows a menu of the grid or of the sheet tabs. */
   onMenu: (menu: SheetMenuRequest) => void;
 }): SheetShellPort {
-  const { file } = o;
-  const grid = gridPort(file);
+  const { office } = o;
+  const { file, locale, dark } = office;
+  const sheetT = sheetWords(office);
+  const grid = gridPort(office);
   const sheetless = () => file.format === "csv" || file.format === "tsv";
   return {
     grid: { ...grid, source: () => (o.ready() ? grid.source() : null) },
-    zoom: zoomStore(file),
+    zoom: zoomStore(file, office.settings),
     file: {
       key: () => file.id,
       has: () => true,
       editableFormat: () => file.readOnly === null,
-      sheetsEditable: () => file.readOnly === null,
+      sheetsEditable: () => !isReadOnly(file),
       sheetless,
-      binaryExt: () => (file.format === "xls" ? ".xls" : file.format === "xlsb" ? ".xlsb" : null),
+      binaryExt: () => (file.viewOnly ? null : file.format === "xls" ? ".xls" : file.format === "xlsb" ? ".xlsb" : null),
       name: () => file.name,
     },
-    edit: editTransport({ file, locale: () => locale.value }),
+    edit: editTransport(office),
     search: {
       find: (sheet, query, locale, page) => commands.find(file.id, sheet, query, locale, page),
       cancel: commands.findCancel,
@@ -71,21 +73,20 @@ export function shellPort(o: {
     region: (sheet, row, col) => (sheetless() ? Promise.resolve(null) : commands.region(file.id, sheet, { row, col })),
     // The pane stays mounted while its file is open, so the sheet needs no other memory.
     activeSheet: { load: () => null, save: () => {} },
-    text: (key, params) => elsewhereText(file, key) ?? editorText(file, key, params),
+    text: (key, params) => elsewhereText(office, key) ?? editorText(office, key, params),
     refusalText: () => null,
     locale: () => locale.value,
     mac: /mac/i.test(navigator.platform),
     dark: () => dark.value,
     placeKey: (place) => JSON.stringify(place),
-    lockShownElsewhere: () => true,
+    lockShownElsewhere: () => !file.viewOnly,
     // Unknown until the sheets are: the change makes the grid read the sheet, whichever list came first.
     fileVersion: () => (o.ready() ? (file.outside ?? "first") : undefined),
-    // One person, one app: nobody else writes through the studio.
-    busy: () =>
-      isHeld(file.id) ||
-      o.cleaning(),
-    locked: () => false,
-    readOnlyFormat: () => file.readOnly !== null,
+    // One person, one app: nobody else writes through it.
+    busy: () => !!office.debug?.held?.(file.id) || o.cleaning(),
+    locked: () => file.viewOnly,
+    // A file that is only to be looked at offers no copy to edit.
+    readOnlyFormat: () => file.readOnly !== null && !file.viewOnly,
     placeChanged: () => {},
     openMenu: (menu) => void (menu.items?.length && o.onMenu(menu)),
     groupMenu: (items) => groupCellMenu(items, cellMenuLabels((key) => sheetT(key))),
@@ -94,7 +95,7 @@ export function shellPort(o: {
     openFailed: () => {},
     saveCopy({ sheet, row, col }) {
       const name = o.sheetName(sheet);
-      void (copiesAsXlsx(file) ? copyAsXlsx(file.id, name === undefined ? undefined : { sheet: name, row, col }) : saveCopy(file.id));
+      void (copiesAsXlsx(file) ? office.copyAsXlsx(name === undefined ? undefined : { sheet: name, row, col }) : office.saveCopy());
     },
   };
 }
@@ -133,7 +134,8 @@ export const READS: Partial<Record<keyof SheetEditTransport, true>> = {
  * `watchWrites`, the shell to `guard` once it and its tools are made. The editor itself writes quick commits one
  * after the other and keeps a text that was not saved.
  */
-export function useTyping(file: OpenFile) {
+export function useTyping(office: Office) {
+  const { file, say, t } = office;
   let shell!: SheetShell<SheetTab>;
   /** Failed writes so far, for `finish`. */
   let failures = 0;
@@ -170,10 +172,11 @@ export function useTyping(file: OpenFile) {
       <A extends unknown[], T>(write: (...args: A) => Promise<T>) =>
       (...args: A): Promise<T> => {
         const done = write(...args);
+        office.writing(done);
         running++;
         done.then(
-          () => (running--, noteWrite(file)),
-          (e: unknown) => (running--, failures++, noteWrite(file, e)),
+          (answer) => (running--, noteWritten(office, answer)),
+          (e: unknown) => (running--, failures++, noteFailure(file, e)),
         );
         return done;
       };
@@ -231,7 +234,7 @@ export function useTyping(file: OpenFile) {
     if (!writing() || shell.editor.editing.value || !(e.target instanceof Node) || !shell.scroller.value?.contains(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
-    shell.showNotice(sheetT("canvas_edit_busy_notice"), "warn", 4000);
+    shell.showNotice(sheetWords(office)("canvas_edit_busy_notice"), "warn", 4000);
   }
 
   // ─── Before the file closes ───

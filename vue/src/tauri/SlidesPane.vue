@@ -1,30 +1,31 @@
 <script setup lang="ts">
-/** One open deck in the slide editor. As the pane of a workbook, it stays mounted while another file is shown. */
-import { ContextMenu } from "amba-office-vue";
-import { provideSlidePort, SlideEditor, type DocumentMenuRequest } from "amba-office-vue/slides";
+/** One open deck in the slide editor. As the pane of a workbook, it stays mounted while it is not shown. */
+import { ContextMenu } from "../context-menu";
+import { provideSlidePort, SlideEditor, type DocumentMenuRequest } from "../slides";
 import { nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
-import { useDocumentClosing } from "./host/documentClosing";
-import type { OpenFile } from "./host/files";
-import { useLocked } from "./host/password";
-import { slidePort } from "./host/slidePort";
-import { t } from "./i18n";
+import { useDocumentClosing } from "./documentClosing";
+import type { Office } from "./office";
+import { isReadOnly } from "./openFile";
+import { useLocked } from "./password";
 import PasswordPane from "./PasswordPane.vue";
+import { slidePort } from "./slidePort";
 
-const props = defineProps<{ file: OpenFile; shown: boolean }>();
+const props = defineProps<{ office: Office; shown: boolean }>();
 // A pane shows one file for its whole life.
-const { file } = props;
+const { office } = props;
+const { file, t } = office;
 
 /** The file opens with its password only. */
-const { locked, errorText } = useLocked();
+const { locked, errorText } = useLocked(office);
 const editor = useTemplateRef<InstanceType<typeof SlideEditor>>("editor");
 /** The editor shows a text or notes that the file refused. */
 const kept = () => !!(editor.value?.typing.held.value || editor.value?.notes.held.value);
-const { closing, watchWrites } = useDocumentClosing(file, { keepsRefused: false, kept });
-provideSlidePort(slidePort({ file, closing, watchWrites, pick: null, errorText }));
+const { closing, watchWrites } = useDocumentClosing(office, { keepsRefused: false, kept });
+provideSlidePort(slidePort(office, { closing, watchWrites, pick: null, errorText }));
 
 /** Why the deck cannot be shown. */
 const failed = ref<string | null>(null);
-watch(failed, (why) => (file.unread = why !== null));
+watch(failed, (why) => office.unreadable(why, locked.value));
 watch(() => file.outside, () => (failed.value = null));
 const menu = shallowRef<DocumentMenuRequest | null>(null);
 
@@ -45,6 +46,7 @@ async function unlocked() {
   if (props.shown) focus();
 }
 
+defineExpose({ focus });
 onMounted(() => props.shown && focus());
 watch(
   () => props.shown,
@@ -57,10 +59,10 @@ watch(
 </script>
 
 <template>
-  <section ref="pane" class="pane" :class="{ away: !shown }" :inert="!shown" :aria-hidden="!shown" data-testid="studio-pane" :data-id="file.id" @keydown="onRefused" @dblclick="onRefused">
-    <PasswordPane v-if="failed && locked" :file="file" :shown="shown" @unlocked="unlocked" />
+  <section ref="pane" class="office-pane" @keydown="onRefused" @dblclick="onRefused">
+    <PasswordPane v-if="failed && locked" :office="office" :shown="shown" @unlocked="unlocked" />
     <p v-else-if="failed" class="pane-state" role="alert">{{ failed }}</p>
-    <SlideEditor v-else ref="editor" class="pane-editor" :read-only="!!file.readOnly" @fallback="failed = $event" @request-context-menu="menu = $event" />
+    <SlideEditor v-else ref="editor" class="office-pane-editor" :read-only="isReadOnly(file)" @fallback="failed = $event" @request-context-menu="menu = $event" />
     <ContextMenu v-if="menu?.items?.length" :at="menu" :items="menu.items" :label="t('menu')" @close="menu = null" />
   </section>
 </template>

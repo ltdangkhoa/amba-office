@@ -3,21 +3,24 @@
  * failed write rejects with `{ kind, message, … }`; the file is then unchanged.
  */
 import { cutRefusalKey, isBinarySaveRefusal, shiftRefusalKey, sortFilterRefusalKey, type OfficeLocale, type SheetRange } from "amba-office-render";
-import { badLinkReason, type SheetEditTransport, type SheetTableCall } from "amba-office-vue/sheet";
-import { errorText, isStudioError, t } from "../i18n";
-import { signature } from "./author";
-import { commands, type ObjectChange, type Reader, type StudioFile, type TableChange } from "./commands";
+import { badLinkReason, type SheetEditTransport, type SheetTableCall } from "../sheet";
+import { commands, type ObjectChange, type Reader, type TableChange } from "./commands";
+import type { Office } from "./office";
+import { isOfficeError } from "./words";
 
 /** The editor reads these reasons itself, and words them. */
 const knownToEditor = (reason: string) =>
   isBinarySaveRefusal(reason) || !!cutRefusalKey(reason) || !!shiftRefusalKey(reason) || !!sortFilterRefusalKey(reason) || /\bpackage_too_large\b/.test(reason);
 
 /** The same error with its reason in the person's language. `known`: a reason the caller reads itself. */
-const worded = <T>(call: Promise<T>, known: (reason: string) => boolean = knownToEditor): Promise<T> =>
-  call.catch((e: unknown) => {
-    if (!isStudioError(e)) throw { kind: "failed", message: errorText(e) };
-    throw known(e.message) ? e : { ...e, message: errorText(e) };
-  });
+type Worded = <T>(call: Promise<T>, known?: (reason: string) => boolean) => Promise<T>;
+const wordedBy =
+  ({ errorText }: Pick<Office, "errorText">): Worded =>
+  (call, known = knownToEditor) =>
+    call.catch((e: unknown) => {
+      if (!isOfficeError(e)) throw { kind: "failed", message: errorText(e) };
+      throw known(e.message) ? e : { ...e, message: errorText(e) };
+    });
 
 /** A refused pivot. The editor finds its text by the code and values that come with it. */
 const pivotRefused = (reason: string) => /\bpivot_\w+_refused\[/.test(reason);
@@ -31,29 +34,29 @@ function reader(locale: OfficeLocale): Reader {
   return { locale, today: { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() } };
 }
 
-export function editTransport(o: {
-  file: Pick<StudioFile, "id" | "format">;
+export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "errorText" | "signature">): SheetEditTransport {
+  const { file, t, signature } = office;
+  const { id, format } = file;
+  const worded = wordedBy(office);
   /** Typed dates and numbers are read in this language. */
-  locale: () => OfficeLocale;
-}): SheetEditTransport {
-  const { id, format } = o.file;
+  const usual = () => office.locale.value;
 
   const changeObject = (sheet: string, anchor: number, change: ObjectChange, base: string) =>
     // The link box shows why an address is not taken.
     worded(commands.changeObject(id, sheet, anchor, change, base), (reason) => knownToEditor(reason) || badLinkReason(reason) !== null);
 
   const edit: SheetEditTransport = {
-    writeCells: (sheet, cells, base) => worded(commands.editCells(id, sheet, cells, base, o.locale())),
+    writeCells: (sheet, cells, base) => worded(commands.editCells(id, sheet, cells, base, usual())),
     async revertOwnerEdit(revision, base) {
       const done = await worded(commands.undo(id, revision, base));
       return { fileVersion: done.fileVersion, revisionId: done.revisionId ?? "" };
     },
     paste(sheet, cells, merges, valuesOnly, base, cut) {
       if (!cells.length) return Promise.reject({ kind: "invalid", message: t("paste_empty") });
-      return worded(commands.paste(id, sheet, { cells, merges, valuesOnly, cut }, base, o.locale()));
+      return worded(commands.paste(id, sheet, { cells, merges, valuesOnly, cut }, base, usual()));
     },
     fill: (sheet, source, target, toggle, base) => worded(commands.fill(id, sheet, { source: plain(source), target: plain(target), toggle }, base)),
-    previewFill: (sheet, source, target, toggle) => worded(commands.fillPreview(id, sheet, { source: plain(source), target: plain(target), toggle }, o.locale())),
+    previewFill: (sheet, source, target, toggle) => worded(commands.fillPreview(id, sheet, { source: plain(source), target: plain(target), toggle }, usual())),
     putCells: (sheet, cells, base) => worded(commands.putCells(id, sheet, cells, base)),
     changeStructure: (sheet, axis, action, at, count, base) => worded(commands.changeLines(id, sheet, { axis, action, at, count }, base)),
     clearContents: (sheet, areas, base) => worded(commands.clear(id, sheet, areas.map(plain), base)),
@@ -64,12 +67,12 @@ export function editTransport(o: {
     resize: (sheet, cols, rows, base) => worded(commands.resize(id, sheet, { cols, rows }, base)),
     resizeDefault: (sheet, size, base) => worded(commands.defaultSize(id, sheet, size, base)),
     freeze: (sheet, rows, cols, base) => worded(commands.freeze(id, sheet, rows, cols, base)),
-    readCellFormat: (sheet, row, col, locale) => worded(commands.cellFormat(id, sheet, { row, col }, locale ?? o.locale())),
-    previewNumberFormat: (sheet, row, col, code, locale) => worded(commands.numberPreview(id, sheet, { row, col }, code, locale ?? o.locale())),
+    readCellFormat: (sheet, row, col, locale) => worded(commands.cellFormat(id, sheet, { row, col }, locale ?? usual())),
+    previewNumberFormat: (sheet, row, col, code, locale) => worded(commands.numberPreview(id, sheet, { row, col }, code, locale ?? usual())),
     readSelectionStats: (sheet, areas, locale) => worded(commands.stats(id, sheet, areas.map(plain), locale)),
     readSpills: (sheet) => worded(commands.spills(id, sheet)),
-    readValidationList: (sheet, row, col, locale) => worded(commands.validationList(id, sheet, { row, col }, locale ?? o.locale())),
-    listAccepts: (sheet, row, col, value, locale) => worded(commands.validationAccepts(id, sheet, { row, col }, value, locale ?? o.locale())),
+    readValidationList: (sheet, row, col, locale) => worded(commands.validationList(id, sheet, { row, col }, locale ?? usual())),
+    listAccepts: (sheet, row, col, value, locale) => worded(commands.validationAccepts(id, sheet, { row, col }, value, locale ?? usual())),
     moveDrawing: (sheet, anchor, to, base) => changeObject(sheet, anchor, { kind: "move", to }, base),
     deleteDrawing: (sheet, anchor, base) => changeObject(sheet, anchor, { kind: "delete" }, base),
     setDrawingLink: (sheet, anchor, link, base) => changeObject(sheet, anchor, { kind: "link", link }, base),
@@ -83,17 +86,17 @@ export function editTransport(o: {
   // Cells cannot be moved in the binary formats: the dialog then offers whole rows and columns only.
   if (format !== "xls" && format !== "xlsb") edit.shiftCells = (sheet, range, shift, base) => worded(commands.shiftCells(id, sheet, plain(range), shift, base));
   if (format === "xlsx" || format === "xlsm") {
-    edit.planSort = (sheet, selection, row, col, locale) => worded(commands.sortPlan(id, sheet, plain(selection), { row, col }, locale ?? o.locale()));
+    edit.planSort = (sheet, selection, row, col, locale) => worded(commands.sortPlan(id, sheet, plain(selection), { row, col }, locale ?? usual()));
     edit.sort = (sheet, range, keyCol, descending, header, base) => worded(commands.sort(id, sheet, { range: plain(range), keyCol, descending, header }, base));
     edit.readFilters = (sheet) => worded(commands.filters(id, sheet));
-    edit.readFilterValues = (sheet, col, locale, table) => worded(commands.filterValues(id, sheet, table ?? null, col, reader(locale ?? o.locale())));
+    edit.readFilterValues = (sheet, col, locale, table) => worded(commands.filterValues(id, sheet, table ?? null, col, reader(locale ?? usual())));
     edit.filter = (sheet, action, base, locale, table) => {
       const plainAction = action.kind === "on" ? { ...action, selection: plain(action.selection) } : action;
-      return worded(commands.filter(id, sheet, table ?? null, plainAction, reader(locale ?? o.locale()), base));
+      return worded(commands.filter(id, sheet, table ?? null, plainAction, reader(locale ?? usual()), base));
     };
-    edit.replaceFind = (sheet, query, options, locale) => worded(commands.replaceFind(id, sheet, query, options, locale ?? o.locale()));
+    edit.replaceFind = (sheet, query, options, locale) => worded(commands.replaceFind(id, sheet, query, options, locale ?? usual()));
     edit.replace = (sheet, query, replacement, options, cell, base, locale) =>
-      worded(commands.replace(id, sheet, { find: query, with: replacement, options, cell: cell && { row: cell.row, col: cell.col } }, base, locale ?? o.locale()));
+      worded(commands.replace(id, sheet, { find: query, with: replacement, options, cell: cell && { row: cell.row, col: cell.col } }, base, locale ?? usual()));
     edit.listPivots = () => worded(commands.pivots(id));
     edit.pivotPanel = (sheet, name) => worded(commands.pivotFields(id, sheet, name));
     edit.createPivot = (pivot, base) => worded(commands.createPivot(id, pivot, base), pivotRefused);
@@ -111,13 +114,13 @@ export function editTransport(o: {
     edit.tidy = (base, own) => worded(commands.tidy(id, own, base));
     edit.numberCheck = () => worded(commands.checkNumbers(id));
     edit.acceptRecalculated = (cells, base) => worded(commands.acceptNumbers(id, cells, base));
-    Object.assign(edit, tableCalls(id));
+    Object.assign(edit, tableCalls(id, worded));
   }
   return edit;
 }
 
 /** The changes of a file's tables. */
-function tableCalls(id: string): Required<Pick<SheetEditTransport, SheetTableCall>> {
+function tableCalls(id: string, worded: Worded): Required<Pick<SheetEditTransport, SheetTableCall>> {
   const change = (sheet: string, table: string, how: TableChange, base: string) => worded(commands.changeTable(id, sheet, table, how, base));
   return {
     addTableRow: (sheet, table, base) => change(sheet, table, { kind: "addRow" }, base),

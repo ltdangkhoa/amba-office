@@ -1,25 +1,27 @@
 <script setup lang="ts">
 /**
- * One open file in the sheet editor. The pane stays mounted while another file is shown, so its
+ * One open file in the sheet editor. The pane stays mounted while it is not shown, so its
  * tiles, scroll, zoom and undo steps are kept.
  */
 import { cellA1, numberCodeProblem, statText, type SheetTab, type StatKey, type StatsResult } from "amba-office-render";
-import { AutoFilterLayer, CellReplaceBar, ContextMenu, Icon, NoteDialog, NoteLayer, NumberFormatDialog, OfficeFormatBar, PivotCreateDialog, PivotFieldPanel, ResizeGuide, SelectionStatsBar, SortDialog, StructureDialog, ZoomControl } from "amba-office-vue";
-import { ComputedValueChip, delayedFlag, SheetDrawingLinkDialog, SheetEditor, SheetNumberCheckBar, SheetPdfDialog, SheetSpillOutline, SheetTidyDialog, SheetTidyProgress, SheetValidationList, useSheetComputedNote, useSheetFrozenView, useSheetShell, useSheetStats, type SheetMenuRequest } from "amba-office-vue/sheet";
+import { AutoFilterLayer, CellReplaceBar, ContextMenu, Icon, NoteDialog, NoteLayer, NumberFormatDialog, OfficeFormatBar, PivotCreateDialog, PivotFieldPanel, ResizeGuide, SelectionStatsBar, SortDialog, StructureDialog, ZoomControl } from "..";
+import { ComputedValueChip, delayedFlag, SheetDrawingLinkDialog, SheetEditor, SheetNumberCheckBar, SheetPdfDialog, SheetSpillOutline, SheetTidyDialog, SheetTidyProgress, SheetValidationList, useSheetComputedNote, useSheetFrozenView, useSheetShell, useSheetStats, type SheetMenuRequest } from "../sheet";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { useCellTools } from "./host/cellTools";
-import { commands } from "./host/commands";
-import { showGrid } from "./host/devHook";
-import { onFinish, type OpenFile } from "./host/files";
-import { needsPassword } from "./host/password";
-import { shellPort, useTyping } from "./host/shellPort";
-import { dark } from "./host/theme";
-import { errorText, locale, sheetT, t } from "./i18n";
+import { useCellTools } from "./cellTools";
+import { commands } from "./commands";
+import type { Office } from "./office";
+import { isReadOnly } from "./openFile";
+import { needsPassword } from "./password";
 import PasswordPane from "./PasswordPane.vue";
+import { sheetWords } from "./sheetWords";
+import { shellPort, useTyping } from "./shellPort";
 
-const props = defineProps<{ file: OpenFile; shown: boolean }>();
+const props = defineProps<{ office: Office; shown: boolean }>();
 // A pane shows one file for its whole life.
-const { file } = props;
+const { office } = props;
+const { file, locale, dark, errorText, t } = office;
+const sheetT = sheetWords(office);
+const readOnly = () => isReadOnly(file);
 
 // ─── Sheets ───
 /**
@@ -42,9 +44,9 @@ async function readTabs() {
     tabsError.value = null;
     locked.value = false;
     const usable = (s: SheetTab) => s.state === "visible" && !s.chart;
-    const all = file.readOnly ? list.sheets.filter(usable) : list.sheets;
+    const all = readOnly() ? list.sheets.filter(usable) : list.sheets;
     // Once read, the tabs of a file that can be edited keep their sheet themselves, by its name.
-    if (read.value && !file.readOnly) return void (sheets.value = all);
+    if (read.value && !readOnly()) return void (sheets.value = all);
     const before = read.value ? shell.currentSheet.value?.name : (file.startAt?.sheet ?? list.sheets[list.activeTab]?.name);
     sheets.value = all;
     const at = all.findIndex((s) => s.name === before && s.state === "visible");
@@ -73,12 +75,12 @@ async function unlocked() {
 }
 
 // ─── Editor ───
-const typing = useTyping(file);
+const typing = useTyping(office);
 /** Set by the tool below, which is made after the editor that asks. */
 const cleaning = ref(false);
 const menu = shallowRef<SheetMenuRequest | null>(null);
 const host = shellPort({
-  file,
+  office,
   ready: () => sheets.value.length > 0,
   sheetName: (index) => shell.tabs.tabs.value[index]?.name,
   cleaning: () => cleaning.value,
@@ -96,7 +98,7 @@ const shell = useSheetShell<SheetTab>({
   frozenView: () => frozenView.frozenView(),
 });
 shownSheet.value = () => shell.currentSheet.value?.name;
-const cellTools = useCellTools(shell, frozenView);
+const cellTools = useCellTools(office, shell, frozenView);
 typing.guard(shell, cellTools);
 const { tools, validation, spill, cutBoxes, structure, sort, filter, replace, numberCheck, bar, resize, drawings, cells, pivots, pdf, tidy } = cellTools;
 watch(tidy.running, (on) => (cleaning.value = on), { flush: "sync" });
@@ -108,7 +110,7 @@ const pdfSheets = computed(() => shell.tabs.tabs.value.filter((s) => s.state ===
 const refreshAll = pivots.refreshAll;
 const { customCode, previewCode, applyCustom, closeCustom } = bar.format;
 
-watch(() => file.outside, readTabs, { immediate: true });
+watch([() => file.outside, readOnly], readTabs, { immediate: true });
 watch(dark, () => grid.schedule());
 // The prompt of a blocked edit has the banner button's text, which says nothing for a type that is never edited.
 watch(shell.notice, (text) => {
@@ -129,11 +131,11 @@ const saving = delayedFlag();
 watch(() => editor.checking.value || editor.saving.value || editor.commits.value > 0 || shell.paste.pasting.value, (on) => (on ? saving.begin() : saving.end()));
 watch(saving.shown, (on) => (file.saving = on));
 watch(typing.unsaved, (on) => (file.unsaved = on));
-watch(tabsError, (why) => (file.unread = why !== null));
+watch(tabsError, (why) => office.unreadable(why, locked.value));
 
-onBeforeUnmount(onFinish(file.id, typing.finish, typing.waits));
+onBeforeUnmount(office.onFinish(typing.finish, typing.waits));
 let hideGrid = () => {};
-onMounted(() => (hideGrid = showGrid(shell, cellTools.drawing)));
+onMounted(() => (hideGrid = office.debug?.grid?.(shell, cellTools.drawing) ?? hideGrid));
 onBeforeUnmount(() => hideGrid());
 
 function focus() {
@@ -142,6 +144,7 @@ function focus() {
   if (editor.editing.value) shell.editorView.input.value?.focus({ preventScroll: true });
   else shell.focusGrid();
 }
+defineExpose({ focus });
 onMounted(() => props.shown && focus());
 watch(
   () => props.shown,
@@ -169,27 +172,27 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
   locale: () => locale.value,
   fileVersion: () => (exact ? grid.layout.value?.fileVersion : grid.dataVersion.value),
   exact: () => exact,
-  storageKey: "studio_stats",
+  storageKey: `${office.settings}_stats`,
 });
 </script>
 
 <template>
-  <section class="pane" :class="{ away: !shown }" :inert="!shown" :aria-hidden="!shown" data-testid="studio-pane" :data-id="file.id" @keydown.capture="typing.onPaste" @paste.capture="typing.onPaste">
-    <PasswordPane v-if="locked" :file="file" :shown="shown" @unlocked="unlocked" />
+  <section class="office-pane" @keydown.capture="typing.onPaste" @paste.capture="typing.onPaste">
+    <PasswordPane v-if="locked" :office="office" :shown="shown" @unlocked="unlocked" />
     <p v-else-if="shut" class="pane-state" role="alert">{{ tabsError }}</p>
-    <SheetEditor class="pane-editor" :shell="shell" :has-chips="!!note" :inert="shut" :style="shut ? { visibility: 'hidden' } : undefined">
+    <SheetEditor class="office-pane-editor" :shell="shell" :has-chips="!!note" :inert="shut" :style="shut ? { visibility: 'hidden' } : undefined">
       <template #bar>
-        <div class="pane-bar">
+        <div class="office-pane-bar">
           <OfficeFormatBar fit :controls="bar.controls.value" :disabled="bar.disabled.value" @run="bar.run" @done="shell.focusGrid()">
             <template #control-zoom><ZoomControl :pct="zoom.pct.value" :options="zoom.options.value" @set="zoom.set" /></template>
           </OfficeFormatBar>
-          <button type="button" class="button icon" :title="t('find')" :aria-label="t('find')" data-testid="studio-find" @click="shell.find.open()">
+          <button type="button" class="office-button office-icon-button" :title="t('find')" :aria-label="t('find')" data-testid="studio-find" @click="shell.find.open()">
             <Icon icon="mdi:magnify" width="16" aria-hidden="true" />
           </button>
           <button
             v-if="numberCheck.checkable()"
             type="button"
-            class="button icon"
+            class="office-button office-icon-button"
             :title="t('check_numbers')"
             :aria-label="t('check_numbers')"
             :disabled="numberCheck.running.value"
@@ -198,13 +201,13 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
           >
             <Icon icon="mdi:calculator-variant-outline" width="16" aria-hidden="true" />
           </button>
-          <button v-if="pdf.offered()" type="button" class="button icon" :title="sheetT('sheet_pdf_export')" :aria-label="sheetT('sheet_pdf_export')" data-testid="studio-export-pdf" @click="pdf.show()">
+          <button v-if="pdf.offered()" type="button" class="office-button office-icon-button" :title="sheetT('sheet_pdf_export')" :aria-label="sheetT('sheet_pdf_export')" data-testid="studio-export-pdf" @click="pdf.show()">
             <Icon icon="mdi:file-pdf-box" width="16" aria-hidden="true" />
           </button>
-          <button v-if="tidy.offered()" type="button" class="button icon" :title="sheetT('canvas_tidy_tip', tidy.counts())" :aria-label="sheetT('canvas_tidy')" :disabled="tidy.disabled.value" data-testid="studio-tidy" @click="tidy.ask()">
+          <button v-if="tidy.offered()" type="button" class="office-button office-icon-button" :title="sheetT('canvas_tidy_tip', tidy.counts())" :aria-label="sheetT('canvas_tidy')" :disabled="tidy.disabled.value" data-testid="studio-tidy" @click="tidy.ask()">
             <Icon icon="mdi:broom" width="16" aria-hidden="true" />
           </button>
-          <button v-if="refreshAll" type="button" class="button icon" :title="refreshAll.title" :aria-label="t('refresh_pivots')" :disabled="refreshAll.disabled" data-testid="studio-refresh-pivots" @click="refreshAll.run()">
+          <button v-if="refreshAll" type="button" class="office-button office-icon-button" :title="refreshAll.title" :aria-label="t('refresh_pivots')" :disabled="refreshAll.disabled" data-testid="studio-refresh-pivots" @click="refreshAll.run()">
             <Icon icon="mdi:table-refresh" width="16" aria-hidden="true" />
           </button>
         </div>
@@ -256,7 +259,7 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
         <SheetDrawingLinkDialog v-if="drawings.link.dialog.value" :link="drawings.link" :text="sheetT" @done="shell.focusGrid()" />
       </template>
       <template #notice-action>
-        <button v-if="typing.refusedShown.value" type="button" class="button" data-testid="canvas-xls-save-copy" @click="shell.saveCopy">{{ sheetT("canvas_xls_save_copy") }}</button>
+        <button v-if="typing.refusedShown.value" type="button" class="office-button" data-testid="canvas-xls-save-copy" @click="shell.saveCopy">{{ sheetT("canvas_xls_save_copy") }}</button>
       </template>
       <template #overlay-middle><SheetSpillOutline :spill="spill" /></template>
       <template #overlay-front>
@@ -265,7 +268,7 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
         <span
           v-for="mark in numberCheck.marks.value"
           :key="mark.key"
-          class="number-mark"
+          class="office-number-mark"
           :title="mark.title"
           :style="{ left: `${mark.left}px`, top: `${mark.top}px` }"
           data-testid="canvas-numcheck-mark"

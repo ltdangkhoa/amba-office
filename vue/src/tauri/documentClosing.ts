@@ -1,13 +1,14 @@
 /**
- * The last writes of a text document or a deck, in the studio's one way to close a file
- * (`onFinish` in `files`, as `useTyping.finish` of the sheet editor): what is typed is written
+ * The last writes of a text document or a deck, in the one way to close a file
+ * (`onFinish` in `office`, as `useTyping.finish` of the sheet editor): what is typed is written
  * first, and the file stays open with what could not be.
  */
-import type { WordClosing as DocumentClosing, WordOwedText as OwedText } from "amba-office-vue/word";
-import { delayedFlag } from "amba-office-vue/sheet";
+import type { WordClosing as DocumentClosing, WordOwedText as OwedText } from "../word/port";
+import { delayedFlag } from "../sheet/delayedFlag";
 import { onBeforeUnmount, ref, watch } from "vue";
-import { noteWrite } from "./elsewhere";
-import { onFinish, say, type Closing, type Dropped, type OpenFile } from "./files";
+import { noteFailure, noteWritten } from "./elsewhere";
+import type { Office } from "./office";
+import type { Closing, Dropped } from "./openFile";
 
 type Typing = Parameters<DocumentClosing["typedBy"]>[0];
 
@@ -28,7 +29,8 @@ export interface DocumentClosingOptions {
 }
 
 /** Call it in the setup of the pane around the editor. The port's writes go through `watchWrites`. */
-export function useDocumentClosing(file: OpenFile, { keepsRefused, kept = () => false, waits }: DocumentClosingOptions) {
+export function useDocumentClosing(office: Office, { keepsRefused, kept = () => false, waits }: DocumentClosingOptions) {
+  const { file, say } = office;
   let typing: Typing | null = null;
   const flushes: (() => Promise<unknown> | null)[] = [];
   /** What the file does not have after the last writes; null while nobody asked for them. */
@@ -44,10 +46,12 @@ export function useDocumentClosing(file: OpenFile, { keepsRefused, kept = () => 
       async (...args: unknown[]) => {
         running.value++;
         try {
-          const done = await write(...args);
+          const call = write(...args);
+          office.writing(call);
+          const done = await call;
           // Another text may still wait.
           file.unsaved = kept();
-          noteWrite(file);
+          noteWritten(office, done);
           return done;
         } catch (e) {
           // "noChange": the file has it already.
@@ -55,7 +59,7 @@ export function useDocumentClosing(file: OpenFile, { keepsRefused, kept = () => 
             failures++;
             file.unsaved = true;
           }
-          noteWrite(file, e);
+          noteFailure(file, e);
           throw e;
         } finally {
           running.value--;
@@ -115,7 +119,7 @@ export function useDocumentClosing(file: OpenFile, { keepsRefused, kept = () => 
       left = null;
     }
   }
-  onBeforeUnmount(onFinish(file.id, finish, waits));
+  onBeforeUnmount(office.onFinish(finish, waits));
 
   const saving = delayedFlag();
   watch(running, (now, before) => (now && !before ? saving.begin() : now || saving.end()));

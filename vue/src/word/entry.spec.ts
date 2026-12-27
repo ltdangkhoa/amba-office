@@ -14,8 +14,8 @@ describe("package entries", () => {
     expect(Object.keys(main).filter((name) => name in word)).toEqual([]);
   });
 
-  it("no file outside word/ imports it", () => {
-    const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => /\.(ts|vue)$/.test(f) && !/\.spec\.ts$/.test(f) && !f.startsWith("word/"));
+  it("no file outside word/ imports it but the Tauri entry", () => {
+    const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => /\.(ts|vue)$/.test(f) && !/\.spec\.ts$/.test(f) && !/^(word|tauri)\//.test(f));
     expect(files.length).toBeGreaterThan(10);
     const hits = files.filter((f) => /(from|import)\s*\(?\s*["'](\.{1,2}\/word(\/[^"']*)?)["']/.test(readFileSync(join(SRC, f), "utf8")));
     expect(hits).toEqual([]);

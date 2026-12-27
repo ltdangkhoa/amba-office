@@ -1,17 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { chooseLanguage, t } from "../i18n";
-import { editTransport } from "./editTransport";
+import { computed, ref } from "vue";
+import { editTransport as transportOf } from "./editTransport";
+import type { Office } from "./office";
+import { wordsOf } from "./words";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 
+const words = wordsOf(computed(() => ({})));
+const { t } = words;
+const editTransport = (o: { file: { id: string; format: string }; locale: () => string }) =>
+  transportOf({ ...words, file: o.file, locale: ref(o.locale()), signature: () => t("author_default") } as unknown as Office);
 const edit = editTransport({ file: { id: "f1", format: "xlsx" }, locale: () => "vi" });
 const written = { fileVersion: "2:9", revisionId: "r1", cells: [], recalculated: 3, wrapped: false };
 
 beforeEach(() => {
-  chooseLanguage("vi");
   invoke.mockReset();
 });
 

@@ -1,21 +1,21 @@
-/** The studio's side of the slide editor: what it asks about one open deck. */
-import type { DocumentClosing, SlideEditResult, SlideHost, SlideNewTextResult, SlidePort, SlideReads, SlideTextKey, SlideTextResult, SlideWrites } from "amba-office-vue/slides";
+/** What the slide editor asks about one open deck. */
+import { slideText, type DocumentClosing, type SlideEditResult, type SlideHost, type SlideNewTextResult, type SlidePort, type SlideReads, type SlideTextKey, type SlideTextResult, type SlideWrites } from "../slides";
 import { computed, ref } from "vue";
-import { documentErrorText, isStudioError, locale, slideT } from "../i18n";
 import { commands } from "./commands";
 import { deckCommands as deck, type DeckEdit } from "./deckCommands";
-import { isHeld, showSlides } from "./devHook";
-import { dialog, ZoomCluster } from "./documentParts";
+import { dialog, zoomCluster } from "./documentParts";
 import { elsewhereText } from "./elsewhere";
-import { sayError, type OpenFile } from "./files";
+import type { Office } from "./office";
 import { usePictures, type PickPicture } from "./pictures";
+import { localSetting } from "./settings";
+import { isOfficeError } from "./words";
 
 /** The editor shows the message of a failed write as it is, so it gets one in the person's language. */
 const worded =
-  <A extends unknown[], T>(write: (...args: A) => Promise<T>) =>
+  <A extends unknown[], T>(write: (...args: A) => Promise<T>, documentErrorText: Office["documentErrorText"]) =>
   (...args: A): Promise<T> =>
     write(...args).catch((e: unknown) => {
-      throw isStudioError(e) && (e.kind === "invalid" || e.kind === "failed") ? { ...e, message: documentErrorText(e) } : e;
+      throw isOfficeError(e) && (e.kind === "invalid" || e.kind === "failed") ? { ...e, message: documentErrorText(e) } : e;
     });
 
 function reads(id: string): SlideReads {
@@ -29,7 +29,7 @@ function reads(id: string): SlideReads {
   };
 }
 
-function writes(id: string, bytesOf: (picture: string) => Uint8Array): SlideWrites {
+function writes({ file: { id }, documentErrorText }: Office, bytesOf: (picture: string) => Uint8Array): SlideWrites {
   const edit = <T extends object>(base: string, change: DeckEdit) => deck.edit<T>(id, change, base);
   const all: SlideWrites = {
     editSlides: (ops, base) => edit<Pick<SlideEditResult, "slideCount" | "selected">>(base, { kind: "slides", ops }),
@@ -58,61 +58,43 @@ function writes(id: string, bytesOf: (picture: string) => Uint8Array): SlideWrit
     insertChart: (slide, chart, data, base) => edit(base, { kind: "insertChart", slide, chart, data }),
     setChartData: (slide, shapeId, data, base) => edit(base, { kind: "chartData", shape: { slide, shapeId }, data }),
   };
-  return Object.fromEntries(Object.entries(all).map(([name, write]) => [name, worded(write)])) as unknown as SlideWrites;
+  return Object.fromEntries(Object.entries(all).map(([name, write]) => [name, worded(write, documentErrorText)])) as unknown as SlideWrites;
 }
 
 /** The choices the editor remembers for every deck. */
-const setting: SlidePort["setting"] = {
-  load(name) {
-    try {
-      return localStorage.getItem(`studio_slides_${name}`);
-    } catch {
-      return null;
-    }
-  },
-  save(name, value) {
-    try {
-      localStorage.setItem(`studio_slides_${name}`, value);
-    } catch {
-      // No storage: the choice holds until the file closes.
-    }
-  },
-};
+const settingsOf = (settings: string): SlidePort["setting"] => ({
+  load: (name) => localSetting.load(`${settings}_slides_${name}`),
+  save: (name, value) => localSetting.save(`${settings}_slides_${name}`, value),
+});
 
 /** `pick`: null when the app cannot ask for a picture; the editor then offers none. */
-export function slidePort(o: { file: OpenFile; closing: DocumentClosing; watchWrites: <T extends object>(writes: T) => T; pick: PickPicture | null; errorText?: (e: unknown) => string }): SlidePort<SlideTextKey> {
-  const { file } = o;
+export function slidePort(office: Office, o: { closing: DocumentClosing; watchWrites: <T extends object>(writes: T) => T; pick: PickPicture | null; errorText?: (e: unknown) => string }): SlidePort<SlideTextKey> {
+  const { file, locale, debug, documentErrorText, sayError } = office;
   const pictures = o.pick && usePictures(o.pick, sayError);
   const none = (): never => {
     throw new Error("No picture can be picked");
   };
-  const host: SlideHost = { ...reads(file.id), ...o.watchWrites(writes(file.id, pictures?.bytesOf ?? none)) };
+  const host: SlideHost = { ...reads(file.id), ...o.watchWrites(writes(office, pictures?.bytesOf ?? none)) };
   return {
     file: { key: () => file.id, has: () => true, name: () => file.name, version: () => file.outside },
     host: () => host,
     errorText: o.errorText ?? documentErrorText,
-    isStale: (e) => isStudioError(e) && e.kind === "conflict",
+    isStale: (e) => isOfficeError(e) && e.kind === "conflict",
     refusalText: () => null,
-    t: (key, params) => elsewhereText(file, key) ?? slideT(key, params),
+    t: (key, params) => elsewhereText(office, key) ?? slideText(key, params, office.texts.value.slides),
     locale: () => locale.value,
-    // One person, one app: nobody else writes through the studio.
-    useBusy: () => ({
-      busy: computed(
-        () =>
-          isHeld(file.id) ||
-          false,
-      ),
-    }),
+    // One person, one app: nobody else writes through it.
+    useBusy: () => ({ busy: computed(() => !!debug?.held?.(file.id)) }),
     closing: o.closing,
-    setting,
-    // The studio never sends the editor to a place, so there is none to clear.
+    setting: settingsOf(office.settings),
+    // Nothing here sends the editor to a place, so there is none to clear.
     useHighlightDismiss: () => {},
     dialog,
     PicturePicker: pictures?.PicturePicker ?? null,
-    ZoomCluster,
+    ZoomCluster: zoomCluster(office),
     barEnd: null,
     drop: null,
     extras: () => ({ marks: ref([]), flashedSlides: ref([]), menuItems: () => [], history: { view: ref(null), close: () => {}, undo: () => {} } }),
-    debug: import.meta.env.DEV ? showSlides : undefined,
+    debug: debug?.slides,
   };
 }

@@ -1,11 +1,12 @@
-/** One file in the assembled editor over a Rust side that is not there, for the specs of the page. */
+/** One file in the assembled editor over a Rust side that is not there, for the specs of this folder. */
 import { mount, type VueWrapper } from "@vue/test-utils";
-import { goesOn, type SheetTab } from "amba-office-render";
-import { useSheetFrozenView, useSheetShell, type SheetShell } from "amba-office-vue/sheet";
-import { afterEach, beforeEach, vi } from "vitest";
-import { defineComponent, h, reactive, ref, watch } from "vue";
+import { goesOn, NUMBERS_EN_US, type SheetTab } from "amba-office-render";
+import { useSheetFrozenView, useSheetShell, type SheetShell, type SheetTextKey, type SheetTextParams } from "../sheet";
+import { afterEach, beforeEach, expect, vi } from "vitest";
+import { computed, defineComponent, effectScope, h, nextTick, reactive, ref, toRaw, watch } from "vue";
 import type { CellInput } from "./commands";
-import type { OpenFile } from "./files";
+import type { Office } from "./office";
+import type { CellPlace, Finish, OfficeFile, OfficeNotice, OpenFile } from "./openFile";
 
 const tauri = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -24,13 +25,78 @@ export { tauri };
 /** Node's own `localStorage` is not usable in tests. */
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
-export const { activeId, closeFile, copyAsXlsx, files, notice, onFinish, saveCopy, start } = await import("./files");
-export const { editorText, READS, shellPort, useTyping } = await import("./shellPort");
+const { createOffice } = await import("./office");
+const { useWords } = await import("./words");
+export const { canCloseAll, listenToFiles: start } = await import("./shownFiles");
+const ports = await import("./shellPort");
+export const { READS } = ports;
 export const { useCellTools } = await import("./cellTools");
-export const { chooseLanguage, sheetT, t } = await import("../i18n");
+const { sheetWords } = await import("./sheetWords");
 
-export const file = (over: Partial<OpenFile> = {}): OpenFile =>
-  reactive({ id: "f1", name: "Budget.xlsx", folder: "Work", format: "xlsx", readOnly: null, outside: undefined, gone: false, saving: false, unsaved: false, unread: false, password: false, ...over });
+// ─── An app around the editors: its files, the one in front, its line for notices, its language ───
+export const files = reactive<OpenFile[]>([]);
+export const activeId = ref<string | null>(null);
+export const notice = ref<OfficeNotice | null>(null);
+export const author = ref("");
+const language = ref("en");
+export const words = effectScope(true).run(() => useWords(() => language.value, () => undefined))!;
+export const { t, errorText } = words;
+export const sheetT = sheetWords(words);
+export async function chooseLanguage(code: string) {
+  language.value = code;
+  await vi.waitFor(() => expect(words.language.value).toBe(code));
+}
+
+const offices = new WeakMap<OpenFile, Office>();
+const made: Office[] = [];
+/** The editor's side of a file that `file` made. */
+export const officeOf = (f: OpenFile): Office => offices.get(toRaw(f))!;
+
+/** An open file with the editor's side of it. */
+export function file(over: Partial<OpenFile> = {}): OpenFile {
+  const info: OfficeFile = { id: "f1", name: "Budget.xlsx", folder: "Work", format: "xlsx", readOnly: null };
+  const office = createOffice({
+    file: { ...info, ...over },
+    startAt: over.startAt,
+    words,
+    locale: computed(() => ({ language: language.value, numbers: NUMBERS_EN_US })),
+    dark: ref(false),
+    author: () => author.value,
+    app: () => ({
+      notice: (n) => (notice.value = n),
+      openCopy(copy, startAt) {
+        files.push(file({ ...copy, startAt }));
+        activeId.value = copy.id;
+      },
+    }),
+    settings: "test",
+    notice: () => {},
+    failed: () => {},
+    attention: () => (activeId.value = office.file.id),
+  });
+  offices.set(toRaw(office.file), office);
+  made.push(office);
+  return office.file;
+}
+
+const idOf = (id: string) => officeOf(files.find((f) => f.id === id)!);
+export const saveCopy = (id: string) => idOf(id).saveCopy();
+export const copyAsXlsx = (id: string, at?: CellPlace) => idOf(id).copyAsXlsx(at);
+export const onFinish = (id: string, finish: Finish) => idOf(id).onFinish(finish);
+/** Closes a tab of the app: the editor is asked, and goes with its file. */
+export async function closeFile(id: string) {
+  const office = idOf(id);
+  if (!(await office.canClose())) return;
+  files.splice(files.findIndex((f) => f.id === id), 1);
+  notice.value = null;
+  await nextTick();
+  await office.leave();
+}
+
+export const editorText = (f: Pick<OpenFile, "format" | "readOnly">, key: SheetTextKey, params?: SheetTextParams) => ports.editorText({ ...words, file: f }, key, params);
+type PortOptions = Omit<Parameters<typeof ports.shellPort>[0], "office">;
+export const shellPort = ({ file: f, ...o }: PortOptions & { file: OpenFile }) => ports.shellPort({ office: officeOf(f), ...o });
+
 /** A port whose pane has nothing to add. */
 export const PORT = { ready: () => true, sheetName: () => undefined, cleaning: () => false, onMenu: () => {} };
 export const error = (code: string, kind = "failed") => ({ kind, code, message: code, currentVersion: null });
@@ -82,7 +148,7 @@ export const pasted = (text: string) => Object.assign(new Event("paste", { cance
 export type Editor = Awaited<ReturnType<typeof open>>;
 /** One file in the assembled editor, without its views: a grid element inside the guarded pane. */
 export async function open(f = file()) {
-  const typing = useTyping(f);
+  const typing = ports.useTyping(officeOf(f));
   let shell!: SheetShell<SheetTab>;
   let made!: ReturnType<typeof useCellTools>;
   const tab = (name: string): SheetTab => ({ name, state: "visible", tabColor: null, chart: false });
@@ -97,7 +163,7 @@ export async function open(f = file()) {
       const cleaning = ref(false);
       const host = shellPort({ ...PORT, file: f, sheetName: (i) => ["Jan", "Feb"][i], cleaning: () => cleaning.value });
       shell = useSheetShell<SheetTab>({ host: { ...host, edit: typing.watchWrites(host.edit) }, sheets: () => [tab("Jan"), tab("Feb")], emptySheet: tab, showFormulas: () => undefined });
-      made = useCellTools(shell, useSheetFrozenView(() => shell.currentSheet.value?.name));
+      made = useCellTools(officeOf(f), shell, useSheetFrozenView(() => shell.currentSheet.value?.name));
       watch(made.tidy.running, (on) => (cleaning.value = on), { flush: "sync" });
       typing.guard(shell, made);
       shell.attach(made.tools);
@@ -128,12 +194,14 @@ export function close() {
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   tauri.invoke.mockReset();
-  chooseLanguage("en");
+  language.value = "en";
+  author.value = "";
 });
 afterEach(() => {
   close();
   files.splice(0);
   notice.value = null;
+  made.splice(0).forEach((office) => void office.leave());
 });
 
 export const dialog = () => document.querySelector("[data-testid='confirm-dialog']");

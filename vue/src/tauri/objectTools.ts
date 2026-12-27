@@ -3,12 +3,12 @@
  * and linked, the tools of a chart, and where links lead.
  */
 import type { SheetTab } from "amba-office-render";
-import { useSheetDrawings, useSheetLinks, type SheetDrawingsOptions, type SheetShell, type SheetTools } from "amba-office-vue/sheet";
-import { errorText, sheetT } from "../i18n";
-import { commands } from "./commands";
+import { useSheetDrawings, useSheetLinks, type SheetDrawingsOptions, type SheetShell, type SheetTools } from "../sheet";
+import type { Office } from "./office";
+import { sheetWords } from "./sheetWords";
 
 /** `place`: what every tool of the editor is given. */
-export function useObjectTools(shell: SheetShell<SheetTab>, place: Pick<SheetDrawingsOptions, "editor" | "edit" | "file" | "sheetName" | "text" | "notify" | "ask">) {
+export function useObjectTools(office: Office, shell: SheetShell<SheetTab>, place: Pick<SheetDrawingsOptions, "editor" | "edit" | "file" | "sheetName" | "text" | "notify" | "ask">) {
   const { editor, grid, sel } = shell;
   const warn = (text: string) => shell.showNotice(text, "warn", 4000);
 
@@ -22,7 +22,7 @@ export function useObjectTools(shell: SheetShell<SheetTab>, place: Pick<SheetDra
   });
 
   /** Opens an address of the file in the person's browser or mail program. The Rust side opens no other kind. */
-  const openUrl = (address: string) => commands.openLink(address).catch((e: unknown) => warn(errorText(e)));
+  const openUrl = (address: string) => office.openLink(address).catch((e: unknown) => warn(office.errorText(e)));
 
   const links = useSheetLinks({
     scroller: shell.scroller,
@@ -37,7 +37,7 @@ export function useObjectTools(shell: SheetShell<SheetTab>, place: Pick<SheetDra
     linkedAt: drawings.linkedAt,
     pick: drawings.press,
     enabled: () => !editor.editing.value,
-    text: sheetT,
+    text: sheetWords(office),
     warn,
   });
 

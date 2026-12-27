@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /** Stands in the place of the editor while a file opens with its password only. */
-import { PasswordPrompt } from "amba-office-vue";
+import { PasswordPrompt } from "../password";
 import { nextTick, useTemplateRef, watch } from "vue";
-import type { OpenFile } from "./host/files";
-import { tryPassword } from "./host/password";
+import type { Office } from "./office";
+import { tryPassword } from "./password";
 
-const props = defineProps<{ file: OpenFile; shown: boolean }>();
+const props = defineProps<{ office: Office; shown: boolean }>();
+const { file } = props.office;
 const emit = defineEmits<{ unlocked: [] }>();
 
 const prompt = useTemplateRef<InstanceType<typeof PasswordPrompt>>("prompt");
@@ -25,7 +26,7 @@ watch(
       ref="prompt"
       :name="file.name"
       :autofocus="shown"
-      :unlock="(password: string, signal: AbortSignal) => tryPassword(file, password, signal)"
+      :unlock="(password: string, signal: AbortSignal) => tryPassword(office, password, signal)"
       @unlocked="emit('unlocked')"
     />
   </div>

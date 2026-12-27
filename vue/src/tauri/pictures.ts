@@ -1,5 +1,5 @@
 /**
- * Pictures a person picks for a document. The editor hands on a path; the studio's page has none,
+ * Pictures a person picks for a document. The editor hands on a path; this page has none,
  * only bytes, so what it gets instead is a name for the bytes kept here.
  */
 import { defineComponent, onMounted } from "vue";

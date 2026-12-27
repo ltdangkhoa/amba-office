@@ -1,18 +1,18 @@
-/** The studio's side of the grid: reads of one open file, the fonts, and its zoom. */
-import { clampZoom, type SheetGridPort, type SheetZoomStore } from "amba-office-vue/sheet";
-import { errorText } from "../i18n";
-import { commands, onSheetComplete, type StudioFile } from "./commands";
-import { gridPerf } from "./devHook";
+/** What the grid asks for: reads of one open file, the fonts, and its zoom. */
+import { clampZoom, type SheetGridPort, type SheetZoomStore } from "../sheet";
+import { commands, onSheetComplete } from "./commands";
 import { onFontsLoaded, preloadFonts, requestFonts } from "./fonts";
+import type { Office } from "./office";
+import type { OfficeFile } from "./openFile";
+import { localSetting } from "./settings";
 
-/** The grid shows a failed read as text. */
-const readable = <T>(read: Promise<T>): Promise<T> =>
-  read.catch((e: unknown) => {
-    throw new Error(errorText(e));
-  });
-
-export function gridPort(file: Pick<StudioFile, "id" | "name" | "folder">): SheetGridPort {
+export function gridPort({ file, errorText, debug }: Pick<Office, "file" | "errorText" | "debug">): SheetGridPort {
   const { id } = file;
+  /** The grid shows a failed read as text. */
+  const readable = <T>(read: Promise<T>): Promise<T> =>
+    read.catch((e: unknown) => {
+      throw new Error(errorText(e));
+    });
   return {
     fileKey: () => id,
     source: () => ({
@@ -28,29 +28,19 @@ export function gridPort(file: Pick<StudioFile, "id" | "name" | "folder">): Shee
         if (e.id === id) cb(e);
       }),
     fonts: { preload: preloadFonts, onLoaded: onFontsLoaded, request: requestFonts },
-    perf: gridPerf(file),
+    perf: debug?.gridPerf?.(file),
   };
 }
 
 /** The zoom chosen for a file, by its folder's and its own name: ids are new at each start. */
-export function zoomStore(file: Pick<StudioFile, "name" | "folder">): SheetZoomStore {
-  const key = () => `studio_zoom_${file.folder}/${file.name}`;
+export function zoomStore(file: Pick<OfficeFile, "name" | "folder">, settings: string): SheetZoomStore {
+  const key = () => `${settings}_zoom_${file.folder}/${file.name}`;
   return {
     key,
     load() {
-      try {
-        const zoom = parseFloat(localStorage.getItem(key()) ?? "");
-        return zoom > 0 ? clampZoom(zoom) : null;
-      } catch {
-        return null;
-      }
+      const zoom = parseFloat(localSetting.load(key()) ?? "");
+      return zoom > 0 ? clampZoom(zoom) : null;
     },
-    save(zoom) {
-      try {
-        localStorage.setItem(key(), String(zoom));
-      } catch {
-        // No storage: the zoom holds until the file closes.
-      }
-    },
+    save: (zoom) => localSetting.save(key(), String(zoom)),
   };
 }

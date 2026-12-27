@@ -3,22 +3,13 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
-import { fakeContext } from "../../../vue/src/word/word.testkit";
-import { activeId, closeFile, error, file, files, notice, rust, start, t, tauri, wait } from "../src/host/shellPort.testkit";
+import { fakeContext } from "../word/word.testkit";
+import { activeId, canCloseAll as closeWindow, closeFile, error, file, files, notice, officeOf, rust, t, wait } from "./shellPort.testkit";
 
-const { default: SheetPane } = await import("../src/SheetPane.vue");
-const { paneOf } = await import("../src/host/panes");
+const { default: SheetPane } = await import("./SheetPane.vue");
 
 const NAME = "Budget.xlsx";
 const NOTE = { place: "Jan!A1", row: 0, col: 0, author: "Ann", text: "why?", at: null, byAgent: false, done: false, replies: [] };
-const closeWindow = async () => {
-  tauri.heard.get("studio-closing")!({ payload: null });
-  const answers = () => tauri.invoke.mock.calls.filter(([c]) => c === "studio_close_ready");
-  await vi.waitFor(() => expect(answers()).toHaveLength(1), 3000);
-  const [[, answer]] = answers();
-  tauri.invoke.mockClear();
-  return (answer as { ready: boolean }).ready;
-};
 
 let w: VueWrapper | null = null;
 const by = (id: string) => w!.find(`[data-testid='${id}']`);
@@ -26,7 +17,6 @@ async function open() {
   const sent: { at: object; edit: object }[] = [];
   let [write, notes] = [async () => {}, [NOTE]];
   const state = rust((cmd, args) => {
-    if (cmd === "studio_startup") return Promise.resolve({ opened: { files: [], failed: [] }, language: "en" });
     if (cmd === "plugin:amba-office|tabs") return Promise.resolve({ sheets: ["Jan", "Feb"].map((name) => ({ name, state: "visible", tabColor: null, chart: false })), activeTab: 0 });
     if (cmd === "plugin:amba-office|notes") return Promise.resolve({ comments: (args as { sheet: string }).sheet === "Jan" ? notes : [], links: [] });
     if (cmd === "plugin:amba-office|edit_note")
@@ -34,13 +24,12 @@ async function open() {
         sent.push(args as (typeof sent)[number]);
         return { fileVersion: `v${++state.version}`, revisionId: `r${sent.length}`, recalculated: 0 };
       });
-    if (/^(plugin:amba-office\|close|studio_close_ready)$/.test(cmd)) return Promise.resolve();
+    if (cmd === "plugin:amba-office|close") return Promise.resolve();
     return undefined;
   });
-  await start();
   files.push(file({ name: NAME }));
   activeId.value = "f1";
-  w = mount(defineComponent({ setup: () => () => files.map((f) => h(paneOf(f), { key: f.id, file: f, shown: f.id === activeId.value })) }), { attachTo: document.body });
+  w = mount(defineComponent({ setup: () => () => files.map((f) => h(SheetPane, { key: f.id, office: officeOf(f), shown: f.id === activeId.value })) }), { attachTo: document.body });
   await flushPromises();
   await wait(60);
   // What the cell menu and the keys act on.

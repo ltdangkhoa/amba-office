@@ -1,22 +1,21 @@
 // @vitest-environment jsdom
-// The real Word editor in its pane, over a Rust side that is not there. It stands outside `src`
-// for the package's test kit, which the package does not deliver.
+// The real Word editor in its pane, over a Rust side that is not there.
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import type { DisplayList } from "amba-office-render";
-import { WordEditor, wordMessages } from "amba-office-vue/word";
+import { WordEditor, wordMessages } from "../word";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
-import { CHAR_W, fakeContext, fakeDocument } from "../../../vue/src/word/word.testkit";
-import { linedPages } from "../../../vue/src/word/wordLines.testkit";
-import { activeId, closeFile, error, file, files, notice, saveCopy, t, tauri, wait } from "../src/host/shellPort.testkit";
+import { CHAR_W, fakeContext, fakeDocument } from "../word/word.testkit";
+import { linedPages } from "../word/wordLines.testkit";
+import { activeId, author, closeFile, error, file, files, notice, officeOf, saveCopy, t, tauri, wait } from "./shellPort.testkit";
 
 const lists = vi.hoisted(() => new Map<number, unknown>());
 vi.mock("amba-office-render", async (orig) => ({
   ...(await orig<typeof import("amba-office-render")>()),
   decodeDisplayList: (bytes: Uint8Array) => lists.get(bytes[0]),
 }));
-const { isDocument, paneOf } = await import("../src/host/panes");
-const { author } = await import("../src/host/author");
+const { isDocument, loadPane } = await import("./panes");
+const { default: WordPane } = await import("./WordPane.vue");
 
 const NAME = "Plan.docx";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -100,7 +99,7 @@ async function open(over: Parameters<typeof file>[0] = {}) {
   files.push(file({ name: NAME, format: "docx", ...over }));
   const shown = files[files.length - 1];
   activeId.value = shown.id;
-  w = mount(defineComponent({ setup: () => () => files.map((f) => h(paneOf(f), { key: f.id, file: f, shown: f.id === activeId.value })) }), { attachTo: document.body });
+  w = mount(defineComponent({ setup: () => () => files.map((f) => h(WordPane, { key: f.id, office: officeOf(f), shown: f.id === activeId.value })) }), { attachTo: document.body });
   await settle();
   return shown;
 }
@@ -137,10 +136,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("a document in the studio", () => {
-  it("opens in the Word editor, a workbook in the sheet editor", () => {
+describe("a document in its pane", () => {
+  it("opens in the Word editor, a workbook in the sheet editor", async () => {
     expect([isDocument({ format: "docx" }), isDocument({ format: "xlsx" }), isDocument({ format: "constructor" })]).toEqual([true, false, false]);
-    expect(paneOf({ format: "docx" })).not.toBe(paneOf({ format: "xlsx" }));
+    expect([await loadPane({ format: "docx" }) === WordPane, await loadPane({ format: "xlsx" }) === WordPane]).toEqual([true, false]);
   });
 
   it("is shown, typed in and saved after a pause, and the typing is undone and redone", async () => {

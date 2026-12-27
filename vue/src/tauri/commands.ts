@@ -1,4 +1,4 @@
-/** The commands and events of the plugin `amba-office` and of the studio's own Rust side, with their types. */
+/** The commands and events of the plugin `amba-office`, with their types. They may change with any version. */
 import { listen } from "@tauri-apps/api/event";
 import type {
   CellShift,
@@ -79,24 +79,13 @@ import type {
   WordArea,
   WordStep,
   WordTypedAsk,
-} from "amba-office-vue/word";
-import type { SheetComplete, SheetFindCells, SheetLayoutData, SheetPdfSheets, SheetPrintLayout, SheetPrintOverrides } from "amba-office-vue/sheet";
-import { invoke, office } from "./invoke";
-
-/** An open file. The page knows its id, never its path. */
-export interface StudioFile {
-  id: string;
-  name: string;
-  /** The name of its folder. */
-  folder: string;
-  /** The extension in lower case. */
-  format: string;
-  /** Why it is read-only: its format, or the disk does not allow writing. */
-  readOnly: "format" | "disk" | null;
-}
+} from "../word";
+import type { SheetComplete, SheetFindCells, SheetLayoutData, SheetPdfSheets, SheetPrintLayout, SheetPrintOverrides } from "../sheet";
+import { office } from "./invoke";
+import type { OfficeFile } from "./openFile";
 
 /** Why a command failed; the file is then unchanged. `code` picks the text. */
-export interface StudioError {
+export interface OfficeError {
   kind: "conflict" | "busy" | "refused" | "invalid" | "failed";
   code: string;
   message: string;
@@ -106,8 +95,8 @@ export interface StudioError {
 }
 
 export interface OpenedFiles {
-  files: StudioFile[];
-  failed: { name: string; error: StudioError }[];
+  files: OfficeFile[];
+  failed: { name: string; error: OfficeError }[];
 }
 
 /** A cell to write; `from` is the cell a pasted formula was copied from. */
@@ -244,12 +233,15 @@ export interface FontFace {
 type Chart = Omit<SheetDrawingJson, "ambd"> & { list: string };
 
 export const commands = {
-  startup: () => invoke<{ opened: OpenedFiles; language: string | null; numbers: NumberLocale | null }>("studio_startup"),
+  /** Opens the file at an absolute path, where the app allows it. */
+  openPath: (path: string) => office<OfficeFile>("open_path", { path }),
+  /** How the person writes numbers and dates, as the app or the computer says. */
+  locale: () => office<OfficeLocale>("locale"),
   openDialog: () => office<OpenedFiles>("open_dialog"),
   /** Null when the person cancelled. */
-  saveCopy: (id: string) => office<StudioFile | null>("save_copy", { id }),
+  saveCopy: (id: string) => office<OfficeFile | null>("save_copy", { id }),
   /** The `.xlsx` copy of an older file; null when the person cancelled. `unprotected`: they agreed that it has no password. */
-  copyAsXlsx: (id: string, unprotected: boolean) => office<{ file: StudioFile; macrosDropped: boolean } | null>("copy_as_xlsx", { id, unprotected }),
+  copyAsXlsx: (id: string, unprotected: boolean) => office<{ file: OfficeFile; macrosDropped: boolean } | null>("copy_as_xlsx", { id, unprotected }),
   /** Opens a file that has a password. The password is kept nowhere. `attempt` names the try for `cancelUnlock`. */
   unlock: (id: string, password: string, attempt: number) => office<void>("unlock", { id, password, attempt }),
   cancelUnlock: (id: string, attempt: number) => office<void>("unlock_cancel", { id, attempt }),
@@ -369,8 +361,6 @@ export const commands = {
   /** One change of a document. `target`: the header, footer, note or text box whose paragraphs are meant. */
   wordEdit: <T>(id: string, edit: WordEdit, base: string, target?: DocxParaTarget) => office<T>("word_edit", { id, edit, base, target }),
   wordInsertPicture: <T>(id: string, at: WordAt, bytes: number[], base: string, target?: DocxParaTarget) => office<T>("word_insert_picture", { id, at, bytes, base, target }),
-  /** Answers `closing`: false keeps the window open, because something could not be saved. */
-  closeReady: (ready: boolean) => invoke<void>("studio_close_ready", { ready }),
 };
 
 interface Events {
@@ -381,11 +371,9 @@ interface Events {
   "amba-office://file-gone": { id: string };
   /** How far the cleaning of a file is. */
   "amba-office://tidy": { id: string; phase: TidyPhase };
-  /** The window wants to close: finish the open cell, then call `closeReady`. */
-  "studio-closing": null;
 }
 
-export function onStudio<K extends keyof Events>(event: K, cb: (payload: Events[K]) => void): Promise<() => void> {
+export function onOffice<K extends keyof Events>(event: K, cb: (payload: Events[K]) => void): Promise<() => void> {
   return listen<Events[K]>(event, (e) => cb(e.payload));
 }
 
@@ -399,7 +387,7 @@ export function onSheetComplete(cb: (e: Events["amba-office://sheet-complete"]) 
 
 /** Called once, before the first file opens: a grid that listens later could miss an answer. */
 export async function listenForSheets(): Promise<void> {
-  await onStudio("amba-office://sheet-complete", (e) => {
+  await onOffice("amba-office://sheet-complete", (e) => {
     for (const cb of [...completed]) cb(e);
   });
 }

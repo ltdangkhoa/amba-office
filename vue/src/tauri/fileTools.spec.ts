@@ -3,12 +3,11 @@ import { NUMBERS_EN_US } from "amba-office-render";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import type { OpenFile } from "./files";
-import { answer, chooseLanguage, dialog, error, file, files, notice, open, rust, t, tauri, wait } from "./shellPort.testkit";
+import type { OpenFile } from "./openFile";
+import { answer, copyAsXlsx, dialog, error, file, files, notice, officeOf, open, rust, t, tauri, wait } from "./shellPort.testkit";
 
-// After the testkit, whose mocks they need.
-const { copyAsXlsx } = await import("./files");
-const { default: SheetPane } = await import("../SheetPane.vue");
+// After the testkit, whose mocks it needs.
+const { default: SheetPane } = await import("./SheetPane.vue");
 const LAYOUT = { sheets: [{ name: "Jan", pages: 3, width: 595, height: 842 }], total: 3, setup: null, missingScripts: [] };
 const INFO = { removableCells: 5000, sameFormatCells: 4000, ownFormatCells: 1000, namedStyles: 900, unusedNamedStyles: 890, bloated: true };
 const sentTo = (command: string) => tauri.invoke.mock.calls.filter(([c]) => c === command).map(([, args]) => args);
@@ -162,7 +161,7 @@ describe("a file with a password", () => {
       return Promise.resolve(null);
     });
     const f = file({ name: "Locked.xls", format: "xls" });
-    const w = mount(SheetPane, { props: { file: f, shown: true }, attachTo: document.body });
+    const w = mount(SheetPane, { props: { office: officeOf(f), shown: true }, attachTo: document.body });
     const prompt = () => w.find("[data-testid='office-password-prompt']");
     const give = async (password: string) => {
       await w.find("[data-testid='office-password-input']").setValue(password);
@@ -189,9 +188,8 @@ describe("a file with a password", () => {
   });
 
   it("only says so when this type cannot be unlocked", async () => {
-    chooseLanguage("en");
     rust((cmd) => (cmd === "plugin:amba-office|tabs" ? Promise.reject(error("crypto_unsupported", "invalid")) : undefined));
-    const w = mount(SheetPane, { props: { file: file(), shown: true }, attachTo: document.body });
+    const w = mount(SheetPane, { props: { office: officeOf(file()), shown: true }, attachTo: document.body });
     await wait();
     expect(w.find("[data-testid='office-password-prompt']").exists()).toBe(false);
     expect(w.find(".pane-state").text()).toBe(t("error_crypto_unsupported"));

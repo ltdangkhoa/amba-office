@@ -16,10 +16,10 @@ describe("package entries", () => {
     expect(Object.keys(main).filter((name) => name in sheet)).toEqual([]);
   });
 
-  it("no file outside sheet/ imports it, nor amba-office-render but for the page and slide editors", () => {
+  it("no file outside sheet/ imports it, nor amba-office-render but for the page and slide editors and the Tauri entry", () => {
     const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => /\.(ts|vue)$/.test(f) && !/\.spec\.ts$/.test(f) && !f.startsWith("sheet/") && !LINES.includes(f));
     expect(files.length).toBeGreaterThan(10);
-    const hits = files.filter((f) => /(from|import)\s*\(?\s*["'](\.{1,2}\/sheet(\/[^"']*)?|amba-office-render[^"']*)["']/.test(readFileSync(join(SRC, f), "utf8")) && !/^(word|slides)\//.test(f));
+    const hits = files.filter((f) => /(from|import)\s*\(?\s*["'](\.{1,2}\/sheet(\/[^"']*)?|amba-office-render[^"']*)["']/.test(readFileSync(join(SRC, f), "utf8")) && !/^(word|slides|tauri)\//.test(f));
     expect(hits).toEqual([]);
   });
 

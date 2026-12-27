@@ -1,6 +1,9 @@
-import type { SheetComplete } from "amba-office-vue/sheet";
+import type { SheetComplete } from "../sheet";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { gridPort, zoomStore } from "./gridPort";
+import { computed } from "vue";
+import { gridPort as portOf, zoomStore } from "./gridPort";
+import type { Office } from "./office";
+import { wordsOf } from "./words";
 
 const tauri = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -24,6 +27,7 @@ vi.stubGlobal("localStorage", {
 const { listenForSheets } = await import("./commands");
 
 const file = { id: "f1", name: "Book.xlsx", folder: "Desk" };
+const gridPort = (f: typeof file) => portOf({ ...wordsOf(computed(() => ({}))), file: f } as unknown as Office);
 const complete = (id: string) => ({ id, sheetIndex: 0, fileVersion: "1:2", layout: null, error: "no" });
 
 beforeEach(() => {
@@ -78,9 +82,10 @@ describe("gridPort", () => {
 });
 
 it("a zoom belongs to the file's name and folder", () => {
-  const store = zoomStore({ name: "a.xlsx", folder: "Docs" });
+  const store = zoomStore({ name: "a.xlsx", folder: "Docs" }, "app");
   expect(store.load()).toBeNull();
   store.save(1.5);
-  expect(zoomStore({ name: "a.xlsx", folder: "Docs" }).load()).toBe(1.5);
-  expect(zoomStore({ name: "a.xlsx", folder: "Other" }).load()).toBeNull();
+  expect(zoomStore({ name: "a.xlsx", folder: "Docs" }, "app").load()).toBe(1.5);
+  expect(zoomStore({ name: "a.xlsx", folder: "Other" }, "app").load()).toBeNull();
+  expect(zoomStore({ name: "a.xlsx", folder: "Docs" }, "another").load()).toBeNull();
 });

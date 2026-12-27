@@ -1,25 +1,27 @@
 /**
- * What the studio does with a whole workbook: the PDF, cleaning it, and saying once that a save made a
+ * What is done with a whole workbook: the PDF, cleaning it, and saying once that a save made a
  * damaged file whole.
  */
 import type { SheetTab } from "amba-office-render";
-import { useSheetPdfExport, useSheetTidy, type SheetFileInfo, type SheetPdfExportOptions, type SheetShell, type SheetTidyOptions } from "amba-office-vue/sheet";
+import { useSheetPdfExport, useSheetTidy, type SheetFileInfo, type SheetPdfExportOptions, type SheetShell, type SheetTidyOptions } from "../sheet";
 import { onBeforeUnmount, watch } from "vue";
-import { sheetT } from "../i18n";
-import { commands, onStudio } from "./commands";
-import { say } from "./files";
+import { commands, onOffice } from "./commands";
+import type { Office } from "./office";
+import { sheetWords } from "./sheetWords";
 
 type Place = SheetTidyOptions & Omit<SheetPdfExportOptions, "onExported" | "errorText"> & { file: SheetFileInfo };
 
 /** `place`: what every tool of the editor is given. */
-export function useFileTools(shell: SheetShell<SheetTab>, place: Place) {
+export function useFileTools(office: Office, shell: SheetShell<SheetTab>, place: Place) {
+  const { say } = office;
+  const sheetT = sheetWords(office);
   const pdf = useSheetPdfExport({
     ...place,
     onExported: (name, missing) => (missing.length ? say("pdf_missing_fonts", { name, scripts: missing.join(", ") }, true) : say("pdf_saved", { name })),
   });
 
   const tidy = useSheetTidy(place);
-  const heard = onStudio("amba-office://tidy", ({ id, phase }) => id === place.file.key() && tidy.progress(phase));
+  const heard = onOffice("amba-office://tidy", ({ id, phase }) => id === place.file.key() && tidy.progress(phase));
   onBeforeUnmount(() => void heard.then((stop) => stop()));
 
   // A damaged .xls is read all the same, and a save writes it anew.

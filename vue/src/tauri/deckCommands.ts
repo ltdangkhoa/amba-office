@@ -13,7 +13,7 @@ import type {
   SlideLevelTarget,
   SlideTableAction,
   SlideTableGrid,
-} from "amba-office-vue/slides";
+} from "../slides";
 import { office } from "./invoke";
 
 /** A paragraph: in a shape, or in a cell of a table. */

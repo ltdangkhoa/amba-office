@@ -1,9 +1,10 @@
 /** The bar over the grid: undo, redo, zoom, the selected chart, the formats of the selected cells, sort and filter. */
 import type { SheetTab } from "amba-office-render";
-import { modKey, type FormatControl } from "amba-office-vue";
-import { useSheetFormat, type SheetShell, type SheetTextKey, type SheetTextParams } from "amba-office-vue/sheet";
+import { modKey, type FormatControl } from "..";
+import { useSheetFormat, type SheetShell, type SheetTextKey, type SheetTextParams } from "../sheet";
 import { computed } from "vue";
-import { locale, sheetT, t } from "../i18n";
+import type { Office } from "./office";
+import { sheetWords } from "./sheetWords";
 
 /** Controls of another tool in the bar. `runBar` is false for a control that is not its own. */
 interface BarTool {
@@ -11,7 +12,13 @@ interface BarTool {
   runBar: (id: string, value?: string) => boolean;
 }
 
-export function useFormatBar(shell: SheetShell<SheetTab>, [chart, sortFilter]: [chart: BarTool, sortFilter: BarTool], notify: (key: SheetTextKey, params?: SheetTextParams, warn?: boolean) => void) {
+export function useFormatBar(
+  office: Office,
+  shell: SheetShell<SheetTab>,
+  [chart, sortFilter]: [chart: BarTool, sortFilter: BarTool],
+  notify: (key: SheetTextKey, params?: SheetTextParams, warn?: boolean) => void,
+) {
+  const { locale, t } = office;
   const { editor, grid, sel } = shell;
   /** A write is on its way. A format waits for none, so it says why nothing happens. */
   const busy = computed(() => editor.saving.value || editor.commits.value > 0);
@@ -27,7 +34,7 @@ export function useFormatBar(shell: SheetShell<SheetTab>, [chart, sortFilter]: [
     selection: () => sel.range.value,
     selections: () => sel.ranges.value,
     fileVersion: () => grid.layout.value?.fileVersion,
-    text: sheetT,
+    text: sheetWords(office),
     notify,
   });
 

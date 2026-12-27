@@ -1,10 +1,9 @@
 /** The comments and replies typed in one document and not sent. They live as long as its pane. */
-import type { WordCommentBox, WordUnsent } from "amba-office-vue/word";
+import type { WordCommentBox, WordUnsent } from "../word/port";
 import { reactive } from "vue";
-import { signature } from "./author";
 
 /** `stray`: takes a text whose paragraph or comment is gone. */
-export function useUnsentComments(stray: (text: string) => void) {
+export function useUnsentComments(signature: () => string, stray: (text: string) => void) {
   const texts = reactive(new Map<string, { kind: WordCommentBox["kind"]; key: string; text: string }>());
   const idOf = (b: WordCommentBox) => JSON.stringify([b.kind, b.key]);
   const read = (b: WordCommentBox) => texts.get(idOf(b))?.text ?? "";

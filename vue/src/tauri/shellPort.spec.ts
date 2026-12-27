@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { SHEET_COLS, SHEET_ROWS } from "amba-office-render";
 import { describe, expect, it, vi } from "vitest";
-import type { OpenFile } from "./files";
-import { A1, answer, closeFile, copyAsXlsx, dialog, editorText, error, file, files, notice, onFinish, open, pasted, PORT, READS, rust, sheetT, shellPort, start, t, tauri, wait, type Editor } from "./shellPort.testkit";
+import type { OpenFile } from "./openFile";
+import { A1, activeId, answer, canCloseAll, closeFile, copyAsXlsx, dialog, editorText, error, file, files, notice, onFinish, open, pasted, PORT, READS, rust, sheetT, shellPort, t, tauri, wait, type Editor } from "./shellPort.testkit";
 
 const CELL = { row: 1, col: 0, value: 1, style: 0 };
 /** The right edge of column A. */
@@ -510,19 +510,13 @@ describe("closing", () => {
   });
 
   it("the window asks every file before it closes", async () => {
-    tauri.invoke.mockImplementation(async (command: string) => (command === "studio_startup" ? { opened: { files: [], failed: [] }, language: "en" } : undefined));
-    await start();
     files.push(file(), file({ id: "f2", name: "Plan.xlsx" }));
     let ok = false;
     const release = [onFinish("f1", async () => true), onFinish("f2", async () => ok)];
-    const answers = () => tauri.invoke.mock.calls.filter(([c]) => c === "studio_close_ready").map(([, a]) => a);
-    tauri.heard.get("studio-closing")!({ payload: null });
-    await wait();
-    expect(answers()).toEqual([{ ready: false }]);
+    expect(await canCloseAll()).toBe(false);
+    expect([activeId.value, notice.value]).toEqual(["f2", { text: t("stays_open", { name: "Plan.xlsx" }), warn: true }]);
     ok = true;
-    tauri.heard.get("studio-closing")!({ payload: null });
-    await wait();
-    expect(answers()).toEqual([{ ready: false }, { ready: true }]);
+    expect(await canCloseAll()).toBe(true);
     release.forEach((r) => r());
   });
 });

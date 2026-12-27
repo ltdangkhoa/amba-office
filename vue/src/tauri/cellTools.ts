@@ -1,17 +1,18 @@
 /**
- * The studio's tools of the sheet editor: list validation, spilled results, the frame of a cut, the
+ * The tools of the sheet editor: list validation, spilled results, the frame of a cut, the
  * entries of the cell menu beside the grid's own, the format bar, clearing cells, notes and links, rows,
  * columns and cells with their sizes, sorting and filtering, find and replace, tables, pictures and
  * charts, pivot tables, the number check, frozen panes, the PDF and cleaning. Made after the shell, for its `attach`.
  */
 import { createEditOps, type SheetTab } from "amba-office-render";
-import { sheetQuestions, sheetTableItems, useSheetCellActions, useSheetFilter, useSheetFreeze, useSheetNumberCheck, useSheetReplace, useSheetResize, useSheetSort, useSheetSortFilter, useSheetSpill, useSheetStructure, useSheetTableDesign, useSheetValidation, type SheetFrozenView, type SheetMenuItem, type SheetShell, type SheetTextKey, type SheetTools } from "amba-office-vue/sheet";
+import { sheetQuestions, sheetTableItems, useSheetCellActions, useSheetFilter, useSheetFreeze, useSheetNumberCheck, useSheetReplace, useSheetResize, useSheetSort, useSheetSortFilter, useSheetSpill, useSheetStructure, useSheetTableDesign, useSheetValidation, type SheetFrozenView, type SheetMenuItem, type SheetShell, type SheetTextKey, type SheetTools } from "../sheet";
 import { computed, getCurrentInstance } from "vue";
-import { locale, sheetT } from "../i18n";
 import { useFileTools } from "./fileTools";
 import { useFormatBar } from "./formatBar";
 import { useObjectTools } from "./objectTools";
+import type { Office } from "./office";
 import { usePivotTools } from "./pivotTools";
+import { sheetWords } from "./sheetWords";
 
 /** Notices that warn, and stay longer. */
 const WARNINGS: SheetTextKey[] = ["canvas_edit_busy_notice", "canvas_edit_conflict", "canvas_edit_failed"];
@@ -20,7 +21,9 @@ const WARNINGS: SheetTextKey[] = ["canvas_edit_busy_notice", "canvas_edit_confli
 const MAX_REPLACE_CELLS = 1_000_000;
 
 /** `frozenView`: what the shell was made with. */
-export function useCellTools(shell: SheetShell<SheetTab>, frozenView: SheetFrozenView) {
+export function useCellTools(office: Office, shell: SheetShell<SheetTab>, frozenView: SheetFrozenView) {
+  const { locale } = office;
+  const sheetT = sheetWords(office);
   const { editor, grid, paste, sel } = shell;
   const { edit } = shell.host;
   const sheet = () => shell.currentSheet.value?.name;
@@ -79,7 +82,7 @@ export function useCellTools(shell: SheetShell<SheetTab>, frozenView: SheetFroze
   const replace = useSheetReplace({ ...place, find: () => shell.find, cap: MAX_REPLACE_CELLS });
 
   // ─── Tables ───
-  const ask = sheetQuestions(getCurrentInstance()?.appContext);
+  const ask = office.questions() ?? sheetQuestions(getCurrentInstance()?.appContext);
   // At its full extent: a table is not made over a whole sheet.
   const selection = () => sel.range.value;
   const tableDesign = useSheetTableDesign({ ...place, selection, design: () => editor.tables.design, ask });
@@ -92,7 +95,7 @@ export function useCellTools(shell: SheetShell<SheetTab>, frozenView: SheetFroze
   const tableItems = () => [...sheetTableItems({ tables: editor.tables, selection: selection(), ask, text: sheetT }), ...tableDesign.menuItems()].map(afterCommits);
 
   // ─── Pictures, shapes and charts ───
-  const { drawings, drawing, links, openUrl, tools: objects } = useObjectTools(shell, { ...place, ask });
+  const { drawings, drawing, links, openUrl, tools: objects } = useObjectTools(office, shell, { ...place, ask });
 
   // ─── Clear contents, notes and links ───
   const fileVersion = () => grid.layout.value?.fileVersion;
@@ -110,7 +113,7 @@ export function useCellTools(shell: SheetShell<SheetTab>, frozenView: SheetFroze
   const pivots = usePivotTools(shell, { ...place, fileVersion });
 
   // ─── PDF and cleaning ───
-  const whole = useFileTools(shell, { ...place, editor, selection: () => sel.usedRange.value });
+  const whole = useFileTools(office, shell, { ...place, editor, selection: () => sel.usedRange.value });
 
   // ─── Number check ───
   const numberCheck = useSheetNumberCheck({
@@ -126,7 +129,7 @@ export function useCellTools(shell: SheetShell<SheetTab>, frozenView: SheetFroze
   });
 
   // ─── Formats ───
-  const bar = useFormatBar(shell, [drawings.chart, sortFilter], notify);
+  const bar = useFormatBar(office, shell, [drawings.chart, sortFilter], notify);
 
   // ─── Widths and heights ───
   const resize = useSheetResize({
