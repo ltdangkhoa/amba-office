@@ -1,7 +1,7 @@
 #!/bin/bash
 # The steps of the release workflow (.github/workflows/release.yml). docs/MAINTAINING.md says how a
 # release goes. `plan`, `pack` and `notes` publish nothing and run on any machine with bash, git, curl, jq,
-# cargo and npm; `publish` and `github` are for the workflow.
+# cargo, node and npm; `publish` and `github` are for the workflow.
 #
 #   release.sh plan             the packages whose version is not out yet, as `name version` lines
 #   release.sh pack <dir>       packs them into <dir>, compiles the packed crates, writes SHA256;
@@ -81,7 +81,13 @@ pack() {
     if [ "$p" = amba-office-render ]; then
       (cd render-ts && npm ci --ignore-scripts --no-audit --no-fund && rm -rf dist && npm run build)
     fi
-    if is_npm "$p"; then (cd "$(dir_of "$p")" && npm pack --ignore-scripts --pack-destination "$out"); else crates+=(-p "$p"); fi
+    if [ "$p" = amba-office-vue ]; then
+      (cd vue && npm ci --ignore-scripts --no-audit --no-fund && npm run build:types)
+    fi
+    if is_npm "$p"; then
+      (cd "$(dir_of "$p")" && npm pack --ignore-scripts --pack-destination "$out")
+      node .github/scripts/check-package.mjs "$out/$(file_of "$p" "$v")"
+    else crates+=(-p "$p"); fi
   done <<< "$list"
   if [ ${#crates[@]} -gt 0 ]; then
     # In one command, so that they are compiled against each other and not against the last release.

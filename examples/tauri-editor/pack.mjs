@@ -18,12 +18,14 @@ for (const dir of [PACKED, FILES]) {
   mkdirSync(dir);
 }
 
-if (!existsSync(join(RENDER, "node_modules"))) run("npm ci --no-audit --no-fund", RENDER);
+for (const dir of [RENDER, VUE]) if (!existsSync(join(dir, "node_modules"))) run("npm ci --no-audit --no-fund", dir);
 rmSync(join(RENDER, "dist"), { recursive: true, force: true });
 run("npm run build", RENDER);
+run("npm run build:types", VUE);
 for (const [name, dir] of [["amba-office-render", RENDER], ["amba-office-vue", VUE]]) {
   const file = run(`npm pack --silent --ignore-scripts --pack-destination "${PACKED}"`, dir).trim();
   renameSync(join(PACKED, file), join(PACKED, `${name}.tgz`));
+  run(`node "${join(ROOT, ".github/scripts/check-package.mjs")}" "${join(PACKED, `${name}.tgz`)}"`, HERE);
 }
 run("npm ci --no-audit --no-fund", HERE);
 
