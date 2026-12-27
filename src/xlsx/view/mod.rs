@@ -107,6 +107,8 @@ pub use layout::{sheet_layout, AxisRun, LayoutTable, LayoutTableStyleOptions, Sh
 pub use parsed::MAX_PARSED_SHEETS;
 pub use print_setup::{DefinedName, HeaderFooter, Margins, Orientation, PageOrder, PageSetup};
 pub use refresh::SheetRefresh;
+#[cfg(any(test, not(feature = "bundled-fonts")))]
+pub(crate) use sheet::twin_width_pt;
 pub use sheet::{
     col_width_px, line_height_pt, max_digit_width, text_width_px, width_from_base_col_width,
     CellRange, ColSpan, Frozen, Hyperlink, RowMeta, Tile, TileCell, ViewSheet, DEFAULT_COL_WIDTH,

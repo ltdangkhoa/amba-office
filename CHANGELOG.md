@@ -29,7 +29,8 @@ Nothing here breaks code written for 0.11. What a host changes in the session an
 - A build without the feature `bundled-fonts` gives a sheet the column widths it has with it, for Calibri, Cambria, Arial,
   Times New Roman and Courier New: the crate keeps the widths of their letters as numbers. Before, the
   columns of a workbook in Calibri 11 were 14 % wider. Row heights for wrapped text are counted with the same numbers;
-  a rare text still breaks into a line more or less. With the feature nothing changes.
+  a rare text still breaks into a line more or less. A printed number turns into `#`s at the same width
+  of its column. With the feature nothing changes.
 
 ## [0.11.0] - 2026-12-27
 

@@ -5,10 +5,9 @@
 use crate::color::Rgba;
 use crate::display::{Affine, DisplayListBuilder, Rect};
 use crate::numfmt::{AlignHint, Value};
-use crate::text::{
-    layout_paragraph_with, Align, Faces, FontLibrary, LaidParagraph, Paragraph, ParagraphProps,
-    RunStyle,
-};
+#[cfg(feature = "bundled-fonts")]
+use crate::text::{layout_paragraph_with, Faces};
+use crate::text::{Align, FontLibrary, LaidParagraph, Paragraph, ParagraphProps, RunStyle};
 use crate::xlsx::style_table::{CellStyle, HAlign, Underline, VAlign};
 use crate::xlsx::view::CellValue;
 
@@ -50,12 +49,11 @@ impl TextJob {
     }
 }
 
-/// The bundled faces, when `run`'s family is an Office family with a bundled metric twin
+/// The metric twin of `run`'s family, when that is an Office family with a bundled one
 /// ([`crate::text::DEFAULT_ALIASES`], or the twin itself) that `lib` draws with some other
-/// face: neither the family nor the twin is loaded. `None` when the library has either, when
-/// the caller replaced the family's metric alias, or without the `bundled-fonts` feature.
-#[cfg(feature = "bundled-fonts")]
-fn twin_library(lib: &FontLibrary, run: &RunStyle) -> Option<&'static FontLibrary> {
+/// face: neither the family nor the twin is loaded. `None` when the library has either, or when
+/// the caller replaced the family's metric alias.
+fn twin_not_loaded(lib: &FontLibrary, run: &RunStyle) -> Option<&'static str> {
     use crate::text::DEFAULT_ALIASES;
     let family = run.family.trim();
     let twin = match DEFAULT_ALIASES
@@ -81,13 +79,14 @@ fn twin_library(lib: &FontLibrary, run: &RunStyle) -> Option<&'static FontLibrar
     if drawn.eq_ignore_ascii_case(family) || drawn.eq_ignore_ascii_case(twin) {
         return None;
     }
-    let twins = super::bundled_fonts();
-    twins.has_family(twin).then_some(twins)
+    Some(twin)
 }
 
-#[cfg(not(feature = "bundled-fonts"))]
-fn twin_library(_: &FontLibrary, _: &RunStyle) -> Option<&'static FontLibrary> {
-    None
+/// The width of `text` on one line in the twin's advances kept as numbers.
+#[cfg(any(test, not(feature = "bundled-fonts")))]
+fn table_width(text: &str, run: &RunStyle, twin: &str) -> Option<f32> {
+    let style = (run.bold, run.italic);
+    crate::xlsx::view::twin_width_pt(text, twin, style, run.effective_size())
 }
 
 /// The value as the number format engine sees it.
@@ -156,13 +155,28 @@ impl SheetCtx<'_> {
     /// width in the bundled twin, whose advances are the Office font's (as Excel decides).
     /// Which face draws the text does not change.
     fn fit_width(&self, text: &str, run: &RunStyle, drawn: f32) -> f32 {
-        let Some(twins) = twin_library(self.fonts, run) else {
+        let Some(twin) = twin_not_loaded(self.fonts, run) else {
             return drawn;
         };
+        self.twin_width(text, run, twin).unwrap_or(drawn)
+    }
+
+    #[cfg(not(feature = "bundled-fonts"))]
+    fn twin_width(&self, text: &str, run: &RunStyle, twin: &str) -> Option<f32> {
+        table_width(text, run, twin)
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    fn twin_width(&self, text: &str, run: &RunStyle, twin: &str) -> Option<f32> {
+        let twins = super::bundled_fonts();
+        if !twins.has_family(twin) {
+            return None;
+        }
         let p = Paragraph::plain(text.to_string(), run.clone());
         let mut opened = self.twin_faces.borrow_mut();
         let faces = opened.get_or_insert_with(|| Faces::new(twins));
-        layout_paragraph_with(faces, &p, 1.0e6).map_or(drawn, |l| natural_width(&l))
+        let laid = layout_paragraph_with(faces, &p, 1.0e6).ok()?;
+        Some(natural_width(&laid))
     }
 
     /// Lays out the text of `cell`; `overflow` receives `(row, boundary column)` of every
@@ -417,5 +431,36 @@ impl SheetCtx<'_> {
             rotate: None,
             parts: vec![(laid, x0 + PAD, top)],
         })
+    }
+}
+
+#[cfg(all(test, feature = "bundled-fonts", feature = "fallback-fonts"))]
+mod tests {
+    use super::*;
+
+    /// Without the font files a number fits its cell, or not, by the same width.
+    #[test]
+    fn numbers_are_as_wide_by_the_tables_as_by_the_files() {
+        let fonts = super::super::bundled_fonts();
+        for (family, twin) in crate::text::DEFAULT_ALIASES {
+            for style in 0..4 {
+                let mut run = RunStyle::new(*family, 11.0);
+                (run.bold, run.italic) = (style & 1 == 1, style & 2 == 2);
+                for text in [
+                    "1,234,567.89",
+                    "(1.234.567,00) ₫",
+                    "-12.5%",
+                    "31/12/2026 08:30",
+                ] {
+                    let p = Paragraph::plain(text, run.clone());
+                    let laid = layout_paragraph_with(&mut Faces::new(fonts), &p, 1.0e6).unwrap();
+                    let (file, table) = (natural_width(&laid), table_width(text, &run, twin));
+                    assert!(
+                        table.is_some_and(|w| (w - file).abs() < 0.01),
+                        "{family} {style} {text}: {file} {table:?}"
+                    );
+                }
+            }
+        }
     }
 }

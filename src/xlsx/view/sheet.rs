@@ -55,6 +55,8 @@ pub use autosize::{col_width_px, line_height_pt, width_from_base_col_width, MAX_
 pub use glyph_width::{max_digit_width, text_width_px};
 pub(crate) use scan::ScanCell;
 pub(crate) use tail::SheetTail;
+#[cfg(any(test, not(feature = "bundled-fonts")))]
+pub(crate) use twin_advances::twin_width_pt;
 
 /// Excel's default row height in points for its default font (Calibri 11), used when
 /// `sheetFormatPr` gives none and the workbook's styles are not read.

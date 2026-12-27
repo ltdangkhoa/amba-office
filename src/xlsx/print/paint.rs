@@ -33,6 +33,7 @@ pub(super) struct SheetCtx<'a> {
     /// The faces opened for the texts so far, of every page.
     faces: RefCell<Faces<'a>>,
     /// The same of the bundled fonts, for the widths Office has.
+    #[cfg(feature = "bundled-fonts")]
     pub(super) twin_faces: RefCell<Option<Faces<'static>>>,
     pub(super) rows: &'a Axis,
     pub(super) cols: &'a Axis,
@@ -196,6 +197,7 @@ impl<'a> SheetCtx<'a> {
             table,
             fonts,
             faces: RefCell::new(Faces::new(fonts)),
+            #[cfg(feature = "bundled-fonts")]
             twin_faces: RefCell::new(None),
             rows,
             cols,

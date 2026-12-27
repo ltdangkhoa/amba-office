@@ -56,7 +56,11 @@ pub(super) enum Glyph {
 impl Twin {
     /// The twin of `font` in its style; `None` for a family without one.
     pub(super) fn of(font: &Font) -> Option<Twin> {
-        let family = match font.name.trim().to_ascii_lowercase().as_str() {
+        Twin::of_style(&font.name, font.bold, font.italic)
+    }
+
+    fn of_style(family: &str, bold: bool, italic: bool) -> Option<Twin> {
+        let family = match family.trim().to_ascii_lowercase().as_str() {
             "calibri" | "calibri light" | "carlito" => 0,
             "cambria" | "caladea" => CALADEA,
             "arial" | "helvetica" | "liberation sans" => 2,
@@ -64,11 +68,11 @@ impl Twin {
             "courier new" | "courier" | "liberation mono" => 4,
             _ => return None,
         };
-        let style = usize::from(font.bold) + 2 * usize::from(font.italic);
+        let style = usize::from(bold) + 2 * usize::from(italic);
         Some(Twin {
             face: FACES[family * 4 + style],
             caladea: family == CALADEA,
-            bold: font.bold,
+            bold,
         })
     }
 
@@ -165,6 +169,18 @@ impl Twin {
         }
         lines.max(1)
     }
+}
+
+/// The width of `text` in points, on one line at `size` points, in the twin `family` stands for.
+/// `None` without a twin, or with a character the tables do not cover.
+pub(crate) fn twin_width_pt(
+    text: &str,
+    family: &str,
+    (bold, italic): (bool, bool),
+    size: f32,
+) -> Option<f32> {
+    let twin = Twin::of_style(family, bold, italic)?;
+    text.nfc().map(|c| Some(twin.drawn_em(c)? * size)).sum()
 }
 
 /// The entry of `face` for `c`, or for the base letter that is as wide.
