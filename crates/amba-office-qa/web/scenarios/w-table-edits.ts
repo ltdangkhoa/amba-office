@@ -5,7 +5,7 @@
  * break in a paragraph. After each: the Office verifier passes and the layout re-read from the
  * file shows the change; ⌘Z four times gives the original bytes back.
  */
-import { waitFor } from "../dom";
+import { byTestId, waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes } from "../files";
 import { control, pickControl, pressControl } from "../grid";
 import type { Harness, StepContext } from "../harness";
@@ -42,7 +42,7 @@ const scenario: Scenario = {
   async run(h: Harness) {
     let abs = "";
     let original: Uint8Array | null = null;
-    const opened = await h.step("w3db-1", "The table menu is on only in a table", "The Table control is enabled with the caret in the table and disabled outside it.", async (s) => {
+    const opened = await h.step("w3db-1", "The table menu is on only in a table", "The Table control is there and enabled with the caret in the table, and gone with its tab outside it.", async (s) => {
       const p = await projectWith(h, "Word Table QA", [["table-docx", FILE]]);
       abs = p.abs(FILE);
       original = await fileBytes(abs);
@@ -50,11 +50,11 @@ const scenario: Scenario = {
       await wordReady();
       s.check((wordView().layout.value?.tables?.length ?? 0) === 1, "the layout has one table");
       await clickText(paraIndex("Đoạn đầu"), 3);
-      const off = (await control("table")).hasAttribute("disabled");
+      const off = await waitFor(() => !byTestId("tool-tab-table") && !byTestId("fb-table"), "no Table tab outside the table", 3000);
       await clickText(paraIndex("R2C2"), 1);
       const table = await control("table");
       await waitFor(() => !table.hasAttribute("disabled"), "the Table control enabled in the cell", 5000);
-      s.check(!!off, "outside the table the Table control is disabled");
+      s.check(!!off, "outside the table there is no Table control");
       s.check((await control("pageBreak")).hasAttribute("disabled"), "inside the table the Page break control is disabled");
       await s.shot();
     });

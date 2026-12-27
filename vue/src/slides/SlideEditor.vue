@@ -25,15 +25,13 @@ registerIconCollections([SLIDE_ICONS]);
 import { wholeCalls } from "amba-office-render";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { Icon } from "../icon";
-import { HelpTip } from "../help-tip";
 import { PlaceHistory } from "../history";
 import { withWholeCalls } from "../document/wholePort";
-import { useSlidePort } from "./port";
-import type { DocumentTarget, DocumentTargetResult, DocumentMenuRequest } from "../document/host";
-import type { SlidePtRect } from "./types";
+import { withSystemKeys } from "../lib/systemKeys";
+import { provideSlidePort, useSlidePort } from "./port";
+import type { DocumentTarget, DocumentTargetResult, DocumentMenuItem, DocumentMenuRequest } from "../document/host";
+import type { SlidePtRect, SlideShapeInfo } from "./types";
 import SlideCanvas, { type SlideMark } from "./SlideCanvas.vue";
-import SlideExportPdf from "./SlideExportPdf.vue";
-import SlideInsertMenu from "./SlideInsertMenu.vue";
 import SlideChartDataDialog from "./SlideChartDataDialog.vue";
 import { useSlideInsert } from "./useSlideInsert";
 import SlideNotesPane from "./SlideNotesPane.vue";
@@ -43,7 +41,7 @@ import { fetchOrder, type StripWindow } from "./slideStripWindow";
 import SlideHeldBar from "./SlideHeldBar.vue";
 import SlideTypingLayer from "./SlideTypingLayer.vue";
 import SlidePlaceholderPrompts from "./SlidePlaceholderPrompts.vue";
-import SlideFormatBar from "./SlideFormatBar.vue";
+import SlideToolbar from "./SlideToolbar.vue";
 import SlideTransformBox from "./SlideTransformBox.vue";
 import SlideSmartArtNote from "./SlideSmartArtNote.vue";
 import { nextZoom, type ZoomMode } from "./slideZoom";
@@ -57,6 +55,9 @@ import { useSlideLevels } from "./useSlideLevels";
 import { numericId, useSlideObjects } from "./useSlideObjects";
 import { useSlideTable } from "./useSlideTable";
 import { useSlideArrange } from "./useSlideArrange";
+import { useSlidePdf } from "./useSlidePdf";
+import { useSlideTableCell } from "./useSlideTableCell";
+import { useSlideTools } from "./useSlideTools";
 import type { ResizeHandle } from "./slideXfrm";
 import { shapeKey, shapesOf } from "./slideSelection";
 import { useSlideDeck } from "./useSlideDeck";
@@ -93,8 +94,10 @@ const emit = defineEmits<{
 }>();
 
 /** What the slides, the bars and the edits ask of the host; it names the file shown. */
-const port = withWholeCalls(useSlidePort<SlideTextKey>(), wholeCalls);
-const { t, PicturePicker, ZoomCluster, barEnd } = port;
+const texted = withSystemKeys(useSlidePort<SlideTextKey>());
+provideSlidePort(texted);
+const port = withWholeCalls(texted, wholeCalls);
+const { t, PicturePicker, barEnd } = port;
 
 /** Space around the slide, CSS px; thumbnail width, CSS px. */
 const PAD = 24;
@@ -168,7 +171,6 @@ watch(
   { immediate: true },
 );
 
-const indicator = computed(() => (count.value ? t("slides_slide_of", { slide: current.value + 1, total: count.value }) : ""));
 const info = computed(() => layout.value?.slides[current.value] ?? null);
 
 // ─── Find ───
@@ -222,7 +224,14 @@ const marks = computed<SlideMark[]>(() => {
 // ─── Selection, copy and the place menu ───
 const selection = useSlideSelection({ layout: () => layout.value, slide: () => current.value });
 const flashCopied = () => void ((copied.value = true), setTimeout(() => (copied.value = false), 1500));
-const exportRef = ref<InstanceType<typeof SlideExportPdf> | null>(null);
+const pdf = useSlidePdf({ setting: port.setting, exporting: () => !!props.exportingPdf, send: (opts) => emit("exportPdf", opts) });
+/** The user's actions on the shape under a right-click, which selects it. */
+function menuOf(shape: SlideShapeInfo | null, pt: { x: number; y: number } | null): DocumentMenuItem[] {
+  const own = objects.shapeItems(shape, pt);
+  if (pt) cell.pressed(pt.x, pt.y);
+  const known = shape && layout.value ? { id: numericId(shape), name: shape.name, place: shapeKey(layout.value, current.value, shape) } : null;
+  return [...own, ...placeholders.menuItems(pt), ...extras.menuItems(current.value, known)];
+}
 const places = useSlidePlaces({
   layout: () => layout.value,
   current: () => current.value, scale: () => scale.value,
@@ -230,9 +239,9 @@ const places = useSlidePlaces({
   focusRoot: () => rootRef.value?.focus({ preventScroll: true }),
   selection,
   labels: () => ({ copy: t("canvas_menu_copy"), find: t("canvas_menu_find") }),
-  shapeItems: (shape, pt) => [...objects.shapeItems(shape, pt), ...placeholders.menuItems(pt), ...extras.menuItems(current.value, shape && layout.value ? { id: numericId(shape), name: shape.name, place: shapeKey(layout.value, current.value, shape) } : null)],
-  onPress: (x, y, alt) => objects.pressAt(x, y, alt),
-  extraItems: () => !props.pdfExport ? [] : [{ id: "export-pdf", label: t("slides_export_pdf"), icon: "mdi:file-pdf-box", disabled: !!props.exportingPdf, run: () => exportRef.value?.run() }],
+  shapeItems: menuOf,
+  onPress: (x, y, alt) => (objects.pressAt(x, y, alt), cell.pressed(x, y)),
+  extraItems: () => !props.pdfExport ? [] : [{ id: "export-pdf", label: t("slides_export_pdf"), icon: "mdi:file-pdf-box", disabled: !!props.exportingPdf, run: pdf.run }],
   openFind: () => void openFind(),
   copy: (text) => void copyText(text),
   emitPlace: (place) => emit("placeSelected", place),
@@ -259,8 +268,6 @@ const strip = useSlideStrip({
   t,
 });
 const edits = strip.edits;
-/** A PowerPoint 97–2003 `.ppt`: drawn from its converted pptx, edited and saved as `.ppt`. */
-const isLegacyPpt = edits.isPpt;
 
 // ─── Notes, replace image, delete shape, change layout ───
 const objects = useSlideObjects({
@@ -324,15 +331,14 @@ const placeholders = useSlidePlaceholders({
   selecting: () => !!selection.sel.value,
   t,
 });
-// ─── The format bar over the shape being typed in ───
+// ─── The format of the text being typed ───
 const format = useSlideFormat({
   edits,
   typing,
   port,
   layout: () => layout.value,
   paragraphs: () => paragraphs.value,
-  current: () => current.value, scale: () => scale.value,
-  slideEl: () => rootRef.value?.querySelector<HTMLElement>("[data-testid='slides-main']") ?? null,
+  current: () => current.value,
   t,
 });
 // ─── Tab / Shift+Tab on a text selection: its paragraphs' levels ───
@@ -365,6 +371,30 @@ function onCanvasPointerDown(e: PointerEvent) {
 }
 function onThumbMenu(e: MouseEvent, slide: number) {
   places.onThumbContextMenu(e, slide, strip.menuFor(slide));
+}
+
+// ─── The toolbar ───
+const cell = useSlideTableCell({ objects, tables, typing, paragraphs: () => paragraphs.value, current: () => current.value });
+const tools = useSlideTools({
+  strip, typing, format, objects, arrange, insert, placeholders, cell, transform, notes,
+  layout: () => layout.value,
+  current: () => current.value,
+  go,
+  pictures: !!PicturePicker,
+  pdf: () => !!props.pdfExport,
+  zoomElsewhere: () => !!barEnd?.value,
+  thumbsOpen,
+  notesOpen,
+  copied: () => copied.value,
+  copyText: copySlideText,
+  openFind: () => void openFind(),
+  t,
+});
+/** After a command the keys are the slide's again: the text's being typed, or the view's. */
+function backToWork() {
+  if (typing.active.value) {
+    if (format.barEl.value?.contains(document.activeElement)) typing.refocus();
+  } else rootRef.value?.focus({ preventScroll: true });
 }
 
 let copies = 0;
@@ -445,88 +475,23 @@ defineExpose({ ...extras.exposed, selection, current, go, zoom, scale, zoomPerce
 
 <template>
   <div ref="rootRef" class="slide-deck-viewer ao:flex ao:flex-col ao:h-full" tabindex="0" data-testid="slide-deck-viewer" @keydown="onKeydown">
-    <div class="sdv-toolbar">
-      <button
-        type="button"
-        class="sdv-btn"
-        :class="{ active: thumbsOpen }"
-        :title="t('slides_thumbnails')"
-        :aria-label="t('slides_thumbnails')"
-        :aria-pressed="thumbsOpen"
-        data-testid="slides-thumbs-toggle"
-        @click="thumbsOpen = !thumbsOpen"
-      >
-        <Icon icon="mdi:page-layout-sidebar-left" width="16" />
-      </button>
-      <button type="button" class="sdv-btn" :title="t('slides_prev')" :aria-label="t('slides_prev')" :disabled="current <= 0" data-testid="slides-prev" @click="go(current - 1)">
-        <Icon icon="mdi:chevron-left" width="16" />
-      </button>
-      <span v-if="indicator" class="sdv-indicator" data-testid="slides-indicator">{{ indicator }}</span>
-      <button type="button" class="sdv-btn" :title="t('slides_next')" :aria-label="t('slides_next')" :disabled="current >= count - 1" data-testid="slides-next" @click="go(current + 1)">
-        <Icon icon="mdi:chevron-right" width="16" />
-      </button>
-      <span v-if="info?.hidden" class="sdv-badge" data-testid="slides-hidden">{{ t("slides_hidden") }}</span>
-      <span v-if="layout?.truncated" class="sdv-warn" :title="t('slides_truncated_tip')">
-        <Icon icon="mdi:alert-outline" width="14" />
-      </span>
-      <span class="ao:grow" />
-      <span v-if="edits.notice.value" class="sdv-notice" :class="{ warn: edits.notice.value.warn }" role="status" data-testid="slides-edit-notice">{{
-        t(edits.notice.value.text, edits.notice.value.params)
-      }}</span>
-      <span v-if="edits.pptRefused.value" class="sdv-notice warn" role="status" data-testid="slides-ppt-refused">
-        {{ edits.pptRefusedText.value ?? t("slides_ppt_refused") }}
-        <button v-if="saveCopy" type="button" class="sdv-btn" data-testid="slides-ppt-save-copy" @click="emit('upgradeLegacy')">{{ t("slides_ppt_save_copy") }}</button>
-      </span>
-      <span v-if="isLegacyPpt" class="sdv-readonly" data-testid="slides-legacy-banner">
-        <Icon icon="mdi:file-powerpoint-outline" width="14" />
-        {{ t("slides_legacy_banner") }}
-        <HelpTip :text="t('slides_legacy_tip')" testid="slides-legacy-help" side="bottom" />
-      </span>
-      <button v-if="isLegacyPpt && !locked && saveCopy" type="button" class="sdv-btn" data-testid="slides-legacy-upgrade" @click="emit('upgradeLegacy')">
-        <Icon icon="mdi:lightning-bolt" width="14" />
-        {{ t("slides_upgrade_to_pptx") }}
-      </button>
-      <span v-else-if="edits.locked.value && !barEnd" class="sdv-readonly" data-testid="slides-locked">
-        <Icon icon="mdi:lock-outline" width="14" />
-        {{ t("office_locked") }}
-        <HelpTip :text="t('office_locked_tip')" testid="slides-locked-tip" side="bottom" />
-      </span>
-      <span v-else-if="edits.editable.value && !edits.locked.value && edits.readOnly.value" class="sdv-readonly" :title="t('canvas_edit_busy_tip')" data-testid="slides-readonly">
-        <Icon icon="mdi:lock-outline" width="14" />
-        {{ t("canvas_edit_readonly") }}
-      </span>
-      <button type="button" class="sdv-btn" :title="`${t('canvas_menu_find')} (⌘F)`" :aria-label="t('canvas_menu_find')" data-testid="slides-find-open" @click="openFind">
-        <Icon icon="mdi:magnify" width="16" />
-      </button>
-      <button type="button" class="sdv-btn" :title="copied ? t('slides_copied') : t('slides_copy_text')" :aria-label="t('slides_copy_text')" data-testid="slides-copy" @click="copySlideText">
-        <Icon :icon="copied ? 'mdi:check' : 'mdi:content-copy'" width="15" />
-      </button>
-      <SlideExportPdf v-if="pdfExport" ref="exportRef" :exporting="exportingPdf" @export="emit('exportPdf', $event)" />
-      <button
-        type="button"
-        class="sdv-btn"
-        :class="{ active: notesOpen }"
-        :title="t('slides_notes')"
-        :aria-label="t('slides_notes')"
-        :aria-pressed="notesOpen"
-        data-testid="slides-notes-toggle"
-        @click="notesOpen = !notesOpen"
-      >
-        <Icon icon="mdi:note-text-outline" width="16" />
-      </button>
-      <span class="sdv-sep" />
-      <ZoomCluster v-if="!barEnd" prefix="slides" :percent="zoomPercent" :fit="zoom === 'fit'" :fit-label="t('slides_fit_width')" @step="zoomStep" @fit="setZoom('fit')" />
-      <span v-if="edits.editable.value && isLegacyPpt" class="sdv-off" data-testid="slides-insert-off"><SlideInsertMenu disabled /><HelpTip :text="t('slides_ppt_insert_off')" side="bottom" /></span>
-      <SlideInsertMenu v-else-if="edits.editable.value" :disabled="!edits.canEdit.value" @picture="insert.picking.value = true" @table="insert.insertTable" @chart="insert.insertChart" />
-      <button v-if="edits.editable.value" type="button" class="sdv-btn" :title="t('slides_add_textbox')" :aria-label="t('slides_add_textbox')" :disabled="!edits.canEdit.value || isLegacyPpt" data-testid="slides-add-textbox" @click="placeholders.addTextBox()">
-        <Icon icon="mdi:textbox" width="16" />
-      </button>
-      <HelpTip :text="edits.editable.value ? `${t('slides_help')}\n${t('slides_help_typing')}\n${t('slides_help_placeholders')}` : t('slides_help')" testid="slides-help" side="bottom" />
-    </div>
-
-    <Teleport v-if="barEnd" :to="barEnd">
-      <ZoomCluster prefix="slides" :percent="zoomPercent" :fit="zoom === 'fit'" :fit-label="t('slides_fit_width')" @step="zoomStep" @fit="setZoom('fit')" />
-    </Teleport>
+    <SlideToolbar
+      :tools="tools"
+      :edits="edits"
+      :format="format"
+      :pdf="pdf"
+      :layout="layout"
+      :current="current"
+      :zoom="zoom"
+      :zoom-percent="zoomPercent"
+      :exporting-pdf="exportingPdf"
+      :save-copy="saveCopy"
+      :typing="typing.active.value"
+      @done="backToWork"
+      @zoom-step="zoomStep"
+      @fit="setZoom('fit')"
+      @upgrade-legacy="emit('upgradeLegacy')"
+    />
 
     <div v-if="findOpen" class="sdv-findbar" data-testid="slides-findbar">
       <Icon icon="mdi:magnify" width="14" class="ao:text-muted-foreground" />
@@ -602,7 +567,6 @@ defineExpose({ ...extras.exposed, selection, current, go, zoom, scale, zoomPerce
               <SlidePlaceholderPrompts :places="placeholders" :scale="scale" />
               <SlideTypingLayer :typing="typing" :scale="scale" />
             </SlideCanvas>
-            <SlideFormatBar :format="format" />
           </div>
         </div>
         <SlideNotesPane
@@ -635,7 +599,6 @@ defineExpose({ ...extras.exposed, selection, current, go, zoom, scale, zoomPerce
   overflow: hidden;
 }
 
-.sdv-toolbar,
 .sdv-findbar {
   display: flex;
   align-items: center;
@@ -667,32 +630,6 @@ defineExpose({ ...extras.exposed, selection, current, go, zoom, scale, zoomPerce
   pointer-events: none;
 }
 
-.sdv-indicator {
-  font-variant-numeric: tabular-nums;
-  padding: 0 4px;
-  user-select: none;
-}
-
-.sdv-badge {
-  font-size: 12px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--ao-color-muted);
-  color: var(--ao-color-muted-foreground);
-}
-
-.sdv-warn {
-  color: var(--ao-color-warning-strong);
-  display: inline-flex;
-}
-
-.sdv-sep {
-  width: 1px;
-  height: 16px;
-  background: var(--ao-color-border);
-  margin: 0 4px;
-}
-
 .sdv-find-input {
   flex: 1;
   min-width: 80px;
@@ -709,34 +646,6 @@ defineExpose({ ...extras.exposed, selection, current, go, zoom, scale, zoomPerce
   color: var(--ao-color-muted-foreground);
   font-variant-numeric: tabular-nums;
   padding: 0 4px;
-}
-
-.sdv-notice {
-  color: var(--ao-color-muted-foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-.sdv-notice.warn {
-  color: var(--ao-color-warning-strong);
-}
-
-.sdv-off {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.sdv-readonly {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--ao-color-muted);
-  color: var(--ao-color-muted-foreground);
 }
 
 .sdv-body {

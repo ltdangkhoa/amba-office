@@ -14,7 +14,7 @@ import { click, frames, press, sleep, testId, typeInto, waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes, zipPart } from "../files";
 import type { Harness, StepContext } from "../harness";
 import { hostCan } from "../host";
-import { fileSlides, inView, pickThumb, stripShows, viewer, written } from "../slides";
+import { fileSlides, inView, openInsert, pickThumb, stripShows, viewer, written } from "../slides";
 import type { Scenario } from "../scenario";
 
 const FILE = "desk/Deck.pptx";
@@ -101,10 +101,6 @@ const scenario: Scenario = {
       click(item);
       await frames(2);
     }
-    const openInsert = async () => {
-      click(await testId("slides-insert", viewer()!, 5000));
-      await testId("slides-insert-menu", viewer()!, 5000);
-    };
     const press1 = (key: string) => {
       (document.activeElement as HTMLElement | null)?.blur();
       const root = viewer()!;

@@ -15,7 +15,7 @@ import { click, frames, press, sleep, testId, waitFor } from "../dom";
 import { fileBytes, openFromTree, projectWith, sameBytes, squash, zipPart, officeVerify } from "../files";
 import type { Harness, StepContext } from "../harness";
 import { hostCan } from "../host";
-import { inView, stripShows, texts, viewer } from "../slides";
+import { inView, isOn, stripShows, texts, viewer } from "../slides";
 import type { Scenario } from "../scenario";
 
 const FILE = "desk/Deck.pptx";
@@ -225,7 +225,7 @@ const scenario: Scenario = {
       const r = l.texts.find((t) => t.text === "Nội dung QA")!.rect;
       s.check(r.y > l.height / 4, `the text sits in the layout's content frame (y=${Math.round(r.y)})`);
       await waitFor(() => !prompts().some((p) => p.dataset.phRole === "body"), "the content prompt gone", 5000);
-      s.check(!!inView("slide-format-bar"), "the format bar shows over the new shape");
+      s.check(isOn("fb-bold"), "the format commands are enabled in the new shape");
       press("Escape", {}, textarea() ?? document.body);
       await sleep(500);
       await verify(s, "the content placeholder");
@@ -251,7 +251,7 @@ const scenario: Scenario = {
       s.check(Math.abs(ox - at.x) <= 1 && Math.abs(oy - at.y) <= 1, `it sits at the clicked point (${Math.round(ox)}, ${Math.round(oy)} pt for ${at.x}, ${Math.round(at.y)})`);
       const all = ids(x);
       s.check(new Set(all).size === all.length, `shape ids are unique (${all.join(",")})`);
-      s.check(!!inView("slide-format-bar"), "the format bar shows while typing in the text box");
+      s.check(isOn("fb-bold"), "the format commands are enabled while typing in the text box");
       press("Escape", {}, textarea() ?? document.body);
       await sleep(600);
       await verify(s, "the text box");

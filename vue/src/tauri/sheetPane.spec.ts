@@ -13,12 +13,13 @@ const NOTE = { place: "Jan!A1", row: 0, col: 0, author: "Ann", text: "why?", at:
 
 let w: VueWrapper | null = null;
 const by = (id: string) => w!.find(`[data-testid='${id}']`);
-async function open() {
+async function open(over: Parameters<typeof file>[0] = {}, format?: object) {
   const sent: { at: object; edit: object }[] = [];
   let [write, notes] = [async () => {}, [NOTE]];
   const state = rust((cmd, args) => {
     if (cmd === "plugin:amba-office|tabs") return Promise.resolve({ sheets: ["Jan", "Feb"].map((name) => ({ name, state: "visible", tabColor: null, chart: false })), activeTab: 0 });
     if (cmd === "plugin:amba-office|notes") return Promise.resolve({ comments: (args as { sheet: string }).sheet === "Jan" ? notes : [], links: [] });
+    if (cmd === "plugin:amba-office|cell_format" && format) return Promise.resolve(format);
     if (cmd === "plugin:amba-office|edit_note")
       return write().then(() => {
         sent.push(args as (typeof sent)[number]);
@@ -27,7 +28,7 @@ async function open() {
     if (cmd === "plugin:amba-office|close") return Promise.resolve();
     return undefined;
   });
-  files.push(file({ name: NAME }));
+  files.push(file({ name: NAME, ...over }));
   activeId.value = "f1";
   w = mount(defineComponent({ setup: () => () => files.map((f) => h(SheetPane, { key: f.id, office: officeOf(f), shown: f.id === activeId.value })) }), { attachTo: document.body });
   await flushPromises();
@@ -54,6 +55,32 @@ afterEach(() => {
   w?.unmount();
   w = null;
   vi.restoreAllMocks();
+});
+
+describe("the toolbar over the sheet", () => {
+  const FORMAT = { fontName: "Arial", fontSize: 11, bold: false, italic: false, underline: false, strike: false, fontColor: null, fill: null, hAlign: "general", vAlign: "bottom", wrap: false, numFormat: "General", numberKind: "general", merged: null, cellStyle: "Normal", styles: [] };
+  const shown = () => w!.findAll("[data-tool-tab]").map((p) => `${p.attributes("data-tool-tab")}: ${p.findAll(".fb-items button, .fb-items select").map((c) => c.attributes("data-testid")!.replace("fb-", "")).join(" ")}`);
+
+  it("has the studio's commands in tabs, sort and filter in Data", async () => {
+    await open({}, FORMAT);
+    const [home, insert, data, view] = shown();
+    expect(home).toMatch(/^home: undo redo painter .*bold italic underline .*clear clearContents$/);
+    expect(insert).toBe("insert: insertCells deleteCells table pivot comment link");
+    expect(data).toBe("data: sort filter studio-check-numbers");
+    expect(view).toBe("view: canvas-zoom freeze studio-export-pdf");
+    await by("studio-find").trigger("click");
+    expect(by("canvas-find").exists()).toBe(true);
+  });
+
+  it("has View alone for a file that is not edited, and neither sort nor filter for a format that cannot be sorted", async () => {
+    await open({ name: "a.csv", format: "csv", readOnly: "format" }, FORMAT);
+    expect(shown()).toEqual([expect.stringMatching(/^view: canvas-zoom/)]);
+    w!.unmount();
+    files.splice(0);
+    await open({ name: "a.xls", format: "xls" }, FORMAT);
+    expect(shown()[0]).toMatch(/^home: undo redo/);
+    expect(shown().join()).not.toMatch(/sort|filter/);
+  });
 });
 
 describe("closing a workbook over a box with typed text", () => {

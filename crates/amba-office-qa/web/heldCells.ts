@@ -206,8 +206,9 @@ export async function cellsSavedEarly(s: StepContext, abs: string, holder: CellH
 }
 
 /** A letter in the first cell, Tab and ⌘Z while somebody has the file: the letter is taken back and the caret is in the
- * first cell again, so the next letter goes there and the second cell keeps its text. */
-export async function cellsTakenBack(s: StepContext, abs: string, holder: CellHolder, ms: number) {
+ * first cell again, so the next letter goes there and the second cell keeps its text. `offer`: the text waits for too
+ * long and is offered instead, without the letter that was taken back, and saved from there. */
+export async function cellsTakenBack(s: StepContext, abs: string, holder: CellHolder, ms: number, offer = false) {
   const { was } = table(false);
   const want = was.map((t, i) => (i === PLACES[0] ? `${t}W` : t));
   s.must(same(await cellsOf(abs), was), `the cells before: ${show(await cellsOf(abs))}`);
@@ -219,6 +220,18 @@ export async function cellsTakenBack(s: StepContext, abs: string, holder: CellHo
   }
   await holder.held("after the last key");
   s.check(same(await cellsOf(abs), was), "nothing is written while the other has the file");
+  if (offer) {
+    await waitFor(bar, "the offer", ms).catch(() => null);
+    await holder.held("when the text is offered");
+    await holder.end(ms);
+    await quiet();
+    const lines = offered();
+    s.check(same(lines, [`${was[PLACES[0]]}W`]), `only the last letter is offered, in the first cell: ${JSON.stringify(lines)}`);
+    s.check(same(await cellsOf(abs), was), `nothing is written unasked: ${show(await cellsOf(abs))}`);
+    if (!savable()) return void s.check(false, "the offer can be saved");
+    click(el("word-held-save")!);
+    await waitFor(() => !bar(), "the offer to go", WRITTEN_MS).catch(() => null);
+  }
   await holder.end(ms);
   await waitFor(async () => !!bar() || !same(await cellsOf(abs), was), "a cell in the file", WRITTEN_MS).catch(() => null);
   await quiet();

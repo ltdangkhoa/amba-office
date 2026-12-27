@@ -9,9 +9,9 @@ function key(k: string, over: Partial<EditOpsKey> = {}) {
 }
 const cmd = (k: string, over: Partial<EditOpsKey> = {}) => key(k, { metaKey: true, ...over });
 
-function setup(over: { editable?: boolean; readOnly?: boolean; paste?: boolean; structure?: boolean; format?: boolean; current?: { bold?: boolean; italic?: boolean } | null } = {}) {
+function setup(over: { editable?: boolean; readOnly?: boolean; paste?: boolean; structure?: boolean; format?: boolean; current?: { bold?: boolean; italic?: boolean; underline?: boolean } | null } = {}) {
   const calls: string[] = [];
-  const f = { editable: true, readOnly: false, paste: true, structure: true, format: true, current: { bold: true, italic: false } as { bold?: boolean; italic?: boolean } | null, ...over };
+  const f = { editable: true, readOnly: false, paste: true, structure: true, format: true, current: { bold: true, italic: false } as { bold?: boolean; italic?: boolean; underline?: boolean } | null, ...over };
   const options: EditOpsOptions = {
     paste: {
       handleKey: (e) => (calls.push(`paste.key ${e.key}`), f.paste),
@@ -154,6 +154,7 @@ describe("createEditOps: menu", () => {
       "fmt-text",
       "fmt-bold",
       "fmt-italic",
+      "fmt-underline",
       "fmt-merge",
       "fmt-unmerge",
       "fmt-clear",
@@ -170,6 +171,11 @@ describe("createEditOps: menu", () => {
     expect(ro.every((i) => i.disabled)).toBe(true);
   });
 
+  it("ticks underline from the active cell", () => {
+    const underline = (current: { underline?: boolean } | null) => setup({ current }).ops.formatMenu(false).find((i) => i.id === "fmt-underline")?.checked;
+    expect([underline({ underline: true }), underline({ underline: false }), underline(null)]).toEqual([true, false, false]);
+  });
+
   it("ticks bold and italic from the active cell", () => {
     const a = setup().ops.formatMenu(false);
     expect(a.find((i) => i.id === "fmt-bold")?.checked).toBe(true);
@@ -181,7 +187,7 @@ describe("createEditOps: menu", () => {
   it("each entry runs its piece", () => {
     const { ops, calls } = setup();
     const byId = (id: string) => ops.menu().find((i) => i.id === id)!;
-    for (const id of ["paste", "paste-values", "fmt-general", "fmt-accounting2", "fmt-currency-vnd", "fmt-currency-usd", "fmt-text", "fmt-bold", "fmt-merge", "fmt-unmerge", "fmt-clear"]) byId(id).run();
+    for (const id of ["paste", "paste-values", "fmt-general", "fmt-accounting2", "fmt-currency-vnd", "fmt-currency-usd", "fmt-text", "fmt-bold", "fmt-underline", "fmt-merge", "fmt-unmerge", "fmt-clear"]) byId(id).run();
     expect(calls).toEqual([
       "paste false",
       "paste true",
@@ -191,6 +197,7 @@ describe("createEditOps: menu", () => {
       'format.apply {"kind":"style","style":{"num_format":"$#,##0.00"}}',
       "format.run number text",
       "format.run bold",
+      "format.run underline",
       'format.apply {"kind":"merge"}',
       'format.apply {"kind":"unmerge"}',
       "format.run clear",

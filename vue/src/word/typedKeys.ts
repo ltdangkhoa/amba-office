@@ -38,6 +38,8 @@ export interface TypedKey {
   takes?: { dir: 1 | -1; kind: DeleteKind };
   cell?: CellSpot;
   origin?: TypedOrigin;
+  /** When it was pressed. */
+  time?: number;
 }
 
 /** What was typed at one place. */

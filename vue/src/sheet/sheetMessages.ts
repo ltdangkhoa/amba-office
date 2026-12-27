@@ -2,6 +2,7 @@
  * English texts for every `SheetTextKey`, for a host that has none of its own or lacks some. Only
  * the texts that hold for any host are here: one that offers less, or more, words its own.
  */
+import { systemKeys } from "../lib/systemKeys";
 import type { SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 
 export type SheetMessages = Record<SheetTextKey, string>;
@@ -46,8 +47,8 @@ export const sheetMessages: SheetMessages = {
   canvas_edit_failed: "Not saved: {error}",
   canvas_edit_readonly: "Read-only",
   canvas_edit_redone: "Redone",
-  canvas_edit_tip: "Double-click, Enter or F2 edits a cell; start with = for a formula. Each edit is written to the file. ⌘Z / Ctrl+Z undoes. In a formula, click or drag cells to insert references and press F4 to switch $ on and off. Drag the small square at the selection's corner to fill; double-click it to fill down.",
-  canvas_edit_tip_paste: "⌘V / Ctrl+V pastes from Excel or Google Sheets with formats; ⌘⇧V / Ctrl+Shift+V pastes values only.",
+  canvas_edit_tip: "Double-click, Enter or F2 edits a cell; start with = for a formula. Each edit is written to the file. ⌘Z undoes. In a formula, click or drag cells to insert references and press F4 to switch $ on and off. Drag the small square at the selection's corner to fill; double-click it to fill down.",
+  canvas_edit_tip_paste: "⌘V pastes from Excel or Google Sheets with formats; ⌘⇧V pastes values only.",
   canvas_edit_too_large: "Not saved: this sheet is too large to edit here. Other sheets of the file can still be edited.",
   canvas_on_sheet: "on sheet {name}",
   canvas_edit_undone: "Undone",
@@ -96,7 +97,7 @@ export const sheetMessages: SheetMessages = {
   canvas_copy_too_big: "Too large to copy: {count} cells, at most {max} at once",
   canvas_multi_copy_refused: "This action won't work on multiple selections. Pick ranges with the same rows or the same columns.",
   canvas_paste_copy_unfinished: "Nothing pasted: the cells are still being copied. Paste again in a moment.",
-  canvas_paste_denied: "The clipboard could not be read. Press ⌘V / Ctrl+V on the sheet.",
+  canvas_paste_denied: "The clipboard could not be read. Press ⌘V on the sheet.",
   canvas_paste_empty: "Nothing to paste",
   canvas_paste_outside: "The pasted cells would run past the end of the sheet",
   canvas_paste_too_big: "Too large to paste: {count} cells, at most {max} at once",
@@ -471,9 +472,13 @@ export const sheetMessages: SheetMessages = {
   sheet_pdf_title: "Export PDF",
   sheet_pdf_titles: "Repeat title rows",
   sheet_pdf_titles_none: "None",
+  sheet_tool_check_numbers: "Check numbers",
+  sheet_tool_delete: "Delete rows, columns and cells",
+  sheet_tool_insert: "Insert rows, columns and cells",
+  sheet_tool_refresh_pivots: "Refresh pivots",
 };
 
 /** The text of `key` in `messages`, else in English, with its `{name}` placeholders filled. */
 export function sheetText(key: SheetTextKey, params: SheetTextParams = {}, messages: Partial<SheetMessages> = {}): string {
-  return (messages[key] ?? sheetMessages[key]).replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all));
+  return systemKeys(messages[key] ?? sheetMessages[key]).replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all));
 }

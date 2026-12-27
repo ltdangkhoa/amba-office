@@ -532,7 +532,7 @@ describe("the next key after a typed value", () => {
   for (const moment of ["the value is still being checked", "the write runs"]) {
     it(`${moment}: ⌘C copies the next cell, not the value just typed`, async () => {
       const writeText = vi.fn(async (_text: string) => {});
-      vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+      vi.stubGlobal("navigator", { userAgent: "", platform: "", clipboard: { writeText } });
       const t = await typed(moment);
       t.key("c", { metaKey: true });
       await t.goOn();

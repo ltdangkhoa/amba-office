@@ -22,7 +22,7 @@
 import { byTestId, click, sleep, waitFor } from "../dom";
 import { closeAll, officeVerify, openFromTree, projectWith } from "../files";
 import type { Harness, StepContext } from "../harness";
-import { cellsOffered, cellsSavedEarly, cellsWritten, type CellHolder } from "../heldCells";
+import { cellsOffered, cellsSavedEarly, cellsTakenBack, cellsWritten, type CellHolder } from "../heldCells";
 import type { QaDocument, QaFixture } from "../host";
 import { commandOf } from "../ipc";
 import type { Scenario } from "../scenario";
@@ -235,6 +235,7 @@ const CELLS: Array<{ id: string; short: string; text: string; ms: number; first?
   { id: "bk-cells-40000", short: "Three cells are filled (locked 40 s)", text: `${CELL_KEYS} The second and the third cell are empty. The offer has one line per cell; copied, a tab stands between the cells of a row and a line break between rows. Save puts each text into its own cell, and one ⌘Z takes all three back.`, ms: 40_000, run: (s, abs, l) => cellsOffered(s, abs, l, 40_000, "empty") },
   { id: "bk-cells-text", short: "Three cells are filled (locked 40 s), the last one has a text", text: `${CELL_KEYS} Copy gives all three texts; Save is off, the bar says why, and nothing is written.`, ms: 40_000, run: (s, abs, l) => cellsOffered(s, abs, l, 40_000, "text") },
   { id: "bk-cells-changed", short: "Three cells are filled (locked 40 s), another program writes one of them", text: `${CELL_KEYS} Nothing is written, Save is off, and Copy gives all three texts.`, ms: 40_000, first: 5000, run: (s, abs, l) => cellsOffered(s, abs, l, 40_000, "changed") },
+  { id: "bk-cells-undo", short: "A letter, Tab, ⌘Z and a letter in a table (locked 40 s)", text: `"Z", Tab, ⌘Z, "W" at the end of the first cell. Only the first cell with "W" is offered. Save writes it, and the second cell keeps its text.`, ms: 40_000, run: (s, abs, l) => cellsTakenBack(s, abs, l, 40_000, true) },
   { id: "bk-cells-early", short: "Three cells are filled (locked 50 s), Save is pressed too early", text: `${CELL_KEYS} The texts are offered, and Save is pressed while the file is still locked. Nothing is written then; afterwards all three are in their cells, or all three are still offered.`, ms: 50_000, untold: true, run: (s, abs, l) => cellsSavedEarly(s, abs, l, 50_000) },
 ];
 

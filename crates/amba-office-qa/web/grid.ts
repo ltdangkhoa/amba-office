@@ -6,7 +6,7 @@
  * compare against.
  */
 import { decodeTile, type CellRect, type SheetGeometry, type SpreadsheetCellFormat, type TileCell, type ViewState } from "amba-office-render";
-import { byTestId, click, clickAt, drag, frames, press, sleep, testId, waitFor } from "./dom";
+import { byTestId, click, clickAt, drag, frames, openTabOf, press, sleep, testId, waitFor } from "./dom";
 import { host, type QaFile } from "./host";
 
 interface Ref<T> {
@@ -227,7 +227,8 @@ export function viewerRoot(): ParentNode {
  * (a viewer without a preview header keeps it in its own bar), then among the shown pickers.
  */
 export function zoomPicker(): HTMLSelectElement | null {
-  const shown = (el: Element) => el.getClientRects().length > 0;
+  // In a toolbar with tabs it is in the View tab, which need not be the open one.
+  const shown = (el: Element) => el.getClientRects().length > 0 || (!!el.closest("[data-tool-tab]") && el.closest('[data-testid="office-format-bar"]')!.getClientRects().length > 0);
   const own = [...viewerRoot().querySelectorAll<HTMLSelectElement>('[data-testid="canvas-zoom"]')].find(shown);
   if (own) return own;
   return [...document.querySelectorAll<HTMLSelectElement>('[data-testid="canvas-zoom"]')].reverse().find(shown) ?? null;
@@ -251,14 +252,31 @@ export function bar(): HTMLElement {
   return b;
 }
 
-/** A control of the bar, opening the "more" menu when the bar is narrow. */
-export async function control(id: string): Promise<HTMLElement> {
-  const inline = byTestId(`fb-${id}`, bar());
-  if (inline) return inline;
-  const more = byTestId("fb-more", bar());
-  if (!more) throw new Error(`no control fb-${id}`);
-  if (!byTestId("fb-more-pop", bar())) click(more);
-  return testId(`fb-${id}`, bar(), 3000);
+/** The rows of commands of the bar: one for each tab, the open one first; the bar itself when it has no tabs. */
+function rows(): HTMLElement[] {
+  const tabs = Array.from(bar().querySelectorAll<HTMLElement>("[data-tool-tab]"));
+  return tabs.length ? tabs.sort((a, b) => Number(a.hidden) - Number(b.hidden)) : [bar()];
+}
+
+/** A control of the bar, opening the tab it is in, and the "more" menu when the bar is narrow. A tab that comes with the selection is waited for. */
+export function control(id: string): Promise<HTMLElement> {
+  return waitFor(async () => {
+    const inline = byTestId(`fb-${id}`, bar());
+    if (inline) {
+      if (openTabOf(inline)) await frames(2);
+      return inline;
+    }
+    for (const row of rows()) {
+      const more = byTestId("fb-more", row);
+      if (!more) continue;
+      if (!byTestId("fb-more-pop", row)) click(more);
+      await frames(2);
+      const folded = byTestId(`fb-${id}`, row);
+      if (folded) return folded;
+      if (byTestId("fb-more-pop", row)) click(more);
+    }
+    return null;
+  }, `control fb-${id}`, 3000);
 }
 
 /** Presses a button or toggle of the bar. */
@@ -312,16 +330,18 @@ export function readBar(): BarReadout {
 /** Waits until the bar's readout satisfies `ok`. */
 export async function barShows(ok: (r: BarReadout) => boolean, what: string, timeout = 6000): Promise<BarReadout> {
   // Controls the bar moved into its ⋯ menu (a narrow pane) are read with the menu open.
-  const more = byTestId("fb-more", bar());
-  if (more && !byTestId("fb-more-pop", bar())) click(more);
+  // With tabs, what the bar reads out is in the first one.
+  const row = () => bar().querySelector<HTMLElement>("[data-tool-tab]") ?? bar();
+  const more = byTestId("fb-more", row());
+  if (more && !byTestId("fb-more-pop", row())) click(more);
   try {
     return await waitFor(() => {
       const r = readBar();
       return ok(r) ? r : null;
     }, `format bar ${what}`, timeout);
   } finally {
-    const m = byTestId("fb-more", bar());
-    if (m && byTestId("fb-more-pop", bar())) click(m);
+    const m = byTestId("fb-more", row());
+    if (m && byTestId("fb-more-pop", row())) click(m);
   }
 }
 

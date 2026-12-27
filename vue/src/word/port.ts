@@ -8,7 +8,8 @@
  * one and keeps none, so a write that waited never lands in the wrong file.
  */
 import type { OfficeLocale } from "amba-office-render";
-import { inject, provide, type Component, type InjectionKey, type Ref } from "vue";
+import { inject, provide, type Component, type InjectionKey, type MaybeRefOrGetter, type Ref } from "vue";
+import type { ToolbarSetup } from "../tool-tabs";
 import type { DocumentClosing, DocumentDialog, DocumentFile, DocumentFonts, DocumentHostMark, DocumentMenuItem, DocumentMenuRequest, DocumentPlaceHistory, DocumentTarget, DocumentTargetResult, OwedText } from "../document/host";
 import type {
   DocxBreakDeleteResult,
@@ -307,6 +308,8 @@ export interface WordPort<K extends string = string> {
   ZoomCluster: Component;
   /** Where page number and zoom go when the host shows them outside the view; null: in the view's bar. */
   barEnd: Ref<HTMLElement | null> | null;
+  /** Commands the host hides, moves and adds in the toolbar; absent: the editor's own order. */
+  toolbar?: MaybeRefOrGetter<ToolbarSetup | undefined>;
   /** The host's own features. Call it once, in setup. */
   extras(view: WordExtrasView<K>): WordExtras;
   /** Classes of the host's own on the place it asked for: on the marks over a quote, on a whole page. */

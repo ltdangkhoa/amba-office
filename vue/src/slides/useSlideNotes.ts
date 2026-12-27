@@ -273,7 +273,7 @@ export function useSlideNotes(o: SlideNotesOptions) {
   o.port.closing.onWindowClose(() => finish(true));
   onBeforeUnmount(() => void finish());
 
-  return { open, held, saveHeld, discardHeld, onInput, onCompositionStart, onCompositionEnd, onBlur: flush, onHide, finish, flush, leaving: () => leaving };
+  return { open, held, unsaved: computed(() => all().some(unsaved)), saveHeld, discardHeld, onInput, onCompositionStart, onCompositionEnd, onBlur: flush, onHide, finish, flush, leaving: () => leaving };
 }
 
 type Closing = Parameters<SlidePort["closing"]["typedBy"]>[0];

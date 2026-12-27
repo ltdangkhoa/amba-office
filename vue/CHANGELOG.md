@@ -9,6 +9,21 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+### Breaking
+
+- Word: the two bars over the pages are one toolbar with tabs: Home, Insert, Page, View, and Table while the caret is in a table.
+  A host that looks up controls in the page finds them under the same ids, those of other tabs hidden; the test id
+  `office-format-bar` is the row under the tabs now, each tab's bar is `tool-bar-<tab>`, and the class `wpv-toolbar` is gone.
+- Slides: the bar over the slides is a toolbar with tabs too: Home, Insert, Slide, View, and Shape and Table with the
+  selection. The text format commands are in Home, grey while no text is being typed; the bar that floated over the text
+  (test id `slide-format-bar`) and the Insert menu (`slides-insert`, `slides-insert-menu`) are gone. What was in that menu
+  is in the Insert tab under its old test ids. The class `sdv-toolbar` is gone.
+- One [?] at the right end of the tabs (test id `tool-tabs-help`) has the help of the open tab and of the editor. The slides' own
+  (`slides-help`) is gone, and with `SheetToolbar` the one in the formula row (`canvas-edit-help`) is too.
+- Texts more, for a host that brings all of them: `tool_*` in `OfficeMessages`, `word_review_markup` in `WordMessages`, and
+  `slides_insert_table_rows`, `slides_insert_table_cols` and `slides_table_help` in `SlideMessages`, which has no
+  `slides_fmt_label` any more; and `sheet_tool_*` in `SheetMessages`.
+
 ### Added
 
 - `amba-office-vue/tauri`, for apps with the plugin `tauri-plugin-amba-office`: `OfficeEditor` takes a file path and
@@ -18,6 +33,36 @@ may break the API. Changes up to 0.2.0 are in the
 - `dist/tauri.css`, the stylesheet of that entry.
 - `@tauri-apps/api` is an optional peer dependency. Only the new entry needs it.
 - `provideOfficeI18n` takes its messages also as a ref or a getter, for texts that are loaded later.
+- `OfficeToolTabs`, a toolbar with tabs for every editor, and `ToolbarSetup`: a host hides, moves and adds commands by id. The
+  Word and slide editors take it as `toolbar` of their ports.
+- Sheets: `useSheetTools` and `SheetToolbar`, a toolbar with the tabs Home, Insert, Data and View, and Chart with a chart
+  selected. A host gives it the shell and its tools, and hides, moves and adds commands with `toolbar` of the shell's port.
+  A bar of the host's own keeps working.
+- Slides: buttons for undo and redo, for new, duplicate, delete and move of slides, for the layout, and for what the
+  right-click menus of a shape and a table have.
+- Word: buttons for undo and redo (grey while there is nothing to undo or redo), for footnote, endnote and comment, and for the usual edits of a table.
+- Format bar: `fold` of a control says what goes into the "more" menu first, `testid` replaces its test id, a `custom` control can
+  bring its `component`, a menu's option its `testid`, and with `named` the menu is a list with the names of the commands.
+
+### Fixed
+
+- Sheets: in a page without a CSS reset the formula row had a frame 3 px thick; it has a thin line below and nothing else.
+- Word: the menu of number styles has an icon of its own; it showed two arrows side by side.
+- Word: ⌘Z and ⇧⌘Z behind a Tab, a format or a list level while another writer has the file for longer than a write waits.
+  What was taken back was offered again, and Save could write the next letter over the text of the next cell. The undo now
+  counts in what is offered, and never takes back an earlier step of the file instead.
+- Word: behind a Tab in the last cell of a table, whose row is not added while a text is not saved, letters typed in cells
+  counted from there could be saved into a wrong cell. They can only be copied.
+- Notices and [?] tips name the keys of the person's own system: ⌘Z on a Mac, Ctrl+Z elsewhere. Many said ⌘ everywhere. A text
+  is written with the Mac's signs (`⌘Z`, `⌥⌘M`) and shown in the other form where it has to be. `WordEditor` and `SlideEditor`
+  do so for a host's own texts too; a sheet host with its own `text` passes them through the new `systemKeys(text)`.
+  The tooltip of Indent less in slides says Shift+Tab on Windows and Linux.
+- The right-click menus of cells and shapes and the tooltips of Find in Word and slides name the keys of the person's
+  system: Ctrl+C on Windows and Linux, ⌘C on a Mac. They said ⌘ everywhere.
+- Sheets: the tooltip of Filter says ⇧⌘L on a Mac. It said Ctrl+Shift+L everywhere.
+- Slides: the font colour menu no longer offers "Automatic", which did nothing. A colour control of the format bar
+  takes `required: true` for this.
+- Sheets: right-click › Format has Underline too, beside Bold and Italic. It needs the next version of `amba-office-render`.
 
 ## [0.4.0] - 2026-12-27
 

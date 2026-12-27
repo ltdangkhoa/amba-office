@@ -22,7 +22,7 @@
  * paste into a cell run on that part (`docx_table_edit`, `docx_paste_table_cells` with the part as `target`), and
  * the caret returns to the cell after.
  */
-import { computed, nextTick, shallowRef, watch, type Ref } from "vue";
+import { computed, nextTick, ref, shallowRef, watch, type Ref } from "vue";
 import type { WordTextKey } from "./wordMessages";
 import type { FormatControl } from "../format-bar";
 import type { WordMenuItem } from "./port";
@@ -54,7 +54,7 @@ export interface WordTableOptions {
   /** Runs a write once typing is written (`useWordTyping.exclusive`). */
   exclusive: (job: () => Promise<unknown>) => Promise<unknown>;
   /** The same for Tab (`typingMoves`; `job`: true when it moved the caret): a text that is not saved does not stop it. */
-  tab: (job: () => Promise<boolean>, inCell: (paragraph: number) => boolean, back: boolean, first?: () => Promise<boolean | null>) => Promise<unknown>;
+  tab: (job: () => Promise<boolean | null>, inCell: (paragraph: number) => boolean, back: boolean, first?: () => Promise<boolean | null>) => Promise<unknown>;
   /** Caret keys wait: only when they are done is it known whether the caret is in a cell. */
   walking: () => boolean;
   layout: Ref<DocxPageLayout | null>;
@@ -100,6 +100,17 @@ export function useWordTable(o: WordTableOptions) {
     const p = o.caretPosition()?.paragraph;
     return p !== null && p !== undefined && !cellOfParagraph(allTables(o.layout.value), p);
   });
+
+  /** In a table, for the toolbar's tab: while an edit is laid out again the caret stands nowhere, and the tab stays. */
+  const shown = ref(false);
+  watch(
+    () => [state.value.inTable, caretOutside.value, !!o.range(), !o.layout.value],
+    ([inside, outside, selected, gone]) => {
+      if (inside) shown.value = true;
+      else if (outside || selected || gone) shown.value = false;
+    },
+    { immediate: true },
+  );
 
   /** The bar's table controls: enabled in a table, the page break outside one. */
   const controls = computed<FormatControl[]>(() => tableControls(state.value, o.t, ed.editable.value && !ed.readOnly.value && caretOutside.value, ed.editable.value && !ed.readOnly.value));
@@ -371,7 +382,7 @@ export function useWordTable(o: WordTableOptions) {
     const was = o.layout.value;
     await o.tab(async () => {
       const p = o.caretPosition()?.paragraph ?? null;
-      if (p === null) return ed.notify("word_edit_refused_caret", true), false;
+      if (p === null) return ed.notify("word_edit_refused_caret", true), null;
       const tables = allTables(o.layout.value);
       const next = adjacentCell(tables, p, back ? -1 : 1);
       if (next && typeof next !== "string") return enterCell(next, ed.onlyOwn(was, o.layout.value)), true;
@@ -445,5 +456,5 @@ export function useWordTable(o: WordTableOptions) {
     }));
   }
 
-  return { state, controls, copyCells, run, act, write, sizeDialog, openSize, closeSize, applySize, pageBreak, insertTable, fillTable, handlePaste, handleKey, tabCell, menuItems, currentTarget };
+  return { state, shown, controls, copyCells, run, act, write, sizeDialog, openSize, closeSize, applySize, pageBreak, insertTable, fillTable, handlePaste, handleKey, tabCell, menuItems, currentTarget };
 }

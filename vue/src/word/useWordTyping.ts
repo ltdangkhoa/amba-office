@@ -30,7 +30,7 @@
  * refused stays (`typingHeld`). An IME composition (Telex, VNI, kana,
  * macOS dead keys) shows underlined at the caret and is applied once, when it ends.
  */
-import { effectScope, onBeforeUnmount, shallowRef, triggerRef, watch } from "vue";
+import { computed, effectScope, onBeforeUnmount, shallowRef, triggerRef, watch } from "vue";
 import type { DocxFragmentInfo } from "./types";
 import { between, type Aim } from "./caretAim";
 import { logWordRefusal } from "./refusalLog";
@@ -77,6 +77,8 @@ export function useWordTyping(o: WordTypingOptions) {
   const blocked = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
   let pending = 0;
+  /** Keys and writes not worked off yet: until then nobody knows what there is to undo. */
+  const atWork = shallowRef(0);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   /** Writes, one after another (beside the input queue). */
   let saves: Promise<unknown> = Promise.resolve();
@@ -98,7 +100,11 @@ export function useWordTyping(o: WordTypingOptions) {
     const mine = saves.then(run, run);
     saves = mine;
     chainIdle = false;
-    const idle = () => saves === mine && (chainIdle = true);
+    atWork.value++;
+    const idle = () => {
+      atWork.value--;
+      if (saves === mine) chainIdle = true;
+    };
     void mine.then(idle, idle);
   }
 
@@ -112,6 +118,7 @@ export function useWordTyping(o: WordTypingOptions) {
   function enqueue(job: () => Promise<unknown> | unknown, aim = ed.aims.now()) {
     seen.look(aim, !pending && !session.value);
     pending++;
+    atWork.value++;
     const [at, back] = [skipped, held.backs()];
     const run = async () => {
       if (at !== skipped) return;
@@ -130,6 +137,7 @@ export function useWordTyping(o: WordTypingOptions) {
       .then(run)
       .catch((e) => console.warn("Word typing step failed:", e))
       .finally(() => {
+        atWork.value--;
         if (!--pending) halted.clear();
       });
     return queue;
@@ -462,7 +470,7 @@ export function useWordTyping(o: WordTypingOptions) {
     joinedSeen: (s, dir, text) => seen.joined(s, dir, text),
     rescue: () => held.rescue(),
   };
-  const held = typingHeld({ core, leaving: end.leaving, unwritten, untaken, skip: () => skipped++, enqueue, leave, giveUp, at: () => aiming.at(), certain: () => away.certain() });
+  const held = typingHeld({ core, leaving: end.leaving, unwritten, untaken, skip: () => skipped++, enqueue, leave, giveUp, at: () => aiming.at(), certain: () => away.certain(), toCaret: (s, at) => away.toCaret(s, at) });
   ed.held.value = held.bar;
   const { toPage, syncPage, caretOf, holdsCaret, aimed } = typingCaret(core, held);
   const aiming = typingAim(core, held, FRESH_TIMEOUT_MS);
@@ -556,6 +564,7 @@ export function useWordTyping(o: WordTypingOptions) {
   const { undo, redo } = typingUndo({
     ed, session, held, enqueue: (job) => enqueue(() => (forget(), job())), leave, stopped,
     acted: () => moves.acted(),
+    spot: () => moves.spot(),
     act: (step) => act(step, false),
     asks: () => asks > 0,
     asked: (job) => asked(job),
@@ -563,6 +572,13 @@ export function useWordTyping(o: WordTypingOptions) {
     quiet: () => !pending && !saveTimer && chainIdle,
     saves: () => saves,
   });
+
+  /** False only when it is certain that ⌘Z has nothing to take back, with all that was typed written. */
+  const canUndo = computed(() => {
+    const s = session.value;
+    return ed.undoStack.value.length > 0 || atWork.value > 0 || ed.saving.value || !!composition.value || (!!s && (!!s.held || s.text !== s.saved));
+  });
+  const canRedo = computed(() => ed.redoStack.value.length > 0 || atWork.value > 0 || ed.saving.value);
 
   const onKey = typingKeys({ ed, session, idle: () => pending === 0 && !ed.pendingCaret.value, insert, remove, enter, release, undo, redo, step, nav: (e) => void nav(e) });
 
@@ -627,10 +643,15 @@ export function useWordTyping(o: WordTypingOptions) {
   let asks = 0; // actions and undos of the user not worked off yet
   const asked = <T>(job: () => Promise<T>) => (asks++, job().finally(() => asks--));
   /** Runs `job` in the input queue once what was typed is written and laid out (the page
-   * caret then at the typing caret): the format bar's writes. `own` false: it is no action of the user's. */
-  function exclusive(job: () => Promise<unknown>, from?: Aim, own = true): Promise<unknown> {
+   * caret then at the typing caret): the format bar's writes. `own` false: it is no action of the user's;
+   * `writes`: whether it would be an undo step; `typed`: right behind letters the page does not show. */
+  function exclusive(job: () => Promise<unknown>, from?: Aim, own = true, writes: (typed: boolean) => boolean = () => true): Promise<unknown> {
     moves.acted();
-    const run = () => queued(() => act(job), from);
+    const spot = moves.spot();
+    const run = () => queued(() => act(job), from, () => {
+      if (own && writes(held.typedAt(spot))) held.missed();
+      held.stays(spot);
+    });
     return own ? asked(run) : run();
   }
   /** Tab in a table or a list, which is an action until its turn has come. */
@@ -640,12 +661,12 @@ export function useWordTyping(o: WordTypingOptions) {
     void enqueue(() => void asks--);
     return done;
   };
-  /** The same for a paste, which types on at the place of the keys around it. */
-  function queued(job: () => Promise<unknown>, from?: Aim): Promise<unknown> {
+  /** The same for a paste, which types on at the place of the keys around it; `not`: it is not carried out. */
+  function queued(job: () => Promise<unknown>, from?: Aim, not?: () => void): Promise<unknown> {
     if (givingUp) return Promise.resolve();
     return enqueue(async () => {
       forget();
-      if (stopped() || held.inTheWay() || !(await leave())) return halt();
+      if (stopped() || held.inTheWay() || !(await leave())) return (not?.(), halt());
       session.value = null;
       await job();
     }, from);
@@ -706,6 +727,8 @@ export function useWordTyping(o: WordTypingOptions) {
     pointer,
     undo,
     redo,
+    canUndo,
+    canRedo,
     exclusive,
     /** The action the queue is at was not written: it is run again on the new pages. */
     moved: () => !!moved,

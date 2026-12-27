@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitControls, GUESS_WIDTH, SEP_WIDTH, type FormatControl } from "./formatBar";
+import { fitControls, foldControls, GUESS_WIDTH, SEP_WIDTH, type FormatControl } from "./formatBar";
 
 const btn = (id: string): FormatControl => ({ kind: "button", id, icon: "mdi:x", label: id });
 const sep = (id: string): FormatControl => ({ kind: "separator", id });
@@ -45,5 +45,27 @@ describe("fitControls (the sheet format bar's overflow menu)", () => {
     const r = fitControls(controls, {}, 20);
     expect(r.inline).toEqual([]);
     expect(ids(r.more)).toEqual(["a", "b", "c", "d", "e", "f"]);
+  });
+});
+
+describe("foldControls (a bar whose controls say what goes first)", () => {
+  const bar = [{ ...btn("a"), fold: false as const }, { ...btn("b"), fold: 1 }, sep("s1"), { ...btn("c"), fold: 2 }, { ...btn("d"), fold: 1 }, sep("s2"), btn("e"), btn("f")];
+
+  it("folds the lowest number first, equal numbers together, and those without one before them, one by one", () => {
+    const more = (w: number) => ids(foldControls(bar, {}, w).more);
+    expect(more(WIDTH)).toEqual([]);
+    expect(more(WIDTH - 1)).toEqual(["e", "f"]);
+    expect(more(WIDTH + 100)).toEqual([]);
+    expect(more(130)).toEqual(["b", "d", "e", "f"]);
+    expect(more(60)).toEqual(["b", "c", "d", "e", "f"]);
+  });
+
+  it("keeps what never folds, whatever the width, and leaves no separator at an end", () => {
+    for (let w = 1; w < WIDTH; w += 7) {
+      const r = foldControls(bar, {}, w);
+      expect(ids(r.inline)).toContain("a");
+      expect(r.inline.at(-1)!.kind).not.toBe("separator");
+      expect([...r.inline, ...r.more].filter((c) => c.kind !== "separator")).toHaveLength(6);
+    }
   });
 });

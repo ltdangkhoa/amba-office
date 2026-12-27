@@ -242,5 +242,16 @@ export function useSlideTransform(o: SlideTransformOptions) {
   }
   onBeforeUnmount(leave);
 
-  return { frame, visible, dragging, begin, handleKey, flush, leave };
+  return {
+    frame,
+    visible,
+    dragging,
+    begin,
+    handleKey,
+    flush,
+    leave,
+    takeBack,
+    /** Some move is not in the file yet. */
+    pending: computed(() => moves.value.length > 0),
+  };
 }

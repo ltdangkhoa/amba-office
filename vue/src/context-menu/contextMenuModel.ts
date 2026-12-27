@@ -3,6 +3,8 @@
  * an open submenu, and the regrouping of a sheet's flat cell items into sections.
  */
 
+import { modKey } from "../format-bar/formatBar";
+
 /** One entry of a context menu. */
 export interface ContextMenuItem {
   id: string;
@@ -99,6 +101,7 @@ export interface CellMenuLabels {
  * items last (a host puts them into a section of its own).
  */
 export function groupCellMenu(items: ContextMenuItem[], l: CellMenuLabels): ContextMenuItem[] {
+  const mod = modKey();
   const byId = new Map(items.map((i) => [i.id, i] as const));
   const used = new Set<string>();
   const take = (ids: string[]): ContextMenuItem[] =>
@@ -114,10 +117,10 @@ export function groupCellMenu(items: ContextMenuItem[], l: CellMenuLabels): Cont
   const startsGroup = (list: ContextMenuItem[], id: string): ContextMenuItem[] => list.map((i) => (i.id === id ? { ...i, separatorBefore: true } : i));
 
   const clipboard = [
-    ...hint(take(["cut"]), { cut: "⌘X" }),
-    ...hint(take(["copy"]), { copy: "⌘C" }),
+    ...hint(take(["cut"]), { cut: `${mod}X` }),
+    ...hint(take(["copy"]), { copy: `${mod}C` }),
     ...take(["copy-values"]),
-    ...hint(take(["paste"]), { paste: "⌘V" }),
+    ...hint(take(["paste"]), { paste: `${mod}V` }),
     ...sub("paste-special", l.pasteSpecial, "mdi:clipboard-arrow-down-outline", take(["paste-values"])),
   ];
   const structure = [
@@ -125,7 +128,7 @@ export function groupCellMenu(items: ContextMenuItem[], l: CellMenuLabels): Cont
       ...take(["insert-cells", "insert-rows-above", "insert-rows-below", "insert-cols-left", "insert-cols-right"]),
       // An Excel table's own rows and columns, below a separator as in Excel;
       // outside a table, Insert ▸ Table….
-      ...sep(hint(take(["table-create", "table-rows-above", "table-rows-below", "table-cols-left", "table-cols-right"]), { "table-create": "⌘T" })),
+      ...sep(hint(take(["table-create", "table-rows-above", "table-rows-below", "table-cols-left", "table-cols-right"]), { "table-create": `${mod}T` })),
     ]),
     ...sub("delete-menu", l.delete, "mdi:table-remove", [...take(["delete-cells", "delete-rows", "delete-cols"]), ...sep(take(["table-rows-delete", "table-cols-delete"]))]),
     // Inside a table: its Table Design submenu.
@@ -133,17 +136,17 @@ export function groupCellMenu(items: ContextMenuItem[], l: CellMenuLabels): Cont
     ...take(["clear-contents"]),
   ];
   const numbers = sub("number-menu", l.numberFormat, "mdi:numeric", take(["fmt-general", "fmt-number", "fmt-accounting", "fmt-accounting2", "fmt-percent", "fmt-currency-vnd", "fmt-currency-usd", "fmt-date", "fmt-text"]));
-  const styles = startsGroup(hint(take(["fmt-bold", "fmt-italic", "fmt-underline"]), { "fmt-bold": "⌘B", "fmt-italic": "⌘I", "fmt-underline": "⌘U" }), "fmt-bold");
+  const styles = startsGroup(hint(take(["fmt-bold", "fmt-italic", "fmt-underline"]), { "fmt-bold": `${mod}B`, "fmt-italic": `${mod}I`, "fmt-underline": `${mod}U` }), "fmt-bold");
   const cells = startsGroup(take(["fmt-merge", "fmt-unmerge"]), "fmt-merge");
   const align = startsGroup(take(["fmt-align"]), "fmt-align");
   const clear = startsGroup(take(["fmt-clear"]), "fmt-clear");
   const format = sub("format-menu", l.format, "mdi:format-paint", [...numbers, ...styles, ...align, ...cells, ...clear]);
-  const notes = hint(take(["comment", "link"]), { link: "⌘K" });
+  const notes = hint(take(["comment", "link"]), { link: `${mod}K` });
   const data = [
     ...sub("sort-filter-menu", l.sortFilter, "mdi:sort", take(["sort-asc", "sort-desc", "sort-custom", "filter-toggle"])),
     ...sub("freeze-menu", l.freeze, "mdi:snowflake", take(["freeze-at", "freeze-row", "freeze-col", "unfreeze"])),
   ];
-  const rare = hint(take(["find", "edit-cell", "pivot-create", "export-pdf", "tidy-file"]), { find: "⌘F", "edit-cell": "F2" });
+  const rare = hint(take(["find", "edit-cell", "pivot-create", "export-pdf", "tidy-file"]), { find: `${mod}F`, "edit-cell": "F2" });
   // One row alone would only hide behind a submenu: it stays on the top level.
   const more = rare.length === 1 ? rare : sub("more-menu", l.more, "mdi:dots-horizontal", rare);
   const agent = take(["agent-accept", "agent-undo", "cell-history", "place-history"]).map((i) => ({ ...i, section: "agent" as const }));

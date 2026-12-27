@@ -26,7 +26,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { HelpTip } from "../help-tip";
 import { PlaceHistory } from "../history";
 import { withWholeCalls } from "../document/wholePort";
-import { useWordPort, type WordTarget, type WordTargetResult, type WordMenuRequest } from "./port";
+import { withSystemKeys } from "../lib/systemKeys";
+import { provideWordPort, useWordPort, type WordTarget, type WordTargetResult, type WordMenuRequest } from "./port";
 import WordPageCanvas from "./WordPageCanvas.vue";
 import WordPagesSidebar from "./WordPagesSidebar.vue";
 import { useWordPages } from "./useWordPages";
@@ -92,7 +93,9 @@ const emit = defineEmits<{
 }>();
 
 /** What the pages, the bars and the edits ask of the host; it names the file shown. */
-const port = withWholeCalls(useWordPort<WordTextKey>(), wholeCalls);
+const texted = withSystemKeys(useWordPort<WordTextKey>());
+provideWordPort(texted);
+const port = withWholeCalls(texted, wholeCalls);
 const { t, PicturePicker } = port;
 
 const rootRef = ref<HTMLElement | null>(null);
@@ -529,6 +532,9 @@ defineExpose({ editor, typing, image, review, comments, fmt, zoom, scale, zoomPe
       :table="table"
       :page="page"
       :image="image"
+      :notes="notes"
+      :typing="typing"
+      :typing-on="typingOn"
       :find="find"
       :replace="replace"
       @toggle-sidebar="sidebarOpen = !sidebarOpen"

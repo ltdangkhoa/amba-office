@@ -9,6 +9,11 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
+### Fixed
+
+- `EditOps`: the cell menu has underline (`fmt-underline`) beside bold and italic, ticked when the active cell has it.
+  `EditOpsMenuKey` has `fmt_underline` for its label.
+
 ## [0.5.0] - 2026-12-27
 
 ### Breaking

@@ -13,7 +13,7 @@ import { fileBytes, openFromTree, projectWith, sameBytes, zipPart } from "../fil
 import { onTop } from "../xls";
 import type { Harness } from "../harness";
 import { hostCan, type QaDocument } from "../host";
-import { fileSlides, inView, pickThumb, stripKey, stripShows, texts as uiTexts, viewer, viewTestId, written } from "../slides";
+import { fileSlides, insertIsGrey, inView, pickThumb, stripKey, stripShows, texts as uiTexts, viewer, viewTestId, written } from "../slides";
 import type { Scenario } from "../scenario";
 
 const PPT = "desk/Bao cao cu.ppt";
@@ -118,7 +118,7 @@ export const pptEditSave = (insertPicture: (f: QaDocument, slide: number, image:
       s.check(!!banner && banner.textContent!.includes("PowerPoint 97–2003 (.ppt)") && !/chỉ xem|read-only/i.test(banner.textContent!), `banner: ${banner?.textContent}`);
       s.check(!!inView("slides-legacy-help"), "the [?] tip is there");
       s.check((inView("slides-add") as HTMLButtonElement | null)?.disabled === false, "the add-slide button is enabled");
-      s.check(!!(inView("slides-insert") as HTMLButtonElement | null)?.disabled, "Chèn is disabled");
+      s.check(insertIsGrey(), "every command of Chèn is disabled");
       s.check(isCfb(current), "the file is a compound file");
       await s.shot("ppt-edit-open");
     });
@@ -224,9 +224,9 @@ export const pptEditSave = (insertPicture: (f: QaDocument, slide: number, image:
       s.check((await layout()).slides[1].notes === "Ghi chú slide hai", "slide 2 keeps its notes");
     });
 
-    await h.step("pe-9", "Chèn ảnh và ⌘D bị từ chối", "Nút Chèn bị tắt; ⌘D hiện thông báo \"…Lưu bản sao .pptx…\"; gọi thẳng lệnh chèn ảnh của host (pptx_insert_picture) trả mã ppt_shape_unsupported. File không đổi một byte.", async (s) => {
+    await h.step("pe-9", "Chèn ảnh và ⌘D bị từ chối", "Các nút trong thẻ Chèn bị tắt; ⌘D hiện thông báo \"…Lưu bản sao .pptx…\"; gọi thẳng lệnh chèn ảnh của host (pptx_insert_picture) trả mã ppt_shape_unsupported. File không đổi một byte.", async (s) => {
       const before = await fileBytes(abs);
-      s.check(!!(inView("slides-insert") as HTMLButtonElement | null)?.disabled, "Chèn is disabled");
+      s.check(insertIsGrey(), "every command of Chèn is disabled");
       press("d", { meta: true }, focusRoot());
       await sleep(500);
       s.check((inView("slides-edit-notice")?.textContent ?? "").includes(".pptx"), `notice: ${inView("slides-edit-notice")?.textContent}`);

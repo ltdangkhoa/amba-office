@@ -5,7 +5,7 @@ edits it in place: typing, formatting, lists, tables, pictures, headers and foot
 and tracked changes. It has an entry of its own, `amba-office-vue/word`; the main entry does not load it.
 
 **Contents:** [Overview](#overview) · [Smallest example](#smallest-example) · [Props, events and members](#props-events-and-members) ·
-[The port](#the-port) · [Reads and writes](#reads-and-writes) · [Closing](#closing) · [Texts](#texts) ·
+[The port](#the-port) · [Toolbar](#toolbar) · [Reads and writes](#reads-and-writes) · [Closing](#closing) · [Texts](#texts) ·
 [Fonts](#fonts) · [Marks and menu](#marks-and-menu) · [Theme](#theme) · [What it does not do](#what-it-does-not-do)
 
 ## Overview
@@ -189,10 +189,37 @@ Every method is asked when it is needed, so it may read refs. `useBusy`, `useHig
 | `PicturePicker` | Prop `title`; emits `pick` with a path the host can read, and `close`. `null`: "Insert picture" is not offered; pictures can still be pasted |
 | `ZoomCluster` | Props `prefix`, `percent`, `fit`, `fitLabel`; emits `step` and `fit`; its slot holds the page number |
 | `barEnd` | An element outside the view for page number and zoom, or `null` for the editor's own bar |
+| `toolbar` | Optional: commands to hide, move and add, see [Toolbar](#toolbar). An object, a ref or a getter |
 | `extras(view)` | Marks, menu entries and history of your own, see [Marks and menu](#marks-and-menu) |
 | `placeClass` | Optional classes on the place of `target`: `mark` on a quote, `page` on a whole page |
 | `saveIdleMs` | Optional: the pause after a key before typed text is written |
 | `live`, `debug` | Optional, for tests: the layouts and pages held, and the mounted view |
+
+## Toolbar
+
+The commands are in tabs. Edit state, page number, notices and Find are shown with every tab; a file that cannot be
+edited has only View. A host changes this with `toolbar` of the port, by the ids below:
+
+| Tab | Commands |
+|---|---|
+| `home` | `undo` `redo`, `font` `size`, `bold` `italic` `underline` `strike` `fontColor` `fill`, `align` `bullets` `numbering` `numberKind` `indentLess` `indentMore` `spacing`, `style` |
+| `insert` | `insertTable` `insertImage`, `pageBreak` `insertToc` or `updateToc`, `footnote` `endnote`, `comment` |
+| `page` | `pageSetup` `headerFooter`; in a header or footer also `titlePage` `pageNumber` |
+| `view` | `pages`, `markup` `changes` (with tracked changes), `comments` (when there are some), `zoom` |
+| `table` | Only in a table: `tableRowAbove` `tableRowBelow` `tableColLeft` `tableColRight`, `tableRowDelete` `tableColDelete`, `tableMerge` `tableSplit`, `tableShade` `table` |
+| `end` | `find` |
+
+```ts
+import type { ToolbarSetup } from "amba-office-vue";
+
+const toolbar: ToolbarSetup = {
+  hide: ["endnote"],
+  move: { comment: { tab: "home", before: "style" } },
+  add: [{ tab: "end", control: { kind: "button", id: "share", icon: "mdi:share-variant", label: "Share" }, run: () => share() }],
+};
+```
+
+Page number and zoom go to a header of your own with `barEnd`.
 
 ## Reads and writes
 
@@ -280,6 +307,7 @@ export const t: WordPort<WordTextKey>["t"] = (key, params) => wordText(key, para
 
 `Record<WordTextKey, string>` in place of `Partial<WordMessages>` makes a missing text a type error.
 The format bar and the tips take their texts from `provideOfficeI18n` of the main entry.
+Write keys with the Mac's signs (`⌘Z`): people on other systems are shown `Ctrl+Z`, also in your own texts.
 
 ## Fonts
 

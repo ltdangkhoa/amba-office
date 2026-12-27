@@ -93,7 +93,7 @@ export interface SlideTypingOptions {
   formatKey?: (e: KeyboardEvent) => boolean;
   /** Tab (+1) or Shift+Tab (-1) at the start of the paragraph: the bullet level (the format bar's). */
   levelKey?: (dir: 1 | -1) => void;
-  /** The format bar's element: focus moving into it does not end editing. */
+  /** The toolbar's element: focus moving into it does not end editing. */
   barEl?: () => HTMLElement | null;
   /** Shows a slide (0-based): the one of the next text that was not saved. */
   go?: (slide: number) => void;
@@ -762,6 +762,7 @@ export function useSlideTyping(o: SlideTypingOptions) {
     session,
     active,
     composing,
+    writing,
     stale,
     held: held.view,
     saveHeld: held.save,

@@ -37,6 +37,8 @@ import type {
   PivotRefusalKey,
 } from "amba-office-render";
 import type { CellFormatLabelKey, CellFormatNoticeKey, FreezeMenuKey, FreezeNoticeKey, SpreadsheetArea, SpreadsheetSelectionStats } from "amba-office-render";
+import type { MaybeRefOrGetter } from "vue";
+import type { ToolbarSetup } from "../tool-tabs";
 import type { SheetPdfCalls } from "./sheetPdfPorts";
 import type { SheetGridPort, SheetZoomStore } from "./sheetPorts";
 
@@ -295,6 +297,11 @@ export type SheetTextKey =
   | "canvas_tidy_same"
   | "canvas_tidy_styles"
   | "canvas_tidy_tip"
+  // The toolbar.
+  | "sheet_tool_check_numbers"
+  | "sheet_tool_delete"
+  | "sheet_tool_insert"
+  | "sheet_tool_refresh_pivots"
   | "sheet_pdf_area"
   | "sheet_pdf_area_content"
   | "sheet_pdf_area_tip"
@@ -493,6 +500,8 @@ export interface SheetShellPort {
   placeKey(place: SheetPlace): string;
   /** Regroups the cell menu for a compact menu with submenus; absent: a flat menu. */
   groupMenu?(items: SheetMenuItem[]): SheetMenuItem[];
+  /** Commands the host hides, moves and adds in the toolbar (`useSheetTools`); absent: the package's own order. */
+  toolbar?: MaybeRefOrGetter<ToolbarSetup | undefined>;
   /** The host shows the one lock badge itself: no lock chip in the formula row. */
   lockShownElsewhere(): boolean;
 

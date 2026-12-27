@@ -4,7 +4,7 @@ Every component of [amba-office-vue](../README.md) with its props, events, ports
 class hooks. Start with the [README](../README.md) for the picture and a quick start.
 
 **Contents:** [Overview](#overview) · [Component map](#component-map) · [Install and vendoring](#install-and-vendoring) ·
-[Use](#use) · [Format bar](#format-bar) · [Sheet tabs](#sheet-tabs) · [Find and replace](#find-and-replace) ·
+[Use](#use) · [Format bar](#format-bar) · [Toolbar with tabs](#toolbar-with-tabs) · [Sheet tabs](#sheet-tabs) · [Find and replace](#find-and-replace) ·
 [Sort and filter](#sort-and-filter) · [Formula bar](#formula-bar) · [Grid controls](#grid-controls) ·
 [Pivot tables](#pivot-tables) · [Notes and history](#notes-and-history) · [Password prompt](#password-prompt) ·
 [Grid controller](#grid-controller) · [Sheet editor](#sheet-editor) · [Sheet editor parts](#sheet-editor-parts) · [Theme](#theme) · [Develop](#develop)
@@ -134,6 +134,43 @@ Icons named by your controls come from the collections you register with
 `registerIconCollections`; the bar's own (`mdi:dots-horizontal`, `mdi:menu-down`, `mdi:check`)
 are built in. The `office-format-bar` and `fb-*` class names are stable hooks for host styles and
 tests.
+
+With `fit` the bar stays on one row and moves what has no room into its "more" menu, the right end first. A
+control's `fold` changes that order: the lowest number goes first, equal numbers go together, `false` stays. With
+`named` the menu is a list with the names of the commands.
+
+## Toolbar with tabs
+
+`OfficeToolTabs` is a row of tabs over the format bar of the open one. The Word, slide and sheet editors use it. A click opens a
+tab, a double-click hides the commands, the arrow keys go from tab to tab. The `status` slot and the `end` commands
+are shown with every tab.
+
+```vue
+<OfficeToolTabs
+  :tabs="[
+    { id: 'home', label: 'Home', controls: homeControls },
+    { id: 'table', label: 'Table', controls: tableControls, context: true },
+  ]"
+  :end="[{ kind: 'button', id: 'find', icon: 'mdi:magnify', label: 'Find' }]"
+  :setup="setup"
+  @run="(id, value) => apply(id, value)"
+  @done="focusDocument"
+/>
+```
+
+A `context` tab comes and goes with the selection and never opens by itself. A tab without commands is not shown.
+
+One [?] stands at the right end of the tabs: the `help` of the open tab, then the `help` of the toolbar.
+
+`setup` is a `ToolbarSetup`, what a host changes in an editor's toolbar. Leave it out for the editor's own order:
+
+| Part | What it does |
+|---|---|
+| `hide` | Ids of commands to leave out |
+| `move` | By command id, a place: `{ tab, before }`. `before` is the id of another command; without it the command goes to the end of the tab |
+| `add` | Commands of your own: a place, a `control` as in the format bar, and `run(value)`. Give it a `fold` if it should stay long in a narrow bar |
+
+The place `tab: "end"` is right of the tabs, always shown; nothing folds there.
 
 ## Sheet tabs
 
@@ -481,6 +518,8 @@ and the reports to the host are made there. What a host adds goes in as `attach(
 - `text(key, params)`, `refusalText(message)`, `locale()`, `mac`, `dark()`: texts and environment.
   `sheetText(key, params, messages)` is a ready `text`: it fills the placeholders and falls back to
   the package's English texts, `sheetMessages`, for a key that `messages` lacks.
+  Texts name keys with the Mac's signs (`⌘Z`); a `text` of your own returns `systemKeys(text)` of the main
+  entry, so that others read `Ctrl+Z`.
 - `region(sheet, row, col)`: the filled region for select all, or null to walk the loaded tiles.
 - `activeSheet`: where the shown sheet's index is kept.
 - `placeKey(place)`, `groupMenu(items)`, `lockShownElsewhere()`: how places are compared, how the
@@ -530,6 +569,41 @@ const note = useSheetComputedNote(shell);
 - `useSheetComputedNote` explains a value the file does not store, and a saved one that may be out of
   date. Set the shell's `computedMarks` to mark such cells on the grid too. The label is also part of
   the active cell's name for screen readers.
+
+### The toolbar
+
+`useSheetTools` puts what a host has into the tabs of an `OfficeToolTabs`, and `SheetToolbar` draws it over the formula
+row. Make it after `shell.attach`; every tool is optional, and a missing one has no command:
+
+```vue
+<script setup lang="ts">
+shell.attach(tools);
+const toolbar = useSheetTools({ shell, menuItems: tools.menuItems, format, sort, filter, chart: drawings.chart, numberCheck, refreshPivots: () => pivot.fileAction(), pdf, tidy });
+</script>
+
+<template>
+  <SheetEditor :shell="shell">
+    <template #bar><SheetToolbar :tools="toolbar" /></template>
+  </SheetEditor>
+</template>
+```
+
+| Tab | Commands |
+|---|---|
+| `home` | `undo` `redo` `painter`, `font` `size`, `bold` `italic` `underline` `strike` `fontColor` `fill`, `borders` `merge` `align` `valign` `wrap`, `number` `date` `thousands` `decimalsUp` `decimalsDown`, `cellStyle` `clear` `clearContents` |
+| `insert` | `insertCells` `deleteCells`, `table` `pivot`, `comment` `link` |
+| `data` | `sort` `filter`, `checkNumbers` `refreshPivots` `pivotFields`, `tidy` |
+| `view` | `zoom`, `freeze`, `exportPdf` |
+| `chart` | Only with a chart selected: `chart-title` `chart-axis` `chart-legend` `chart-type` `chart-data` |
+| `end` | `find` |
+
+- `menuItems` gives the entries of the cell menu, the same function as in `shell.attach`. Rows, cells, tables, the pivot,
+  the comment, the link and the freeze run those entries, so the toolbar and the menu do the same.
+- A file that is not edited has only View. While a write runs nothing turns grey: a command then says why nothing happens.
+- `toolbar` of the shell's port hides, moves and adds commands ([how](#toolbar-with-tabs)). `hide: ["zoom"]` for a zoom in
+  a header of your own. The `status` slot of `SheetToolbar` is shown beside the tabs. `testids` gives commands test ids of
+  your own.
+- The dialogs stay the host's, as with the tools below. A host that draws an `OfficeFormatBar` in the `bar` slot keeps it.
 
 ### Format bar, freeze panes, sizes and stats
 
@@ -701,6 +775,7 @@ and the menus from the refs it returns.
 | `useSheetEditorView`, `useSheetFormulaPoint`, `useSheetFormulaHints` | The editor's box, references by click, the function list |
 | `useSheetPaste`, `useSheetFillHandle`, `useSheetFind`, `useSheetTabs` | Paste and cut, fill, find, sheet tabs |
 | `useSheetStructure` | Insert and delete rows, columns and cells: menu entries, keys, the dialog's port |
+| `useSheetTools`, `SheetToolbar` | The toolbar with tabs, from the shell and the tools a host has ([above](#the-toolbar)) |
 | `useSheetFormat`, `useSheetFreeze`, `useSheetResize`, `useSheetStats` | Format bar, freeze panes, column and row sizes, stats of the selection ([above](#format-bar-freeze-panes-sizes-and-stats)) |
 | `useSheetSort`, `useSheetFilter`, `useSheetReplace`, `useSheetTableDesign`, `useSheetNumberCheck` | Sort, filter, replace, table design, the check of stored numbers ([above](#sort-filter-replace-tables-and-the-number-check)) |
 | `useSheetDrawings`, `useSheetLinks`, `useSheetCellActions`, `useSheetPivot`, `useSheetPivotCreate`, `useSheetPivotFields` | Drawings, charts, links, notes, pivot tables ([above](#drawings-charts-links-notes-and-pivot-tables)) |

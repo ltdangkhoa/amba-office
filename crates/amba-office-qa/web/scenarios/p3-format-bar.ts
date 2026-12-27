@@ -3,7 +3,7 @@
  * "deck-pptx": six 16:9 slides, slide 1 titled "Slide QA số 1" with one bullet).
  *
  * Every step is a person's: a double-click on the title puts a word in edit mode and the
- * floating bar shows over the shape; ⌘B (a key event in the typing textarea), the size box, the
+ * format commands of the Home tab can be used; ⌘B (a key event in the typing textarea), the size box, the
  * centre button and the bullets button of the bar write `slide_format_text`; the file on disk
  * (`ppt/slides/slide1.xml`: `a:rPr` of the word's run, `a:pPr` of the paragraphs) and the
  * Office verifier (`qa_office_check`) are checked after every write. ⌘Z takes each write back
@@ -17,7 +17,7 @@ import { frames, press, sleep, testId, waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes, zipPart } from "../files";
 import type { Harness, StepContext } from "../harness";
 import { hostCan } from "../host";
-import { inView, stripShows, viewer } from "../slides";
+import { inView, isGrey, isOn, stripShows, viewer } from "../slides";
 import type { Scenario } from "../scenario";
 
 const FILE = "desk/Deck.pptx";
@@ -137,7 +137,7 @@ const scenario: Scenario = {
       b.click();
     }
 
-    const ok = await h.step("p3fb-1", "Double-click a title word: the format bar shows", "Open the deck and double-click a word of the title of slide 1: the word is selected and a bar with bold, italic, underline, strike, size, colour, alignment and bullets floats over the title; it shows the title's own size.", async (s) => {
+    const ok = await h.step("p3fb-1", "Double-click a title word: the text format can be used", "Open the deck and double-click a word of the title of slide 1: the word is selected and bold, italic, underline, strike, size, colour, alignment and bullets in the toolbar's Home tab, grey before, can be used; they show the title's own size.", async (s) => {
       const p = await projectWith(h, "Slide format QA", [["deck-pptx", FILE]]);
       abs = p.abs(FILE);
       pid = p.project.id;
@@ -146,21 +146,21 @@ const scenario: Scenario = {
       await stripShows(6, 20_000);
       original = await fileBytes(abs);
       current = original;
-      s.must(!inView("slide-format-bar"), "no format bar while nothing is being edited");
+      s.must(isGrey("fb-bold"), "the format commands are grey while nothing is being edited");
       const pt = await pointOn("title");
       await doubleClick(pt.x, pt.y);
       const el = await waitFor(() => textarea(), "the typing textarea", 5000);
       word = el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0);
       s.check(word.length > 0 && word.length < el.value.length, `a word of the title is selected ("${word}")`);
-      await waitFor(() => inView("slide-format-bar"), "the format bar", 5000);
+      await waitFor(() => isOn("fb-bold"), "the format commands to be enabled", 5000);
       const size = await waitFor(() => (control("size") as HTMLInputElement | null)?.value === "36", "the bar reading the title's size (36)", 5000).catch(() => false);
       s.check(!!size, "the bar shows the title's size, 36");
       wasBold = pressed("bold");
       s.check(wasBold, "the bar shows the template's bold title as pressed");
-      const bar = inView("slide-format-bar")!.getBoundingClientRect();
+      const bar = inView("tool-bar-home")!.getBoundingClientRect();
       const main = viewer()!.querySelector<HTMLElement>('[data-testid="slides-main"]')!.getBoundingClientRect();
       s.check(bar.width > 100 && bar.height > 10, `the bar is on screen (${Math.round(bar.width)}×${Math.round(bar.height)} px)`);
-      s.check(bar.top < main.bottom, "the bar is over the slide, near its shape");
+      s.check(bar.bottom <= main.top + 1, `the bar is above the slide (${Math.round(bar.bottom)} ≤ ${Math.round(main.top)})`);
       await s.shot();
     });
     if (!ok) {
@@ -217,7 +217,7 @@ const scenario: Scenario = {
       await doubleClick(pt.x, pt.y);
       await waitFor(() => textarea(), "the body in edit mode", 5000);
       await waitFor(() => (control("size") as HTMLInputElement | null)?.value === "20", "the bar reading the body's size (20)", 5000).catch(() => null);
-      await waitFor(() => control("bullets"), "the bullets button", 5000);
+      await waitFor(() => isOn("fb-bullets"), "the bullets button to be enabled", 5000);
       s.check(pressed("bullets"), "the bar shows the body's inherited bullet as on");
       const seen: string[] = [];
       for (let i = 0; i < 2 && !(i > 0 && pressed("bullets")); i++) {

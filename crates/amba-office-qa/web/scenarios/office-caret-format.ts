@@ -15,7 +15,7 @@ import { frames, press, sleep, testId, waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes, zipPart } from "../files";
 import type { Harness, StepContext } from "../harness";
 import { hostCan } from "../host";
-import { inView, stripShows, viewer } from "../slides";
+import { inView, isOn, stripShows, viewer } from "../slides";
 import { bodyParas, clickText, documentXml, fileShows, paraIndex, runs, typeText, wordIdle, wordKey, wordReady, wordView, type BodyPara } from "../word";
 import type { Scenario } from "../scenario";
 
@@ -135,7 +135,7 @@ const scenario: Scenario = {
         await sleep(15);
       }
       current = await written(current, "the typed title");
-      await waitFor(() => inView("slide-format-bar"), "the format bar", 5000);
+      await waitFor(() => isOn("fb-bold"), "the format commands to be enabled", 5000);
       s.check((await titleRuns()).map((r) => r.text).join("") === TITLE, `the file has the title ("${TITLE}")`);
       await verify(s, abs, "typing");
     });

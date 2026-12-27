@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { computed, effectScope, nextTick, ref } from "vue";
-import { defaultMessages } from "../i18n";
+import { computed, createApp, effectScope, nextTick, ref } from "vue";
+import { defaultMessages, provideOfficeI18n, type OfficeMessageKey } from "../i18n";
+import type { SheetTextKey } from "../sheet/sheetEditPorts";
 import { sheetMessages, sheetText } from "../sheet/sheetMessages";
-import { slideMessages } from "../slides/slideMessages";
-import { wordMessages, wordText } from "../word/wordMessages";
+import { slideMessages, slideText, type SlideTextKey } from "../slides/slideMessages";
+import { wordMessages, wordText, type WordTextKey } from "../word/wordMessages";
 import { editorMessages } from "./editorMessages";
 import { loadedTexts, loadTexts, officeErrorText, textLanguage, useWords, wordsOf } from "./words";
 
@@ -16,6 +17,8 @@ describe("the texts of the editors", () => {
     for (const [key, text] of Object.entries(texts!)) {
       expect(text?.trim(), key).toBeTruthy();
       expect(text, key).not.toMatch(/amba/i);
+      // A key is named once, as on a Mac: the editors show it as this system has it.
+      expect(text, key).not.toMatch(/⌘[^.。]* \/ Ctrl/);
       expect(placeholders(text!), key).toEqual(placeholders(english[key]!));
     }
   };
@@ -34,6 +37,22 @@ describe("the texts of the editors", () => {
     it(`${code} has every text of the slide editor`, async () => same((await loadTexts(code)).slides, slideMessages));
     it(`${code} has every text of the parts the editors share`, async () => same((await loadTexts(code)).parts ?? defaultMessages[code], defaultMessages.en));
   }
+
+  it.each(["vi", "ja", "ko"])("%s shows ⌘ on a Mac only", async (code) => {
+    const { sheet, word, slides, parts } = await loadTexts(code);
+    const { t: partText } = provideOfficeI18n(code, parts ? { [code]: parts } : {}, createApp({}));
+    const shown = (): [string, string][] => [
+      ...(Object.keys(sheetMessages) as SheetTextKey[]).map((k): [string, string] => [k, sheetText(k, undefined, sheet)]),
+      ...(Object.keys(wordMessages) as WordTextKey[]).map((k): [string, string] => [k, wordText(k, undefined, word)]),
+      ...(Object.keys(slideMessages) as SlideTextKey[]).map((k): [string, string] => [k, slideText(k, undefined, slides)]),
+      ...(Object.keys(defaultMessages.en) as OfficeMessageKey[]).map((k): [string, string] => [k, partText(k)]),
+    ];
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    expect(shown().filter(([, text]) => text.includes("⌘")).length).toBeGreaterThan(30);
+    platform.mockReturnValue("Win32");
+    expect(shown().filter(([, text]) => /[⌘⌥⇧]/.test(text))).toEqual([]);
+    platform.mockRestore();
+  });
 
   it("takes English from the editors themselves, but for pictures", async () => {
     const { sheet, word } = await loadTexts("en");

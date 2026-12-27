@@ -1,4 +1,5 @@
 import { type App, computed, type ComputedRef, inject, type InjectionKey, isRef, type MaybeRefOrGetter, provide, type Ref, ref, toValue } from "vue";
+import { systemKeys } from "../lib/systemKeys";
 import { defaultMessages, en, type OfficeMessageKey, type OfficeMessages } from "./messages";
 
 export { defaultMessages, en, vi, type OfficeMessageKey, type OfficeMessages } from "./messages";
@@ -35,7 +36,7 @@ function createOfficeI18n(locale: Ref<string> | string, messages: MaybeRefOrGett
     locale: computed(() => current.value),
     t: (key, params) => {
       const code = current.value;
-      return fill(lookup(code, key) ?? lookup(code.split("-")[0], key) ?? en[key], params);
+      return fill(systemKeys(lookup(code, key) ?? lookup(code.split("-")[0], key) ?? en[key]), params);
     },
   };
 }

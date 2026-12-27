@@ -1,13 +1,12 @@
 <script setup lang="ts">
 /**
- * The bars above the Word pages (split out of WordPagesViewer): the toolbar (sidebar toggle, page
- * indicator, edit state, review markup, find, zoom), the shared office format bar,
- * the host's activity bar and the find bar with its Replace row (not on a locked file).
+ * The bars above the Word pages: the toolbar with its tabs (`useWordTools`), what is always shown beside them
+ * (notices, edit state, page number), the host's activity bar and the find bar with its Replace row (not on a locked file).
  */
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, toValue } from "vue";
 import { Icon } from "../icon";
-import { OfficeFormatBar } from "../format-bar";
 import { HelpTip } from "../help-tip";
+import { OfficeToolTabs } from "../tool-tabs";
 import { useWordPort } from "./port";
 import type { WordTextKey } from "./wordMessages";
 import type { DocxPageLayout } from "./types";
@@ -18,6 +17,9 @@ import type { useWordFormat } from "./useWordFormat";
 import type { useWordTable } from "./useWordTable";
 import type { useWordPage } from "./useWordPage";
 import type { useWordImage } from "./useWordImage";
+import type { useWordNotes } from "./useWordNotes";
+import type { useWordTyping } from "./useWordTyping";
+import { useWordTools } from "./useWordTools";
 import WordHeldBar from "./WordHeldBar.vue";
 import WordPageSetupDialog from "./WordPageSetupDialog.vue";
 import WordParagraphDialog from "./WordParagraphDialog.vue";
@@ -39,6 +41,9 @@ const props = defineProps<{
   table: ReturnType<typeof useWordTable>;
   page: ReturnType<typeof useWordPage>;
   image: ReturnType<typeof useWordImage>;
+  notes: ReturnType<typeof useWordNotes>;
+  typing: ReturnType<typeof useWordTyping>;
+  typingOn: boolean;
   find: ReturnType<typeof useWordFind>;
   replace: ReturnType<typeof useWordReplace>;
 }>();
@@ -53,7 +58,7 @@ const emit = defineEmits<{
 }>();
 
 /** `barTarget`: the preview header's slot, page number and zoom move there; absent, they stay in this bar. */
-const { t, ZoomCluster, barEnd: barTarget } = useWordPort<WordTextKey>();
+const { t, ZoomCluster, barEnd: barTarget, toolbar } = useWordPort<WordTextKey>();
 const inHeader = computed(() => !!barTarget?.value);
 /** What is typed while another writer has the file waits for it, or no more is taken. */
 const writer = computed(() => {
@@ -61,17 +66,26 @@ const writer = computed(() => {
   return state && { state, text: t(state === "waiting" ? "word_agent_waiting" : "word_agent_paused") };
 });
 
-/** The format bar's controls with the table menu, cell shading and page break. */
-const controls = computed(() => [...props.fmt.controls.value, ...props.table.controls.value, ...props.image.controls.value, ...props.page.controls.value]);
-const TABLE_IDS = new Set(["table", "tableShade", "pageBreak", "insertTable"]);
-const PAGE_IDS = new Set(["pageSetup", "updateToc", "insertToc", "headerFooter", "titlePage", "pageNumber"]);
-function onRun(id: string, value?: string) {
-  if (props.image.run(id)) return;
-  if (PAGE_IDS.has(id)) void props.page.run(id, value);
-  else if (TABLE_IDS.has(id)) void props.table.run(id, value);
-  else void props.fmt.run(id, value);
+/** Which command is in which tab, and what each one does. */
+const tools = useWordTools({
+  ...props,
+  typingOn: () => props.typingOn,
+  t,
+  sidebarOpen: () => props.sidebarOpen,
+  toggleSidebar: () => emit("toggleSidebar"),
+  openFind: () => emit("openFind"),
+  zoomElsewhere: () => inHeader.value,
+});
+const setup = computed(() => toValue(toolbar));
+function setMarkup(all: boolean) {
+  props.review.setMarkup(all);
+  emit("formatDone");
 }
 
+const noticeText = computed(() => {
+  const n = props.editor.notice.value;
+  return n ? t(n.text, n.params) : "";
+});
 const pageIndicator = computed(() => {
   const n = props.layout?.pageCount ?? 0;
   return n ? t("word_pages_page_of", { page: props.currentPage + 1, total: n }) : "";
@@ -124,65 +138,36 @@ defineExpose({ focusFind, focusReplace });
 </script>
 
 <template>
-  <div class="wpv-toolbar">
-    <button
-      type="button"
-      class="wpv-btn"
-      :class="{ active: sidebarOpen }"
-      :title="t('word_pages_sidebar')"
-      :aria-label="t('word_pages_sidebar')"
-      :aria-pressed="sidebarOpen"
-      data-testid="word-pages-sidebar-toggle"
-      @click="emit('toggleSidebar')"
-    >
-      <Icon icon="mdi:page-layout-sidebar-left" width="16" />
-    </button>
-    <span v-if="pageIndicator && !inHeader" class="wpv-indicator" data-testid="word-pages-indicator" :title="layout?.pages[currentPage]?.label">{{ pageIndicator }}</span>
-    <span v-if="layout?.truncated" class="wpv-warn" :title="t('word_pages_truncated_tip')">
-      <Icon icon="mdi:alert-outline" width="14" />
-    </span>
-    <span class="ao:grow" />
-    <span v-if="editor.notice.value" class="wpv-notice" :class="{ warn: editor.notice.value.warn }" role="status" data-testid="word-edit-notice">{{ t(editor.notice.value.text, editor.notice.value.params) }} <HelpTip v-if="editor.notice.value.tip" :text="t(editor.notice.value.tip)" testid="word-edit-notice-tip" side="bottom" /></span>
-    <span v-if="writer" class="wpv-notice wpv-writer" role="status" :title="writer.text" data-testid="word-agent-wait" :data-state="writer.state">{{ writer.text }}</span>
-    <span v-if="editor.locked.value && !inHeader" class="wpv-edit" data-testid="word-locked">
-      <Icon icon="mdi:lock-outline" width="14" />
-      <span>{{ t("office_locked") }}</span>
-      <HelpTip :text="t('office_locked_tip')" testid="word-locked-tip" side="bottom" />
-    </span>
-    <span v-else-if="editor.editable.value && !editor.locked.value && !writer" class="wpv-edit" :title="editor.readOnly.value ? t('canvas_edit_busy_tip') : t('word_edit_tip')" data-testid="word-edit-state">
-      <Icon :icon="editor.readOnly.value ? 'mdi:lock-outline' : 'mdi:pencil-outline'" width="14" />
-      <span v-if="editor.readOnly.value">{{ t("canvas_edit_readonly") }}</span>
-    </span>
-    <template v-if="review.hasChanges.value || review.paneOpen.value">
-      <span class="wpv-seg" role="group" :title="t('word_review_markup_tip')" data-testid="word-review-markup">
-        <button type="button" :class="{ active: markup }" :aria-pressed="markup" data-testid="word-review-markup-all" @click="review.setMarkup(true)">{{ t("word_review_markup_all") }}</button>
-        <button type="button" :class="{ active: !markup }" :aria-pressed="!markup" data-testid="word-review-markup-final" @click="review.setMarkup(false)">{{ t("word_review_markup_final") }}</button>
+  <OfficeToolTabs :tabs="tools.tabs.value" :end="tools.end.value" :help="editor.editable.value && !editor.locked.value ? t('word_edit_tip') : undefined" :setup="setup" :disabled="fmt.disabled.value" :testid="fmt.visible.value ? undefined : 'word-view-bar'" @run="tools.run" @done="emit('formatDone')">
+    <template #status>
+      <span v-if="editor.notice.value || writer" class="wpv-notice-room">
+        <span v-if="editor.notice.value" class="wpv-notice" :class="{ warn: editor.notice.value.warn }" role="status" data-testid="word-edit-notice" :title="noticeText"><span class="wpv-notice-text">{{ noticeText }}</span> <HelpTip v-if="editor.notice.value.tip" :text="t(editor.notice.value.tip)" testid="word-edit-notice-tip" side="bottom" /></span>
+        <span v-if="writer" class="wpv-notice wpv-writer" role="status" :title="writer.text" data-testid="word-agent-wait" :data-state="writer.state"><span class="wpv-notice-text">{{ writer.text }}</span></span>
       </span>
-      <button type="button" class="wpv-btn" :class="{ active: review.paneOpen.value }" :title="t('word_review_open')" :aria-label="t('word_review_open')" :aria-pressed="review.paneOpen.value" data-testid="word-review-toggle" @click="review.paneOpen.value = !review.paneOpen.value">
-        <Icon icon="mdi:file-document-edit-outline" width="16" />
-      </button>
+      <span v-if="layout?.truncated" class="wpv-warn" :title="t('word_pages_truncated_tip')">
+        <Icon icon="mdi:alert-outline" width="14" />
+      </span>
+      <span v-if="editor.locked.value && !inHeader" class="wpv-edit" data-testid="word-locked">
+        <Icon icon="mdi:lock-outline" width="14" />
+        <span>{{ t("office_locked") }}</span>
+        <HelpTip :text="t('office_locked_tip')" testid="word-locked-tip" side="bottom" />
+      </span>
+      <span v-else-if="editor.editable.value && !editor.locked.value && !writer" class="wpv-edit" :title="editor.readOnly.value ? t('canvas_edit_busy_tip') : t('word_edit_tip')" data-testid="word-edit-state">
+        <Icon :icon="editor.readOnly.value ? 'mdi:lock-outline' : 'mdi:pencil-outline'" width="14" />
+        <span v-if="editor.readOnly.value">{{ t("canvas_edit_readonly") }}</span>
+      </span>
+      <span v-if="pageIndicator && !inHeader" class="wpv-indicator" data-testid="word-pages-indicator" :title="layout?.pages[currentPage]?.label">{{ pageIndicator }}</span>
     </template>
-    <button
-      v-if="comments.threads.value.length"
-      type="button"
-      class="wpv-btn"
-      :class="{ active: comments.shown.value }"
-      :title="t('wcm_tip')"
-      :aria-label="t('wcm_toggle')"
-      :aria-pressed="comments.shown.value"
-      data-testid="word-comments-toggle"
-      @click="comments.toggle()"
-    >
-      <Icon icon="mdi:comment-text-multiple-outline" width="16" />
-    </button>
-    <button type="button" class="wpv-btn" :title="`${t('canvas_menu_find')} (⌘F)`" :aria-label="t('canvas_menu_find')" data-testid="word-pages-find-open" @click="emit('openFind')">
-      <Icon icon="mdi:magnify" width="16" />
-    </button>
-    <template v-if="!inHeader">
-      <span class="wpv-sep" />
+    <template #control-markup>
+      <span class="wpv-seg" role="group" :aria-label="t('word_review_markup')" :title="t('word_review_markup_tip')" data-testid="word-review-markup" @mousedown.prevent>
+        <button type="button" :class="{ active: markup }" :aria-pressed="markup" data-testid="word-review-markup-all" @click="setMarkup(true)">{{ t("word_review_markup_all") }}</button>
+        <button type="button" :class="{ active: !markup }" :aria-pressed="!markup" data-testid="word-review-markup-final" @click="setMarkup(false)">{{ t("word_review_markup_final") }}</button>
+      </span>
+    </template>
+    <template #control-zoom>
       <ZoomCluster prefix="word-pages" :percent="zoomPercent" :fit="zoom === 'fit'" :fit-label="t('word_pages_fit_width')" @step="(d: 1 | -1) => emit('zoomStep', d)" @fit="emit('fit')" />
     </template>
-  </div>
+  </OfficeToolTabs>
   <Teleport v-if="barTarget" :to="barTarget">
     <div class="ao:flex ao:items-center ao:gap-1" data-testid="word-bar-cluster">
       <ZoomCluster prefix="word-pages" :percent="zoomPercent" :fit="zoom === 'fit'" :fit-label="t('word_pages_fit_width')" @step="(d: 1 | -1) => emit('zoomStep', d)" @fit="emit('fit')">
@@ -191,7 +176,6 @@ defineExpose({ focusFind, focusReplace });
     </div>
   </Teleport>
 
-  <OfficeFormatBar v-if="fmt.visible.value" fit :controls="controls" :disabled="fmt.disabled.value" :help="`${t('wfmt_help')} ${t('wlist_tip')} ${t('wtbl_tip')} ${t('wimg_tip')}`" @run="onRun" @done="emit('formatDone')" />
   <WordHeldBar :editor="editor" />
   <WordPageSetupDialog :page="page" />
   <WordParagraphDialog :fmt="fmt" />

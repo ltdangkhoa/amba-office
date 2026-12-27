@@ -7,11 +7,18 @@
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import { Icon } from "../icon";
 import { cn } from "../lib/cn";
+import { clipOf } from "./clip";
 import type { FormatControl, FormatOption } from "./formatBar";
 import FormatBarGrid from "./FormatBarGrid.vue";
 import FormatBarPalette from "./FormatBarPalette.vue";
 
-const props = defineProps<{ control: FormatControl; disabled?: boolean; recent: string[] }>();
+const props = defineProps<{
+  control: FormatControl;
+  disabled?: boolean;
+  recent: string[];
+  /** A row of a list, with its name; a popup opens below it, inside the list. */
+  named?: boolean;
+}>();
 const emit = defineEmits<{ (e: "run", id: string, value?: string): void; (e: "done"): void }>();
 
 const open = ref(false);
@@ -23,6 +30,7 @@ const tip = computed(() => {
   if (c.kind === "separator" || c.kind === "custom") return "";
   return c.shortcut ? `${c.label} (${c.shortcut})` : c.label;
 });
+const testid = computed(() => (props.control.kind !== "separator" && props.control.testid) || `fb-${props.control.id}`);
 const off = computed(() => props.disabled || (props.control.kind !== "separator" && !!props.control.disabled));
 
 function onOutside(e: PointerEvent) {
@@ -49,12 +57,8 @@ function place() {
   const el = pop.value;
   if (!el) return;
   shift.value = 0;
-  let [left, right] = [0, window.innerWidth];
-  for (let a = el.parentElement; a; a = a.parentElement) {
-    if (getComputedStyle(a).overflowX === "visible") continue;
-    const r = a.getBoundingClientRect();
-    if (r.width) [left, right] = [Math.max(left, r.left), Math.min(right, r.right)];
-  }
+  if (props.named) return void el.scrollIntoView?.({ block: "nearest" });
+  const { left, right } = clipOf(el);
   const r = el.getBoundingClientRect();
   shift.value = Math.max(0, Math.min(r.right + 4 - right, r.left - left - 4));
 }
@@ -103,8 +107,19 @@ const BTN_ON = "on ao:bg-primary/15 ao:text-primary";
 const btnClass = computed(() => {
   const c = props.control;
   const on = c.kind === "toggle" || c.kind === "button" ? !!c.active : open.value;
-  return cn(BTN, on && BTN_ON, c.kind === "menu" && !!c.text && "wide");
+  return cn(BTN, on && BTN_ON, c.kind === "menu" && !!c.text && "wide", props.named && "ao:flex ao:w-full ao:justify-start ao:gap-[8px] ao:px-[8px] ao:text-[12px]");
 });
+/** The control's name in a list, with its keys at the end. */
+const NAME = "fb-name ao:flex-1 ao:min-w-0 ao:truncate ao:text-left";
+const KEYS = "fb-keys ao:text-muted-foreground";
+const popClass = computed(() =>
+  cn(
+    "fb-pop ao:p-[4px] ao:min-w-[180px]",
+    props.named
+      ? "ao:mb-[4px] ao:ml-[24px] ao:max-h-[240px] ao:overflow-y-auto"
+      : "ao:absolute ao:top-[calc(100%+4px)] ao:left-0 ao:z-30 ao:max-h-[360px] ao:overflow-y-auto ao:rounded-[8px] ao:border ao:border-border ao:bg-popover ao:shadow-[0_8px_24px_rgb(0_0_0/0.18)]",
+  ),
+);
 /**
  * The menu button's text has a fixed width: the label changes with the selection, and a label
  * that grew or shrank would re-fit the bar and move the controls after it into "more" under the
@@ -120,7 +135,10 @@ const itemClass = (o: FormatOption) =>
 
 <template>
   <span v-if="control.kind === 'separator'" class="fb-sep ao:w-[1px] ao:self-stretch ao:mx-[3px] ao:my-[4px] ao:bg-border" aria-hidden="true"></span>
-  <span v-else-if="control.kind === 'custom'" class="fb-custom"><slot :name="`control-${control.id}`" /></span>
+  <span v-else-if="control.kind === 'custom'" :class="cn('fb-custom', named && 'ao:flex ao:items-center ao:gap-[8px] ao:px-[8px] ao:py-[2px] ao:text-[12px]')">
+    <span v-if="named" :class="NAME">{{ control.label }}</span>
+    <component :is="control.component" v-if="control.component" /><slot v-else :name="`control-${control.id}`" />
+  </span>
   <button
     v-else-if="control.kind === 'toggle' || control.kind === 'button'"
     type="button"
@@ -129,14 +147,19 @@ const itemClass = (o: FormatOption) =>
     :aria-label="control.label"
     :aria-pressed="control.kind === 'toggle' ? control.active : undefined"
     :disabled="off"
-    :data-testid="`fb-${control.id}`"
+    :data-testid="testid"
     @mousedown.prevent
     @click="run()"
     @dblclick="control.dblValue !== undefined && run(control.dblValue)"
   >
     <Icon :icon="control.icon" width="16" />
+    <template v-if="named">
+      <span :class="NAME">{{ control.label }}</span>
+      <span v-if="control.shortcut" :class="KEYS">{{ control.shortcut }}</span>
+    </template>
   </button>
-  <span v-else-if="control.kind === 'select'" class="fb-select" :title="tip">
+  <span v-else-if="control.kind === 'select'" :class="cn('fb-select', named && 'ao:flex ao:items-center ao:gap-[8px] ao:px-[8px] ao:py-[2px] ao:text-[12px]')" :title="tip">
+    <span v-if="named" :class="NAME">{{ control.label }}</span>
     <input
       class="fb-input ao:h-[24px] ao:text-[12px] ao:px-[6px] ao:rounded-[4px] ao:border ao:border-border ao:bg-muted ao:text-foreground ao:outline-hidden ao:focus:border-primary"
       :style="{ width: `${control.width}px` }"
@@ -145,7 +168,7 @@ const itemClass = (o: FormatOption) =>
       :inputmode="control.numeric ? 'decimal' : undefined"
       :aria-label="control.label"
       :disabled="off"
-      :data-testid="`fb-${control.id}`"
+      :data-testid="testid"
       @input="draft = ($event.target as HTMLInputElement).value"
       @change="commitSelect"
       @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
@@ -155,7 +178,7 @@ const itemClass = (o: FormatOption) =>
       <option v-for="o in control.options" :key="o.value" :value="o.value">{{ o.label }}</option>
     </datalist>
   </span>
-  <span v-else ref="root" class="fb-pop-host ao:relative ao:inline-flex">
+  <span v-else ref="root" :class="cn('fb-pop-host', named ? 'ao:block' : 'ao:relative ao:inline-flex')">
     <button
       type="button"
       :class="btnClass"
@@ -164,24 +187,26 @@ const itemClass = (o: FormatOption) =>
       aria-haspopup="true"
       :aria-expanded="open"
       :disabled="off"
-      :data-testid="`fb-${control.id}`"
+      :data-testid="testid"
       @mousedown.prevent
       @click="toggle"
     >
       <Icon :icon="control.icon" width="16" />
       <span
         v-if="control.kind === 'color'"
-        class="fb-color-bar ao:absolute ao:left-[5px] ao:bottom-[3px] ao:w-[14px] ao:h-[3px] ao:rounded-[1px] ao:shadow-[inset_0_0_0_1px_rgb(0_0_0/0.15)]"
+        :class="named ? 'ao:left-[9px]' : 'ao:left-[5px]'"
+        class="fb-color-bar ao:absolute ao:bottom-[3px] ao:w-[14px] ao:h-[3px] ao:rounded-[1px] ao:shadow-[inset_0_0_0_1px_rgb(0_0_0/0.15)]"
         :style="{ background: control.value ? `#${control.value}` : 'transparent' }"
       ></span>
-      <span v-if="control.kind === 'menu' && control.text" :class="TEXT">{{ control.text }}</span>
+      <span v-if="named" :class="NAME">{{ control.label }}</span>
+      <span v-else-if="control.kind === 'menu' && control.text" :class="TEXT">{{ control.text }}</span>
       <Icon icon="mdi:menu-down" width="12" class="fb-caret ao:-ml-[2px] ao:text-muted-foreground" />
     </button>
     <div
       v-if="open"
       ref="pop"
       :style="shift ? { transform: `translateX(-${shift}px)` } : undefined"
-      class="fb-pop ao:absolute ao:top-[calc(100%+4px)] ao:left-0 ao:z-30 ao:min-w-[180px] ao:max-h-[360px] ao:overflow-y-auto ao:p-[4px] ao:rounded-[8px] ao:border ao:border-border ao:bg-popover ao:shadow-[0_8px_24px_rgb(0_0_0/0.18)]"
+      :class="popClass"
       role="menu"
       :data-testid="`fb-pop-${control.id}`"
       @mousedown="keepFocus"
@@ -192,6 +217,7 @@ const itemClass = (o: FormatOption) =>
         :recent="recent"
         :none-label="control.noneLabel"
         :recent-label="control.recentLabel"
+        :required="control.required"
         @pick="(c: string) => run(c)"
       />
       <FormatBarGrid
@@ -201,12 +227,13 @@ const itemClass = (o: FormatOption) =>
         :insert-label="control.insertLabel"
         :max-rows="control.maxRows"
         :max-cols="control.maxCols"
+        :testid="control.testid"
         @pick="(r: number, c: number) => run(`${r}x${c}`)"
       />
       <template v-else-if="control.kind === 'menu'">
         <template v-for="o in control.options" :key="o.value">
           <div v-if="o.groupStart" class="fb-menu-sep ao:h-[1px] ao:my-[4px] ao:bg-border"></div>
-          <button type="button" role="menuitem" :class="itemClass(o)" :disabled="o.disabled" :data-testid="`fb-${control.id}-${o.value}`" @click="run(o.value)">
+          <button type="button" role="menuitem" :class="itemClass(o)" :disabled="o.disabled" :data-testid="o.testid ?? `fb-${control.id}-${o.value}`" @click="run(o.value)">
             <Icon v-if="o.icon" :icon="o.icon" width="16" />
             <span class="fb-item-label ao:flex-1 ao:px-[4px] ao:py-[1px] ao:rounded-[3px]" :style="swatch(o)">{{ o.label }}</span>
             <Icon v-if="o.active" icon="mdi:check" width="14" class="fb-check" />

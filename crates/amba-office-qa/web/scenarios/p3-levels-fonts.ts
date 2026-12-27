@@ -15,7 +15,7 @@ import { frames, press, sleep, testId, waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes, zipPart } from "../files";
 import type { Harness, StepContext } from "../harness";
 import { hostCan } from "../host";
-import { inView, stripShows, viewer } from "../slides";
+import { inView, isOn, stripShows, viewer } from "../slides";
 import type { Scenario } from "../scenario";
 
 const FILE = "desk/Deck.pptx";
@@ -102,7 +102,7 @@ const scenario: Scenario = {
       const pt = await pointOn(which);
       await doubleClick(pt.x, pt.y);
       await waitFor(() => textarea(), `the ${which} in edit mode`, 5000);
-      await waitFor(() => inView("slide-format-bar") && control("font"), "the format bar", 5000);
+      await waitFor(() => isOn("fb-bold") && isOn("fb-font"), "the format commands to be enabled", 5000);
     }
 
     async function leave() {
@@ -158,7 +158,7 @@ const scenario: Scenario = {
       await edit("body");
       await waitFor(() => fontBox() === "Trebuchet MS", "the font box reading the theme's body font", 5000).catch(() => null);
       s.check(fontBox() === "Trebuchet MS", `the body's font box shows the theme font by its name ("${fontBox()}")`);
-      const opts = Array.from(inView("slide-format-bar")!.querySelectorAll<HTMLOptionElement>("datalist option")).map((o) => o.value);
+      const opts = Array.from(inView("tool-bar-home")!.querySelectorAll<HTMLOptionElement>("datalist option")).map((o) => o.value);
       s.check(opts[0] === "Georgia" && opts[1] === "Trebuchet MS", `the font list offers the theme fonts first (${opts.slice(0, 3).join(", ")})`);
       await leave();
       await edit("title");

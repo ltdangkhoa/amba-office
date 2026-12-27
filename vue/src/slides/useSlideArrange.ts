@@ -6,6 +6,7 @@
  * pasted, in the same write. Pasting into another deck is not offered.
  */
 import { shallowRef } from "vue";
+import { modKey } from "../format-bar";
 import type { SlideTextKey } from "./slideMessages";
 import type { DocumentMenuItem } from "../document/host";
 import type { SlideShapeInfo } from "./types";
@@ -41,7 +42,8 @@ export interface SlideArrangeOptions {
   t: (key: SlideTextKey, params?: Record<string, string | number>) => string;
 }
 
-const MOVES: { to: ZMove; label: SlideTextKey; icon: string }[] = [
+/** The steps of "Arrange". */
+export const MOVES: { to: ZMove; label: SlideTextKey; icon: string }[] = [
   { to: "front", label: "slides_arrange_front", icon: "mdi:arrange-bring-to-front" },
   { to: "forward", label: "slides_arrange_forward", icon: "mdi:arrange-bring-forward" },
   { to: "backward", label: "slides_arrange_backward", icon: "mdi:arrange-send-backward" },
@@ -125,13 +127,14 @@ export function useSlideArrange(o: SlideArrangeOptions) {
   /** Copy, cut, paste and Arrange for the right-click menu of `shape`, listed before Delete. */
   function menuItems(shape: SlideShapeInfo): DocumentMenuItem[] {
     const off = !o.edits.canEdit.value;
+    const mod = modKey();
     const items: DocumentMenuItem[] = [];
     if (canDuplicate(shape)) {
-      items.push({ id: "shape-copy", label: o.t("slides_menu_copy_shape"), icon: "mdi:content-copy", shortcut: "⌘C", disabled: off, run: () => void copy(shape, false) });
-      items.push({ id: "shape-cut", label: o.t("slides_menu_cut_shape"), icon: "mdi:content-cut", shortcut: "⌘X", disabled: off, run: () => void copy(shape, true) });
+      items.push({ id: "shape-copy", label: o.t("slides_menu_copy_shape"), icon: "mdi:content-copy", shortcut: `${mod}C`, disabled: off, run: () => void copy(shape, false) });
+      items.push({ id: "shape-cut", label: o.t("slides_menu_cut_shape"), icon: "mdi:content-cut", shortcut: `${mod}X`, disabled: off, run: () => void copy(shape, true) });
     }
     if (shapeClipboard.value) {
-      items.push({ id: "shape-paste", label: o.t("slides_menu_paste_shape"), icon: "mdi:content-paste", shortcut: "⌘V", disabled: off, run: () => void paste() });
+      items.push({ id: "shape-paste", label: o.t("slides_menu_paste_shape"), icon: "mdi:content-paste", shortcut: `${mod}V`, disabled: off, run: () => void paste() });
     }
     items.push({
       id: "shape-arrange",

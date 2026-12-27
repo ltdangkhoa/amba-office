@@ -59,21 +59,6 @@
   min-height: 0;
 }
 
-.office-pane-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  padding-right: 8px;
-  border-bottom: 1px solid var(--ao-color-border);
-}
-
-/* It gives way to the buttons beside it, and puts what does not fit into its menu. */
-.office-pane-bar .office-format-bar {
-  flex: 1;
-  border-bottom: 0;
-}
-
 .office-button {
   height: 28px;
   padding: 0 10px;

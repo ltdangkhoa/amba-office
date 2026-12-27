@@ -80,6 +80,21 @@ describe("SheetEditor without tools", () => {
     expect(t.w.find(id("formula-input")).element).toHaveProperty("value", "Item");
   });
 
+  it("the formula row says how to edit, or that the file is busy or locked", async () => {
+    const row = () => w!.find(".canvas-topbar").findAll("[data-testid^='canvas-']").map((c) => c.attributes("data-testid"));
+    await open();
+    expect(row()).toEqual(["canvas-chips", "canvas-edit-help"]);
+    w!.unmount();
+    await open({ host: { busy: () => true } });
+    expect(row()).toEqual(["canvas-chips", "canvas-readonly", "canvas-edit-help"]);
+    w!.unmount();
+    await open({ host: { locked: () => true, lockShownElsewhere: () => false } });
+    expect(row()).toEqual(["canvas-chips", "canvas-locked", "canvas-locked-tip"]);
+    w!.unmount();
+    await open({ host: { locked: () => true, lockShownElsewhere: () => true } });
+    expect(row()).toEqual([]);
+  });
+
   it("the keyboard selects; the place is reported", async () => {
     const t = await open();
     await t.grid.trigger("keydown", { key: "ArrowDown" });

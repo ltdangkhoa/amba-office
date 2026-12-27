@@ -13,7 +13,8 @@ import { Icon } from "../icon";
 import { HelpTip } from "../help-tip";
 import { useOfficeI18n } from "../i18n";
 import { cn } from "../lib/cn";
-import { fitControls, loadRecent, pushRecent, saveRecent, splitControls, type FormatControl } from "./formatBar";
+import { clipOf } from "./clip";
+import { fitControls, foldControls, loadRecent, pushRecent, saveRecent, splitControls, type FormatControl } from "./formatBar";
 import FormatBarControl from "./FormatBarControl.vue";
 
 const props = withDefaults(
@@ -32,8 +33,11 @@ const props = withDefaults(
      * go into the "more" menu, and `secondary` / `narrowAt` are not used (the sheet bar).
      */
     fit?: boolean;
+    /** The "more" menu is a list that says what each control does; popups open inside it. */
+    named?: boolean;
+    testid?: string;
   }>(),
-  { disabled: false, label: undefined, moreLabel: undefined, help: "", narrowAt: 820, fit: false },
+  { disabled: false, label: undefined, moreLabel: undefined, help: "", narrowAt: 820, fit: false, named: false, testid: "office-format-bar" },
 );
 const emit = defineEmits<{ (e: "run", id: string, value?: string): void; (e: "done"): void }>();
 const { t } = useOfficeI18n();
@@ -49,9 +53,11 @@ let observer: ResizeObserver | null = null;
 /** Measured widths of the inline controls by id (kept for those moved into the menu). */
 const widths = ref<Record<string, number>>({});
 const items = ref<HTMLElement | null>(null);
-const split = computed(() =>
-  props.fit ? fitControls(props.controls, widths.value, width.value - (props.help ? 28 : 0)) : splitControls(props.controls, width.value < props.narrowAt),
-);
+const split = computed(() => {
+  if (!props.fit) return splitControls(props.controls, width.value < props.narrowAt);
+  const fit = props.controls.some((c) => c.kind !== "separator" && c.fold !== undefined) ? foldControls : fitControls;
+  return fit(props.controls, widths.value, width.value - (props.help ? 28 : 0));
+});
 
 /** Reads the width of every inline control once it is drawn. */
 function measure() {
@@ -87,12 +93,27 @@ const more = ref<HTMLElement | null>(null);
 function onOutside(e: PointerEvent) {
   if (more.value && !more.value.contains(e.target as Node)) setMore(false);
 }
+function onMoreKey(e: KeyboardEvent) {
+  // A popup open in the list closes first.
+  if (e.key === "Escape" && !morePop.value?.querySelector(".fb-pop")) setMore(false);
+}
 function setMore(open: boolean) {
   moreOpen.value = open;
-  if (open) document.addEventListener("pointerdown", onOutside, true);
-  else document.removeEventListener("pointerdown", onOutside, true);
+  if (open && props.named) void nextTick(placeMore);
+  const listen = open ? "addEventListener" : "removeEventListener";
+  document[listen]("pointerdown", onOutside as EventListener, true);
+  if (props.named) document[listen]("keydown", onMoreKey as EventListener, true);
 }
 onBeforeUnmount(() => setMore(false));
+
+const morePop = ref<HTMLElement | null>(null);
+/** The list ends inside the window; what is longer scrolls. */
+const moreHeight = ref<string | undefined>();
+function placeMore() {
+  const el = morePop.value;
+  const room = el ? clipOf(el).bottom - el.getBoundingClientRect().top - 4 : 0;
+  moreHeight.value = room > 100 ? `${room}px` : undefined;
+}
 
 function onRun(id: string, value?: string) {
   const c = props.controls.find((x) => x.id === id);
@@ -117,12 +138,13 @@ const moreBtnClass = computed(() =>
     moreOpen.value && "on ao:bg-muted",
   ),
 );
-const morePopClass =
-  "fb-more-pop ao:absolute ao:top-[calc(100%+4px)] ao:right-0 ao:z-30 ao:flex ao:flex-wrap ao:items-center ao:gap-[1px] ao:w-max ao:max-w-[280px] ao:p-[4px] ao:rounded-[8px] ao:border ao:border-border ao:bg-popover ao:shadow-[0_8px_24px_rgb(0_0_0/0.18)]";
+const morePopClass = computed(() => `${props.named ? "named ao:block ao:w-[264px] ao:overflow-y-auto" : "ao:flex ao:flex-wrap ao:items-center ao:gap-[1px] ao:w-max ao:max-w-[280px]"} ${MORE_POP}`);
+const MORE_POP =
+  "fb-more-pop ao:absolute ao:top-[calc(100%+4px)] ao:right-0 ao:z-30 ao:p-[4px] ao:rounded-[8px] ao:border ao:border-border ao:bg-popover ao:shadow-[0_8px_24px_rgb(0_0_0/0.18)]";
 </script>
 
 <template>
-  <div ref="root" :class="barClass" role="toolbar" :aria-label="barLabel" :aria-disabled="disabled" data-testid="office-format-bar">
+  <div ref="root" :class="barClass" role="toolbar" :aria-label="barLabel" :aria-disabled="disabled" :data-testid="testid">
     <div ref="items" :class="itemsClass">
       <FormatBarControl v-for="c in split.inline" :key="c.id" :control="c" :disabled="disabled" :recent="recent" @run="onRun" @done="emit('done')">
         <template v-for="(_, name) in $slots" #[name]="sp"><slot :name="name" v-bind="sp" /></template>
@@ -132,8 +154,8 @@ const morePopClass =
       <button type="button" :class="moreBtnClass" :title="moreText" :aria-label="moreText" :aria-expanded="moreOpen" data-testid="fb-more" @mousedown.prevent @click="setMore(!moreOpen)">
         <Icon icon="mdi:dots-horizontal" width="16" />
       </button>
-      <div v-if="moreOpen" :class="morePopClass" data-testid="fb-more-pop">
-        <FormatBarControl v-for="c in split.more" :key="c.id" :control="c" :disabled="disabled" :recent="recent" @run="onRun" @done="emit('done')">
+      <div v-if="moreOpen" ref="morePop" :class="morePopClass" :style="{ maxHeight: named ? moreHeight : undefined }" data-testid="fb-more-pop">
+        <FormatBarControl v-for="c in split.more" :key="c.id" :control="c" :named="named" :disabled="disabled" :recent="recent" @run="onRun" @done="emit('done')">
           <template v-for="(_, name) in $slots" #[name]="sp"><slot :name="name" v-bind="sp" /></template>
         </FormatBarControl>
       </div>

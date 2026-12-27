@@ -78,7 +78,7 @@ export const fileLock = ({ badge: hostBadge, header }: LockApp): Scenario => ({
       await waitFor(badge, "the lock badge", 10_000);
       s.check(!byTestId("word-edit-state", wordView().el), "no editable-state badge beside the lock");
       s.check(!byTestId("word-locked", wordView().el), "the viewer adds no second badge (the header has the one)");
-      s.check(!byTestId("office-format-bar", wordView().el), "the Word format toolbar is hidden on the locked file");
+      s.check(["home", "insert", "page", "table"].every((id) => !byTestId(`tool-tab-${id}`, wordView().el)) && !!byTestId("tool-tab-view", wordView().el), "of the Word toolbar only the View tab is there on the locked file");
       s.check(!!document.querySelector(`${header} [data-testid='word-pages-zoom']`), "page zoom sits in the preview header");
       const t0 = performance.now();
       await clickText(paraIndex(P1), 3);
@@ -145,7 +145,7 @@ export const fileLock = ({ badge: hostBadge, header }: LockApp): Scenario => ({
       await openFromTree(DOCX.copy);
       await wordReady();
       s.check(!hostBadge(wordView().el), "the Word copy has no lock badge");
-      s.check(!!byTestId("office-format-bar", wordView().el), "the Word format toolbar is shown on the unlocked copy");
+      s.check(!!byTestId("tool-tab-home", wordView().el) && !!byTestId("office-format-bar", wordView().el), "the Word toolbar has its Home tab on the unlocked copy");
       const wordAbs = p.abs(DOCX.copy);
       const wordBefore = await fileBytes(wordAbs);
       await clickText(paraIndex(P1), 3);

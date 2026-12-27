@@ -21,7 +21,8 @@ export interface SlideTableOptions {
   t: (key: SlideTextKey, params?: Record<string, string | number>) => string;
 }
 
-const ACTIONS: { id: SlideTableAction; key: SlideTextKey; icon: string }[] = [
+/** The edits of rows and columns. */
+export const ACTIONS: { id: SlideTableAction; key: SlideTextKey; icon: string }[] = [
   { id: "row_above", key: "slides_table_row_above", icon: "mdi:table-row-plus-before" },
   { id: "row_below", key: "slides_table_row_below", icon: "mdi:table-row-plus-after" },
   { id: "col_left", key: "slides_table_col_left", icon: "mdi:table-column-plus-before" },
@@ -53,6 +54,15 @@ export function useSlideTable(o: SlideTableOptions) {
     return o.edits.runObject((host, base, slide) => host.editTable(slide, shapeId, action, row, col, base), [o.current()]);
   }
 
+  /** Where the cell of the last edit of table `shapeId` is after `action` there; null when nothing is left of the table. */
+  async function cellAfter(shapeId: number, action: SlideTableAction, [row, col]: [number, number]): Promise<[number, number] | null> {
+    if (action === "row_above") return [row + 1, col];
+    if (action === "col_left") return [row, col + 1];
+    if (!action.startsWith("delete")) return [row, col];
+    const grid = await o.port.host()?.tableGrid(o.current() + 1, shapeId).catch(() => null);
+    return grid?.rows.length && grid.cols.length ? [Math.min(row, grid.rows.length - 1), Math.min(col, grid.cols.length - 1)] : null;
+  }
+
   async function editAt(shape: SlideShapeInfo, pt: { x: number; y: number }, action: SlideTableAction): Promise<boolean> {
     const cell = await cellAt(shape, pt);
     return cell ? edit(Number(shape.id), action, cell[0], cell[1]) : false;
@@ -74,5 +84,5 @@ export function useSlideTable(o: SlideTableOptions) {
     ];
   }
 
-  return { menuItems, edit, editAt, cellAt };
+  return { menuItems, edit, editAt, cellAt, cellAfter };
 }
