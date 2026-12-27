@@ -1049,6 +1049,10 @@ use blocks::Block;
 mod package_tests;
 
 #[cfg(test)]
+#[path = "recalc_large_tests.rs"]
+mod large_tests;
+
+#[cfg(test)]
 #[path = "recalc_errors_tests.rs"]
 mod errors_tests;
 

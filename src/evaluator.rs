@@ -138,6 +138,9 @@ struct EvalBudget {
     steps: usize,
     deadline: Option<Instant>,
     exhausted: bool,
+    /// The steps of the passes before this one.
+    #[cfg(test)]
+    earlier: usize,
 }
 
 /// A 2D grid of cells for a single worksheet (1-indexed row and col).
@@ -208,6 +211,8 @@ pub struct SheetGrid {
     /// The moment of `TODAY()` and `NOW()`; `None`: they are not known.
     pub(crate) clock: Option<crate::clock::LocalTime>,
     budget: EvalBudget,
+    /// The columns that lookups ask often, while an evaluation runs.
+    index: index::Indexes,
 }
 
 /// The number of 1904-01-01, day 0 of the 1904 system, in the 1900 system.
@@ -262,7 +267,11 @@ pub(super) fn numeric_text(s: &str) -> Option<f64> {
 /// Repeats until no new values appear (at most one pass per sheet + 1), all passes
 /// sharing one [`EVAL_TIME_BUDGET`].
 pub fn evaluate_workbook(sheets: &mut [SheetGrid]) {
-    let deadline = Instant::now() + EVAL_TIME_BUDGET;
+    evaluate_workbook_until(sheets, Instant::now() + EVAL_TIME_BUDGET);
+}
+
+/// [`evaluate_workbook`] with an explicit wall-clock deadline.
+pub(crate) fn evaluate_workbook_until(sheets: &mut [SheetGrid], deadline: Instant) {
     for pass in 0..=sheets.len() {
         if pass > 0 {
             let snapshots: HashMap<String, ExternalSheet> = sheets
@@ -498,7 +507,9 @@ pub fn evaluate_formula(formula: &str, grid: &mut SheetGrid) -> Option<f64> {
 pub fn evaluate_formula_value(formula: &str, grid: &mut SheetGrid) -> Option<Val> {
     grid.begin_budget(Instant::now() + EVAL_TIME_BUDGET);
     let mut visited = HashSet::new();
-    evaluate_formula_internal(formula, None, None, grid, &mut visited).0
+    let v = evaluate_formula_internal(formula, None, None, grid, &mut visited).0;
+    grid.index.end();
+    v
 }
 
 /// Whether every sign of `formula` is read here: false for an array in braces, a reference to
@@ -534,6 +545,7 @@ pub fn evaluate_formula_result(
     grid.begin_budget(Instant::now() + EVAL_TIME_BUDGET);
     let mut visited = HashSet::new();
     let (v, _, e, _) = evaluate_formula_internal(formula, None, None, grid, &mut visited);
+    grid.index.end();
     v.ok_or(e.map(|(kind, ..)| kind))
 }
 
@@ -596,6 +608,9 @@ mod refs;
 
 #[path = "evaluator_grid.rs"]
 mod grid;
+
+#[path = "evaluator_index.rs"]
+mod index;
 
 #[path = "evaluator_open.rs"]
 mod open;

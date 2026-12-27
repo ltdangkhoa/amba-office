@@ -145,6 +145,7 @@ impl SheetGrid {
                 }
             }
         }
+        self.index.cells_filled();
         self.spills.insert((row, col), (arr.rows, arr.cols));
         true
     }

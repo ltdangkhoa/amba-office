@@ -122,6 +122,12 @@ impl SheetGrid {
         }
     }
 
+    /// The steps of all passes over this sheet.
+    #[cfg(test)]
+    pub(crate) fn all_steps(&self) -> usize {
+        self.budget.earlier + self.budget.steps
+    }
+
     /// Whether an evaluation ended before every formula had its turn.
     pub(crate) fn out_of_time(&self) -> bool {
         self.budget.exhausted
@@ -235,10 +241,13 @@ impl SheetGrid {
 
     pub(super) fn begin_budget(&mut self, deadline: Instant) {
         self.budget = EvalBudget {
+            #[cfg(test)]
+            earlier: self.all_steps(),
             steps: 0,
             deadline: Some(deadline),
             exhausted: false,
         };
+        self.index.begin();
     }
 
     /// Counts one unit of work; false once the step or time budget is spent.
@@ -305,6 +314,7 @@ impl SheetGrid {
             }
             let _ = self.evaluate_value(coord.0, coord.1, &mut visited);
         }
+        self.index.end();
     }
 
     /// Recursively evaluate a single cell with cycle detection. A text value counts as a

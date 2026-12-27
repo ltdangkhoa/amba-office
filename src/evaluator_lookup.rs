@@ -6,6 +6,7 @@
 
 use std::cmp::Ordering;
 
+use super::super::index::Looked;
 use super::super::{compare, Parser, Val};
 use super::{wildcard, Arg, Rect};
 
@@ -164,8 +165,16 @@ impl Parser<'_> {
             (Val::Text(t), Mode::Exact) if t.contains(['*', '?']) => Some(t.to_lowercase()),
             _ => None,
         };
+        let mut from = 0;
+        if mode == Mode::Exact && along_rows && pattern.is_none() && self.may_index(rect) {
+            let start = (rect.r1, rect.c1 + line);
+            match self.grid.look_up(&rect.target, start, len, want)? {
+                Looked::Done(found) => return Some(found),
+                Looked::From(row) => from = row,
+            }
+        }
         let mut found = None;
-        for i in 0..len {
+        for i in from..len {
             let (dr, dc) = if along_rows { (i, line) } else { (line, i) };
             let Some(v) = self.lookup_cell(rect, dr, dc)? else {
                 continue;

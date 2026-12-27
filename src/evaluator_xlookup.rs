@@ -223,8 +223,19 @@ impl Parser<'_> {
         if m == MatchMode::Wildcard && matches!(s, SearchMode::Ascending | SearchMode::Descending) {
             return self.excel_error(&format!("{name}: wildcards with a binary search"));
         }
-        let line = self.x_line(look, vertical)?;
-        let Some(i) = x_find(&line, &want, m, s) else {
+        let plain = m == MatchMode::Exact && s == SearchMode::First && !blank(&want);
+        let known = if plain && vertical && self.may_index(look) {
+            let live = self.live_rows(look);
+            self.grid
+                .look_up_whole(&look.target, (look.r1, look.c1), live, &want)?
+        } else {
+            None
+        };
+        let found = match known {
+            Some(found) => found,
+            None => x_find(&self.x_line(look, vertical)?, &want, m, s),
+        };
+        let Some(i) = found else {
             return match args.get(3) {
                 Some(a) if x && !matches!(a, Arg::Omitted) => self.arg_value(a).map(XHit::Value),
                 _ => self.excel_error_as("#N/A", &format!("{name}: no match")),
