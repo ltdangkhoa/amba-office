@@ -9,9 +9,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use amba_office::encrypted::Limits;
 use amba_office::preview::Cancel;
-use amba_office_session::unlock::{self, header_id};
+use amba_office_session::unlock::{self, header_id, Limits};
 use amba_office_session::SessionError;
 use serde::Deserialize;
 

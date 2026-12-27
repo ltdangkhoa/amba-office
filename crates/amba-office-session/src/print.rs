@@ -15,11 +15,12 @@ use amba_office::a1::col_idx_to_letters;
 use amba_office::numfmt::Locale;
 use amba_office::xlsx::ops::{Op, PageSetupSpec};
 use amba_office::xlsx::print::{
-    workbook_page, workbook_pdf_with, workbook_plans, Band, PrintOptions, SheetPlan, SheetSelection,
+    workbook_page, workbook_plans, Band, PrintOptions, SheetPlan, SheetSelection,
 };
 use amba_office::xlsx::view::{Margins, Orientation, PageSetup, ViewWorkbook};
 use serde::{Deserialize, Serialize};
 
+use crate::pdf;
 use crate::sheet::unreadable;
 use crate::{Session, SessionError, Target};
 
@@ -285,8 +286,9 @@ impl Session {
         sheets: &PrintSheets,
         options: &PrintOptions,
     ) -> Result<Vec<u8>, SessionError> {
+        pdf::needed()?;
         let wb = self.printable(t, "PDF export of the print layout")?;
-        workbook_pdf_with(&wb, &sheets.into(), options, self.ports().fonts.fonts())
+        pdf::workbook_pdf_with(&wb, &sheets.into(), options, self.ports().fonts.fonts())
             .map_err(not_printed)
     }
 

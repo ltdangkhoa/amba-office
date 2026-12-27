@@ -1,11 +1,13 @@
 //! Older and binary spreadsheets (`.xls` BIFF8, `.xlsb` BIFF12, `.ods` OpenDocument) converted
 //! to an xlsx package in memory, so every reader opens them like any xlsx. The file on disk is
-//! never changed here.
+//! never changed here. Without the feature `legacy` only `.ods` is; the others are refused with the code
+//! `legacy_not_in_build`.
 
 use std::path::Path;
 
 use amba_office::xlsx::read::Workbook;
 
+use crate::older::{xls, xlsb};
 use crate::OpenError;
 
 /// Extensions the converter handles (lower case, no dot).
@@ -26,7 +28,7 @@ pub fn convert(ext: &str, bytes: &[u8]) -> Result<(Vec<u8>, bool), OpenError> {
     let package = crate::unlock::package_in(bytes)?;
     let bytes = package.as_ref();
     if ext.eq_ignore_ascii_case("xlsb") {
-        let c = amba_office::xlsb::convert(bytes).map_err(|e| OpenError::refused(e.code(), &e))?;
+        let c = xlsb::convert(bytes).map_err(|e| OpenError::refused(e.code(), &e))?;
         Ok((c.xlsx, c.report.macros_dropped))
     } else if ext.eq_ignore_ascii_case("ods") {
         let c = amba_office::ods::convert(bytes).map_err(|e| OpenError::refused(e.code(), &e))?;
@@ -34,7 +36,7 @@ pub fn convert(ext: &str, bytes: &[u8]) -> Result<(Vec<u8>, bool), OpenError> {
         Ok((c.xlsx, false))
     } else {
         let plain = crate::unlock::plain(bytes)?;
-        let c = amba_office::xls::convert(&plain).map_err(|e| OpenError::refused(e.code(), &e))?;
+        let c = xls::convert(&plain).map_err(|e| OpenError::refused(e.code(), &e))?;
         Ok((c.xlsx, c.report.macros_dropped))
     }
 }

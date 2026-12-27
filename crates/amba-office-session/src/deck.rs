@@ -11,12 +11,13 @@ use std::path::Path;
 
 use amba_office::activity::{applied_pptx, pptx_slide_ids, TargetSet};
 use amba_office::core_props::set_new_file_properties;
-use amba_office::edit_pptx::{check_ext, edit_locked_ppt_with, edit_ppt_with, is_ppt, DeckEdited};
+use amba_office::edit_pptx::{check_ext, is_ppt, DeckEdited};
 use amba_office::gate::GateReport;
 use amba_office::gate_pptx::verify_pptx_edit;
 use amba_office::pptx::ops::DeckScope;
 
 use crate::error::read_error;
+use crate::older::{self, edit_locked_ppt_with, edit_ppt_with};
 use crate::same_content::same_content;
 use crate::write::{port, Made, Writing};
 use crate::{
@@ -133,7 +134,7 @@ pub(crate) fn package_of(path: &Path, bytes: Vec<u8>) -> Result<Vec<u8>, Session
         return Ok(unlock::package(bytes)?);
     }
     let plain = unlock::plain(&bytes)?;
-    let converted = amba_office::ppt::convert(&plain);
+    let converted = older::ppt::convert(&plain);
     Ok(converted
         .map_err(|e| OpenError::refused(e.code(), &e))?
         .pptx)

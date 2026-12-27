@@ -6,15 +6,14 @@
 
 use std::path::Path;
 
-use amba_office::display::pdf::{collect_missing_scripts, PdfOptions};
 use amba_office::edit_pptx::edit_pptx_bytes;
 use amba_office::numfmt::{Locale, NumberLocale};
 use amba_office::pptx::{apply::Inputs, neutral};
-use amba_office::pptx_layout::pdf::DeckPdfOptions;
 use amba_office_session::deck_objects::{ChartRead, TableGrid};
 use amba_office_session::deck_slides::{apply_slide_ops, SlideEditOp, SlideLayouts};
 use amba_office_session::deck_text::{is_text_refusal, FormatReadout, TextTarget};
 use amba_office_session::deck_view::DeckLayout;
+use amba_office_session::pdf::{collect_missing_scripts, DeckPdfOptions, PdfOptions};
 use amba_office_session::{
     Actor, DeckLocale, DeckOptions, EditedDeck, Precondition, SessionError, Version, WriteMeta,
 };

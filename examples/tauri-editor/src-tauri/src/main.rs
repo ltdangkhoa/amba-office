@@ -11,12 +11,10 @@ fn folder() -> PathBuf {
     [env!("CARGO_MANIFEST_DIR"), "..", "files"].iter().collect()
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mine = folder().canonicalize()?;
-    let office = Builder::new().allow(move |path| path.starts_with(&mine));
+fn main() {
     tauri::Builder::default()
-        .plugin(office.build())
+        .plugin(Builder::new().allow_folder(folder()).build())
         .invoke_handler(tauri::generate_handler![folder])
-        .run(tauri::generate_context!())?;
-    Ok(())
+        .run(tauri::generate_context!())
+        .expect("the app starts");
 }

@@ -4,15 +4,22 @@
 //! file's encryption header), and nothing here logs or writes it. A file nobody has unlocked is
 //! [`OpenError::Locked`] (`.xls`, `.doc`, `.ppt`) or [`OpenError::LockedPackage`] (`.xlsx`,
 //! `.docx`, `.pptx`, `.xlsb`).
+//!
+//! Passwords of `.xlsx`, `.docx`, `.pptx` and `.xlsb` files need the feature `encryption`, those of
+//! `.xls`, `.doc` and `.ppt` files the feature `legacy`. Without it the file still counts as protected,
+//! and to open it is refused with the code `encryption_not_in_build` or `legacy_not_in_build`.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use amba_office::encrypted::{self, Limits};
-use amba_office::offcrypto::{self, CryptoError, Key};
+pub use crate::encrypted::Limits;
+pub use crate::older::offcrypto::{Format, Key};
 
+use crate::encrypted;
+use crate::older::{offcrypto, readable};
 use crate::{OpenError, SessionError};
+use offcrypto::CryptoError;
 
 /// The key of an older binary file, or of an encrypted package.
 #[derive(Clone)]
@@ -39,6 +46,7 @@ pub fn key_for(bytes: &[u8]) -> Result<Option<Key>, OpenError> {
             "an encrypted package is opened with unlock::plain and saved with unlock::relock",
         ));
     }
+    readable(bytes)?;
     let Some(lock) = offcrypto::lock_of(bytes) else {
         return Ok(None);
     };
@@ -158,7 +166,8 @@ pub fn relock(package: &[u8], original: &[u8]) -> Result<Vec<u8>, SessionError> 
 }
 
 /// Whether `bytes` is a protected file, whatever its key state and also when its encryption cannot
-/// be read. A compound file that is too large or too damaged to tell counts as unprotected.
+/// be read. A compound file that is too large or too damaged to tell counts as unprotected. Without the
+/// feature `legacy` every `.xls`, `.doc` and `.ppt` file counts as protected: nobody can tell there.
 pub fn is_protected(bytes: &[u8]) -> bool {
     is_package(bytes) || offcrypto::is_protected(bytes)
 }

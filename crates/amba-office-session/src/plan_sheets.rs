@@ -338,13 +338,13 @@ pub fn ref_errors_if_deleted(
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("xls"))
     {
-        bytes = amba_office::xls::to_xlsx(&bytes)
+        bytes = crate::older::xls::to_xlsx(&bytes)
             .map_err(|e| SessionError::invalid(e.code(), format!("{}: {e}", e.code())))?;
     } else if file
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("xlsb"))
     {
-        bytes = amba_office::xlsb::to_xlsx(&bytes)
+        bytes = crate::older::xlsb::to_xlsx(&bytes)
             .map_err(|e| SessionError::invalid(e.code(), format!("{}: {e}", e.code())))?;
     }
     sheet_tabs::ref_errors_if_deleted(bytes, sheet).map_err(refused)

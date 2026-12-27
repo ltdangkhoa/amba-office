@@ -34,6 +34,8 @@ may break the API. Changes up to 0.2.0 are in the
   `focus` and `unmount`. A whole small app, with Vue and without, is in
   [`examples/tauri-editor`](https://github.com/ltdangkhoa/amba-office/tree/main/examples/tauri-editor).
 - `OfficeEditor`: `toolbar` hides, moves and adds commands for each kind of file, `{ sheet, word, slides }`, also while one is open.
+- With a plugin that was built without PDF output, the older formats or files with a password, that editor has no PDF
+  export, or says that this app does not open such a file.
 - `dist/tauri.css`, the stylesheet of that entry.
 - `@tauri-apps/api` is an optional peer dependency. Only the new entry needs it.
 - `provideOfficeI18n` takes its messages also as a ref or a getter, for texts that are loaded later.

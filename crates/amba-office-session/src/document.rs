@@ -7,15 +7,15 @@
 use std::path::Path;
 
 use amba_office::activity::{applied_docx, resolve_docx, TargetSet};
-use amba_office::doc::SaveError;
 use amba_office::docx::ops::DocScope;
 use amba_office::edit_docx::{ext, is_doc, DocEdited};
 use amba_office::gate::GateReport;
-use amba_office::gate_bin::{verify_doc_save, verify_relock};
 use amba_office::gate_docx::verify_docx_edit;
-use amba_office::offcrypto;
 
 use crate::error::read_error;
+use crate::older::doc::{self, SaveError};
+use crate::older::gate_bin::{verify_doc_save, verify_relock};
+use crate::older::offcrypto;
 use crate::session::version_of;
 use crate::write::{check_base, port, Made, Writing};
 use crate::{
@@ -109,7 +109,7 @@ fn is_binary(bytes: &[u8]) -> bool {
 /// The `.docx` form of the `.doc` file `bytes`; a protected one needs its key ([`unlock`]).
 pub(crate) fn twin(bytes: &[u8]) -> Result<Vec<u8>, SessionError> {
     let plain = unlock::plain(bytes)?;
-    let converted = amba_office::doc::convert(&plain);
+    let converted = doc::convert(&plain);
     Ok(converted
         .map_err(|e| OpenError::refused(e.code(), &e))?
         .docx)
@@ -144,7 +144,7 @@ fn save_doc(original: &[u8], base: &[u8], edited: &[u8]) -> Result<Vec<u8>, Sess
             unverified(e)
         }
     };
-    let saved = amba_office::doc::save_with_base(&plain, base, edited).map_err(refused)?;
+    let saved = doc::save_with_base(&plain, base, edited).map_err(refused)?;
     if saved.report.unchanged {
         return Ok(original.to_vec());
     }

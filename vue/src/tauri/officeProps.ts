@@ -7,7 +7,7 @@ import type { CellPlace, OfficeFile } from "./openFile";
 import type { OfficeTexts } from "./words";
 
 export interface OfficeProps {
-  /** The absolute path of the file. The plugin's `allow` says which paths open. */
+  /** The absolute path of the file. The plugin's `allow_folder` says which paths open. */
   path?: string;
   /** In place of `path`: a file the app has opened, as `openFiles` or the Rust side gave it. */
   file?: OfficeFile;

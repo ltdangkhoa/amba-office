@@ -17,11 +17,18 @@ publish = false
 workspace = "../amba-office-studio/src-tauri"
 
 [features]
-default = ["bundled-fonts", "fallback-fonts"]
+default = ["bundled-fonts", "fallback-fonts", "pdf", "legacy", "encryption"]
 # The fonts that are compiled in: twins of the usual Office fonts (about 7 MB), and Noto Sans and Fira
 # Mono (about 2.2 MB).
 bundled-fonts = ["amba-office/bundled-fonts", "amba-office-session/bundled-fonts"]
 fallback-fonts = ["amba-office/fallback-fonts", "amba-office-session/fallback-fonts"]
+# Without one of these the commands stay, and what needs it is refused with a code of its own.
+# PDF output.
+pdf = ["amba-office-session/pdf"]
+# The older formats `.xls` and `.xlsb`, with their passwords.
+legacy = ["amba-office-session/legacy"]
+# `.xlsx`, `.docx`, `.pptx` and `.xlsb` files with a password.
+encryption = ["amba-office-session/encryption"]
 # What the tests in a running app may change (`src/qa.rs`). Nothing of it exists without debug assertions.
 qa = []
 
@@ -29,7 +36,7 @@ qa = []
 tauri-plugin = { version = "2", features = ["build"] }
 
 [dependencies]
-amba-office = { version = "0.11.0", path = "../..", default-features = false, features = ["encryption", "legacy", "pdf"] }
+amba-office = { version = "0.11.0", path = "../..", default-features = false }
 amba-office-session = { version = "0.2.0", path = "../amba-office-session", default-features = false }
 # The local date and time for `TODAY()` and `NOW()`.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

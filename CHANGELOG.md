@@ -9,7 +9,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 ## [Unreleased]
 
 `tauri-plugin-amba-office` in the repository has the files of an app on Tauri 2 that shows the editors. It is
-the Rust side of `amba-office-studio`, which now uses it. Not on crates.io yet.
+the Rust side of `amba-office-studio`, which now uses it. Not on crates.io yet. An app names the folders whose files its page may open in one line
+(`allow_folder`), and can leave out PDF output, the older formats and files with a password.
 
 ## [0.11.0] - 2026-12-27
 

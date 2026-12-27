@@ -36,17 +36,23 @@ async function show(next: string) {
 ```
 
 A whole app to copy, with this and with `mountOffice`, is
-[`examples/tauri-editor`](../../examples/tauri-editor/README.md). An app with its Vue page is 166 lines to write, one with its
-page without Vue 153, blank lines not counted. Most are the usual settings of npm, TypeScript, Vite, Cargo and Tauri; the
-part about the editor is 19 lines of `App.vue` or 10 of `plain.ts`, and the 18 of `main.rs`.
+[`examples/tauri-editor`](../../examples/tauri-editor/README.md). An app with its Vue page is 164 lines to write, one with its
+page without Vue 151, blank lines not counted. Most are the usual settings of npm, TypeScript, Vite, Cargo and Tauri; the
+part about the editor is 19 lines of `App.vue` or 10 of `plain.ts`, and the 16 of `main.rs`.
 
 Besides, the app needs:
 
-- **The plugin**, with an `allow` that says which paths the page may open. Without it no path opens.
+- **The plugin**, with the folders whose files the page may open. Without one no path opens:
+  ```rust
+  let office = tauri_plugin_amba_office::Builder::new().allow_folder("/home/kim/Documents");
+  tauri::Builder::default().plugin(office.build())
+  ```
 - **Permissions** for the window: `core:default`, `amba-office:default`, and for `guardWindow` also
   `core:window:allow-destroy`.
 - **A height** for the editor; it fills the element it is in. The colours are the `--ao-*` variables, dark below
   `data-theme="dark"` or `.dark`. Menus take the font of the page.
+- **Less, if you like.** A plugin without its features `pdf`, `legacy` or `encryption` makes a smaller app. The editor then
+  has no PDF export, or says that this app does not open such a file.
 - **Vite** with `@vitejs/plugin-vue`, also for a page without Vue. For its dev server add
   `optimizeDeps: { exclude: ["amba-office-vue", "amba-office-render"] }`, and for packages that are linked and not installed
   `resolve: { dedupe: ["vue", "reka-ui"] }`.

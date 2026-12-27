@@ -120,6 +120,7 @@ const QUIT_WAIT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub struct Builder {
     allow: Option<open_path::Allow>,
+    folders: Vec<PathBuf>,
     locale: Option<Locale>,
     revisions: Option<(PathBuf, Limits)>,
 }
@@ -129,8 +130,24 @@ impl Builder {
         Builder::default()
     }
 
-    /// Lets the page open a file by its path where `allow` says yes. Without this it can open none: files
-    /// then come from the system's dialogs and from [`Office::open`].
+    /// Lets the page open the files in `folder` and in the folders below it by their path. For several
+    /// folders call it several times. Without this and [`allow`](Builder::allow) it can open none: files then
+    /// come from the system's dialogs and from [`Office::open`].
+    ///
+    /// ```no_run
+    /// let office = tauri_plugin_amba_office::Builder::new().allow_folder("/home/kim/Documents");
+    /// ```
+    ///
+    /// `folder` is absolute; a relative one opens nothing. It may be a link, and it may be made later: each
+    /// time a path is asked for, both are resolved and compared name by name. So neither `..` nor a link
+    /// leads out of it, and `Documents2` is not in `Documents`.
+    pub fn allow_folder(mut self, folder: impl Into<PathBuf>) -> Builder {
+        self.folders.push(folder.into());
+        self
+    }
+
+    /// Lets the page open a file by its path where `allow` says yes, for a rule that
+    /// [`allow_folder`](Builder::allow_folder) does not cover. With both, a path is open where either says yes.
     ///
     /// `allow` gets the place a path leads to, without links and `..`, as [`std::fs::canonicalize`]
     /// answers it. So compare it with a folder that went through that function too:
@@ -270,7 +287,7 @@ impl Builder {
                     }
                 };
                 let (mut office, signals) = Office::new(folder, limits);
-                office.allow = self.allow;
+                office.allow = open_path::either(self.folders, self.allow);
                 office.usual = self.locale.map(OnceLock::from).unwrap_or_default();
                 let office = Arc::new(office);
                 app.manage(Arc::clone(&office));

@@ -2,7 +2,7 @@
 
 use amba_office::verifier::package::read_all;
 use amba_office::xlsx::ops::parse_ops;
-use amba_office::xlsx::print::{bundled_fonts, sheet_plan};
+use amba_office::xlsx::print::{bundled_fonts, sheet_plan, workbook_pdf_with};
 use rust_xlsxwriter::Workbook;
 use serde_json::json;
 

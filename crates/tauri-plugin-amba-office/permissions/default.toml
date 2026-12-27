@@ -4,7 +4,7 @@
 description = """
 Everything the editors ask for: reading, writing and undoing the files that are open, and the system's
 dialogs to open and save. The page names a file by an id. It can open one by its path only where the app
-allows it in Rust (`Builder::allow`).
+allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 """
 permissions = [
   "allow-accept-numbers",

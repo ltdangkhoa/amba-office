@@ -8,7 +8,7 @@ use tauri::App;
 use crate::edits_tests::book;
 use crate::region::system_locale;
 use crate::store_tests::Folder;
-use crate::{Builder, Limits, Locale, OfficeExt};
+use crate::{open_path, Builder, Limits, Locale, OfficeExt};
 
 /// An app on another runtime than the usual one. Its undo copies are in `dir`.
 fn app(dir: &Folder, plugin: Builder) -> App<MockRuntime> {
@@ -27,6 +27,27 @@ fn the_plugin_works_on_any_runtime() {
     assert_eq!(opened.files[0].name, "a.xlsx");
     assert_eq!(opened.failed[0].error.code, "not_found");
     assert!(dir.path().join("copies").is_dir());
+}
+
+/// Of several calls each counts, whatever else the app says.
+#[test]
+fn the_page_opens_what_is_in_an_allowed_folder() {
+    let dir = Folder::new();
+    for (folder, file) in [("one", "a.xlsx"), ("two", "b.xlsx"), ("three", "c.xlsx")] {
+        std::fs::create_dir(dir.path().join(folder)).unwrap();
+        std::fs::write(dir.path().join(folder).join(file), book(2, "x")).unwrap();
+    }
+    let at = |path: &str| dir.path().join(path);
+    let plugin = Builder::new()
+        .allow_folder(at("one"))
+        .allow(|path| path.ends_with("three/c.xlsx"))
+        .allow_folder(at("two"));
+    let office = app(&dir, plugin).office();
+    for path in ["one/a.xlsx", "two/b.xlsx", "three/c.xlsx"] {
+        open_path::open(&office, &at(path)).unwrap();
+    }
+    let e = open_path::open(&office, &at("three/a.xlsx")).unwrap_err();
+    assert_eq!(e.code, "not_allowed");
 }
 
 /// The call's own locale, then the app's choice, then the computer's.

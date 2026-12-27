@@ -14,13 +14,11 @@ with file tabs.
 ```rust,no_run
 use tauri_plugin_amba_office::Builder;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mine = std::fs::canonicalize("/home/kim/Documents")?;
-    let office = Builder::new().allow(move |path| path.starts_with(&mine));
+fn main() {
+    let office = Builder::new().allow_folder("/home/kim/Documents");
     let app = tauri::Builder::default().plugin(office.build());
     // … .run(tauri::generate_context!())
     # let _ = app;
-    Ok(())
 }
 ```
 
@@ -38,9 +36,13 @@ version and may change with it. What stays stable is the `Builder` and what it t
 - **By the system's dialogs.** The plugin shows them; the page gets an id and a name, never a path. The app needs no
   dialog plugin of its own for this.
 - **By the app.** `app.office().open(&paths)`, with the trait `OfficeExt`, for the files of a command line for example.
-- **By a path from the page.** Only where `allow` says yes; without `allow` no path opens. It is asked about the place a
-  path leads to, without links and `..`, as `std::fs::canonicalize` answers it, so compare it with a folder that went
-  through that function too. A refused path is refused in the same words whether a file is there or not.
+- **By a path from the page.** Only in the folders of `allow_folder`, which may be called several times, and below them;
+  without it no path opens. Neither `..` nor a link leads out of such a folder, and `Documents2` is not in `Documents`.
+  The folder is looked up each time, so it may be made later. A refused path is refused in the same words whether a file
+  is there or not.
+- **By a rule of the app's own**, `allow(|path| …)`, beside the folders or in place of them. It is asked about the place a
+  path leads to, without links and `..`, as `std::fs::canonicalize` answers it (on Windows with `\\?\` in front), so
+  compare it only with a path that went through that function too.
 
 ## What it does by itself
 
@@ -62,8 +64,27 @@ version and may change with it. What stays stable is the `Builder` and what it t
 |---|---|---|
 | `bundled-fonts` | on | twins of Calibri, Cambria, Arial, Times New Roman and Courier New, about 7 MB |
 | `fallback-fonts` | on | Noto Sans and Fira Mono, about 2.2 MB |
+| `pdf` | on | PDF output |
+| `legacy` | on | `.xls` and `.xlsb` files, also with a password |
+| `encryption` | on | `.xlsx`, `.docx`, `.pptx` and `.xlsb` files with a password |
 | `qa` | off | hooks for tests in a running app; nothing of it exists without debug assertions |
 
-PDF output, the older formats and files with a password are always part of it.
+```toml
+tauri-plugin-amba-office = { version = "0.1", default-features = false, features = ["bundled-fonts", "fallback-fonts"] }
+```
+
+An app without one of `pdf`, `legacy` and `encryption` is written as before. The page hides the PDF export, and says of a
+file it cannot open that this app does not open it; the codes are `pdf_not_in_build`, `legacy_not_in_build` and
+`encryption_not_in_build`. A file with a password is still recognised, so none is saved without it. Another crate in the
+app that asks `amba-office` for one of them brings its size back, not what it does here.
+
+The smallest app with the plugin, one window-less `main.rs` and an empty page, as a program:
+
+| Features | `cargo build --release` | after `strip` |
+|---|---|---|
+| all of the default ones | 62.0 MB | 50.5 MB |
+| none, so without fonts too | 39.7 MB | 29.2 MB |
+
+Measured on macOS 27 (arm64) with Rust 1.100 and the usual release profile, one build each; Tauri itself is in both.
 
 Licensed under either of Apache License 2.0 or MIT, at your option.

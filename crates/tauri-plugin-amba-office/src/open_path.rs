@@ -13,6 +13,26 @@ use crate::office::{blocking, App, Office, Result};
 /// The app's answer for a path.
 pub(crate) type Allow = Box<dyn Fn(&Path) -> bool + Send + Sync>;
 
+/// One answer of the `folders` and `other`: a path is open where either says yes. `None`: no path is.
+pub(crate) fn either(folders: Vec<PathBuf>, other: Option<Allow>) -> Option<Allow> {
+    if folders.is_empty() {
+        return other;
+    }
+    Some(Box::new(move |path| {
+        folders.iter().any(|folder| holds(folder, path)) || other.as_ref().is_some_and(|o| o(path))
+    }))
+}
+
+/// Whether `path`, which is resolved, is in `folder`, where that is now. Both went through the same
+/// function then, so they have one form on Windows too, and whole names are compared.
+fn holds(folder: &Path, path: &Path) -> bool {
+    // A relative folder would move with the folder the app runs in.
+    folder.is_absolute()
+        && folder
+            .canonicalize()
+            .is_ok_and(|real| path.starts_with(real))
+}
+
 fn refused() -> OfficeError {
     OfficeError::invalid("not_allowed", "the app does not open this path")
 }

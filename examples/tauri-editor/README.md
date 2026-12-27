@@ -12,7 +12,7 @@ npm run build        # builds the page
 cargo run --manifest-path src-tauri/Cargo.toml
 ```
 
-The app may open the files in `files/` and no others: `allow` in [`main.rs`](src-tauri/src/main.rs) says so. They are
+The app may open the files in `files/` and no others: `allow_folder` in [`main.rs`](src-tauri/src/main.rs) says so. They are
 copies, which `pack.mjs` makes anew each time.
 
 In an app of your own there is no `pack.mjs`: `npm install` brings the two packages. The plugin is not on crates.io yet, so

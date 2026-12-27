@@ -8,6 +8,19 @@ may break the API.
 
 ## [Unreleased]
 
+### Breaking
+
+- Features `pdf`, `legacy` and `encryption`, all on by default. A host with `default-features = false` had the three
+  without asking and now names those it wants.
+
+### Added
+
+- A build without one of the three is smaller and has the same functions. What needs it is refused, and the file stays
+  as it is: PDF output with the code `pdf_not_in_build`; `.xls`, `.xlsb`, `.doc` and `.ppt` with `legacy_not_in_build`;
+  a protected `.xlsx`, `.docx`, `.pptx` or `.xlsb` with `encryption_not_in_build`. A protected file is still recognised
+  and never written over without its password unasked. `left_out()` names the features a build is without.
+- `pdf` has the options of a PDF, and `unlock` the types `Format`, `Key` and `Limits`, under one name in every build.
+
 ## [0.2.0] - 2026-12-27
 
 ### Breaking
