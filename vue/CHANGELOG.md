@@ -12,6 +12,9 @@ may break the API. Changes up to 0.2.0 are in the
 ### Fixed
 
 - Slides: the arrow beside "Export PDF" lay 2 px over the button, so a click at its right edge opened the options.
+- Sheets, `viewer`: the grid could not be reached with Tab, and a screen reader was not told the cell. Now it can, Tab goes on to
+  the app's next control instead of the next cell, and the cell and its text are announced.
+- Sheets: copying a very wide range no longer holds up WebKit, with `amba-office-render` 0.6.1.
 
 ## [0.5.0] - 2026-12-27
 

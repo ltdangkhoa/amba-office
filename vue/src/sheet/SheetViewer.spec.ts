@@ -155,6 +155,30 @@ describe("what a viewer shows", () => {
   });
 });
 
+describe("a viewer and the keyboard", () => {
+  it("takes the focus by Tab, has the name of the cell, and lets Tab go on", async () => {
+    const e = await open({ viewer: true });
+    const grid = by("canvas-scroller");
+    const spoken = () => by("canvas-cell-spoken").text();
+    expect([grid.attributes("tabindex"), grid.attributes("aria-label"), spoken()]).toEqual(["0", "A1", "A1 Item"]);
+    e.shell.focusGrid();
+    expect(document.activeElement).toBe(grid.element);
+    await e.key("ArrowDown");
+    await e.key("ArrowRight");
+    expect([grid.attributes("aria-label"), spoken()]).toEqual(["B2", "B2 12"]);
+    for (const shiftKey of [false, true]) expect([await e.key("Tab", { shiftKey }), e.active()]).toEqual([false, "1,1"]);
+    expect(w!.find("input, textarea, [contenteditable]").exists()).toBe(false);
+  });
+
+  it("is not there in an editor, whose field has the focus and the name", async () => {
+    const e = await open();
+    const grid = by("canvas-scroller");
+    expect([grid.attributes("tabindex"), grid.attributes("role"), grid.attributes("aria-label"), by("canvas-cell-spoken").exists()]).toEqual(["-1", undefined, undefined, false]);
+    expect(w!.find("textarea[aria-label='A1']").exists()).toBe(true);
+    expect(await e.key("Tab")).toBe(true);
+  });
+});
+
 describe("the handle", () => {
   it("tells and sets the zoom and the sheet", async () => {
     const e = await open({ viewer: true });

@@ -821,7 +821,7 @@ For an app that shows files between bars of its own. `viewer: true` in the port 
 or a getter) leaves the grid, the pages or the slide: no toolbar, formula row, find bar, notice about edits or [?]. What stays
 is scrolling, selecting, copying, links and the keys that move. ⌘F is the app's. `{ navigator: true }` keeps the sheet
 tabs, the slide strip or the side panel of a document. No call of the port that writes is made: a list says which ones read, and every
-other is refused. Whether it is a viewer is read when the editor is made; `navigator` may change later.
+other is refused. Tab reaches the grid of a sheet and leaves it again; a screen reader is told the cell and its text. Whether it is a viewer is read when the editor is made; `navigator` may change later.
 
 The app drives the file with `view`, a member of `WordEditor` and `SlideEditor` and of the shell of a sheet. It is there without
 `viewer` too:

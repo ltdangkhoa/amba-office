@@ -487,6 +487,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
       sel,
       showFormulas,
       drawings: k.drawings,
+      tabLeaves: viewing,
     });
   }
   let find!: ReturnType<typeof makeFind>;

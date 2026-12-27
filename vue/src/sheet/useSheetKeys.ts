@@ -35,6 +35,8 @@ export function useSheetKeys(o: {
   showFormulas: Ref<boolean>;
   /** The selected picture, shape or chart: Delete removes it, Esc lets it go. */
   drawings?: Handles;
+  /** Tab goes to the page's next control, as nothing is typed here (a viewer). */
+  tabLeaves?: boolean;
 }) {
   const { sel, editor } = o;
 
@@ -45,7 +47,7 @@ export function useSheetKeys(o: {
 
   function onKeyDown(e: KeyboardEvent, inField = false) {
     const kind = inField ? standbyKey(e) : "key";
-    if (kind === "composing") return;
+    if (kind === "composing" || (o.tabLeaves && e.key === "Tab")) return;
     if (o.validation.handleKey(e)) {
       e.preventDefault();
       return;

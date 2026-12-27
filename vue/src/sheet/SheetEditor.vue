@@ -13,6 +13,7 @@
  * the host has the shell. A viewer (`viewer` of the port) has no `bar`, `chips`, `find-extra` and `footer-end`. Overlay content is placed in view pixels (`boxStyle`).
  */
 import { computed } from "vue";
+import { gridCellText } from "amba-office-render";
 import { CellFindBar } from "../find";
 import { FormulaHintPopup } from "../formula-bar";
 import { SheetTabBar, type SheetTabMenuRequest } from "../sheet-tabs";
@@ -32,6 +33,11 @@ const { geometry, view, zoom } = grid;
 // What a screen reader says for the active cell: its address, and the note on its value.
 const note = useSheetComputedNote(props.shell);
 const cellName = computed(() => (note.value ? `${props.shell.coordinate.value}, ${note.value.label}` : props.shell.coordinate.value));
+// A viewer has no field: the scroller takes the focus and has this name, and a move says the cell with the text it shows.
+const spokenCell = computed(() => {
+  const ref = props.shell.activeRef.value;
+  return [cellName.value, ref ? gridCellText(ref, false) : ""].filter(Boolean).join(" ");
+});
 
 const fileExt = () => {
   const name = host.file.name();
@@ -88,12 +94,16 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
         <slot name="notice-action"></slot>
       </div>
 
+      <p v-if="shell.viewing" class="ao:sr-only" role="status" data-testid="canvas-cell-spoken">{{ spokenCell }}</p>
+
       <!-- A flex row: the field panel takes its width from the grid instead of covering it. -->
       <div class="canvas-dock">
         <div
           :ref="shell.scroller"
           class="canvas-scroller ao:grow"
-          tabindex="-1"
+          :tabindex="shell.viewing ? 0 : -1"
+          :role="shell.viewing ? 'application' : undefined"
+          :aria-label="shell.viewing ? cellName : undefined"
           data-testid="canvas-scroller"
           @focus="editorView.focusField"
           @keydown="shell.onKeyDown"
@@ -225,6 +235,12 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
   min-height: 0;
   outline: none;
   overscroll-behavior: contain;
+}
+
+/* Only a viewer's scroller keeps the focus itself. */
+.canvas-scroller:focus-visible[role] {
+  outline: 2px solid var(--ao-color-primary);
+  outline-offset: -2px;
 }
 
 /* Own scrollbar tracks: a fixed 10px track, never an overlay over the last row or
