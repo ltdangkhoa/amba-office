@@ -222,6 +222,85 @@ describe("a document in its pane", () => {
     expect(state.edits).toEqual([expect.objectContaining({ kind: "type", text: "First! line" })]);
   });
 
+  describe("in the editor of an app", () => {
+    const one = (id: string) => ({ id, name: `${id}.docx`, folder: "Work", format: "docx", readOnly: null });
+    const letter = (data: string) => input().dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data, bubbles: true, cancelable: true }));
+    const now = () => (w!.emitted("state")!.at(-1) as [OfficeState, OfficeStateDetails]);
+    async function openIn() {
+      w = mount(OfficeEditor, { props: { file: one("first") }, attachTo: document.body });
+      await until(() => expect(by("word-pages-indicator").exists()).toBe(true));
+      await settle();
+      await click(0, 5);
+    }
+
+    it("is saved with its last words before `readOnly` alone locks it", async () => {
+      const state = rust();
+      await openIn();
+      letter("!");
+      await w!.setProps({ readOnly: true });
+      await until(() => expect(now()[0]).toBe("read-only"));
+      expect([state.text[0], by("word-held").exists()]).toEqual(["First! line", false]);
+      letter("?");
+      await wait(100);
+      expect(state.text[0]).toBe("First! line");
+      await w!.setProps({ readOnly: false });
+      expect(now()[0]).toBe("saved");
+    });
+
+    it("is locked once a text that the file refused is discarded", async () => {
+      const state = rust();
+      await openIn();
+      state.write = async () => {
+        throw error("write");
+      };
+      letter("!");
+      await w!.setProps({ readOnly: true });
+      await until(() => expect(by("word-held-text").text()).toBe("First! line"));
+      expect(now()[0]).toBe("not-saved");
+      await by("word-held-discard").trigger("click");
+      await until(() => expect(now()[0]).toBe("read-only"));
+      expect(state.text[0]).toBe("First line");
+    });
+
+    it("goes on to the other file once a comment is sent", async () => {
+      const state = rust();
+      await openIn();
+      await click(0, 0);
+      await key("a", { metaKey: true });
+      await key("m", { ctrlKey: true, altKey: true, code: "KeyM" });
+      await by("word-comment-draft-input").setValue("Why?");
+      await w!.setProps({ file: one("second") });
+      await wait(100);
+      expect(now()[1].file?.id).toBe("first");
+      await by("word-comment-submit").trigger("click");
+      await until(() => expect(now()[1].file?.id).toBe("second"));
+      expect(state.edits).toContainEqual(expect.objectContaining({ kind: "addComment", text: "Why?" }));
+    });
+
+    it("is closed only after all its last writes when it goes without being asked", async () => {
+      const state = rust();
+      await openIn();
+      const answer = tauri.invoke.getMockImplementation()!;
+      const order: string[] = [];
+      tauri.invoke.mockImplementation(async (c: string, a: Args) => {
+        const name = c.replace("plugin:amba-office|", "");
+        if (name === "word_edit" || name === "close") order.push(name);
+        if (name !== "close" && order.includes("close")) throw error("not_open");
+        await wait(40);
+        return answer(c, a);
+      });
+      letter("!");
+      input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      letter("a");
+      w!.unmount();
+      w = null;
+      await until(() => expect(order).toContain("close"));
+      await wait(200);
+      expect(state.text).toEqual(["First!", "a line", "Second line"]);
+      expect(order.indexOf("close")).toBe(order.length - 1);
+    });
+  });
+
   it("stays open with a text the file refuses, which stays in its place until it is saved or discarded", async () => {
     const state = rust();
     await open();

@@ -120,7 +120,8 @@ It takes the [props](#props) in camelCase (`readOnly`, `startAt`) and the [event
 - `error({ message, code })`: it could not be opened, read or copied. `message` is in the language of the editor.
 - `attention()`: the editor could not close or make a copy, and says why. Bring its tab to the front.
 - `canClose()` saves what is typed; `false` when something would be lost. Ask it before you take the editor away or give
-  it another file. With another `path` or `file` it asks itself, and stays with the old one on `false`.
+  it another file. With another `path` or `file`, with `read-only` and with a change of `viewer` it asks itself: on `false` all
+  stays as it is until the text is saved or given up, and then the editor does what the props say by that time.
 - `saveCopy()` asks for a place and gives the name of the copy, or `null`. `focus()` puts the keys into the file.
 - `view`, a member and an event: the [handle](COMPONENTS.md#viewer) for zoom, pages (sheets, slides) and find, or `null` while
   no file is shown. The event comes with it and after each change, `@view="(v) => (percent = v?.zoom.percent)"`.

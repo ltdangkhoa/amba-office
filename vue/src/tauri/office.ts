@@ -71,10 +71,13 @@ export interface Office extends Words, Pick<OfficeOptions, "locale" | "dark" | "
   openLink(address: string): Promise<void>;
   /**
    * The editor's way to save what is typed. `waits`: a text that only the person sends or saves: a comment of a document, or
-   * what is typed in the box of a cell. A copy goes without it, but closing would lose it. Returns what takes it back.
+   * what is typed in the box of a cell. A copy goes without it, but closing would lose it. `open`: a cell is being typed in.
+   * Returns what takes it back.
    */
-  onFinish(finish: Finish, waits?: () => Waiting): () => void;
+  onFinish(finish: Finish, waits?: () => Waiting, open?: () => boolean): () => void;
   canClose(closing?: Closing): Promise<boolean>;
+  /** A text is left that closing would lose: one that was not saved, is being typed in a cell, or is sent by the person only. Reactive. */
+  waiting(): boolean;
   /** The name of the saved copy; null when there is none. */
   saveCopy(): Promise<string | null>;
   /** Saves an older file as `.xlsx`. The copy opens at the cell `at`. */
@@ -85,7 +88,7 @@ export interface Office extends Words, Pick<OfficeOptions, "locale" | "dark" | "
   unreadable(why: string | null, locked?: boolean): void;
   /** An own write gave the file this version. */
   wrote(version: string): void;
-  /** The file is not freed before the write `call` has ended. */
+  /** The file is not freed before `call`, a write or all the last ones, has ended. */
   writing(call: Promise<unknown>): void;
   /** The editor is gone: its file is freed. */
   leave(): Promise<void>;
@@ -111,7 +114,7 @@ export function createOffice(o: OfficeOptions): Office {
     );
   }
 
-  let finisher: { finish: Finish; waits: () => Waiting } | null = null;
+  let finisher: { finish: Finish; waits: () => Waiting; open: () => boolean } | null = null;
 
   /** Whether everything typed into the file is in it now. If not, the reason is said. */
   async function finished(closing?: Closing, copy = false): Promise<boolean> {
@@ -225,11 +228,12 @@ export function createOffice(o: OfficeOptions): Office {
     toolbar: (kind) => o.toolbar?.()[kind],
     questions: () => o.app().questions,
     openLink: async (address) => (o.app().openLink ?? commands.openLink)(address),
-    onFinish(finish, waits = () => null) {
-      const mine = (finisher = { finish, waits });
+    onFinish(finish, waits = () => null, open = () => false) {
+      const mine = (finisher = { finish, waits, open });
       return () => void (finisher === mine && (finisher = null));
     },
     canClose,
+    waiting: () => file.unsaved || !!finisher?.open() || !!finisher?.waits(),
     saveCopy,
     copyAsXlsx,
     markPassword,

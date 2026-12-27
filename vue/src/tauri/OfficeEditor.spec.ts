@@ -14,7 +14,7 @@ const { default: SheetPane } = await import("./SheetPane.vue");
 
 interface Shell {
   sel: { select(row: number, col: number): void };
-  editor: { open(text: string): void; commit(way: string): Promise<unknown>; undoStack: { value: unknown[] }; readOnly: { value: boolean } };
+  editor: { open(text: string): void; cancel(): void; draft: { value: string }; commit(way: string): Promise<unknown>; undoStack: { value: unknown[] }; readOnly: { value: boolean } };
 }
 interface Exposed {
   canClose(): Promise<boolean>;
@@ -154,6 +154,109 @@ describe("one editor", () => {
     expect([e.last()[1].file?.name, e.w.find("[data-testid='office-notice']").text()]).toEqual(["Two.xlsx", expect.stringContaining(t("stays_open", { name: "Two.xlsx" }))]);
     expect(e.w.emitted("attention")).toHaveLength(1);
     expect(p.closed).toEqual(["f1"]);
+  });
+
+  describe("carries out what had to wait", () => {
+    /** An editor with a text in a cell that the file refuses. */
+    async function refused(rule: object | null = null) {
+      const p = plugin();
+      p.of("f1").rule = rule;
+      const e = editor({ path: "/a/One.xlsx" });
+      await shown(e);
+      const refuse = () => void (p.of("f1").write = async () => Promise.reject(error("write")));
+      refuse();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      e.shell().editor.open("lost?");
+      return {
+        p, e, refuse,
+        asks: async (props: object) => (await e.w.setProps(props), await wait(100)),
+        save: async () => ((p.of("f1").write = async () => {}), await e.shell().editor.commit("down"), await wait(100)),
+        // Each once: an id that an earlier test has freed is asked for again.
+        opened: () => [...new Set(calls("open_path").map((a) => (a as { path: string }).path.slice(3, -5)))],
+        now: () => [e.last()[1].file?.name, e.last()[0]],
+      };
+    }
+
+    it("another file with `readOnly`, once the text is saved", async () => {
+      const { p, e, asks, save, now } = await refused();
+      await asks({ path: "/a/Two.xlsx", readOnly: true });
+      expect(now()).toEqual(["One.xlsx", "not-saved"]);
+      await save();
+      await vi.waitFor(() => expect(now()).toEqual(["Two.xlsx", "read-only"]));
+      expect([p.of("f1").writes, p.closed]).toEqual([["0,0=lost?"], ["f1"]]);
+      expect(e.w.emitted("attention")).toHaveLength(1);
+    });
+
+    it.each([
+      ["readOnly", (e: Editor) => e.last()[0] === "read-only"],
+      ["viewer", (e: Editor) => !e.w.find("[data-testid='office-tool-tabs']").exists() && !e.w.find("[data-tool-tab]").exists()],
+    ])("`%s`", async (prop, done) => {
+      const { p, e, asks, save } = await refused();
+      await asks({ [prop]: true });
+      expect(done(e)).toBe(false);
+      await save();
+      await vi.waitFor(() => expect(done(e)).toBe(true));
+      expect(p.of("f1").writes).toEqual(["0,0=lost?"]);
+    });
+
+    it("once the text is given up", async () => {
+      const { e, p, asks, now } = await refused();
+      await asks({ path: "/a/Two.xlsx" });
+      e.shell().editor.cancel();
+      await vi.waitFor(() => expect(now()[0]).toBe("Two.xlsx"));
+      expect(p.of("f1").writes).toEqual([]);
+    });
+
+    it("the newest wish only", async () => {
+      const { asks, save, now, opened } = await refused();
+      await asks({ path: "/a/Two.xlsx" });
+      await asks({ path: "/a/Three.xlsx" });
+      await save();
+      await vi.waitFor(() => expect(now()).toEqual(["Three.xlsx", "saved"]));
+      expect(opened()).toEqual(["One", "Three"]);
+    });
+
+    it("nothing that was taken back", async () => {
+      const { p, asks, save, now, opened } = await refused();
+      await asks({ path: "/a/Two.xlsx", readOnly: true, viewer: true });
+      await asks({ path: "/a/One.xlsx", readOnly: false, viewer: undefined });
+      await save();
+      expect([now(), opened(), p.closed]).toEqual([["One.xlsx", "saved"], ["One"], []]);
+    });
+
+    it("the lock of the file that stays when only the other file is taken back", async () => {
+      const { asks, save, now } = await refused();
+      await asks({ path: "/a/Two.xlsx", readOnly: true });
+      await asks({ path: "/a/One.xlsx" });
+      expect(now()).toEqual(["One.xlsx", "not-saved"]);
+      await save();
+      expect(now()).toEqual(["One.xlsx", "read-only"]);
+    });
+
+    it("once a text that its cell does not allow is changed", async () => {
+      const { p, e, asks, now } = await refused({ items: ["Red"], values: ["Red"], truncated: true, allowBlank: true, showErrorMessage: true, errorStyle: "warning", errorTitle: null, error: "Pick a colour" });
+      p.of("f1").write = async () => {};
+      await asks({ path: "/a/Two.xlsx" });
+      await vi.waitFor(() => expect(dialog()).not.toBeNull());
+      await answer("no");
+      await wait(100);
+      expect([now()[0], p.of("f1").writes]).toEqual(["One.xlsx", []]);
+      e.shell().editor.draft.value = "Red";
+      await e.shell().editor.commit("down");
+      await vi.waitFor(() => expect(now()[0]).toBe("Two.xlsx"));
+      expect(p.of("f1").writes).toEqual(["0,0=Red"]);
+    });
+
+    it("not while the text is refused again", async () => {
+      const { e, refuse, asks, save, now } = await refused();
+      await asks({ path: "/a/Two.xlsx" });
+      refuse();
+      await e.shell().editor.commit("down");
+      await wait(100);
+      expect(now()).toEqual(["One.xlsx", "not-saved"]);
+      await save();
+      await vi.waitFor(() => expect(now()[0]).toBe("Two.xlsx"));
+    });
   });
 
   it("is only shown with `read-only`, and can be changed again without it", async () => {

@@ -51,6 +51,8 @@ const failureText = computed(() => failure.value && words.errorText(failure.valu
 let gone = false;
 /** Counts the files asked for: only the newest is shown. */
 let asked = 0;
+/** What the props said when the last one was. */
+let opened: { path?: string; id?: string } = {};
 
 /** As the editor shown has it: the prop waits until what is typed is saved. */
 const viewer = shallowRef(props.viewer);
@@ -78,6 +80,7 @@ const start = (file: OfficeFile) =>
 
 async function open() {
   const mine = ++asked;
+  opened = { path: props.path, id: props.file?.id };
   failure.value = notice.value = null;
   // A file that the app has opened is ours from now on, whatever comes next.
   let office = props.file ? start(props.file) : null;
@@ -104,32 +107,38 @@ async function open() {
 }
 void open();
 
-/** The file shown writes its last words before it goes. */
-let leaving = false;
+/** Counts the changes of the props: only the newest is carried out. */
+let turn = 0;
+/** The editor with something that is not saved, for which a change waits. */
+const waitsFor = shallowRef<Office | null>(null);
 
-/** Another file: the old one goes first, unless something of it is not saved. */
-async function change() {
-  const mine = ++asked;
-  const before = current.value;
-  leaving = true;
-  const goes = !before || (await before.office.canClose());
-  if (mine === asked) leaving = false;
-  if (!goes) return;
-  if (mine !== asked || gone) return;
+/**
+ * Brings the editor to what the props say now. Another file, a lock and a change of `viewer` come after what is typed is
+ * saved. While that cannot be, all of it waits: `readOnly` that comes with another file is meant for that one.
+ */
+async function follow() {
+  const mine = ++turn;
+  waitsFor.value = null;
+  const office = current.value?.office;
+  const other = () => props.path !== opened.path || props.file?.id !== opened.id;
+  const locks = office && !office.file.viewOnly && (props.readOnly || props.viewer);
+  if (office && (other() || locks || !!props.viewer !== !!viewer.value)) {
+    const saved = await office.canClose();
+    if (mine !== turn || gone) return;
+    if (!saved) return void (waitsFor.value = office);
+  }
+  viewer.value = props.viewer;
+  if (!other()) return void (office && (office.file.viewOnly = viewOnly()));
   current.value = null;
-  void before?.office.leave();
+  void office?.leave();
   await open();
 }
-watch([() => props.path, () => props.file?.id], change);
+watch([() => props.path, () => props.file?.id, () => !!props.readOnly, () => props.viewer], follow);
+// Saved, sent or given up.
 watch(
-  () => props.viewer,
-  async (now) => {
-    if (!!now !== !!viewer.value && !((await current.value?.office.canClose()) ?? true)) return;
-    viewer.value = props.viewer;
-  },
+  () => !!waitsFor.value?.waiting(),
+  (on) => !on && waitsFor.value && follow(),
 );
-// Given with another file it is meant for that one, which gets it in `open`: the old one could not save any more.
-watch(viewOnly, (on) => current.value && !leaving && (current.value.office.file.viewOnly = on));
 
 onBeforeUnmount(() => (gone = true));
 // After its editor, which may still write.

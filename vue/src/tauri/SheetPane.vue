@@ -137,7 +137,7 @@ watch(saving.shown, (on) => (file.saving = on));
 watch(typing.unsaved, (on) => (file.unsaved = on));
 watch(tabsError, (why) => office.unreadable(why, locked.value));
 
-onBeforeUnmount(office.onFinish(typing.finish, typing.waits));
+onBeforeUnmount(office.onFinish(typing.finish, typing.waits, () => !!editor.editing.value));
 let hideGrid = () => {};
 onMounted(() => (hideGrid = office.debug?.grid?.(shell, cellTools.drawing) ?? hideGrid));
 onBeforeUnmount(() => hideGrid());
