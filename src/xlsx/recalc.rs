@@ -26,7 +26,7 @@ use super::structured_eval;
 use super::{cell_name, fmt_num, parse_range, shared, sheet_key, EResult, Workbook};
 use crate::clock::is_asked;
 use crate::evaluator::{
-    evaluate_workbook, is_other_as_array, stored_form, SheetGrid, StoredForm, Val,
+    evaluate_workbook, is_other_as_array, stored_form, SheetGrid, StoredForm, Val, OUT_OF_TIME,
 };
 
 /// Beyond this many cells the evaluation is skipped (`fullCalcOnLoad` still applies).
@@ -655,6 +655,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     let mut in_merges: Vec<String> = Vec::new();
     // No error is sure when a sheet has a circular reference: another one may have taken it from there.
     let circular = grids.iter().any(|g| g.circular);
+    let late = grids.iter().any(SheetGrid::out_of_time);
     for (i, s) in sheets.iter().enumerate() {
         if targets[i].is_empty() {
             continue;
@@ -753,18 +754,16 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                 let (r1, c1) = (r as usize + 1, c as usize + 1);
                 let at = format!("{}!{}", s.name, super::cell_name(r, c));
                 if stats.unresolved.len() < MAX_UNRESOLVED {
-                    let why = grids[i].issues.get(&(r1, c1));
+                    let why = why_not(&grids[i], (r1, c1), late);
                     stats.unresolved.push(match why {
                         Some(w) => format!("{at} ({w})"),
                         None => at.clone(),
                     });
                 }
                 if whole && stats.unresolved_cells.len() < MAX_UNRESOLVED_CELLS {
-                    let why = grids[i]
-                        .issues
-                        .get(&(r1, c1))
-                        .cloned()
-                        .unwrap_or_else(|| "not computable here".into());
+                    let why = why_not(&grids[i], (r1, c1), late)
+                        .unwrap_or("not computable here")
+                        .to_string();
                     let reason = match grids[i].formula_error(r1, c1) {
                         Some(e) => format!("{e}: {why}"),
                         None => why,
@@ -830,6 +829,17 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     }
     stats.spilled.extend(cleared);
     Ok(stats)
+}
+
+/// Why a formula cell (from 1) has no value. `late`: the evaluation of the workbook ran out of time. A
+/// reason of the first pass, which sees no other sheet, says nothing about a formula then.
+fn why_not(grid: &SheetGrid, at: (usize, usize), late: bool) -> Option<&str> {
+    let why = grid.issues.get(&at).map(String::as_str);
+    let waits = why.is_none_or(|w| w.starts_with("unknown sheet "));
+    match late && waits && !grid.errors.contains_key(&at) {
+        true => Some(OUT_OF_TIME),
+        false => why,
+    }
 }
 
 /// The merged ranges of a sheet: first and last cell, 0-based.
@@ -1070,8 +1080,27 @@ mod xlookup_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::recalc_package;
+    use super::{recalc_package, why_not, SheetGrid, OUT_OF_TIME};
     use crate::xlsx::test_support::part_text;
+
+    #[test]
+    fn a_formula_that_an_evaluation_did_not_reach_says_so() {
+        let mut g = SheetGrid::named("S");
+        g.set_formula(1, 1, "=NOSUCH(1)".into(), None);
+        for r in 2..=2_000 {
+            g.set_formula(r, 1, "=1+1".into(), None);
+        }
+        // The clock is looked at after a number of steps: the time is over then.
+        g.evaluate_all_until(std::time::Instant::now());
+        assert!(g.out_of_time());
+        let late = g.out_of_time();
+        assert_eq!(why_not(&g, (2_000, 1), late), Some(OUT_OF_TIME));
+        assert_eq!(
+            why_not(&g, (1, 1), late),
+            Some("unsupported function NOSUCH")
+        );
+        assert_eq!(why_not(&g, (2_000, 1), false), None);
+    }
 
     #[test]
     fn whole_package_recalc_fills_missing_cached_values() {

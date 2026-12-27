@@ -8,6 +8,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Added
+
+- `evaluator::OUT_OF_TIME` is the reason of a formula whose turn did not come before the time for a recalculation was over.
+  `RecalcStats` gives it in `unresolved` and `unresolved_cells`, where such a formula was "not computable here".
+
 ### Fixed
 
 - A workbook with many lookups in long ranges is recalculated in time. `VLOOKUP`, `MATCH`, `XLOOKUP` and `XMATCH` with an exact

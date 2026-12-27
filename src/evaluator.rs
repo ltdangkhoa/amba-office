@@ -55,6 +55,11 @@ pub const UNSURE_RANGE: &str =
     "a plain formula may take one cell of a range here, or all of them; \
      SUMPRODUCT or an array formula takes them all";
 
+/// Why a formula has no value whose turn did not come before the evaluation ran out of time
+/// ([`EVAL_TIME_BUDGET`]) or steps ([`MAX_EVAL_STEPS`]); the reason of an
+/// [`UnresolvedCell`](crate::xlsx::recalc::UnresolvedCell). Its saved value may be out of date.
+pub const OUT_OF_TIME: &str = "the calculation ran out of time before this formula";
+
 /// Why a part of a formula that is not read has no value.
 fn unread(sign: char) -> String {
     match sign {
