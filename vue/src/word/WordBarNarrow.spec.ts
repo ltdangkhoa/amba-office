@@ -90,3 +90,13 @@ it("takes what the host hides, moves and adds", async () => {
   expect([has("pageSetup", "tool-bar-page"), has("share", "tool-tabs-end")]).toEqual([true, false]);
   w.unmount();
 });
+
+it("has one [?], right of the tabs, that says how to type and what the open tab does", async () => {
+  const { w } = await openWord();
+  const tips = () => w.find("[data-testid='office-tool-tabs']").findAll("[data-help]").map((x) => x.attributes("data-help")!);
+  expect(tips()).toHaveLength(1);
+  expect(tips()[0]).toMatch(/\n\nword_edit_tip$/);
+  await w.find("[data-testid='tool-tab-page']").trigger("click");
+  expect(tips()).toEqual(["word_edit_tip"]);
+  w.unmount();
+});

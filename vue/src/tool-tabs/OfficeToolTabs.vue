@@ -8,6 +8,7 @@
  */
 import { computed, nextTick, ref, useId } from "vue";
 import { FormatBarControl, OfficeFormatBar } from "../format-bar";
+import { HelpTip } from "../help-tip";
 import { useOfficeI18n } from "../i18n";
 import { cn } from "../lib/cn";
 import { arrange, type ToolbarSetup, type ToolCommand, type ToolTab } from "./toolTabs";
@@ -18,6 +19,8 @@ const props = withDefaults(
     tabs: ToolTab[];
     /** Commands right of the tabs, always shown. */
     end?: ToolCommand[];
+    /** Text of the one [?] at the right end, with every tab; the open tab's own text comes before it. */
+    help?: string;
     /** What the host changes. */
     setup?: ToolbarSetup;
     /** Said to screen readers of the commands' row; each control has its own `disabled`. */
@@ -25,7 +28,7 @@ const props = withDefaults(
     /** Test id of the commands' row. */
     testid?: string;
   }>(),
-  { end: () => [], setup: undefined, disabled: false, testid: "office-format-bar" },
+  { end: () => [], help: "", setup: undefined, disabled: false, testid: "office-format-bar" },
 );
 const emit = defineEmits<{ (e: "run", id: string, value?: string): void; (e: "done"): void }>();
 const { t } = useOfficeI18n();
@@ -33,6 +36,8 @@ const uid = useId();
 
 const shown = computed(() => arrange(props.tabs, props.end, props.setup));
 const { open, folded, click, doubleClick } = useTabChoice(() => shown.value.tabs);
+
+const helpText = computed(() => [shown.value.tabs.find((x) => x.id === open.value)?.help, props.help].filter(Boolean).join("\n\n"));
 
 /** A command of the host runs its own function, any other is the editor's. */
 function run(id: string, value?: string) {
@@ -98,11 +103,12 @@ const tabClass = (on: boolean) =>
         <FormatBarControl v-for="c in shown.end" :key="c.id" :control="c" :recent="[]" @run="runEnd" @done="emit('done')">
           <template v-for="(_, name) in $slots" #[name]="sp"><slot :name="name" v-bind="sp" /></template>
         </FormatBarControl>
+        <HelpTip v-if="helpText" class="ao:ml-[4px]" content-class="ao:max-w-[420px]" :text="helpText" testid="tool-tabs-help" side="bottom" />
       </div>
     </div>
     <div class="ott-commands" :hidden="folded || !open" :aria-disabled="disabled" :data-testid="testid">
       <div v-for="tab in shown.tabs" :id="`${uid}-panel-${tab.id}`" :key="tab.id" role="tabpanel" :aria-labelledby="`${uid}-tab-${tab.id}`" :hidden="tab.id !== open" :data-tool-tab="tab.id">
-        <OfficeFormatBar fit named :controls="tab.controls" :label="tab.label" :more-label="t('tool_tabs_more')" :help="tab.help" :testid="`tool-bar-${tab.id}`" @run="run" @done="emit('done')">
+        <OfficeFormatBar fit named :controls="tab.controls" :label="tab.label" :more-label="t('tool_tabs_more')" :testid="`tool-bar-${tab.id}`" @run="run" @done="emit('done')">
           <template v-for="(_, name) in $slots" #[name]="sp"><slot :name="name" v-bind="sp" /></template>
         </OfficeFormatBar>
       </div>

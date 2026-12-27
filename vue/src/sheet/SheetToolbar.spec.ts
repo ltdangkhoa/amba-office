@@ -128,6 +128,16 @@ describe("the tabs of the sheet toolbar", () => {
     expect(bar.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("say how to edit in their [?]; the formula row then has none", async () => {
+    await open();
+    const tip = () => w!.find("[data-testid='tool-tabs-help']").attributes("data-help")!;
+    expect(tip()).toBe("canvas_edit_tip\ncanvas_edit_tip_paste");
+    expect(w!.find("[data-testid='canvas-edit-help']").exists()).toBe(false);
+    expect(w!.find("[data-testid='canvas-chips']").exists()).toBe(false);
+    await w!.find("[data-testid='tool-tab-data']").trigger("click");
+    expect(tip()).toMatch(/^canvas_tidy_tip.*\n\ncanvas_edit_tip\n/);
+  });
+
   it("have only what looks at the sheet in a file that is not edited", async () => {
     const e = await open({ host: { locked: () => true } });
     expect(shown()).toEqual(["view: canvas-zoom freeze exportPdf"]);

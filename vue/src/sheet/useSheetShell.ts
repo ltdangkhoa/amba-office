@@ -97,6 +97,9 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
   const edit = wholeCalls(host.edit);
   const search = wholeCalls(host.search);
   const text = (key: SheetTextKey, params?: SheetTextParams) => host.text(key, params);
+  /** How cells are edited, for a [?]: the toolbar's when there is one, else the formula row's. */
+  const editHelp = computed(() => (!editor.editable.value ? "" : editor.readOnly.value ? text("canvas_edit_busy_tip") : `${text("canvas_edit_tip")}\n${text("canvas_edit_tip_paste")}`));
+  const helpInToolbar = ref(false);
   /** The host's tools, read when they are needed: they are made after the parts below. */
   let tools: SheetTools = {};
 
@@ -541,6 +544,8 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
   return {
     host,
     text,
+    editHelp,
+    helpInToolbar,
     kept,
     root,
     scroller,

@@ -160,6 +160,8 @@ are shown with every tab.
 
 A `context` tab comes and goes with the selection and never opens by itself. A tab without commands is not shown.
 
+One [?] stands at the right end of the tabs: the `help` of the open tab, then the `help` of the toolbar.
+
 `setup` is a `ToolbarSetup`, what a host changes in an editor's toolbar. Leave it out for the editor's own order:
 
 | Part | What it does |

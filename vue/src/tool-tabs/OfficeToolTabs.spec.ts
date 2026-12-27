@@ -125,9 +125,20 @@ describe("OfficeToolTabs", () => {
     vi.useRealTimers();
   });
 
+  it("has one [?], right of the tabs: the open tab's text, then the toolbar's own", async () => {
+    const { w, by, tab } = show({ help: "Keys" });
+    const texts = () => w.findAll("[data-help]").map((x) => x.attributes("data-help"));
+    expect(texts()).toEqual(["Tip\n\nKeys"]);
+    expect(by("tool-tabs-end").element.lastElementChild!.contains(by("tool-tabs-help").element)).toBe(true);
+    await tab("insert").trigger("click", { detail: 1 });
+    expect(texts()).toEqual(["Keys"]);
+    await w.setProps({ help: undefined });
+    expect(texts()).toEqual([]);
+  });
+
   it("the more menu of a narrow bar says what each command does", async () => {
     const { w, by } = show();
-    resized.get(by("tool-bar-home").element)!([{ contentRect: { width: 60 } }]);
+    resized.get(by("tool-bar-home").element)!([{ contentRect: { width: 32 } }]);
     await nextTick();
     expect(by("tool-bar-home").find(".fb-items [data-testid='fb-clear']").exists()).toBe(false);
     await by("tool-bar-home").find("[data-testid='fb-more']").trigger("click");

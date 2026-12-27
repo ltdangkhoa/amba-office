@@ -11,7 +11,7 @@ export interface ToolTab {
   id: string;
   label: string;
   controls: FormatControl[];
-  /** Text of the [?] at the end of the tab's row. */
+  /** Text of the [?] right of the tabs while this tab is open; the toolbar's own `help` follows it. */
   help?: string;
   /** Comes and goes with what is selected (a table). It is never opened by itself. */
   context?: boolean;

@@ -62,7 +62,7 @@ function step(dir: 1 | -1) {
 
 <template>
   <div :ref="setRoot" class="sdv-tools" :class="{ typing }" data-testid="slides-toolbar" @mousedown="onDown">
-    <OfficeToolTabs :tabs="tools.tabs.value" :end="tools.end.value" :setup="setup" :disabled="!edits.canEdit.value" @run="tools.run" @done="emit('done')">
+    <OfficeToolTabs :tabs="tools.tabs.value" :end="tools.end.value" :help="help" :setup="setup" :disabled="!edits.canEdit.value" @run="tools.run" @done="emit('done')">
       <template #status>
         <span v-if="edits.notice.value || edits.pptRefused.value" class="sdv-notice-room">
           <span v-if="edits.notice.value" class="sdv-notice" :class="{ warn: edits.notice.value.warn }" role="status" :title="noticeText" data-testid="slides-edit-notice">{{ noticeText }}</span>
@@ -93,7 +93,6 @@ function step(dir: 1 | -1) {
           <Icon icon="mdi:lock-outline" width="14" />
           {{ t("canvas_edit_readonly") }}
         </span>
-        <HelpTip :text="help" testid="slides-help" side="bottom" />
       </template>
       <template #control-position>
         <span v-if="indicator" class="sdv-indicator" data-testid="slides-indicator">{{ indicator }}</span>

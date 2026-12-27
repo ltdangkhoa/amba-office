@@ -138,7 +138,7 @@ defineExpose({ focusFind, focusReplace });
 </script>
 
 <template>
-  <OfficeToolTabs :tabs="tools.tabs.value" :end="tools.end.value" :setup="setup" :disabled="fmt.disabled.value" :testid="fmt.visible.value ? undefined : 'word-view-bar'" @run="tools.run" @done="emit('formatDone')">
+  <OfficeToolTabs :tabs="tools.tabs.value" :end="tools.end.value" :help="editor.editable.value && !editor.locked.value ? t('word_edit_tip') : undefined" :setup="setup" :disabled="fmt.disabled.value" :testid="fmt.visible.value ? undefined : 'word-view-bar'" @run="tools.run" @done="emit('formatDone')">
     <template #status>
       <span v-if="editor.notice.value || writer" class="wpv-notice-room">
         <span v-if="editor.notice.value" class="wpv-notice" :class="{ warn: editor.notice.value.warn }" role="status" data-testid="word-edit-notice" :title="noticeText"><span class="wpv-notice-text">{{ noticeText }}</span> <HelpTip v-if="editor.notice.value.tip" :text="t(editor.notice.value.tip)" testid="word-edit-notice-tip" side="bottom" /></span>

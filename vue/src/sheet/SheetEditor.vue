@@ -64,6 +64,7 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
       :point="point"
       :hints="hints"
       :frozen-loose="grid.frozenLoose.value"
+      :help="shell.helpInToolbar.value ? '' : shell.editHelp.value"
       :lock-shown-elsewhere="host.lockShownElsewhere()"
       :has-chips="hasChips"
       :text="text"

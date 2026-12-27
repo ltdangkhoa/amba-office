@@ -18,6 +18,8 @@ may break the API. Changes up to 0.2.0 are in the
   selection. The text format commands are in Home, grey while no text is being typed; the bar that floated over the text
   (test id `slide-format-bar`) and the Insert menu (`slides-insert`, `slides-insert-menu`) are gone. What was in that menu
   is in the Insert tab under its old test ids. The class `sdv-toolbar` is gone.
+- One [?] at the right end of the tabs (test id `tool-tabs-help`) has the help of the open tab and of the editor. The slides' own
+  (`slides-help`) is gone, and with `SheetToolbar` the one in the formula row (`canvas-edit-help`) is too.
 - Texts more, for a host that brings all of them: `tool_*` in `OfficeMessages`, `word_review_markup` in `WordMessages`, and
   `slides_insert_table_rows`, `slides_insert_table_cols` and `slides_table_help` in `SlideMessages`, which has no
   `slides_fmt_label` any more; and `sheet_tool_*` in `SheetMessages`.
@@ -37,6 +39,7 @@ may break the API. Changes up to 0.2.0 are in the
 
 ### Fixed
 
+- Sheets: in a page without a CSS reset the formula row had a frame 3 px thick; it has a thin line below and nothing else.
 - Word: the menu of number styles has an icon of its own; it showed two arrows side by side.
 - Notices and [?] tips name the keys of the person's own system: ⌘Z on a Mac, Ctrl+Z elsewhere. Many said ⌘ everywhere. A text
   is written with the Mac's signs (`⌘Z`, `⌥⌘M`) and shown in the other form where it has to be. `WordEditor` and `SlideEditor`
