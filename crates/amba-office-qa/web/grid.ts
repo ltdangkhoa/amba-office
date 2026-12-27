@@ -227,7 +227,8 @@ export function viewerRoot(): ParentNode {
  * (a viewer without a preview header keeps it in its own bar), then among the shown pickers.
  */
 export function zoomPicker(): HTMLSelectElement | null {
-  const shown = (el: Element) => el.getClientRects().length > 0;
+  // In a toolbar with tabs it is in the View tab, which need not be the open one.
+  const shown = (el: Element) => el.getClientRects().length > 0 || (!!el.closest("[data-tool-tab]") && el.closest('[data-testid="office-format-bar"]')!.getClientRects().length > 0);
   const own = [...viewerRoot().querySelectorAll<HTMLSelectElement>('[data-testid="canvas-zoom"]')].find(shown);
   if (own) return own;
   return [...document.querySelectorAll<HTMLSelectElement>('[data-testid="canvas-zoom"]')].reverse().find(shown) ?? null;
