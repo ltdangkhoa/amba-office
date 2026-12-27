@@ -122,7 +122,9 @@ MIT or Apache-2.0, at your option ([LICENSE-MIT](https://github.com/ltdangkhoa/a
 Bundled fonts keep their SIL OFL 1.1 licence: Noto Sans and Fira Mono, and with the default
 `bundled-fonts` feature Carlito, Caladea and Liberation (see [fonts/README.md](https://github.com/ltdangkhoa/amba-office/blob/main/fonts/README.md)
 for the Reserved Font Names and the Caladea notice). `default-features = false` leaves them out
-(the `fallback-fonts` feature brings Noto Sans and Fira Mono back).
+(the `fallback-fonts` feature brings Noto Sans and Fira Mono back). The column widths of a sheet stay
+the same without them, and so do its row heights with rare exceptions
+([Features](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#features)).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion
 in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above,

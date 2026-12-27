@@ -27,7 +27,8 @@ default = ["bundled-fonts", "fallback-fonts", "pdf", "legacy", "encryption"]
 # Courier New). With them `text::FontLibrary::bundled` lays out text in those families with
 # Office's advance widths and real bold/italic. Turn it off (`default-features = false`) to
 # ship without them: those families then fall back to Noto Sans like any other missing
-# family.
+# family. The grid of a sheet keeps its column widths and row heights: the advances of these faces
+# are in the crate as numbers (`src/xlsx/view/twin_tables.rs`).
 bundled-fonts = []
 # Noto Sans and Fira Mono compiled in (about 2.2 MB, 1 MB compressed): the faces
 # `text::FontLibrary::bundled` always has and every missing family falls back to. Without it

@@ -1136,6 +1136,11 @@ shows them: `amba_office::fonts::LICENCES` has names and texts, for the features
 
 `default-features = false` with `bundled-fonts` off but `fallback-fonts` on behaves as
 before: those families fall back to Noto Sans, so pages and PDFs still render, with different
+line breaks. The grid of a sheet keeps its geometry in every build: for Calibri, Cambria, Arial,
+Times New Roman and Courier New the crate has the widths of the letters as numbers, so column
+widths are the same without the fonts, and so are the automatic row heights but for a rare
+wrapped text that breaks into a line more or less. Pages, slides, charts and printed sheets are laid
+out with the faces of the `FontLibrary`; a face with the widths of the Office font keeps their
 line breaks. Turning `pdf` or `legacy` off removes those modules and their dependencies;
 everything else (editing, gates, the xlsx view, page layout, PNG rendering) is unchanged. The
 build is pure Rust in every combination: the crate pulls in no C library (no C zlib).

@@ -26,6 +26,10 @@ Nothing here breaks code written for 0.11. What a host changes in the session an
   2,000 slides of a deck of 4,000, which is as many as are drawn, took 4.1 s and take 0.3 s.
 - Laying out a Word file takes less memory. The peak of a file with 16 MB of text went from 1,280 to 1,140 MB, that of
   its first pages from 250 to 195 MB.
+- A build without the feature `bundled-fonts` gives a sheet the column widths it has with it, for Calibri, Cambria, Arial,
+  Times New Roman and Courier New: the crate keeps the widths of their letters as numbers. Before, the
+  columns of a workbook in Calibri 11 were 14 % wider. Row heights for wrapped text are counted with the same numbers;
+  a rare text still breaks into a line more or less. With the feature nothing changes.
 
 ## [0.11.0] - 2026-12-27
 
