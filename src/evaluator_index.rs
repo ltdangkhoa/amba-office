@@ -177,16 +177,26 @@ impl Column {
             return false;
         }
         let near = |n| any_near(&self.numbers, n, rows) || before(self.nan);
-        // A plain text is in lower case what is left of it.
-        let text = |t: &str, plain: bool| {
-            is_before(self.bare_texts.get(t), rows)
-                || (!plain && is_before(self.texts.get(t).and_then(|at| at.first()), rows))
+        let text = |t: &str| {
+            let plain = is_plain(t);
+            if plain && self.bare_texts.is_empty() {
+                return false;
+            }
+            let t: String = bare(t).collect();
+            // A plain text is in lower case what is left of it.
+            is_before(self.bare_texts.get(&t), rows)
+                || (!plain && is_before(self.texts.get(&t).and_then(|at| at.first()), rows))
+        };
+        let zero = || near(0.0) || is_before(self.bools[0].first(), rows);
+        let no_text = || {
+            is_before(self.bare_texts.get(""), rows)
+                || is_before(self.texts.get("").and_then(|at| at.first()), rows)
         };
         !match sought {
             Sought::Number(n) => near(*n),
-            Sought::Text(t, plain) => text(t, *plain),
+            Sought::Text(t) => text(t),
             Sought::Bool => false,
-            Sought::Empty => near(0.0) || text("", false) || is_before(self.bools[0].first(), rows),
+            Sought::Empty => zero() || no_text(),
         }
     }
 

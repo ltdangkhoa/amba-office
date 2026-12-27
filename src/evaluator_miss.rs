@@ -57,27 +57,30 @@ pub(super) fn bare(text: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
-/// The value an exact lookup looks for, where finding nothing can be sure.
-pub(super) enum Sought {
+/// The value an exact lookup looks for, where finding nothing can be sure. Every lookup makes one, also
+/// those that find their value: what takes time is done where it is asked.
+pub(super) enum Sought<'a> {
     Number(f64),
-    /// The text as [`bare`] gives it, and whether it is plain.
-    Text(String, bool),
+    Text(&'a str),
     /// A logical, which nothing else is like.
     Bool,
     /// 0, an empty text or `FALSE`.
     Empty,
 }
 
-impl Sought {
+impl<'a> Sought<'a> {
     /// `None` where finding nothing is never sure. `signs`: the function reads `*`, `?` and `~` in a text
     /// as wildcards.
-    pub(super) fn of(want: &Val, signs: bool) -> Option<Self> {
+    pub(super) fn of(want: &'a Val, signs: bool) -> Option<Self> {
         Some(match want {
             Val::Num(n) if n.is_finite() => Self::Number(*n),
             Val::Num(_) => return None,
             Val::Text(t) if signs && t.contains(['*', '?', '~']) => return None,
-            Val::Text(t) if t.encode_utf16().count() > MAX_SOUGHT => return None,
-            Val::Text(t) => Self::Text(bare(t).collect(), is_plain(t)),
+            // No text has more of them than bytes.
+            Val::Text(t) if t.len() > MAX_SOUGHT && t.encode_utf16().count() > MAX_SOUGHT => {
+                return None
+            }
+            Val::Text(t) => Self::Text(t),
             Val::Bool(_) => Self::Bool,
             Val::Empty => Self::Empty,
         })
@@ -88,8 +91,8 @@ impl Sought {
     pub(super) fn is_near(&self, cell: &Val) -> bool {
         match (self, cell) {
             (Self::Number(n), Val::Num(c)) => may_be_same_number(*c, *n),
-            (Self::Text(_, true), Val::Text(c)) if is_plain(c) => false,
-            (Self::Text(t, _), Val::Text(c)) => bare(c).eq(t.chars()),
+            (Self::Text(t), Val::Text(c)) if is_plain(c) && is_plain(t) => false,
+            (Self::Text(t), Val::Text(c)) => bare(c).eq(bare(t)),
             (Self::Empty, Val::Num(c)) => may_be_same_number(*c, 0.0),
             (Self::Empty, Val::Text(c)) => bare(c).next().is_none(),
             (Self::Empty, Val::Bool(c)) => !c,
@@ -99,19 +102,19 @@ impl Sought {
 }
 
 /// What a lookup goes past without finding its value: whether each cell surely is another one.
-pub(super) struct Passed {
-    sought: Option<Sought>,
+pub(super) struct Passed<'a> {
+    sought: Option<Sought<'a>>,
     sure: bool,
 }
 
-impl Passed {
+impl<'a> Passed<'a> {
     /// `sought`: `None` when finding nothing is not sure whatever the cells are.
-    pub(super) fn new(sought: Option<Sought>) -> Self {
+    pub(super) fn new(sought: Option<Sought<'a>>) -> Self {
         let sure = sought.is_some();
         Self { sought, sure }
     }
 
-    pub(super) fn sought(&self) -> Option<&Sought> {
+    pub(super) fn sought(&self) -> Option<&Sought<'a>> {
         self.sought.as_ref()
     }
 

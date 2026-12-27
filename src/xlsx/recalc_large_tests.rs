@@ -3,7 +3,7 @@
 //! its own account over the whole ledger. A summary sums codes that stand in several columns.
 //!
 //! The times at full size, to be read by a person:
-//! `cargo test --release --lib recalc_large -- --ignored --nocapture`.
+//! `cargo test --release --lib large_ledger -- --ignored --nocapture`.
 
 use std::time::{Duration, Instant};
 
