@@ -98,8 +98,8 @@ fn an_error_that_is_not_sure_leaves_the_saved_value() {
         ("A1/(0.3-0.1-0.2)", "n", "50000000000000"),
         // A range where this crate wants one value.
         ("LEN(CONCAT(A1:A3))", "n", "3"),
-        // No match.
-        ("MATCH(A1+90,A1:A3,0)", "n", "2"),
+        // No match in a list that has to be in order.
+        ("MATCH(A1-90,A1:A3)", "n", "2"),
     ];
     let saved = [
         "7",
@@ -186,6 +186,9 @@ fn sure_errors() {
         ("=IF(A5,1,2)", "#N/A"),
         ("=IF(A1=1,A5,2)", "#N/A"),
         ("=IF(A1=2,1,1/0)", "#DIV/0!"),
+        // A lookup of an equal value that finds none.
+        ("=VLOOKUP(9,A1:A3,1,0)", "#N/A"),
+        ("=MATCH(9,A1:A3,0)", "#N/A"),
         // An error is not equal to a text.
         ("=1/(COUNTIF(A1:A5,\"<>x\")-5)", "#DIV/0!"),
     ] {
@@ -210,9 +213,9 @@ fn errors_that_are_not_sure() {
         "=AND(A5,A1)",
         "=OR(A1,A5)",
         "=NOT(A5)",
-        "=VLOOKUP(9,A1:A3,1,0)",
+        "=VLOOKUP(0,A1:A3,1)",
         "=VLOOKUP(A5,A1:A3,1,0)",
-        "=MATCH(9,A1:A3,0)",
+        "=MATCH(0,A1:A3)",
         "=INDEX(A1:A3,9)",
         "=AGGREGATE(9,6,A1:A5)",
         "=SUBTOTAL(9,A1:A5)",

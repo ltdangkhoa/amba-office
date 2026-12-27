@@ -204,6 +204,8 @@ pub struct SheetGrid {
     open: BTreeSet<(usize, usize)>,
     /// Those of the other sheets, by [`sheet_key`].
     open_outside: HashMap<String, Vec<(usize, usize)>>,
+    /// The other sheets with a circular reference, by [`sheet_key`].
+    circles_outside: HashSet<String>,
     /// Hidden rows (1-based) of this sheet, which `SUBTOTAL(101…111, …)` skips.
     pub hidden_rows: HashSet<usize>,
     /// Rows (1-based) a filter hides: hidden rows inside the data rows of a sheet AutoFilter
@@ -293,8 +295,14 @@ pub(crate) fn evaluate_workbook_until(sheets: &mut [SheetGrid], deadline: Instan
                     ))
                 })
                 .collect();
+            let circles: HashSet<String> = sheets
+                .iter()
+                .filter(|g| g.circular)
+                .filter_map(|g| g.name.as_deref().map(sheet_key))
+                .collect();
             for g in sheets.iter_mut() {
                 g.external = snapshots.clone();
+                g.circles_outside = circles.clone();
                 g.open_outside = open.clone();
             }
         }
@@ -431,6 +439,7 @@ fn evaluate_formula_internal(
         error_value: false,
         error_kind: None,
         sure: false,
+        missed: false,
         gap: false,
         gap_elements: Vec::new(),
         doubt: !is_plain(&tokens),
@@ -439,7 +448,8 @@ fn evaluate_formula_internal(
     };
     let mut array = None;
     let v = if spill::is_dynamic(&tokens) {
-        parser.doubt = true;
+        let lone = spill::is_lone_xlookup(&tokens);
+        parser.doubt |= !lone;
         match parser.parse_array_formula() {
             Some(arr) if plain.is_some() && arr.rows * arr.cols > 1 => {
                 parser.note("several values in a formula that is stored for one");
@@ -451,7 +461,10 @@ fn evaluate_formula_internal(
                 if plain.is_none() && (several || spill::is_array_formula(&tokens)) {
                     array = Some(arr);
                 }
-                first.map_or_else(|e| parser.element_error(e, "the result is an error"), Some)
+                let v =
+                    first.map_or_else(|e| parser.element_error(e, "the result is an error"), Some);
+                parser.sure = lone && parser.missed;
+                v
             }
             None => None,
         }
@@ -616,6 +629,9 @@ mod grid;
 
 #[path = "evaluator_index.rs"]
 mod index;
+
+#[path = "evaluator_miss.rs"]
+mod miss;
 
 #[path = "evaluator_open.rs"]
 mod open;

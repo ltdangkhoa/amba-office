@@ -21,6 +21,10 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   170,000 formulas the calculation ran into its limit of 5 seconds after an edit, and tens of thousands of formulas kept their
   old value, marked to be calculated later. Now it takes about a second, and all of them get the new one. The values are the
   same as before.
+- After an edit, a `VLOOKUP`, `HLOOKUP`, `MATCH`, `XLOOKUP` or `XMATCH` with an exact match that finds nothing gets its `#N/A`,
+  and `SUMIF`, `COUNTIF` and the like over a column with such a cell have a value. Before, all of these kept their old value,
+  marked to be calculated later. A lookup stays so where a spreadsheet may find something: a cell with an error that is not
+  certain, a text that differs only by accents or characters that are not seen, wildcards, an approximate match.
 
 ## [0.12.0] - 2026-12-27
 

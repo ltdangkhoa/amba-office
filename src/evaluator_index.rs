@@ -13,6 +13,8 @@
 //! - A lookup takes from it the first cell that equals the value looked for, by the rule of
 //!   [`compare`](super::parser::compare). A conditional sum takes from it the cells that *may* meet a
 //!   criterion, from an index for each column of its block, and tests each of them as the scan does.
+//! - Whether a lookup that finds nothing is sure of it ([`super::miss`]) is asked of the index as well,
+//!   and has the answer of the scan.
 //!
 //! Left to the scan: wildcards, approximate matches, lookups along a row, criteria with an order, `<>`,
 //! dates, errors and empty cells, ranges of [`MIN_ROWS`] rows or fewer and
@@ -21,7 +23,8 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
-use super::decimal::same_number;
+use super::decimal::{may_be_same_number, same_number, NEAR};
+use super::miss::{bare, is_plain, Sought};
 use super::{numeric_text, CellEntry, SheetGrid, Val};
 
 /// Ranges with no more rows are scanned.
@@ -79,6 +82,19 @@ fn equal_to(numbers: &Numbers, n: f64) -> impl Iterator<Item = &Vec<u32>> {
         .map(|(_, rows)| rows)
 }
 
+/// Whether one of the numbers in the first `rows` rows may be `n` for a spreadsheet.
+fn any_near(numbers: &Numbers, n: f64, rows: usize) -> bool {
+    // Wider than what `may_be_same_number` takes for the same, which decides.
+    let off = (n.abs() * 2.0 * NEAR).max(2e-9);
+    numbers
+        .range(Key(n - off + 0.0)..=Key(n + off + 0.0))
+        .any(|(k, at)| may_be_same_number(k.0, n) && is_before(at.first(), rows))
+}
+
+fn is_before(row: Option<&u32>, rows: usize) -> bool {
+    row.is_some_and(|r| (*r as usize) < rows)
+}
+
 /// What a cell holds that will not change in this pass.
 pub(super) enum Settled<'a> {
     Empty,
@@ -97,6 +113,8 @@ struct Column {
     numbers: Numbers,
     /// Texts in lower case.
     texts: HashMap<String, Vec<u32>>,
+    /// The first row of each text that is not plain, as [`bare`] gives it.
+    bare_texts: HashMap<String, u32>,
     /// Texts that a criterion with a number takes for one (`"111"`).
     number_texts: Numbers,
     /// The rows of `FALSE` and of `TRUE`.
@@ -120,6 +138,9 @@ impl Column {
                 if let Some(n) = numeric_text(t).filter(|n| n.is_finite()) {
                     add(&mut self.number_texts, n, row);
                 }
+                if !is_plain(t) {
+                    self.bare_texts.entry(bare(t).collect()).or_insert(row);
+                }
                 self.texts.entry(t.to_lowercase()).or_default().push(row);
             }
             Settled::Bool(b) => self.bools[usize::from(*b)].push(row),
@@ -142,6 +163,30 @@ impl Column {
             Val::Text(t) => self.texts.get(t).and_then(first),
             Val::Bool(b) => first(&self.bools[usize::from(*b)]),
             Val::Empty => None,
+        }
+    }
+
+    /// Whether a lookup that finds nothing in the first `rows` rows read is sure of it, as
+    /// [`Passed`](super::miss::Passed) is after all these cells.
+    fn surely_none(&self, sought: Option<&Sought>, rows: usize) -> bool {
+        let Some(sought) = sought else {
+            return false;
+        };
+        let before = |at: Option<usize>| at.is_some_and(|at| at < rows);
+        if before(self.unsure) {
+            return false;
+        }
+        let near = |n| any_near(&self.numbers, n, rows) || before(self.nan);
+        // A plain text is in lower case what is left of it.
+        let text = |t: &str, plain: bool| {
+            is_before(self.bare_texts.get(t), rows)
+                || (!plain && is_before(self.texts.get(t).and_then(|at| at.first()), rows))
+        };
+        !match sought {
+            Sought::Number(n) => near(*n),
+            Sought::Text(t, plain) => text(t, *plain),
+            Sought::Bool => false,
+            Sought::Empty => near(0.0) || text("", false) || is_before(self.bools[0].first(), rows),
         }
     }
 
@@ -277,10 +322,11 @@ impl Indexes {
 
 /// How a lookup in an index ended.
 pub(super) enum Looked {
-    /// The first equal cell, or that there is none.
-    Done(Option<usize>),
-    /// No cell of this many first ones is equal; those behind them are to be scanned.
-    From(usize),
+    /// The first equal cell, or that there is none and whether that is sure.
+    Done(Result<usize, bool>),
+    /// No cell of this many first ones is equal, and whether that is sure; those behind them are to be
+    /// scanned.
+    From(usize, bool),
 }
 
 impl SheetGrid {
@@ -379,19 +425,20 @@ impl SheetGrid {
     }
 
     /// The first of the `rows` cells from `start` down that equals `want`. `None` when the budget is
-    /// spent.
+    /// spent. `sought` is `want` where finding nothing can be sure.
     pub(super) fn look_up(
         &mut self,
         target: &Option<String>,
         start: Start,
         rows: usize,
         want: &Val,
+        sought: Option<&Sought>,
     ) -> Option<Looked> {
         if matches!(want, Val::Num(n) if n.is_nan()) {
-            return Some(Looked::From(0));
+            return Some(Looked::From(0, true));
         }
         let Some(mut column) = self.take_column(target, start, rows, ASKED_BEFORE) else {
-            return Some(Looked::From(0));
+            return Some(Looked::From(0, true));
         };
         let lower = match want {
             Val::Text(t) => Val::Text(t.to_lowercase()),
@@ -408,13 +455,15 @@ impl SheetGrid {
             paid = None;
         }
         let read = column.rows;
+        let found = found
+            .filter(|row| *row < rows)
+            .ok_or_else(|| column.surely_none(sought, rows));
         self.put_column(target, start, column);
         paid?;
-        self.index.answered(0, found.is_some() || read >= rows);
+        self.index.answered(0, found.is_ok() || read >= rows);
         Some(match found {
-            Some(row) => Looked::Done(Some(row).filter(|r| *r < rows)),
-            None if read >= rows => Looked::Done(None),
-            None => Looked::From(read),
+            Err(sure) if read < rows => Looked::From(read, sure),
+            found => Looked::Done(found),
         })
     }
 
@@ -426,7 +475,8 @@ impl SheetGrid {
         start: Start,
         rows: usize,
         want: &Val,
-    ) -> Option<Option<Option<usize>>> {
+        sought: Option<&Sought>,
+    ) -> Option<Option<Result<usize, bool>>> {
         let Some(mut column) = self.take_column(target, start, rows, ASKED_BEFORE) else {
             return Some(None);
         };
@@ -437,9 +487,9 @@ impl SheetGrid {
         if !whole {
             return Some(None);
         }
-        Some(match self.look_up(target, start, rows, want)? {
+        Some(match self.look_up(target, start, rows, want, sought)? {
             Looked::Done(found) => Some(found),
-            Looked::From(_) => None,
+            Looked::From(..) => None,
         })
     }
 

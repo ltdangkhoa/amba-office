@@ -139,7 +139,8 @@ impl SheetGrid {
     }
 
     /// The error of a formula cell when a spreadsheet surely shows the same: one that a cell of the
-    /// file has or a division by zero, taken over by operators and by the functions of a short list.
+    /// file has, a division by zero or a lookup with an exact match that surely finds nothing, taken over
+    /// by operators and by the functions of a short list.
     /// `None` for any other error, and on a sheet with a circular reference.
     pub fn sure_error(&self, row: usize, col: usize) -> Option<&'static str> {
         let sure = !self.circular && self.sure_errors.contains(&(row, col));

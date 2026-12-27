@@ -23,6 +23,8 @@ struct Counts {
     all: usize,
     vlookup: usize,
     sumif: usize,
+    /// Lookups that find nothing.
+    missed: usize,
 }
 
 /// A sheet of the file and of the evaluator, which counts the formulas written to it.
@@ -93,6 +95,12 @@ fn ledger(part: usize) -> (Vec<u8>, Vec<SheetGrid>, Counts) {
             s.formula(r, 2, format!("SUMIF(Ledger!G:G,A{r},Ledger!H:H)"));
         }
         s.formula(2, 3, "SUM(B2:B2000)".into());
+        // Over the lookups of a sheet, some of which find nothing.
+        let last = 3_300 / part + 1;
+        for r in 2..=10 {
+            let f = format!("SUMIF(Part1!$D$2:$D${last},{r}-2,Part1!$B$2:$B${last})");
+            s.formula(r, 4, f);
+        }
     });
     add("Ledger", &mut |s| {
         for i in 0..lines {
@@ -167,7 +175,11 @@ fn ledger(part: usize) -> (Vec<u8>, Vec<SheetGrid>, Counts) {
                         from + 29
                     ),
                 );
-                if i % 3 < 2 {
+                // Some lines have no such account.
+                if i % 39 == 1 {
+                    s.n.missed += 1;
+                    s.formula(r, 3, format!("VLOOKUP(-A{r},Accounts!$A$2:$C$301,3,0)"));
+                } else if i % 3 < 2 {
                     s.formula(r, 3, format!("VLOOKUP(A{r},Accounts!$A$2:$C$301,3,0)"));
                 }
                 s.formula(r, 4, format!("C{r}*2+B{r}"));
@@ -230,8 +242,14 @@ fn no_formula_of_a_ledger_keeps_its_old_value() {
     let (book, _, counts) = ledger(8);
     let (whole, stats) = recalc_package(book.clone()).unwrap();
     // `TODAY()`: no clock is set.
-    assert_eq!(stats.unresolved, ["Report!A1 (unsupported function TODAY)"]);
-    assert_eq!((stats.unresolved_total, stats.updated), (1, counts.all - 1));
+    let today = "Report!A1 (unsupported function TODAY)";
+    let missed = |why: &String| why.ends_with(" (VLOOKUP: no match)");
+    assert_eq!(stats.unresolved.first().map(String::as_str), Some(today));
+    assert!(stats.unresolved[1..].iter().all(missed), "{stats:?}");
+    // The error of a lookup that finds nothing is written, and named all the same.
+    assert!(counts.missed > 20, "{counts:?}");
+    assert_eq!(stats.unresolved_total, 1 + counts.missed);
+    assert_eq!(stats.updated, counts.all - 1);
     assert_eq!((1..=10).map(|i| old_values(&whole, i)).sum::<usize>(), 1);
     // An edit calculates the sheet it changes and the one that reads it.
     let out = edited(&book);
@@ -248,9 +266,10 @@ fn a_ledger_at_full_size_is_calculated_within_the_step_budget() {
         assert!(!g.out_of_time());
         for (&(r, c), cell) in &g.cells {
             let formula = matches!(cell, CellEntry::Formula { .. });
+            let missed = g.sure_error(r, c) == Some("#N/A");
             let today = g.name.as_deref() == Some("Report") && (r, c) == (1, 1);
             assert!(
-                !formula || today || g.formula_value(r, c).is_some(),
+                !formula || today || missed || g.formula_value(r, c).is_some(),
                 "{:?} {r} {c}: {:?}",
                 g.name,
                 g.issues.get(&(r, c))

@@ -120,6 +120,14 @@ const TEXTS: &[&str] = &[
     ">5",
     "nan",
     "inf",
+    "đươ\u{300}ng",
+    "duong",
+    "abc\u{200b}",
+    "abc\u{a0}",
+    "ab\u{ad}c",
+    "111\r",
+    "ＡＢＣ",
+    "\u{200b}",
 ];
 
 const NUMBERS: &[f64] = &[
@@ -164,6 +172,8 @@ const FORMULAS: &[&str] = &[
     "IFERROR(A{r},7)",
     "IF(A{r}=1,2,B{r})",
     "VLOOKUP(\"abc\",A2:C80,2,0)",
+    "VLOOKUP(\"gone\",{o}!A2:C80,2,0)",
+    "MATCH(\"gone\",A{r}:A{r}0,0)",
     "MATCH(111,{o}!A2:A80,0)",
     "SUMIF(A2:A80,\"abc\",C2:C80)",
     "COUNTIF({o}!A2:A80,A{r})",
@@ -241,7 +251,11 @@ fn question(rng: &mut Rng, r: usize, other: &str) -> String {
         true => format!("{sheet}{from}:{to}"),
         false => format!("{sheet}${from}${first}:${to}${last}"),
     };
-    let want = match rng.below(8) {
+    let want = match rng.below(10) {
+        // Hardly ever there.
+        8 => rng
+            .pick(&["\"gone\"", "\"göne\"", "77", "0.31", "TRUE"])
+            .into(),
         0 => format!("\"{}\"", rng.pick(TEXTS)),
         1 => NUMBERS[rng.below(NUMBERS.len())].abs().to_string(),
         2 => format!("{other}!A{}", 2 + rng.below(90)),
@@ -393,10 +407,22 @@ fn workbook(seed: u64) -> Vec<SheetGrid> {
 #[test]
 fn generated_workbooks_have_the_same_values_by_index_and_by_scan() {
     let mut answers = [0; 3];
+    let mut misses = [0; 2];
     for seed in 1..=400 {
         let more = same(workbook(seed), &format!("workbook {seed}"));
         answers = std::array::from_fn(|i| answers[i] + more[i]);
+        for g in evaluated(workbook(seed), false) {
+            for (at, why) in &g.issues {
+                if why.ends_with(": no match") && g.errors.get(at) == Some(&"#N/A") {
+                    misses[usize::from(g.sure_errors.contains(at))] += 1;
+                }
+            }
+        }
     }
+    assert!(
+        misses.iter().all(|n| *n > 500),
+        "lookups that find nothing, not sure and sure: {misses:?}"
+    );
     assert!(
         answers.iter().all(|n| *n > 500),
         "the indexes are hardly used: {answers:?}"
@@ -512,6 +538,19 @@ fn each_way_an_error_or_a_gap_stands_in_the_range_is_the_same() {
     type Put = fn(&mut SheetGrid, usize);
     let cells: &[(&str, Put)] = &[
         ("sure", |g, r| g.set_error(r, 1, "#N/A")),
+        ("a miss", |g, r| {
+            g.set_formula(r, 1, "=MATCH(0,B1:B60,0)".into(), None)
+        }),
+        ("a miss that is not sure", |g, r| {
+            g.set_formula(r, 1, "=MATCH(0,B1:B60)".into(), None)
+        }),
+        ("another number", |g, r| {
+            g.set_number(r, 1, 77.000_000_000_1)
+        }),
+        ("another text", |g, r| {
+            g.set_text(r, 1, "none\u{200b}".into())
+        }),
+        ("a zero", |g, r| g.set_number(r, 1, 0.0)),
         ("unsure", |g, r| g.set_unsure_error(r, 1, "#VALUE!")),
         ("no value", |g, r| {
             g.set_formula(r, 1, "=NOSUCH(1)".into(), None)
@@ -528,6 +567,13 @@ fn each_way_an_error_or_a_gap_stands_in_the_range_is_the_same() {
         "=MATCH(5,A1:A60,0)",
         "=MATCH(55,A1:A60,0)",
         "=MATCH(\"none\",A1:A60,0)",
+        "=MATCH(\"none\",A1:A59,0)",
+        "=MATCH(77,A1:A60,0)",
+        "=MATCH(77,A1:A59,0)",
+        "=XMATCH(H1,A1:A60)",
+        "=VLOOKUP(H1,A1:B60,2,0)",
+        "=XLOOKUP(\"nöne\",A1:A60,B1:B60)",
+        "=SUM(XMATCH(TRUE,A1:A60),1)",
         "=XLOOKUP(5,A1:A60,B1:B60)",
         "=SUMIF(A1:A60,5,B1:B60)",
         "=SUMIF(A1:A60,50,B1:B60)",

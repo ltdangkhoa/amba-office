@@ -1,12 +1,14 @@
 //! Lookup functions: `INDEX`, `MATCH`, `VLOOKUP` and `HLOOKUP` over ranges of
 //! this sheet or another (`INDEX('04_GTGT'!$E$2:$E$13,MATCH($A2,'04_GTGT'!$A$2:$A$13,0))`).
-//! A lookup that finds nothing is Excel's `#N/A`; an index outside the range is `#REF!`.
+//! A lookup that finds nothing is Excel's `#N/A`, which is sure for an exact match under the conditions
+//! of [`super::super::miss`]; an index outside the range is `#REF!`.
 //! A cell of the range that waits for a value leaves the formula without one; a cell whose
 //! value is an Excel error never matches (Excel skips it) unless it is the cell returned.
 
 use std::cmp::Ordering;
 
 use super::super::index::Looked;
+use super::super::miss::{is_whole, Passed, Sought};
 use super::super::{compare, Parser, Val};
 use super::{wildcard, Arg, Rect};
 
@@ -37,8 +39,8 @@ impl Parser<'_> {
                 let Some(Arg::Range(rect)) = args.get(1) else {
                     return self.gap_error("#N/A", "MATCH needs a range");
                 };
-                let mode = match args.get(2) {
-                    None => Mode::Ascending,
+                let (mode, whole) = match args.get(2) {
+                    None => (Mode::Ascending, true),
                     Some(a) => self.match_mode(a)?,
                 };
                 if rect.rows > 1 && rect.cols > 1 {
@@ -47,8 +49,8 @@ impl Parser<'_> {
                 }
                 let along_rows = rect.cols == 1;
                 match self.find(rect, along_rows, 0, &want, mode)? {
-                    Some(i) => Some(Val::Num((i + 1) as f64)),
-                    None => self.excel_error_as("#N/A", "MATCH: no match"),
+                    Ok(i) => Some(Val::Num((i + 1) as f64)),
+                    Err(sure) => self.no_match(name, sure && whole && !Self::is_array(&args[0])),
                 }
             }
             "INDEX" => {
@@ -83,11 +85,14 @@ impl Parser<'_> {
                 let Some(Arg::Range(rect)) = args.get(1) else {
                     return self.gap_error("#VALUE!", &format!("{name} needs a range"));
                 };
-                let index = self.arg_num(args.get(2))?;
+                let index = self.arg_known(args.get(2))?;
+                let mut whole = is_whole(&index);
+                let index = self.num(index)?.trunc();
                 let mode = match args.get(3) {
                     None => Mode::Ascending,
                     Some(a) => {
                         let v = self.arg_value(a)?;
+                        whole &= is_whole(&v);
                         if self.num(v)? == 0.0 {
                             Mode::Exact
                         } else {
@@ -104,8 +109,11 @@ impl Parser<'_> {
                     return self
                         .excel_error_as("#REF!", &format!("{name}: index outside the table"));
                 }
-                let Some(at) = self.find(rect, vertical, 0, &want, mode)? else {
-                    return self.excel_error_as("#N/A", &format!("{name}: no match"));
+                let at = match self.find(rect, vertical, 0, &want, mode)? {
+                    Ok(at) => at,
+                    Err(sure) => {
+                        return self.no_match(name, sure && whole && !Self::is_array(&args[0]))
+                    }
                 };
                 let (r, c) = if vertical { (at, index) } else { (index, at) };
                 self.cell_at(rect, r, c).ok()
@@ -124,30 +132,43 @@ impl Parser<'_> {
         }
     }
 
-    fn arg_num(&mut self, a: Option<&Arg>) -> Option<f64> {
+    /// Whether a value comes from an array: what it is taken from is gone.
+    pub(super) fn is_array(a: &Arg) -> bool {
+        matches!(a, Arg::Range(r) if Self::is_scratch(r))
+    }
+
+    /// [`Self::arg_value`] of an argument that has to be there.
+    fn arg_known(&mut self, a: Option<&Arg>) -> Option<Val> {
         let Some(a) = a else {
             self.note("an argument is missing");
             return None;
         };
-        let v = self.arg_value(a)?;
+        self.arg_value(a)
+    }
+
+    fn arg_num(&mut self, a: Option<&Arg>) -> Option<f64> {
+        let v = self.arg_known(a)?;
         Some(self.num(v)?.trunc())
     }
 
-    fn match_mode(&mut self, a: &Arg) -> Option<Mode> {
+    /// The type of a `MATCH`, and whether it is a whole number for certain.
+    fn match_mode(&mut self, a: &Arg) -> Option<(Mode, bool)> {
         let v = self.arg_value(a)?;
+        let whole = is_whole(&v);
         let t = self.num(v)?;
-        Some(if t > 0.0 {
+        let mode = if t > 0.0 {
             Mode::Ascending
         } else if t < 0.0 {
             Mode::Descending
         } else {
             Mode::Exact
-        })
+        };
+        Some((mode, whole))
     }
 
     /// Position (0-based) of `want` along the first column (`along_rows`) or first row of a
-    /// block, at offset `line` across; `Some(None)` when nothing matches, `None` while a cell
-    /// waits for a value.
+    /// block, at offset `line` across; `Err` when nothing matches, and whether that is sure; `None`
+    /// while a cell waits for a value.
     fn find(
         &mut self,
         rect: &Rect,
@@ -155,7 +176,7 @@ impl Parser<'_> {
         line: usize,
         want: &Val,
         mode: Mode,
-    ) -> Option<Option<usize>> {
+    ) -> Option<Result<usize, bool>> {
         let len = if along_rows {
             self.live_rows(rect)
         } else {
@@ -165,18 +186,29 @@ impl Parser<'_> {
             (Val::Text(t), Mode::Exact) if t.contains(['*', '?']) => Some(t.to_lowercase()),
             _ => None,
         };
+        let sought = Some(mode).filter(|m| *m == Mode::Exact && !Self::is_scratch(rect));
+        let mut passed = Passed::new(sought.and_then(|_| Sought::of(want, true)));
         let mut from = 0;
         if mode == Mode::Exact && along_rows && pattern.is_none() && self.may_index(rect) {
             let start = (rect.r1, rect.c1 + line);
-            match self.grid.look_up(&rect.target, start, len, want)? {
-                Looked::Done(found) => return Some(found),
-                Looked::From(row) => from = row,
+            match self
+                .grid
+                .look_up(&rect.target, start, len, want, passed.sought())?
+            {
+                Looked::Done(Ok(row)) => return Some(Ok(row)),
+                Looked::Done(Err(sure)) => return Some(Err(sure && !self.in_circle(&rect.target))),
+                Looked::From(row, sure) => {
+                    from = row;
+                    passed.cells(sure);
+                }
             }
         }
         let mut found = None;
         for i in from..len {
             let (dr, dc) = if along_rows { (i, line) } else { (line, i) };
-            let Some(v) = self.lookup_cell(rect, dr, dc)? else {
+            let v = self.lookup_cell(rect, dr, dc)?;
+            passed.cell(&v);
+            let Ok(v) = v else {
                 continue;
             };
             if matches!(v, Val::Empty) {
@@ -190,7 +222,7 @@ impl Parser<'_> {
                         _ => same_kind(&v, want) && compare(&v, want) == Ordering::Equal,
                     };
                     if hit {
-                        return Some(Some(i));
+                        return Some(Ok(i));
                     }
                 }
                 Mode::Ascending if same_kind(&v, want) => match compare(&v, want) {
@@ -204,14 +236,19 @@ impl Parser<'_> {
                 _ => {}
             }
         }
-        Some(found)
+        Some(found.ok_or_else(|| passed.is_sure() && !self.in_circle(&rect.target)))
     }
 }
 
 impl Parser<'_> {
-    /// A cell of a lookup range: `Some(None)` when its value is an Excel error (it is
-    /// skipped, and the error is not the formula's), `None` while it waits for a value.
-    pub(super) fn lookup_cell(&mut self, rect: &Rect, dr: usize, dc: usize) -> Option<Option<Val>> {
+    /// A cell of a lookup range: `Err` when its value is an Excel error (it is skipped, and the
+    /// error is not the formula's), and whether that is sure; `None` while it waits for a value.
+    pub(super) fn lookup_cell(
+        &mut self,
+        rect: &Rect,
+        dr: usize,
+        dc: usize,
+    ) -> Option<Result<Val, bool>> {
         let saved = (
             self.error_value,
             self.error_kind,
@@ -220,20 +257,20 @@ impl Parser<'_> {
             self.issue.clone(),
         );
         if let Ok(v) = self.cell_at(rect, dr, dc) {
-            return Some(Some(v));
+            return Some(Ok(v));
         }
         let at = (rect.r1 + dr, rect.c1 + dc);
-        let error = match &rect.target {
-            None => self.grid.errors.contains_key(&at),
-            Some(k) => self
-                .grid
-                .external
-                .get(k)
-                .is_some_and(|e| e.errors.contains_key(&at)),
+        let (errors, sure) = match &rect.target {
+            None => (&self.grid.errors, &self.grid.sure_errors),
+            Some(k) => {
+                let ext = self.grid.external.get(k)?;
+                (&ext.errors, &ext.sure_errors)
+            }
         };
-        if !error {
+        if !errors.contains_key(&at) {
             return None;
         }
+        let sure = sure.contains(&at);
         (
             self.error_value,
             self.error_kind,
@@ -241,7 +278,7 @@ impl Parser<'_> {
             self.gap,
             self.issue,
         ) = saved;
-        Some(None)
+        Some(Err(sure))
     }
 }
 
