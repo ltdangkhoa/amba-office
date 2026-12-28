@@ -92,6 +92,10 @@ sets the variable in its `Info.plist`; this counts when it is started from the F
 - **Numbers and dates.** A call says how its person writes them. For those that do not, `locale(…)` is the app's choice;
   without it the region of the computer counts, and US English when the computer does not say one. `TODAY()` and `NOW()`
   take the computer's clock and time zone.
+- **CSV and TSV.** The delimiter is looked for, and so is the encoding: a byte order mark, else UTF-8 when the whole file is
+  that, else the encoding Windows has for the language of the page; `legacy_text(…)` names another. A button in the
+  editor shows both and lets the person choose. A change writes its own fields and leaves every other byte. Formats,
+  formulas and more sheets need a copy as `.xlsx`, which the same button makes.
 
 ## Huge files
 
@@ -121,7 +125,7 @@ in the person's language. A long document or deck shows its first pages or slide
 
 Closing a file in its last window ends its reads, as `read_time` does: pages, slides, cells, charts, find, the lists of
 cells, filters and the format bar, the print preview, and the look for what a cleaning would remove. Not ended are changes
-with all they read, copies and PDF files, which are finished, and the reads of notes, of pivot tables, of delimited files,
+with all they read, copies and PDF files, which are finished, and the reads of notes, of pivot tables,
 and the check of the numbers.
 
 ## Features

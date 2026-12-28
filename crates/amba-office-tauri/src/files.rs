@@ -10,6 +10,7 @@ use amba_office_session::{left_out, Hash, Target, DOCUMENT_EXTENSIONS};
 use serde::Serialize;
 
 use crate::error::OfficeError;
+use crate::text::is_text;
 
 /// The spreadsheets a person can open.
 pub const TYPES: [&str; 7] = ["xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv"];
@@ -34,7 +35,7 @@ pub const DECKS: [&str; 1] = ["pptx"];
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum ReadOnly {
-    /// Delimited files and `.ods` are shown, not written.
+    /// An `.ods` file is shown, not written.
     Format,
     /// The disk does not let this person write the file.
     Disk,
@@ -108,7 +109,7 @@ pub fn target_of(path: PathBuf) -> Target {
 /// Asked of the disk each time: a file is replaced through its folder, which would also replace
 /// one that is itself protected.
 fn read_only(path: &Path, format: &str) -> Option<ReadOnly> {
-    if matches!(format, "csv" | "tsv" | "ods") {
+    if format == "ods" {
         return Some(ReadOnly::Format);
     }
     let refused = |e: std::io::Error| {
@@ -217,8 +218,20 @@ impl Files {
         entry.map(|e| e.target.clone()).ok_or_else(closed)
     }
 
-    /// The file `id` for writing, unless it is read-only now.
+    /// [`writable_any`](Files::writable_any), but no delimited file: for a change that such a file cannot hold.
     pub fn writable(&self, id: &str) -> Result<Target, OfficeError> {
+        let target = self.writable_any(id)?;
+        if is_text(&target.path) {
+            return Err(OfficeError::invalid(
+                "not_in_text",
+                "a text file holds values only",
+            ));
+        }
+        Ok(target)
+    }
+
+    /// The file `id` for writing, unless it is read-only now.
+    pub fn writable_any(&self, id: &str) -> Result<Target, OfficeError> {
         let target = self.target(id)?;
         match read_only(&target.path, &format_of(&target.path)) {
             None => Ok(target),

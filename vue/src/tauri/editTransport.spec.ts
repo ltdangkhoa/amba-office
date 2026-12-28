@@ -87,12 +87,12 @@ describe("editTransport", () => {
     const source = { firstRow: 0, firstCol: 0, lastRow: 1, lastCol: 0 };
     const target = { ...source, lastRow: 5 };
     const drag = { source, target, toggle: true };
-    await edit.fill("Data", { ...source, more: 1 } as typeof source, target, true, "1:2");
+    await edit.fill!("Data", { ...source, more: 1 } as typeof source, target, true, "1:2");
     expect(invoke).toHaveBeenLastCalledWith("plugin:amba-office-tauri|fill", { id: "f1", sheet: "Data", drag, base: "1:2" });
-    await edit.previewFill("Data", source, target, true);
+    await edit.previewFill!("Data", source, target, true);
     expect(invoke).toHaveBeenLastCalledWith("plugin:amba-office-tauri|fill_preview", { id: "f1", sheet: "Data", drag, locale: "vi" });
     const cells = [{ row: 2, col: 0, value: 3, style: 0 }];
-    await edit.putCells("Data", cells, "1:2");
+    await edit.putCells!("Data", cells, "1:2");
     expect(invoke).toHaveBeenLastCalledWith("plugin:amba-office-tauri|put_cells", { id: "f1", sheet: "Data", cells, base: "1:2" });
   });
 
@@ -248,8 +248,14 @@ describe("editTransport", () => {
 
   it("sorts, filters, replaces, checks and changes tables and pivots in .xlsx and .xlsm only", () => {
     const of = (format: string) => editTransport({ file: { id: "f1", format }, locale: () => "vi" });
-    const calls = ["planSort", "sort", "readFilters", "readFilterValues", "filter", "replaceFind", "replace", "numberCheck", "acceptRecalculated", "addTableRow", "createTable", "deleteTableColumns", "resizeTable", "listPivots", "pivotPanel", "createPivot", "editPivot", "refreshPivot"] as const;
+    const replaces = ["replaceFind", "replace"] as const;
+    const calls = ["planSort", "sort", "readFilters", "readFilterValues", "filter", "numberCheck", "acceptRecalculated", "addTableRow", "createTable", "deleteTableColumns", "resizeTable", "listPivots", "pivotPanel", "createPivot", "editPivot", "refreshPivot"] as const;
     for (const format of ["xls", "xlsb", "csv", "tsv"]) for (const call of calls) expect(of(format)[call], format).toBeUndefined();
-    for (const call of calls) expect(of("xlsm")[call]).toBeTypeOf("function");
+    for (const format of ["xls", "xlsb"]) for (const call of replaces) expect(of(format)[call], format).toBeUndefined();
+    for (const call of [...calls, ...replaces]) expect(of("xlsm")[call]).toBeTypeOf("function");
+    // A text file holds values, rows and columns.
+    const kept = ["changeSheets", "changeStructure", "clearContents", "convertText", "paste", "previewSheetDelete", "readSelectionStats", "replace", "replaceFind", "revertOwnerEdit", "sheetTabs", "writeCells"];
+    for (const format of ["csv", "tsv"]) expect(Object.keys(of(format)).sort()).toEqual(kept);
+    expect(of("xlsx").convertText).toBeUndefined();
   });
 });

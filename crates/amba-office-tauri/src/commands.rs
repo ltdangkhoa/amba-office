@@ -14,6 +14,7 @@ use crate::files::FileInfo;
 use crate::fonts::{self, Face, Licence};
 use crate::office::{blocking, App, OpenedFiles, Result};
 use crate::pages::Page;
+use crate::text;
 use crate::views::{self, Area, Cell, FindPage, SheetTabs};
 
 #[tauri::command(async, rename = "open_dialog")]
@@ -58,8 +59,12 @@ pub async fn close_command(app: App<'_>, page: Page, id: String) -> Result<()> {
 }
 
 #[tauri::command(async, rename = "tabs")]
-pub async fn tabs_command(app: App<'_>, id: String) -> Result<SheetTabs> {
-    blocking(app, move |s| views::tabs(s, &id)).await
+pub async fn tabs_command(app: App<'_>, id: String, language: Option<String>) -> Result<SheetTabs> {
+    blocking(app, move |s| {
+        text::for_language(s, language.as_deref());
+        views::tabs(s, &id)
+    })
+    .await
 }
 
 #[tauri::command(async, rename = "layout")]

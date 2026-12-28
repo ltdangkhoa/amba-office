@@ -46,7 +46,13 @@ export interface SheetFillHandleOptions {
 
 export function useSheetFillHandle(o: SheetFillHandleOptions) {
   const model = createFillHandle({
-    transport: o.edit,
+    // They only run while the host has them (`canFill` of the shell), so the calls are there.
+    transport: {
+      fill: (...write) => o.edit.fill!(...write),
+      previewFill: (...at) => o.edit.previewFill!(...at),
+      putCells: (...write) => o.edit.putCells!(...write),
+      revertOwnerEdit: (id, base) => o.edit.revertOwnerEdit(id, base),
+    },
     writer: { send: (call) => o.editor.send(call), record: o.editor.record },
     geometry: () => o.geometry.value,
     view: () => o.view.value,

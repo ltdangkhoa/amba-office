@@ -16,7 +16,7 @@ pub use amba_office::delimited::{
 };
 
 use crate::error::read_error;
-use crate::{ReadTextAs, SessionError};
+use crate::{ReadTextAs, SessionError, Version};
 
 /// How the delimited files of a session are read.
 #[derive(Default)]
@@ -40,8 +40,9 @@ impl Choices {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(crate) fn set_legacy(&self, encoding: Option<TextEncoding>) {
-        self.chosen().legacy = encoding;
+    /// False when it was this one already.
+    pub(crate) fn set_legacy(&self, encoding: Option<TextEncoding>) -> bool {
+        std::mem::replace(&mut self.chosen().legacy, encoding) != encoding
     }
 
     pub(crate) fn read_as(&self, path: &Path) -> ReadTextAs {
@@ -71,6 +72,29 @@ impl Choices {
 
     pub(crate) fn forget(&self, path: &Path) {
         self.chosen().files.remove(path);
+    }
+
+    /// `v` as the file at `path` is read now.
+    pub(crate) fn mark(&self, path: &Path, v: Version) -> Version {
+        let how = self.read_as(path);
+        let place = |e| TextEncoding::ALL.iter().position(|x| *x == e);
+        let encoding = how.encoding.and_then(place).map_or(0, |i| i as u32 + 1);
+        match encoding << 8 | how.delimiter.map_or(0, u32::from) {
+            0 => v.file(),
+            reading => v.seen_in(reading),
+        }
+    }
+
+    /// The version `seen` without how it was read, unless the file at `path` is read another way now.
+    pub(crate) fn unmark(&self, path: &Path, seen: &Version) -> Result<Version, SessionError> {
+        let plain = seen.file();
+        if self.mark(path, plain.clone()) == *seen {
+            return Ok(plain);
+        }
+        Err(SessionError::conflict(
+            Some(plain),
+            "the file is read another way now",
+        ))
     }
 
     pub(crate) fn options(&self, path: &Path) -> ViewOptions {

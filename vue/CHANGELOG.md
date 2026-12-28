@@ -9,6 +9,19 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+Needs `amba-office-tauri` 0.2 for the editors of `amba-office-vue/tauri`: update both together.
+
+### Added
+
+- `amba-office-vue/tauri`: `.csv` and `.tsv` files are edited: values, rows and columns, pasting, replace, undo. A button in the
+  footer (test id `text-format`) shows the delimiter and the encoding, reads the file another way, saves it in another
+  encoding, and saves a copy as `.xlsx`. [Guide](https://github.com/ltdangkhoa/amba-office/blob/main/vue/docs/TAURI.md#csv-and-tsv-files).
+- Sheets: the slot `footer-file`, at the right end of the footer, also in a viewer.
+
+### Changed
+
+- Sheets: `fill`, `previewFill` and `putCells` of the port may be left out; the editor then has no fill handle.
+
 ## [0.5.1] - 2026-12-28
 
 ### Fixed

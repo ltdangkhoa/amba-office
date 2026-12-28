@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use amba_office::numfmt::Locale;
 use amba_office_session::{
     repaired, unlock, Actor, CopyOptions, SessionError, Target, Version, WriteMeta,
 };
@@ -77,13 +78,22 @@ pub(crate) fn unchanged_since(path: &Path, before: Option<Version>) -> Result<()
 
 /// Saves the file `id` as the `.xlsx` file `to` and opens it. A file that exists is never
 /// written over, whatever the person answered in the system's dialog.
-pub fn copy_as_xlsx(s: &Office, id: &str, to: &Path, unprotected: bool) -> Result<XlsxCopied> {
+/// `locale`: whose signs the numbers and dates of a delimited file are read by.
+pub fn copy_as_xlsx(
+    s: &Office,
+    id: &str,
+    to: &Path,
+    unprotected: bool,
+    locale: Locale,
+) -> Result<XlsxCopied> {
     let from = s.files.target(id)?;
     let to = place(to, "xlsx")?;
     let _running = s.writes.begin();
     let before = Version::of_file(&from.path).ok();
     let meta = WriteMeta::new(&Actor::Owner, TOOL);
-    let options = CopyOptions::default().with_unprotected(unprotected);
+    let options = CopyOptions::default()
+        .with_unprotected(unprotected)
+        .with_numbers(Some(locale.numbers()));
     let done = s.session.copy_as_xlsx(&from, &to, options, &meta);
     let done = done.map_err(not_made)?;
     unchanged_since(&from.path, before)?;
@@ -101,6 +111,7 @@ pub async fn copy_as_xlsx_command<R: Runtime>(
     page: Page,
     id: String,
     unprotected: bool,
+    locale: Option<Locale>,
 ) -> Result<Option<XlsxCopied>> {
     blocking(app, move |s| {
         let source = s.files.target(&id)?;
@@ -108,7 +119,7 @@ pub async fn copy_as_xlsx_command<R: Runtime>(
         agreed(&source.path, unprotected)?;
         let to = dialogs::save_as(&window, &source.path, "xlsx")?;
         let copy = |to: PathBuf| {
-            let mut done = copy_as_xlsx(s, &id, &to, unprotected)?;
+            let mut done = copy_as_xlsx(s, &id, &to, unprotected, s.locale(locale))?;
             done.file = s.hold(&page, done.file)?;
             Ok(done)
         };

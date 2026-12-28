@@ -15,6 +15,8 @@ import { needsPassword } from "./password";
 import PasswordPane from "./PasswordPane.vue";
 import { sheetWords } from "./sheetWords";
 import { shellPort, useTyping } from "./shellPort";
+import { isTextFile, useTextFormat } from "./textFormat";
+import TextFormatButton from "./TextFormatButton.vue";
 
 const props = defineProps<{ office: Office; shown: boolean }>();
 // A pane shows one file for its whole life.
@@ -39,7 +41,7 @@ let asked = 0;
 async function readTabs() {
   const mine = ++asked;
   try {
-    const list = await commands.tabs(file.id);
+    const list = await commands.tabs(file.id, office.locale.value.language);
     if (mine !== asked) return;
     tabsError.value = null;
     locked.value = false;
@@ -104,6 +106,7 @@ const { tools, validation, spill, cutBoxes, structure, sort, filter, replace, nu
 watch(tidy.running, (on) => (cleaning.value = on), { flush: "sync" });
 shell.attach(tools);
 const note = useSheetComputedNote(shell);
+const textFormat = useTextFormat(office, shell);
 const { grid, sel, editor } = shell;
 /** The sheets that print: those with cells that are shown. */
 const pdfSheets = computed(() => shell.tabs.tabs.value.filter((s) => s.state === "visible" && !s.chart).map((s) => s.name));
@@ -256,6 +259,9 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
       <template #dock><PivotFieldPanel v-if="pivots.fields.state.value" :fields="pivots.fields" @done="shell.focusGrid()" /></template>
       <template #footer-end>
         <SelectionStatsBar v-if="visible && stats" :stats="stats" :shown="shownStats" :stat-text="statOf" @toggle="toggle" @copied="(value: string) => (copied(value), shell.showNotice(t('stats_copied', { value })))" />
+      </template>
+      <template v-if="isTextFile(office.file)" #footer-file>
+        <TextFormatButton :text="textFormat" :tip="t('text_format_tip')" :cut-tip="t('text_cut_tip')" @menu="(at) => (menu = at as SheetMenuRequest)" />
       </template>
     </SheetEditor>
     <ContextMenu v-if="menu?.items" :at="menu" :items="menu.items" :label="t('menu')" @close="menu = null" />

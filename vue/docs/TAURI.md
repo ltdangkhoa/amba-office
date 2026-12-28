@@ -135,6 +135,14 @@ not write. The file closes with the last of them.
 `guardWindow()` asks every editor of the page before the window closes, and gives back what ends that. An app that closes
 its window in its own way asks `canCloseAll()`.
 
+## CSV and TSV files
+
+They open in the sheet editor with what such a file can hold: values, rows and columns, find and replace, undo. The other
+tools are not there. At the right end of the footer a button says how the file is read, such as `CSV · ; · UTF-8`. Its menu
+reads the file with another delimiter or in another encoding, which changes nothing in the file; saves it in another
+encoding, one step to undo; and saves a copy as `.xlsx`. In a [viewer](#props) the button is there too, without the
+saving. The app chooses the encoding of old files with `Builder::legacy_text`.
+
 ## The toolbar
 
 `toolbar` has a `ToolbarSetup` ([how](COMPONENTS.md#toolbar-with-tabs)) for each kind of file: `sheet`, `word` and `slides`. It may change

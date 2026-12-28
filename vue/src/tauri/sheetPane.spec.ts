@@ -73,7 +73,7 @@ describe("the toolbar over the sheet", () => {
   });
 
   it("has View alone for a file that is not edited, and neither sort nor filter for a format that cannot be sorted", async () => {
-    await open({ name: "a.csv", format: "csv", readOnly: "format" }, FORMAT);
+    await open({ name: "a.ods", format: "ods", readOnly: "format" }, FORMAT);
     expect(shown()).toEqual([expect.stringMatching(/^view: canvas-zoom/)]);
     w!.unmount();
     files.splice(0);

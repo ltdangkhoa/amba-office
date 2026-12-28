@@ -188,7 +188,7 @@ pub fn edit_cells(
     base: &str,
     locale: Locale,
 ) -> Result<Edited, OfficeError> {
-    let t = s.files.writable(id)?;
+    let t = s.files.writable_any(id)?;
     let base = Version::from(base);
     let cells: Vec<CellEdit> = cells.into_iter().map(Into::into).collect();
     let out = writing(s, &t, &base, || {
@@ -206,7 +206,7 @@ pub fn edit_cells(
 }
 
 pub fn undo(s: &Office, id: &str, rev: &str, base: &str) -> Result<Undone, OfficeError> {
-    let t = s.files.writable(id)?;
+    let t = s.files.writable_any(id)?;
     let (base, rev) = (Version::from(base), RevisionId::new(rev));
     let out = writing(s, &t, &base, || -> Result<_, SessionError> {
         let meta = WriteMeta::new(&Actor::Owner, TOOL);

@@ -40,6 +40,8 @@ pub struct Office {
     /// The language and the signs of a call that does not say them: the app's choice, or the
     /// computer's, which is asked when it is first needed.
     pub(crate) usual: OnceLock<Locale>,
+    /// The app chose the encoding of text files that do not tell theirs.
+    pub(crate) legacy_text: bool,
     /// Wakes the watcher.
     wake: Sender<()>,
 }
@@ -79,6 +81,7 @@ impl Office {
             allow: None,
             shares: Vec::new(),
             usual: OnceLock::new(),
+            legacy_text: false,
             wake,
         };
         let signals = Signals {

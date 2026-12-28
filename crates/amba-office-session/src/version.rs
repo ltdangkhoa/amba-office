@@ -12,7 +12,9 @@ const LAYOUT: char = '@';
 ///
 /// What an editor sends back can also name the layout it took a place from
 /// ([`PageLayout::seen`](crate::page_layout::PageLayout::seen)). A write on it is refused when a
-/// newer layout was handed out since. The version a session answers never names one.
+/// newer layout was handed out since. Of a delimited file it names the encoding and the delimiter that were
+/// chosen for it ([`Session::read_text_as`](crate::Session::read_text_as)), in the versions a session answers
+/// too: another delimiter makes other columns, so a write made on the old ones is refused.
 ///
 /// A viewer keeps the version it read and sends it back with an edit, so an edit made on an old
 /// view is refused. Treat the text as opaque. What this crate writes always gets a version of its

@@ -13,6 +13,7 @@ export const SCENARIOS: ScenarioTable = {
   "x-cell-menu": () => import("amba-office-qa/scenarios/x-cell-menu"),
   "x-cell-styles": () => import("amba-office-qa/scenarios/x-cell-styles"),
   "x-chart-edit": () => import("amba-office-qa/scenarios/x-chart-edit"),
+  "x-csv-edit": () => import("amba-office-qa/scenarios/x-csv-edit"),
   "x-csv-open": () => import("amba-office-qa/scenarios/x-csv-open"),
   "x-cut-refs": () => import("amba-office-qa/scenarios/x-cut-refs"),
   "x-dropdown": () => import("amba-office-qa/scenarios/x-dropdown"),

@@ -9,6 +9,17 @@ same release.
 
 ## [Unreleased]
 
+### Added
+
+- `.csv` and `.tsv` files are edited: cells, pasting, clearing, rows and columns, replace, undo. The page can read one with
+  another delimiter or in another encoding, save it in another encoding, and copy it as `.xlsx`.
+- `Builder::legacy_text` names the encoding of delimited files that are not UTF-8. Without it that depends on the language of
+  the page; it was Windows-1258 for everyone.
+
+### Changed
+
+- Reading a delimited file ends when its last window is closed, and at `read_time`.
+
 ## [0.1.0] - 2026-12-27
 
 The first version. It goes with `amba-office-vue` 0.5.

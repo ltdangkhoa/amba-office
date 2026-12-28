@@ -17,7 +17,7 @@ use amba_office_session::plan_structure::{
     plan_shift, plan_structure, StructureAction, StructureAxis,
 };
 use amba_office_session::{
-    unlock, Actor, CellArea, OpsOptions, Precondition, SessionError, Version, WriteMeta,
+    unlock, Actor, CellArea, OpsOptions, Precondition, SessionError, TextEdit, Version, WriteMeta,
     WriteOutcome,
 };
 use serde::{Deserialize, Serialize};
@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::edits::{edit_cells, revision, version_text, writing, CellInput, TOOL};
 use crate::error::{Kind, OfficeError};
 use crate::views::{self, SheetTab};
-use crate::{blocking, App, Office, Result};
+use crate::{blocking, text, App, Office, Result};
 
 /// A change that is on the disk.
 #[derive(Debug, Clone, Serialize)]
@@ -275,6 +275,13 @@ pub fn paste(
     // A paste of the wrong size is refused before the file is read.
     let area = paste.area()?;
     paste.moved()?;
+    if text::is(s, id)? {
+        return Ok(Pasted {
+            saved: text::save(s, id, &text::pasted(b), base)?,
+            area,
+            cells: b.cells.len(),
+        });
+    }
     if let Some(cells) = b.typed() {
         // The way of typed cells is much the faster one in a large file.
         if !meets_ranges(s, id, sheet, &area)? {
@@ -328,6 +335,9 @@ pub struct Lines {
 }
 
 pub fn change_lines(s: &Office, id: &str, sheet: &str, l: Lines, base: &str) -> Result<Saved> {
+    if text::is(s, id)? {
+        return text::save(s, id, &[text::lines(l)], base);
+    }
     let done = change(s, id, base, |wb| {
         let ops = plan_structure(wb, sheet, l.axis, l.action, l.at, l.count)?;
         Ok((ops, ()))
@@ -351,6 +361,10 @@ pub fn shift_cells(
 
 /// Empties the values and formulas of `areas`. Formats, notes, links and rules stay.
 pub fn clear(s: &Office, id: &str, sheet: &str, areas: &[CellArea], base: &str) -> Result<Saved> {
+    if text::is(s, id)? {
+        let areas = areas.to_vec();
+        return text::save(s, id, &[TextEdit::Clear { areas }], base);
+    }
     let done = change(s, id, base, |wb| Ok((plan_clear(wb, sheet, areas)?, ())))?;
     Ok(done.0)
 }

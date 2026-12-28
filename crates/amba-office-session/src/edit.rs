@@ -16,6 +16,7 @@ use crate::cells::keep_styled;
 use crate::error::read_error;
 use crate::older::{self, xls::SaveError, EditedXls};
 use crate::same_content::same_content;
+use crate::sheet::{kind_of, Kind};
 use crate::write::{exists, port, same_version, Made, Writing};
 use crate::{
     legacy_sheet, unlock, Actor, DocKind, Hash, Precondition, RevisionId, RevisionInfo,
@@ -531,7 +532,11 @@ impl Session {
         m: &WriteMeta<'_>,
     ) -> Result<WriteOutcome, SessionError> {
         let key = t.store_key.as_deref().ok_or(SessionError::NotFound)?;
-        let mut w = self.begin_over(t, &Precondition::Version(base.clone()), m)?;
+        let base = match kind_of(&t.path, "") {
+            Ok(Kind::Csv) => self.views().choices.unmark(&t.path, base)?,
+            _ => base.clone(),
+        };
+        let mut w = self.begin_over(t, &Precondition::Version(base), m)?;
         // A password that was set or removed since is as much a change as any other.
         w.may_unprotect();
         let (info, mut snapshot) = w.store(|s| snapshot_of(s, key, rev, m.actor))?;
@@ -569,7 +574,9 @@ impl Session {
         if info.kind != DocKind::Other {
             made.kind = info.kind;
         }
-        w.finish(made, |_, _, _, _| {})
+        let mut out = w.finish(made, |_, _, _, _| {})?;
+        out.version = out.version.map(|v| self.shown_version(&t.path, v));
+        Ok(out)
     }
 
     /// The bytes of the file `t` from before the change that `by` made with revision `rev`.

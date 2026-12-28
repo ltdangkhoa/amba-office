@@ -86,8 +86,8 @@ fn main() -> Result<(), SessionError> {
 - **Ports.** Traits the app implements to keep revisions, say who is working on a file, tell the
   time, and hear about changes.
 - **Older and protected files.** `.xls`, `.xlsb` and `.ods` as workbooks or saved as an `.xlsx`
-  copy, `.doc` and `.ppt` saved as a `.docx` or `.pptx` copy, CSV and TSV files, and
-  password-protected files of every type, unlocked for as long as the app runs and saved with the
+  copy, `.doc` and `.ppt` saved as a `.docx` or `.pptx` copy, CSV and TSV files,
+  read in the encoding and with the delimiter found or chosen and edited field by field, and password-protected files of every type, unlocked for as long as the app runs and saved with the
   password they have. A copy never replaces a file.
 
 ## Features

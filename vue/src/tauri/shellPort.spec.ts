@@ -59,8 +59,8 @@ describe("shellPort", () => {
     expect(port({}).file.editableFormat()).toBe(true);
     expect(port({}).file.binaryExt()).toBeNull();
     expect(port({ format: "xls" }).file.binaryExt()).toBe(".xls");
-    const csv = port({ format: "csv", readOnly: "format" });
-    expect([csv.file.sheetless(), csv.file.editableFormat(), csv.readOnlyFormat()]).toEqual([true, false, true]);
+    const csv = port({ format: "csv" });
+    expect([csv.file.sheetless(), csv.file.editableFormat(), csv.readOnlyFormat()]).toEqual([true, true, false]);
     expect(port({ readOnly: "disk" }).readOnlyFormat()).toBe(true);
     expect(port({}).file.sheetsEditable()).toBe(true);
     expect(csv.file.sheetsEditable()).toBe(false);
@@ -92,7 +92,7 @@ describe("shellPort", () => {
     const port = (over: Partial<OpenFile>) => shellPort({ ...PORT, file: file(over) });
     expect(await port({}).region("Jan", 2, 1)).toEqual(around);
     expect(tauri.invoke.mock.calls).toEqual([["plugin:amba-office-tauri|region", { id: "f1", sheet: "Jan", at: { row: 2, col: 1 } }]]);
-    expect(await port({ format: "csv", readOnly: "format" }).region("x", 2, 1)).toBeNull();
+    expect(await port({ format: "csv" }).region("x", 2, 1)).toBeNull();
   });
 
   it("promises an .xlsx copy of an older file, unless the disk protects it", () => {
@@ -100,7 +100,7 @@ describe("shellPort", () => {
     expect(says("xls", null, "canvas_xls_save_copy")).toBe("Save a copy as .xlsx");
     expect(says("ods", "format", "canvas_legacy_save_as")).toBe("Save as .xlsx to edit");
     expect(says("ods", "format", "canvas_legacy_tip")).toContain(".ods file");
-    for (const [format, readOnly] of [["csv", "format"], ["xls", "disk"], ["ods", "disk"], ["xlsx", "disk"]] as const) {
+    for (const [format, readOnly] of [["csv", "disk"], ["xls", "disk"], ["ods", "disk"], ["xlsx", "disk"]] as const) {
       for (const key of ["canvas_legacy_save_as", "canvas_legacy_tip"] as const) expect(says(format, readOnly, key), format).not.toMatch(/\.xlsx/);
     }
     expect(says("xlsx", null, "canvas_copied")).toContain("Copied");

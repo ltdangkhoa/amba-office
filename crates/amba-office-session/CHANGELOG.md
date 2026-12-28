@@ -8,6 +8,16 @@ may break the API.
 
 ## [Unreleased]
 
+### Added
+
+- CSV and TSV files are edited: `edit_text` sets and clears cells, replaces, and inserts and deletes rows and columns;
+  `edit_cells` and `undo` take such files too. Only the fields that change are written.
+- `read_text_as` reads one with a chosen encoding or delimiter until it is closed, `text_format` tells how it is read,
+  `convert_text` saves it in another encoding, and `set_legacy_text_encoding` names the encoding of files that are not
+  UTF-8. How a file is read is part of its version: a write made on another reading is a conflict.
+- `copy_as_xlsx` takes `.csv` and `.tsv` files. `CopyOptions::with_numbers` says by whose signs their numbers and dates
+  are read; codes with leading zeros stay text.
+
 ## [0.3.0] - 2026-12-27
 
 ### Breaking

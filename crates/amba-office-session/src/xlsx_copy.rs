@@ -1,11 +1,15 @@
-//! A copy of an older spreadsheet as `.xlsx`: [`Session::copy_as_xlsx`].
+//! A copy of an older spreadsheet or a delimited file as `.xlsx`: [`Session::copy_as_xlsx`].
 
+use amba_office::delimited::{self, Typing};
+use amba_office::numfmt::{DateOrder, NumberLocale};
+
+use crate::csv_view;
 use crate::error::read_error;
 use crate::older;
 use crate::write::{exists, unprotected};
 use crate::{
-    legacy_sheet, unlock, Precondition, Session, SessionError, Target, Version, WriteMeta,
-    WriteOutcome,
+    legacy_sheet, unlock, Precondition, Session, SessionError, Stage, Target, Version, WriteMeta,
+    WriteOutcome, MAX_ROWS,
 };
 
 /// How [`Session::copy_as_xlsx`], [`copy_as_docx`](Session::copy_as_docx) and
@@ -15,9 +19,18 @@ use crate::{
 pub struct CopyOptions {
     /// The person agreed that the copy of a file with a password has none.
     pub unprotected: bool,
+    /// The signs that numbers and dates in a delimited file are read by. `None`: only plain numbers
+    /// (`1234.5`) and ISO dates become values, the rest stays text.
+    pub numbers: Option<NumberLocale>,
 }
 
 impl CopyOptions {
+    /// With these [`numbers`](CopyOptions::numbers).
+    pub fn with_numbers(mut self, numbers: Option<NumberLocale>) -> Self {
+        self.numbers = numbers;
+        self
+    }
+
     /// With [`unprotected`](CopyOptions::unprotected) on or off.
     pub fn with_unprotected(mut self, unprotected: bool) -> Self {
         self.unprotected = unprotected;
@@ -96,13 +109,46 @@ impl Session {
         o: CopyOptions,
         m: &WriteMeta<'_>,
     ) -> Result<XlsxCopy, SessionError> {
-        let (source, bytes) = source_of(from, to, &["xls", "xlsb", "ods"], "xlsx", o)?;
-        let (xlsx, macros_dropped) = legacy_sheet::convert(&source, &bytes)?;
+        let sources = ["xls", "xlsb", "ods", "csv", "tsv"];
+        let (source, bytes) = source_of(from, to, &sources, "xlsx", o)?;
+        let (xlsx, macros_dropped) = match source.as_str() {
+            "csv" | "tsv" => (self.typed_copy(from, bytes, o.numbers)?, false),
+            _ => legacy_sheet::convert(&source, &bytes)?,
+        };
         let written = self.replace(to, xlsx, &Precondition::MustNotExist, m)?;
         Ok(XlsxCopy {
             written,
             macros_dropped,
         })
+    }
+
+    /// The delimited `bytes` of `from` as a workbook.
+    fn typed_copy(
+        &self,
+        from: &Target,
+        bytes: Vec<u8>,
+        numbers: Option<NumberLocale>,
+    ) -> Result<Vec<u8>, SessionError> {
+        csv_view::check_size(&from.path, self.limits().csv_bytes)?;
+        let mut typing = Typing::plain();
+        if let Some(n) = numbers {
+            typing.decimal = n.decimal();
+            typing.thousands = n.group();
+            typing.dates = match n.date_order() {
+                DateOrder::Dmy => delimited::DateOrder::Dmy,
+                DateOrder::Mdy => delimited::DateOrder::Mdy,
+                DateOrder::Ymd => delimited::DateOrder::IsoOnly,
+            };
+        }
+        let o = self.views().choices.options(&from.path).with_typing(typing);
+        let view = csv_view::CsvView::open(bytes, &o);
+        if view.cuts_columns() || view.row_count() > MAX_ROWS {
+            return Err(SessionError::invalid(
+                "too_large_for_xlsx",
+                "a sheet has 1,048,576 rows and 16,384 columns, the file has more",
+            ));
+        }
+        delimited::to_xlsx(&view).map_err(|e| SessionError::failed(Stage::Read, e.to_string()))
     }
 }
 

@@ -4,15 +4,18 @@
 //! records that are not touched keep their bytes.
 
 use amba_office::delimited::{DelimitedDoc, EditError, SaveOptions, TextEncoding, MAX_COLS};
+use amba_office::xlsx::replace::{matches_in, replace_in_text, Options};
 use serde::{Deserialize, Serialize};
 
 use crate::csv_view::{self, CsvView};
 use crate::edit::refused;
+use crate::plan_replace::{ReplaceMatches, MAX_LISTED};
+use crate::reads::go_on;
 use crate::sheet::{kind_of, Kind};
 use crate::write::Made;
 use crate::{
-    CellEdit, EditReport, EditedCell, Precondition, Session, SessionError, Target, Version,
-    WriteMeta, WriteOutcome,
+    CellArea, CellEdit, EditReport, EditedCell, Precondition, Session, SessionError, Target,
+    Version, WriteMeta, WriteOutcome,
 };
 
 /// Rows of a sheet. A file may have more; none are added past them.
@@ -28,6 +31,25 @@ pub enum TextEdit {
     Set {
         /// The cells.
         cells: Vec<CellEdit>,
+    },
+    /// Empties what is in these areas. No row or column goes.
+    Clear {
+        /// The areas.
+        areas: Vec<CellArea>,
+    },
+    /// Replaces text in the cells. Where to look ([`Options::look_in`], [`Options::within`]) makes no
+    /// difference here: a cell has one text, and the file one sheet.
+    Replace {
+        /// The text to look for. An empty one is refused with the code `empty_query`.
+        find: String,
+        /// What takes its place.
+        with: String,
+        /// The dialog's choices.
+        #[serde(default)]
+        options: Options,
+        /// Only this cell (row, column); `None`: every one.
+        #[serde(default)]
+        cell: Option<(u32, u32)>,
     },
     /// Adds empty rows before row `at`.
     InsertRows {
@@ -106,6 +128,17 @@ pub struct TextEditOutcome {
     pub write: WriteOutcome,
     /// The cells that were set, with what was in them before.
     pub cells: Vec<EditedCell>,
+    /// The cells that [`TextEdit::Replace`] changed.
+    pub replaced: usize,
+}
+
+/// What some edits did to the open text.
+#[derive(Default)]
+struct Applied {
+    cells: Vec<EditedCell>,
+    replaced: usize,
+    /// One line per edit, for the file's history.
+    lines: Vec<String>,
 }
 
 fn invalid(e: EditError) -> SessionError {
@@ -122,17 +155,23 @@ fn only_text(t: &Target, what: &str) -> Result<(), SessionError> {
     }
 }
 
-/// Applies `edits`; the cells set, and one line per edit for the file's history.
-fn apply(
-    doc: &mut DelimitedDoc,
-    edits: &[TextEdit],
-) -> Result<(Vec<EditedCell>, Vec<String>), SessionError> {
-    let (mut cells, mut lines) = (Vec::new(), Vec::new());
+/// The cells of `row` from column `first` to `last` that hold a text.
+fn filled_in(doc: &DelimitedDoc, row: u32, first: u32, last: u32) -> Vec<(u32, String)> {
+    let cells = doc.row(row).unwrap_or_default();
+    let cells = (0u32..).zip(cells);
+    cells
+        .filter(|(c, text)| (first..=last).contains(c) && !text.is_empty())
+        .collect()
+}
+
+fn apply(doc: &mut DelimitedDoc, edits: &[TextEdit]) -> Result<Applied, SessionError> {
+    let mut done = Applied::default();
     let outside = || invalid(EditError::OutOfRange);
     let plural = |n: usize| if n == 1 { "" } else { "s" };
     for e in edits {
         let mut say = |did: &str, n: u32, what: &str| {
-            lines.push(format!("{did} {n} {what}{}", plural(n as usize)));
+            done.lines
+                .push(format!("{did} {n} {what}{}", plural(n as usize)));
         };
         match e {
             TextEdit::Set { cells: set } => {
@@ -145,7 +184,7 @@ fn apply(
                     if previous != c.value {
                         doc.set_cell(c.row, c.col, &c.value).map_err(invalid)?;
                     }
-                    cells.push(EditedCell {
+                    done.cells.push(EditedCell {
                         row: c.row,
                         col: c.col,
                         previous,
@@ -155,6 +194,43 @@ fn apply(
                     });
                 }
                 say("set", set.len() as u32, "cell");
+            }
+            TextEdit::Clear { areas } => {
+                let mut n = 0;
+                for a in areas {
+                    for row in a.first_row..doc.row_count().min(a.last_row.saturating_add(1)) {
+                        let filled = filled_in(doc, row, a.first_col, a.last_col);
+                        for (col, _) in filled {
+                            doc.set_cell(row, col, "").map_err(invalid)?;
+                            n += 1;
+                        }
+                    }
+                }
+                say("cleared", n, "cell");
+            }
+            TextEdit::Replace {
+                find,
+                with,
+                options,
+                cell,
+            } => {
+                if find.is_empty() {
+                    return Err(SessionError::invalid("empty_query", "nothing to look for"));
+                }
+                let rows = cell.map_or(0..doc.row_count(), |(r, _)| r..r.saturating_add(1));
+                let (first, last) = cell.map_or((0, MAX_COLS - 1), |(_, c)| (c, c));
+                let mut n = 0;
+                for row in rows {
+                    for (col, text) in filled_in(doc, row, first, last) {
+                        let new = replace_in_text(&text, find, with, options);
+                        if let Some(new) = new.filter(|new| *new != text) {
+                            doc.set_cell(row, col, &new).map_err(invalid)?;
+                            n += 1;
+                        }
+                    }
+                }
+                say("replaced text in", n, "cell");
+                done.replaced += n as usize;
             }
             TextEdit::InsertRows { at, count } => {
                 let rows = doc.row_count();
@@ -186,7 +262,7 @@ fn apply(
             }
         }
     }
-    Ok((cells, lines))
+    Ok(done)
 }
 
 impl Session {
@@ -194,8 +270,9 @@ impl Session {
     /// one Windows has for the person's language. `None` is Windows-1258. Files that are open are
     /// read again when they are asked for.
     pub fn set_legacy_text_encoding(&self, encoding: Option<TextEncoding>) {
-        self.views().choices.set_legacy(encoding);
-        self.views().drop_text();
+        if self.views().choices.set_legacy(encoding) {
+            self.views().drop_text();
+        }
     }
 
     /// From now on the delimited file `t` is read this way, until it is closed. The file itself does
@@ -232,6 +309,38 @@ impl Session {
         })
     }
 
+    /// The cells that a [`TextEdit::Replace`] with the same `find` and `options` would visit.
+    pub fn text_matches(
+        &self,
+        t: &Target,
+        find: &str,
+        options: &Options,
+    ) -> Result<ReplaceMatches, SessionError> {
+        only_text(t, "This search is")?;
+        self.reading(&t.path).run(|| {
+            let view = self.views().get_csv(&t.path)?;
+            let (mut cells, mut total) = (Vec::new(), 0);
+            for (row, fields) in view.rows(0..u32::MAX) {
+                if row.is_multiple_of(1024) {
+                    go_on()?;
+                }
+                for (col, text) in (0u32..).zip(&fields) {
+                    if !matches_in(text, find, options).is_empty() {
+                        total += 1;
+                        if total <= MAX_LISTED {
+                            cells.extend([row, col]);
+                        }
+                    }
+                }
+            }
+            Ok(ReplaceMatches {
+                cells,
+                total,
+                truncated: total > MAX_LISTED,
+            })
+        })
+    }
+
     /// Changes a delimited file and saves it, in one write. `base` is the version the person was
     /// looking at. The file keeps its encoding, delimiter and line ends.
     ///
@@ -246,8 +355,8 @@ impl Session {
     ) -> Result<TextEditOutcome, SessionError> {
         only_text(t, "This edit is")?;
         self.write_text(t, base, m, |doc| {
-            let (cells, lines) = apply(doc, edits)?;
-            Ok((doc.save().map_err(invalid)?, cells, lines))
+            let done = apply(doc, edits)?;
+            Ok((doc.save().map_err(invalid)?, done))
         })
     }
 
@@ -265,15 +374,18 @@ impl Session {
             encoding,
             TextEncoding::Utf8 | TextEncoding::Utf16Le | TextEncoding::Utf16Be
         );
-        let out = self.write_text(t, base, m, |doc| {
+        let mut out = self.write_text(t, base, m, |doc| {
             let o = SaveOptions::default()
                 .with_encoding(encoding)
                 .with_bom(marked);
             let bytes = doc.save_with(&o).map_err(invalid)?;
+            let lines = vec![format!("saved as {}", encoding.name())];
             Ok((
                 bytes,
-                Vec::new(),
-                vec![format!("saved as {}", encoding.name())],
+                Applied {
+                    lines,
+                    ..Applied::default()
+                },
             ))
         })?;
         let choices = &self.views().choices;
@@ -284,6 +396,8 @@ impl Session {
             choices.set(&t.path, ReadTextAs::new(Some(encoding), delimiter));
         }
         self.views().invalidate(&t.path);
+        let version = out.write.version.take();
+        out.write.version = version.map(|v| self.shown_version(&t.path, v));
         Ok(out.write)
     }
 
@@ -292,35 +406,40 @@ impl Session {
         t: &Target,
         base: &Version,
         m: &WriteMeta<'_>,
-        change: impl FnOnce(
-            &mut DelimitedDoc,
-        ) -> Result<(Vec<u8>, Vec<EditedCell>, Vec<String>), SessionError>,
+        change: impl FnOnce(&mut DelimitedDoc) -> Result<(Vec<u8>, Applied), SessionError>,
     ) -> Result<TextEditOutcome, SessionError> {
         let max = self.limits().csv_bytes;
         csv_view::check_size(&t.path, max)?;
-        let o = self.views().choices.options(&t.path);
-        let mut w = self.begin(t, &Precondition::Version(base.clone()), m)?;
+        let choices = &self.views().choices;
+        let base = choices.unmark(&t.path, base)?;
+        let o = choices.options(&t.path);
+        let mut w = self.begin(t, &Precondition::Version(base), m)?;
         w.intent_whole();
         let (now, _) = w.now.as_ref().ok_or(SessionError::NotFound)?;
         let mut doc = DelimitedDoc::open(now.clone(), &o);
-        let (bytes, cells, lines) = change(&mut doc)?;
+        let (bytes, done) = change(&mut doc)?;
         if bytes.len() as u64 > max {
             return Err(refused(format!(
                 "the file would be larger than {max} bytes"
             )));
         }
         let report = EditReport {
-            applied: lines,
+            applied: done.lines,
             ..EditReport::default()
         };
-        let write = if bytes == *now {
+        let mut write = if bytes == *now {
             w.finish_unchanged(report)?
         } else {
             let mut made = Made::whole(&t.path, bytes, report.applied.join("; "));
             made.report = report;
             w.finish(made, |_, _, _, _| {})?
         };
-        Ok(TextEditOutcome { write, cells })
+        write.version = write.version.map(|v| self.shown_version(&t.path, v));
+        Ok(TextEditOutcome {
+            write,
+            cells: done.cells,
+            replaced: done.replaced,
+        })
     }
 }
 

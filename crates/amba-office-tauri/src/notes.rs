@@ -4,7 +4,7 @@ use amba_office_session::plan_notes::{note_ops, sheet_notes, CellNotes, NoteEdit
 
 use crate::changes::{apply, Saved};
 use crate::error::OfficeError;
-use crate::files::format_of;
+use crate::text::is_text;
 use crate::views::{package, Cell};
 use crate::{blocking, App, Office, Result};
 
@@ -14,7 +14,7 @@ const MAX_AUTHOR: usize = 60;
 /// The notes with their replies, and the links, of `sheet`. A text file has none.
 pub fn read(s: &Office, id: &str, sheet: &str) -> Result<CellNotes> {
     let path = s.files.target(id)?.path;
-    if matches!(format_of(&path).as_str(), "csv" | "tsv") {
+    if is_text(&path) {
         return Ok(CellNotes::default());
     }
     let (_, mut wb) = package(&path)?;

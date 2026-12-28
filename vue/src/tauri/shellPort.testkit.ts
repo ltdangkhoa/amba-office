@@ -55,7 +55,7 @@ const made: Office[] = [];
 export const officeOf = (f: OpenFile): Office => offices.get(toRaw(f))!;
 
 /** An open file with the editor's side of it. */
-export function file(over: Partial<OpenFile> = {}): OpenFile {
+export function file({ viewer, ...over }: Partial<OpenFile> & { viewer?: boolean } = {}): OpenFile {
   const info: OfficeFile = { id: "f1", name: "Budget.xlsx", folder: "Work", format: "xlsx", readOnly: null };
   const office = createOffice({
     file: { ...info, ...over },
@@ -75,8 +75,10 @@ export function file(over: Partial<OpenFile> = {}): OpenFile {
     settings: "test",
     notice: () => {},
     failed: () => {},
+    viewer: () => viewer,
     attention: () => (activeId.value = office.file.id),
   });
+  if (viewer) office.file.viewOnly = true;
   offices.set(toRaw(office.file), office);
   made.push(office);
   return office.file;

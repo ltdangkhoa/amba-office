@@ -4,7 +4,8 @@ A small desktop app that opens and edits spreadsheets, Word documents and slide 
 `amba-office` crates and npm packages. It shows how a host puts them together, and it is where they are tried out by hand. It has no
 account and makes no network call; a web or mail link of a file opens in the system's own app.
 
-It opens `.xlsx`, `.xlsm`, `.xls`, `.xlsb`, `.ods`, `.csv` and `.tsv` files, and edits all but the last three.
+It opens `.xlsx`, `.xlsm`, `.xls`, `.xlsb`, `.ods`, `.csv` and `.tsv` files, and edits all but `.ods`.
+A `.csv` or `.tsv` file holds values, rows and columns; the button at the right end of the footer shows its delimiter and encoding, and changes them.
 It opens and edits `.docx` and `.pptx` files.
 
 Spreadsheets:

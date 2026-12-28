@@ -217,6 +217,7 @@ mod tests {
             "old-today-xlsx",
             "csv-comma",
             "csv-tab",
+            "csv-old",
             "xls-values",
             "ods-values",
             "xlsb-sample",

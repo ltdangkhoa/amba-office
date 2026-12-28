@@ -124,7 +124,7 @@ describe("pivot tables", () => {
   });
 
   it("are not offered in the older formats", async () => {
-    for (const over of [{ format: "xls", name: "a.xls" }, { format: "xlsb", name: "a.xlsb" }, { format: "csv", name: "a.csv", readOnly: "format" }]) {
+    for (const over of [{ format: "xls", name: "a.xls" }, { format: "xlsb", name: "a.xlsb" }, { format: "csv", name: "a.csv" }]) {
       const e = await sheet(undefined, LISTED, over);
       expect(e.tools.menuItems!().filter((i) => i.id.startsWith("pivot"))).toEqual([]);
       expect(e.pivots.pivot.fileAction()).toBeNull();

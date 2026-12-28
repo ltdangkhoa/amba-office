@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use amba_office::numfmt::Locale;
 use amba_office::offcrypto::{lock_new, lock_of, Method};
 use amba_office::{ods, xls, xlsb};
 use amba_office_session::legacy_sheet;
@@ -25,7 +26,7 @@ fn an_older_file_is_copied_as_xlsx_and_the_copy_opens() {
         let d = Desk::new();
         let (id, _) = d.show(name, &bytes);
         let to = d.dir.path().join("b.xlsx");
-        let done = copy_as_xlsx(&d.office, &id, &to, false).unwrap();
+        let done = copy_as_xlsx(&d.office, &id, &to, false, Locale::EnUs).unwrap();
         assert_eq!(
             (done.file.name.as_str(), done.file.read_only),
             ("b.xlsx", None)
@@ -52,19 +53,34 @@ fn a_copy_replaces_nothing() {
     let there = d.put("b.xlsx", b"mine");
     // With and without the ending typed.
     for to in ["b.xlsx", "b"] {
-        let e = copy_as_xlsx(&d.office, &id, &d.dir.path().join(to), false).unwrap_err();
+        let e =
+            copy_as_xlsx(&d.office, &id, &d.dir.path().join(to), false, Locale::EnUs).unwrap_err();
         assert_eq!(e.code, "exists", "{to}");
         assert_eq!(read(&there), b"mine");
     }
-    let done = copy_as_xlsx(&d.office, &id, &d.dir.path().join("Budget 1.2"), false).unwrap();
+    let done = copy_as_xlsx(
+        &d.office,
+        &id,
+        &d.dir.path().join("Budget 1.2"),
+        false,
+        Locale::EnUs,
+    )
+    .unwrap();
     assert_eq!(done.file.name, "Budget 1.2.xlsx");
 }
 
 #[test]
 fn a_newer_file_has_no_such_copy() {
     let d = Desk::new();
-    let (id, _) = d.show("a.csv", b"1,2\n");
-    let e = copy_as_xlsx(&d.office, &id, &d.dir.path().join("b.xlsx"), false).unwrap_err();
+    let (id, _) = d.show("a.xlsx", &crate::edits_tests::book(1, "x"));
+    let e = copy_as_xlsx(
+        &d.office,
+        &id,
+        &d.dir.path().join("b.xlsx"),
+        false,
+        Locale::EnUs,
+    )
+    .unwrap_err();
     assert_eq!(e.code, "unsupported_type");
 }
 
@@ -80,10 +96,10 @@ fn a_copy_without_the_password_is_agreed_to_first() {
     let id = d.office.files.add(&d.put("a.xls", &locked)).unwrap().id;
     unlock_file(&d.office, &id, &"copy-studio".into(), 0).unwrap();
     let to = d.dir.path().join("b.xlsx");
-    let e = copy_as_xlsx(&d.office, &id, &to, false).unwrap_err();
+    let e = copy_as_xlsx(&d.office, &id, &to, false, Locale::EnUs).unwrap_err();
     assert_eq!(e.code, "crypto_copy_unprotected");
     assert!(!to.exists());
-    let done = copy_as_xlsx(&d.office, &id, &to, true).unwrap();
+    let done = copy_as_xlsx(&d.office, &id, &to, true, Locale::EnUs).unwrap();
     assert_eq!(
         views::tabs(&d.office, &done.file.id).unwrap().sheets.len(),
         2

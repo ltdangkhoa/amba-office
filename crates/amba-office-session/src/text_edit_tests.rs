@@ -21,8 +21,14 @@ fn set(row: u32, col: u32, value: &str) -> TextEdit {
     }
 }
 
+/// The version as a viewer has it.
+fn seen(d: &Desk) -> Version {
+    let info = d.session.layout(&d.target, SheetRef::First).unwrap();
+    Version::from(info.file_version)
+}
+
 fn change(d: &Desk, edits: &[TextEdit]) -> Result<TextEditOutcome, SessionError> {
-    d.session.edit_text(&d.target, edits, &d.version(), &grid())
+    d.session.edit_text(&d.target, edits, &seen(d), &grid())
 }
 
 /// `edits` applied and the text of the file after them; then undone, byte for byte.
@@ -32,9 +38,7 @@ fn edited(from: &[u8], edits: &[TextEdit]) -> String {
     let after = d.bytes();
     assert_eq!(out.write.after_hash, Hash::of(&after));
     let rev = out.write.recorded.revision().unwrap();
-    d.session
-        .undo(&d.target, rev, &d.version(), &grid())
-        .unwrap();
+    d.session.undo(&d.target, rev, &seen(&d), &grid()).unwrap();
     assert!(d.bytes() == from);
     String::from_utf8(after).unwrap()
 }
@@ -97,12 +101,12 @@ fn rows_and_columns_come_and_go() {
 fn the_grid_types_into_it_like_into_a_workbook() {
     let d = Desk::new("a.tsv", b"a\tb\n1\t2\n".to_vec());
     d.session.layout(&d.target, SheetRef::First).unwrap();
-    let seen = d.version();
+    let before = d.version();
     let cells = [CellEdit::new(1, 1, "07")];
     let batch = CellBatch::new("Sheet 1", &cells, Locale::ViVn);
     let out = d
         .session
-        .edit_cells(&d.target, batch, &seen, &grid())
+        .edit_cells(&d.target, batch, &before, &grid())
         .unwrap();
     assert_eq!(out.cells[0].previous, "2");
     assert_eq!(d.bytes(), b"a\tb\n1\t07\n");
@@ -111,7 +115,7 @@ fn the_grid_types_into_it_like_into_a_workbook() {
     // A change made on a version that is not there any more.
     let late = d
         .session
-        .edit_text(&d.target, &[set(0, 0, "x")], &seen, &grid());
+        .edit_text(&d.target, &[set(0, 0, "x")], &before, &grid());
     assert_eq!(code(late), "conflict");
 }
 
@@ -167,7 +171,7 @@ fn a_character_the_encoding_lacks_needs_another_encoding_first() {
     assert!(d.bytes() == d.original);
     let convert = |to| {
         d.session
-            .convert_text(&d.target, to, &d.version(), &grid())
+            .convert_text(&d.target, to, &seen(&d), &grid())
             .unwrap()
     };
     let out = convert(TextEncoding::Utf8);
@@ -179,9 +183,7 @@ fn a_character_the_encoding_lacks_needs_another_encoding_first() {
     );
     // Undone, it is read as before.
     let rev = out.recorded.revision().unwrap();
-    d.session
-        .undo(&d.target, rev, &d.version(), &grid())
-        .unwrap();
+    d.session.undo(&d.target, rev, &seen(&d), &grid()).unwrap();
     assert!(d.bytes() == from);
     let f = d.session.text_format(&d.target).unwrap();
     assert_eq!((f.encoding, f.bom), ("windows-1252", false));
@@ -203,10 +205,135 @@ fn limits_and_other_files() {
     assert_eq!(code(change(&d, &[set(0, 0, "0123456789")])), "edit");
     assert!(d.bytes() == d.original);
     let d = Desk::new("a.xlsx", b"PK".to_vec());
-    assert_eq!(code(change(&d, &[])), "unsupported_type");
+    let none = d.session.edit_text(&d.target, &[], &d.version(), &grid());
+    assert_eq!(code(none), "unsupported_type");
     let how = ReadTextAs::default();
     assert_eq!(
         code(d.session.read_text_as(&d.target, how)),
         "unsupported_type"
     );
+}
+
+#[test]
+fn cells_are_cleared_and_their_text_replaced() {
+    let area = |first_row, first_col, last_row, last_col| CellArea {
+        first_row,
+        first_col,
+        last_row,
+        last_col,
+    };
+    let from = b"a,b,c\n1,\"x, y\",3\n4,,6\n";
+    let clear = TextEdit::Clear {
+        areas: vec![area(1, 1, u32::MAX, u32::MAX), area(0, 0, 0, 0)],
+    };
+    assert_eq!(edited(from, &[clear]), ",b,c\n1,\"\",\n4,,\n");
+
+    let from = "Tên,tên\n\"tên;x\",10\n".as_bytes();
+    let replace = |options, cell| TextEdit::Replace {
+        find: "tên".into(),
+        with: "a,b".into(),
+        options,
+        cell,
+    };
+    let any = Options::default();
+    let mut exact = any;
+    (exact.match_case, exact.entire_cell) = (true, true);
+    assert_eq!(
+        edited(from, &[replace(any, None)]),
+        "\"a,b\",\"a,b\"\n\"a,b;x\",10\n"
+    );
+    assert_eq!(
+        edited(from, &[replace(exact, None)]),
+        "Tên,\"a,b\"\n\"tên;x\",10\n"
+    );
+    assert_eq!(
+        edited(from, &[replace(any, Some((1, 0)))]),
+        "Tên,tên\n\"a,b;x\",10\n"
+    );
+    let d = Desk::new("a.csv", from.to_vec());
+    let found = |o| d.session.text_matches(&d.target, "tên", o).unwrap();
+    assert_eq!(found(&any).cells, [0, 0, 0, 1, 1, 0]);
+    assert_eq!((found(&exact).cells, found(&exact).total), (vec![0, 1], 1));
+    let out = change(&d, &[replace(any, None)]).unwrap();
+    assert_eq!(out.replaced, 3);
+    let out = change(&d, &[replace(any, None)]).unwrap();
+    assert_eq!((out.replaced, out.write.recorded.revision()), (0, None));
+}
+
+#[test]
+fn a_copy_as_xlsx_reads_numbers_by_the_signs_given() {
+    use crate::{CopyOptions, Target};
+    use amba_office::numfmt::NumberLocale;
+    let from = "code;sum;day\n00123;1.234,5;28/12/2026\n12;1.5;x\n";
+    let d = Desk::new("a.csv", from.as_bytes().to_vec());
+    let copy = |name: &str, numbers: Option<NumberLocale>| {
+        let to = Target::without_revisions(d.target.path.with_file_name(name));
+        let o = CopyOptions::default().with_numbers(numbers);
+        d.session.copy_as_xlsx(&d.target, &to, o, &grid()).unwrap();
+        let wb = d.session.views().get(&to.path).unwrap();
+        let sheet = wb.sheet_at(0).unwrap();
+        let cells = sheet.cells_in(1..3, 0..3);
+        cells.map(|c| format!("{:?}", c.value)).collect::<Vec<_>>()
+    };
+    let vi = copy("vi.xlsx", Some(Locale::ViVn.numbers()));
+    let plain = copy("plain.xlsx", None);
+    // A code keeps its zeros whatever the signs are.
+    assert!(
+        vi[0].contains("00123") && plain[0].contains("00123"),
+        "{vi:?}"
+    );
+    assert!(
+        vi[1].contains("1234.5") && !vi[1].contains("1.234"),
+        "{vi:?}"
+    );
+    assert!(vi[2].contains("46384"), "{vi:?}");
+    assert!(plain[1].contains("1.234,5") && plain[2].contains("28/12/2026"));
+    assert!(d.bytes() == d.original);
+}
+
+#[test]
+fn a_write_made_on_another_reading_is_refused() {
+    let from = b"a,b|c\n1,2|3\n".to_vec();
+    let d = Desk::new("a.csv", from.clone());
+    let shown = || {
+        let info = d.session.layout(&d.target, SheetRef::First).unwrap();
+        Version::from(info.file_version)
+    };
+    let commas = shown();
+    assert_eq!(commas, d.version());
+    let how = ReadTextAs::new(None, Some('|'));
+    d.session.read_text_as(&d.target, how).unwrap();
+    let bars = shown();
+    assert_ne!(bars, commas);
+    let edit = |base: &Version| {
+        d.session
+            .edit_text(&d.target, &[set(1, 1, "x")], base, &grid())
+    };
+    // Column 1 was another one then.
+    assert_eq!(code(edit(&commas)), "conflict");
+    let area = crate::TileArea {
+        row: 0,
+        col: 0,
+        rows: 2,
+        cols: 2,
+    };
+    let tile = |v: &Version| {
+        d.session
+            .tile(&d.target, SheetRef::First, area, Locale::EnUs, Some(v))
+    };
+    assert_eq!(code(tile(&commas)), "conflict");
+    tile(&bars).unwrap();
+    let out = edit(&bars).unwrap().write;
+    assert_eq!(d.bytes(), b"a,b|c\n1,2|x\n");
+    assert_eq!(out.version, Some(shown()));
+    let rev = out.recorded.revision().unwrap();
+    let undone = d.session.undo(&d.target, rev, &shown(), &grid()).unwrap();
+    assert!(d.bytes() == from);
+    assert_eq!(undone.version, Some(shown()));
+    d.session
+        .read_text_as(&d.target, ReadTextAs::default())
+        .unwrap();
+    assert_eq!(code(edit(&bars)), "conflict");
+    edit(&shown()).unwrap();
+    assert_eq!(d.bytes(), b"a,b|c\n1,x\n");
 }

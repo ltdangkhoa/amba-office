@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use amba_office::delimited::TextEncoding;
 use tauri::plugin::{Plugin, TauriPlugin};
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, Runtime, WindowEvent};
@@ -55,6 +56,7 @@ mod slides;
 mod sort_filter;
 mod store;
 mod tables;
+mod text;
 mod unlock;
 mod views;
 mod watch;
@@ -131,6 +133,7 @@ pub struct Builder {
     allow: Option<open_path::Allow>,
     folders: Vec<PathBuf>,
     locale: Option<Locale>,
+    legacy_text: Option<TextEncoding>,
     revisions: Option<(PathBuf, Limits)>,
     shown: amba_office_session::Limits,
 }
@@ -185,6 +188,13 @@ impl Builder {
     /// computer does not say any.
     pub fn locale(mut self, locale: Locale) -> Builder {
         self.locale = Some(locale);
+        self
+    }
+
+    /// The encoding of `.csv` and `.tsv` files that are not UTF-8 and have no byte order mark. Without this
+    /// it is the one Windows has for the language the page shows. A person can choose another for a file.
+    pub fn legacy_text(mut self, encoding: TextEncoding) -> Builder {
+        self.legacy_text = Some(encoding);
         self
     }
 
@@ -302,6 +312,9 @@ impl Builder {
                 unlock::unlock_cancel_command,
                 unlock::has_password_command,
                 xlsx_copy::copy_as_xlsx_command,
+                text::text_format_command,
+                text::read_text_as_command,
+                text::convert_text_command,
                 xlsx_copy::repaired_command,
                 newer_copy::copy_as_newer_command,
                 word::word_layout_command,
@@ -355,6 +368,10 @@ impl Builder {
                 office.shares = network_path::shares(self.folders.iter().map(PathBuf::as_path));
                 office.allow = open_path::either(self.folders, self.allow);
                 office.usual = self.locale.map(OnceLock::from).unwrap_or_default();
+                office.legacy_text = self.legacy_text.is_some();
+                if self.legacy_text.is_some() {
+                    office.session.set_legacy_text_encoding(self.legacy_text);
+                }
                 let office = Arc::new(office);
                 app.manage(Arc::clone(&office));
                 office::listen(app, &office, signals)?;

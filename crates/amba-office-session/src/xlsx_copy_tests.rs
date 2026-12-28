@@ -99,7 +99,7 @@ fn nothing_is_left_after_an_error() {
 
 #[test]
 fn other_kinds_of_files_are_refused() {
-    for name in ["a.xlsx", "a.csv", "a.doc"] {
+    for name in ["a.xlsx", "a.txt", "a.doc"] {
         let d = Desk::new(name, b"x".into());
         let (code, message) = refusal(copy(&d, "b.xlsx", false));
         assert_eq!(code, "unsupported_type");

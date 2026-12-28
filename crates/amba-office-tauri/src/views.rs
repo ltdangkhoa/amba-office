@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::OfficeError;
 use crate::files::format_of;
+use crate::text::is_text;
 use crate::{blocking, App, Office};
 
 /// Bytes read from the start of a sheet to find its tab colour.
@@ -143,7 +144,7 @@ fn tabs_in(
     read: impl FnOnce(&Target) -> Result<Arc<ViewWorkbook>, SessionError>,
 ) -> Result<SheetTabs, OfficeError> {
     let t = s.files.target(id)?;
-    if matches!(format_of(&t.path).as_str(), "csv" | "tsv") {
+    if is_text(&t.path) {
         let info = s.session.layout(&t, SheetRef::First)?;
         let sheets = info.sheet_names.into_iter().map(|name| SheetTab {
             name,
@@ -186,7 +187,7 @@ pub fn layout(s: &Office, id: &str, sheet: Option<&str>) -> Result<SheetInfo, Of
 
 /// From here on the page has `version` of the file `id`.
 pub(crate) fn shown(s: &Office, id: &str, t: &Target, version: &str) {
-    s.watch.start(&t.path, Version::from(version));
+    s.watch.start(&t.path, Version::from(version).file());
     if s.files.target(id).is_err() {
         // Closed meanwhile.
         s.forget_closed(t);

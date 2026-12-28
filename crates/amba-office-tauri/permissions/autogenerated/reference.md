@@ -16,6 +16,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-check-numbers`
 - `allow-clear`
 - `allow-close`
+- `allow-convert-text`
 - `allow-copy-as-newer`
 - `allow-copy-as-xlsx`
 - `allow-create-pivot`
@@ -62,6 +63,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-print-layout`
 - `allow-print-page`
 - `allow-put-cells`
+- `allow-read-text-as`
 - `allow-refresh-pivot`
 - `allow-region`
 - `allow-repaired`
@@ -76,6 +78,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-spills`
 - `allow-stats`
 - `allow-tabs`
+- `allow-text-format`
 - `allow-tidy`
 - `allow-tidy-info`
 - `allow-tile`
@@ -362,6 +365,32 @@ Enables the close command without any pre-configured scope.
 <td>
 
 Denies the close command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-convert-text`
+
+</td>
+<td>
+
+Enables the convert_text command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-convert-text`
+
+</td>
+<td>
+
+Denies the convert_text command without any pre-configured scope.
 
 </td>
 </tr>
@@ -1565,6 +1594,32 @@ Denies the put_cells command without any pre-configured scope.
 <tr>
 <td>
 
+`amba-office-tauri:allow-read-text-as`
+
+</td>
+<td>
+
+Enables the read_text_as command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-read-text-as`
+
+</td>
+<td>
+
+Denies the read_text_as command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `amba-office-tauri:allow-refresh-pivot`
 
 </td>
@@ -1922,6 +1977,32 @@ Enables the tabs command without any pre-configured scope.
 <td>
 
 Denies the tabs command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-text-format`
+
+</td>
+<td>
+
+Enables the text_format command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-text-format`
+
+</td>
+<td>
+
+Denies the text_format command without any pre-configured scope.
 
 </td>
 </tr>

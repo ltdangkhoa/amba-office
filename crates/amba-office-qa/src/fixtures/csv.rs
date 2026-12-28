@@ -28,12 +28,17 @@ fn text(delim: char, eol: &str) -> String {
     out
 }
 
+/// Windows-1258, where most Vietnamese letters are a letter and its tone: for `x-csv-edit`.
+const OLD: &[u8] = b"Ma\xDE;Ti\xD2nh;S\xF4\xEC\r\n007;H\xE0 N\xF4\xF2i;1,5\r\n\
+    008;\"\xD0\xE0 N\xE3\xDEng; Q1\";2,5\r\n009;Hu\xEA\xEC;3,5\r\n";
+
 /// Writes the fixture of `kind`; `None` when the kind is not a `csv-` one.
 pub fn write(kind: &str, path: &Path) -> Option<Result<(), String>> {
     let bytes = match kind {
         "csv-comma" => text(',', "\n").into_bytes(),
         "csv-semicolon" => [b"\xEF\xBB\xBF".as_slice(), text(';', "\r\n").as_bytes()].concat(),
         "csv-tab" => text('\t', "\n").into_bytes(),
+        "csv-old" => OLD.to_vec(),
         _ => return None,
     };
     Some((|| {

@@ -147,10 +147,13 @@ fn an_xlsx_copy_without_the_password_is_agreed_to_first() {
     let (id, _) = open(&d, "locked-xlsb-sample", "a.xlsb");
     unlock_file(&d.office, &id, &QA_PASSWORD.into(), 0).unwrap();
     let to = d.dir.path().join("b.xlsx");
-    let e = copy_as_xlsx(&d.office, &id, &to, false).unwrap_err();
+    let e = copy_as_xlsx(&d.office, &id, &to, false, Locale::EnUs).unwrap_err();
     assert_eq!(e.code, "crypto_copy_unprotected");
     assert!(!to.exists());
-    let copy = copy_as_xlsx(&d.office, &id, &to, true).unwrap().file.id;
+    let copy = copy_as_xlsx(&d.office, &id, &to, true, Locale::EnUs)
+        .unwrap()
+        .file
+        .id;
     assert!(!has_password(&d.office, &copy).unwrap());
 }
 

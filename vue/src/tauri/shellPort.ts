@@ -15,15 +15,16 @@ import { gridPort, zoomStore } from "./gridPort";
 import type { Office } from "./office";
 import { isReadOnly, type Closing, type OpenFile, type Waiting } from "./openFile";
 import { sheetWords } from "./sheetWords";
+import { isTextFile } from "./textFormat";
 import type { Words } from "./words";
 
 type Kind = Pick<OpenFile, "format" | "readOnly">;
 
 /**
  * Whether the editor's "Save a copy" makes an `.xlsx`. A file the disk protects gets a copy of its own
- * type instead, which can be edited; so does a text file.
+ * type instead, which can be edited.
  */
-const copiesAsXlsx = ({ format, readOnly }: Kind) => readOnly !== "disk" && ["xls", "xlsb", "ods"].includes(format);
+const copiesAsXlsx = ({ format, readOnly }: Kind) => readOnly !== "disk" && ["xls", "xlsb", "ods", "csv", "tsv"].includes(format);
 
 /** The text of `key` for `file`. */
 export function editorText({ file, t, texts }: Pick<Words, "t" | "texts"> & { file: Kind }, key: SheetTextKey, params?: SheetTextParams): string {
@@ -49,7 +50,7 @@ export function shellPort(o: {
   const { file, locale, dark } = office;
   const sheetT = sheetWords(office);
   const grid = gridPort(office);
-  const sheetless = () => file.format === "csv" || file.format === "tsv";
+  const sheetless = () => isTextFile(file);
   return {
     grid: { ...grid, source: () => (o.ready() ? grid.source() : null) },
     zoom: zoomStore(file, office.settings),
@@ -57,7 +58,7 @@ export function shellPort(o: {
       key: () => file.id,
       has: () => true,
       editableFormat: () => file.readOnly === null,
-      sheetsEditable: () => !isReadOnly(file),
+      sheetsEditable: () => !isReadOnly(file) && !sheetless(),
       sheetless,
       binaryExt: () => (file.viewOnly ? null : file.format === "xls" ? ".xls" : file.format === "xlsb" ? ".xlsb" : null),
       name: () => file.name,

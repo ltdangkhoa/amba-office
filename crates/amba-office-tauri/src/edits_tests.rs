@@ -423,15 +423,15 @@ fn a_file_opened_twice_has_one_id_and_no_path() {
 }
 
 #[test]
-fn delimited_files_are_read_only_and_other_files_do_not_open() {
+fn delimited_files_are_written_and_other_files_do_not_open() {
     let d = Desk::new();
     let (id, base) = d.show("a.csv", b"a,b\n1,2\n");
     let info: FileInfo = d.office.files.add(&d.dir.path().join("a.csv")).unwrap();
-    assert_eq!(info.read_only, Some(ReadOnly::Format));
-    assert_eq!(
-        d.type_in(&id, "x", &base).unwrap_err().code,
-        "read_only_format"
-    );
+    assert_eq!(info.read_only, None);
+    let done = d.type_in(&id, "x;", &base).unwrap();
+    assert_eq!(done.cells[0].previous, "a");
+    let bytes = std::fs::read(d.dir.path().join("a.csv")).unwrap();
+    assert_eq!(bytes, b"x;,b\n1,2\n");
     assert_eq!(views::tabs(&d.office, &id).unwrap().sheets.len(), 1);
     let opened = d
         .office

@@ -135,7 +135,6 @@ dependencies = [
  "amba-office",
  "amba-office-view",
  "base64 0.22.1",
- "encoding_rs",
  "serde",
  "serde_json",
  "sha2 0.10.9",

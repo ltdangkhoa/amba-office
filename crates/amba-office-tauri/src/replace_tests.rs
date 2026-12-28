@@ -133,11 +133,11 @@ fn what_a_replace_refuses() {
     assert_eq!(d.version(&id), base);
 
     // The type is asked first: nothing of such a file is read.
-    let csv = d.office.files.add(&d.put("a.csv", b"north,1\n")).unwrap();
-    let found = matches(&d.office, &csv.id, "a", "north", &none, Locale::EnUs);
+    let ods = d.office.files.add(&d.put("a.ods", b"north,1\n")).unwrap();
+    let found = matches(&d.office, &ods.id, "a", "north", &none, Locale::EnUs);
     for e in [
         found.unwrap_err(),
-        change(&d, &csv.id, json!({}), "1:1").unwrap_err(),
+        change(&d, &ods.id, json!({}), "1:1").unwrap_err(),
     ] {
         assert_eq!((e.kind, e.code.as_str()), (Kind::Invalid, "file_type"));
     }

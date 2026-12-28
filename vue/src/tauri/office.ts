@@ -187,9 +187,9 @@ export function createOffice(o: OfficeOptions): Office {
   const copyAsXlsx: Office["copyAsXlsx"] = async (at) => {
     await copied(async () => {
       if (!(await finished(undefined, true))) return;
-      const done = await commands.copyAsXlsx(file.id, false).catch(async (e: unknown) => {
+      const done = await commands.copyAsXlsx(file.id, false, o.locale.value).catch(async (e: unknown) => {
         if (!isOfficeError(e) || e.code !== "crypto_copy_unprotected") throw e;
-        return (await withoutPassword()) ? commands.copyAsXlsx(file.id, true) : null;
+        return (await withoutPassword()) ? commands.copyAsXlsx(file.id, true, o.locale.value) : null;
       });
       if (!done) return;
       openCopy(done.file, at);

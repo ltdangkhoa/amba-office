@@ -9,7 +9,7 @@
  * (`has-chips`: the chip box shows for them alone too), `dialogs-first`, `find-extra` (the replace
  * row, in the find bar), `dialogs`, `notice-action`, `overlay-back` under the selection,
  * `overlay-middle` between the ranges and the active cell, `overlay-front` between the active cell
- * and the editing overlay, `dock` beside the grid, `footer-end` after the tabs. They get no props:
+ * and the editing overlay, `dock` beside the grid, `footer-end` after the tabs, `footer-file` after it. They get no props:
  * the host has the shell. A viewer (`viewer` of the port) has no `bar`, `chips`, `find-extra` and `footer-end`. Overlay content is placed in view pixels (`boxStyle`).
  */
 import { computed } from "vue";
@@ -43,6 +43,7 @@ const fileExt = () => {
   const name = host.file.name();
   return name.slice(name.lastIndexOf("."));
 };
+const tabsShown = computed(() => !props.shell.viewing || props.shell.navigator.value);
 const openTabMenu = (r: SheetTabMenuRequest) => host.openMenu({ x: r.x, y: r.y, place: { kind: "cell", sheet: r.sheet, range: "A1" }, items: r.items });
 
 // The scroller works in screen pixels; geometry and the overlay in view pixels (zoom 100 %).
@@ -177,11 +178,12 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
     <!-- The function list / argument hint: `useSheetFormulaHints` is its port. -->
     <FormulaHintPopup :hints="hints" />
 
-    <div v-if="!shell.viewing || shell.navigator.value" class="canvas-footer ao:flex ao:items-stretch ao:min-w-0 ao:shrink-0">
-      <SheetTabBar class="ao:grow ao:shrink ao:basis-0 ao:min-w-0" :model="shell.tabBar" :busy-tip="text('canvas_edit_busy_tip')" hold-focus
+    <div v-if="tabsShown || $slots['footer-file']" class="canvas-footer ao:flex ao:items-stretch ao:min-w-0 ao:shrink-0">
+      <SheetTabBar v-if="tabsShown" class="ao:grow ao:shrink ao:basis-0 ao:min-w-0" :model="shell.tabBar" :busy-tip="text('canvas_edit_busy_tip')" hold-focus
         @request-context-menu="openTabMenu"
         @focus-grid="!editor.editing.value && shell.focusGrid()" />
       <slot v-if="!shell.viewing" name="footer-end"></slot>
+      <slot name="footer-file"></slot>
     </div>
   </div>
 </template>

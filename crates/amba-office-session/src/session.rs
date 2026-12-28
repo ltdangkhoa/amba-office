@@ -179,6 +179,14 @@ impl Session {
         }
     }
 
+    /// `v`, with how the file at `path` is read when that was chosen.
+    pub(crate) fn shown_version(&self, path: &Path, v: Version) -> Version {
+        match sheet::kind_of(path, "") {
+            Ok(Kind::Csv) => self.inner.views.choices.mark(path, v),
+            _ => v,
+        }
+    }
+
     /// Drops what is kept of the file at `path`, whatever its version.
     pub(crate) fn drop_views(&self, path: &Path) {
         self.inner.views.invalidate(path);
@@ -275,6 +283,7 @@ impl Session {
         let views = &self.inner.views;
         match kind {
             Kind::Csv => {
+                let version = views.choices.mark(&t.path, version);
                 let view = self.reading(&t.path).run(|| views.get_csv(&t.path))?;
                 Ok((SheetInfo::of_csv(&view, &version), None))
             }
@@ -314,7 +323,7 @@ impl Session {
         }
         let check = || match version {
             None => Ok(()),
-            Some(want) => match version_of(&t.path)? {
+            Some(want) => match self.shown_version(&t.path, version_of(&t.path)?) {
                 now if now == *want => Ok(()),
                 now => Err(SessionError::conflict(
                     Some(now),

@@ -356,7 +356,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     view,
     selection: () => sel.range.value,
     sheetName,
-    canFill: () => canWrite() && !editor.editing.value && !editor.saving.value,
+    canFill: () => !!edit.fill && canWrite() && !editor.editing.value && !editor.saving.value,
     pointAt,
     cellLoaded: grid.cellLoaded,
     selectRect: sel.selectRect,

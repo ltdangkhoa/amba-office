@@ -366,10 +366,12 @@ export type SheetTableCall =
 
 /** Writes and reads of the file shown when the call is made. */
 export type SheetEditTransport = Required<
-  Pick<EditTransport, "writeCells" | "revertOwnerEdit" | "paste" | "fill" | "previewFill" | "putCells" | "sheetTabs" | "changeSheets" | "previewSheetDelete">
+  Pick<EditTransport, "writeCells" | "revertOwnerEdit" | "paste" | "sheetTabs" | "changeSheets" | "previewSheetDelete">
 > &
   Pick<EditTransport, SheetTableCall> &
   Pick<EditTransport, "readValidationList" | "listAccepts"> &
+  /** For the fill handle. A host without `fill` shows none. */
+  Pick<EditTransport, "fill" | "previewFill" | "putCells"> &
   /** For `useSheetStructure`, the spill guard and clearing cells. A host without them leaves them out. */
   Partial<Pick<EditTransport, "changeStructure" | "shiftCells" | "readSpills" | "clearContents">> &
   /** For `useSheetSort`, `useSheetFilter`, `useSheetReplace` and `useSheetNumberCheck`. A host without the calls of a tool does not show it. */
@@ -386,6 +388,8 @@ export type SheetEditTransport = Required<
   Partial<SheetPdfCalls> & {
     /** The stats of `areas` (0-based, inclusive) over the whole sheet, in the sheet's formats (reads only). */
     readSelectionStats?(sheet: string, areas: SpreadsheetArea[], locale: OfficeLocale): Promise<SpreadsheetSelectionStats>;
+    /** Saves a delimited file in another encoding. */
+    convertText?(encoding: string, baseVersion: string): Promise<{ fileVersion: string; revisionId: string | null }>;
   };
 
 /** The cells a search page found. */

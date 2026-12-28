@@ -232,7 +232,7 @@ describe("the number check", () => {
     expect(e.numberCheck.open.value).toBe(false);
     expect(e.shell.notice.value).toContain(t("error_read"));
     close();
-    for (const over of [{ format: "xls", name: "a.xls" }, { format: "csv", name: "a.csv", readOnly: "format" }] as const) {
+    for (const over of [{ format: "xls", name: "a.xls" }, { format: "csv", name: "a.csv" }] as const) {
       expect((await open(file(over))).numberCheck.checkable(), over.format).toBe(false);
       close();
     }
@@ -269,7 +269,7 @@ describe("sort and filter", () => {
 
   it("are not offered for a format that cannot be sorted", async () => {
     sheet();
-    for (const over of [{ format: "xls" }, { format: "csv", readOnly: "format" }] as const) {
+    for (const over of [{ format: "xls" }, { format: "csv" }] as const) {
       const e = await open(file(over));
       expect(items(e).filter((id) => /sort|filter/.test(id))).toEqual([]);
       close();

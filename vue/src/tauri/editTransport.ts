@@ -6,6 +6,7 @@ import { cutRefusalKey, isBinarySaveRefusal, shiftRefusalKey, sortFilterRefusalK
 import { badLinkReason, type SheetEditTransport, type SheetTableCall } from "../sheet";
 import { commands, type ObjectChange, type Reader, type TableChange } from "./commands";
 import type { Office } from "./office";
+import { isTextFile } from "./textFormat";
 import { isOfficeError } from "./words";
 
 /** The editor reads these reasons itself, and words them. */
@@ -83,6 +84,7 @@ export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "er
     changeSheets: (ops, base) => worded(commands.changeSheets(id, ops, base)),
     previewSheetDelete: (sheet) => worded(commands.sheetDeletePreview(id, sheet)),
   };
+  if (isTextFile(file)) return textCalls(edit, { id, worded, usual });
   // Cells cannot be moved in the binary formats: the dialog then offers whole rows and columns only.
   if (format !== "xls" && format !== "xlsb") edit.shiftCells = (sheet, range, shift, base) => worded(commands.shiftCells(id, sheet, plain(range), shift, base));
   if (format === "xlsx" || format === "xlsm") {
@@ -94,9 +96,7 @@ export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "er
       const plainAction = action.kind === "on" ? { ...action, selection: plain(action.selection) } : action;
       return worded(commands.filter(id, sheet, table ?? null, plainAction, reader(locale ?? usual()), base));
     };
-    edit.replaceFind = (sheet, query, options, locale) => worded(commands.replaceFind(id, sheet, query, options, locale ?? usual()));
-    edit.replace = (sheet, query, replacement, options, cell, base, locale) =>
-      worded(commands.replace(id, sheet, { find: query, with: replacement, options, cell: cell && { row: cell.row, col: cell.col } }, base, locale ?? usual()));
+    Object.assign(edit, replaceCalls(id, worded, usual));
     edit.listPivots = () => worded(commands.pivots(id));
     edit.pivotPanel = (sheet, name) => worded(commands.pivotFields(id, sheet, name));
     edit.createPivot = (pivot, base) => worded(commands.createPivot(id, pivot, base), pivotRefused);
@@ -121,6 +121,30 @@ export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "er
   }
   return edit;
 }
+
+/** Of `edit` what a delimited file can hold: values, rows and columns. The editor has no tool for a call that is not there. */
+function textCalls(edit: SheetEditTransport, { id, worded, usual }: { id: string; worded: Worded; usual: () => OfficeLocale }): SheetEditTransport {
+  const { writeCells, revertOwnerEdit, paste, changeStructure, clearContents, sheetTabs, changeSheets, previewSheetDelete, readSelectionStats } = edit;
+  return {
+    writeCells,
+    revertOwnerEdit,
+    paste,
+    changeStructure,
+    clearContents,
+    sheetTabs,
+    changeSheets,
+    previewSheetDelete,
+    readSelectionStats,
+    convertText: (encoding, base) => worded(commands.convertText(id, encoding, base)),
+    ...replaceCalls(id, worded, usual),
+  };
+}
+
+const replaceCalls = (id: string, worded: Worded, usual: () => OfficeLocale): Required<Pick<SheetEditTransport, "replaceFind" | "replace">> => ({
+  replaceFind: (sheet, query, options, locale) => worded(commands.replaceFind(id, sheet, query, options, locale ?? usual())),
+  replace: (sheet, query, replacement, options, cell, base, locale) =>
+    worded(commands.replace(id, sheet, { find: query, with: replacement, options, cell: cell && { row: cell.row, col: cell.col } }, base, locale ?? usual())),
+});
 
 /** The changes of a file's tables. */
 function tableCalls(id: string, worded: Worded): Required<Pick<SheetEditTransport, SheetTableCall>> {

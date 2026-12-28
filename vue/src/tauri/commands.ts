@@ -233,6 +233,20 @@ export interface FontFace {
 /** A drawing as Rust sends it: `list` is the encoded drawing. */
 type Chart = Omit<SheetDrawingJson, "ambd"> & { list: string };
 
+/** How a delimited file is read. */
+export interface TextFormat {
+  /** Such as `utf-8`. */
+  encoding: string;
+  /** It starts with a byte order mark. */
+  bom: boolean;
+  delimiter: string;
+  /** The person chose it; else it was found. */
+  encodingChosen: boolean;
+  delimiterChosen: boolean;
+  /** Some rows have more columns than a sheet. */
+  cutsColumns: boolean;
+}
+
 export const commands = {
   /** Opens the file at an absolute path, where the app allows it. */
   openPath: (path: string) => office<OfficeFile>("open_path", { path }),
@@ -242,7 +256,7 @@ export const commands = {
   /** Null when the person cancelled. */
   saveCopy: (id: string) => office<OfficeFile | null>("save_copy", { id }),
   /** The `.xlsx` copy of an older file; null when the person cancelled. `unprotected`: they agreed that it has no password. */
-  copyAsXlsx: (id: string, unprotected: boolean) => office<{ file: OfficeFile; macrosDropped: boolean } | null>("copy_as_xlsx", { id, unprotected }),
+  copyAsXlsx: (id: string, unprotected: boolean, locale: OfficeLocale) => office<{ file: OfficeFile; macrosDropped: boolean } | null>("copy_as_xlsx", { id, unprotected, locale }),
   /** Opens a file that has a password. The password is kept nowhere. `attempt` names the try for `cancelUnlock`. */
   unlock: (id: string, password: string, attempt: number) => office<void>("unlock", { id, password, attempt }),
   cancelUnlock: (id: string, attempt: number) => office<void>("unlock_cancel", { id, attempt }),
@@ -251,7 +265,12 @@ export const commands = {
   /** True once after a save made a damaged file whole. */
   repaired: (id: string) => office<boolean>("repaired", { id }),
   close: (id: string) => office<void>("close", { id }),
-  tabs: (id: string) => office<SheetTabList>("tabs", { id }),
+  /** `language`: files without a mark of their encoding are read as people who use it write them. */
+  tabs: (id: string, language?: string) => office<SheetTabList>("tabs", { id, language }),
+  textFormat: (id: string) => office<TextFormat>("text_format", { id }),
+  /** Null: as it seems to be. The file does not change. */
+  readTextAs: (id: string, encoding: string | null, delimiter: string | null) => office<TextFormat>("read_text_as", { id, encoding, delimiter }),
+  convertText: (id: string, encoding: string, base: string) => office<SpreadsheetStructureResult & TextFormat>("convert_text", { id, encoding, base }),
   layout: (id: string, sheet: string | null) => office<SheetLayoutData>("layout", { id, sheet }),
   tile: (id: string, sheet: string | null, { row, col, rows, cols }: TileRequest, locale: OfficeLocale, version?: string) =>
     office<ArrayBuffer>("tile", { id, sheet, area: { row, col, rows, cols }, locale, version }),
