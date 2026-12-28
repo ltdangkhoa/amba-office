@@ -9,6 +9,10 @@ same release.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
+It goes with `amba-office-vue` 0.6. What a host changes is in [Moving to 0.13](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-013).
+
 ### Added
 
 - `.csv` and `.tsv` files are edited: cells, pasting, clearing, rows and columns, replace, undo. The page can read one with

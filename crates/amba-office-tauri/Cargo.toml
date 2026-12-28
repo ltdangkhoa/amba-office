@@ -1,6 +1,6 @@
 [package]
 name = "amba-office-tauri"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.89"
 description = "Opens, edits and saves spreadsheets, Word documents and slide decks in a Tauri app: the Rust side of the amba-office editors, with undo copies and a watch for changes of other programs."
@@ -35,8 +35,8 @@ qa = []
 tauri-plugin = { version = "2", features = ["build"] }
 
 [dependencies]
-amba-office = { version = "0.12.0", path = "../..", default-features = false }
-amba-office-session = { version = "0.3.0", path = "../amba-office-session", default-features = false }
+amba-office = { version = "0.13.0", path = "../..", default-features = false }
+amba-office-session = { version = "0.4.0", path = "../amba-office-session", default-features = false }
 # The local date and time for `TODAY()` and `NOW()`.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde = { version = "1", features = ["derive"] }
@@ -51,7 +51,7 @@ uuid = { version = "1", features = ["v4"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
-amba-office = { version = "0.12.0", path = "../..", features = ["test-support"] }
+amba-office = { version = "0.13.0", path = "../..", features = ["test-support"] }
 # The documents of the tests. Empty without debug assertions.
 amba-office-qa = { path = "../amba-office-qa" }
 # Workbooks for the tests.

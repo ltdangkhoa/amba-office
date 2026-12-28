@@ -8,6 +8,13 @@ may break the API.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+### Breaking
+
+- Needs `amba-office` 0.13, whose types are in this API: update both together.
+- `csv_view::CsvView` is `delimited::DelimitedView` of the engine. Its `open` takes the bytes of a file and `ViewOptions`.
+
 ### Added
 
 - CSV and TSV files are edited: `edit_text` sets and clears cells, replaces, and inserts and deletes rows and columns;

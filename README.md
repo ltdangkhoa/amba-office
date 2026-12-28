@@ -48,7 +48,7 @@ The engine alone, for a program of any kind:
 
 ```toml
 [dependencies]
-amba-office = "0.12"   # features: bundled-fonts, fallback-fonts, pdf, legacy, encryption (all default)
+amba-office = "0.13"   # features: bundled-fonts, fallback-fonts, pdf, legacy, encryption (all default)
 serde_json = "1"      # op batches are JSON values
 ```
 

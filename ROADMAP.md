@@ -9,15 +9,15 @@ problem is repaired before any item below, in a patch release that changes no AP
 
 ```mermaid
 flowchart LR
-    A["0.12.x<br/>repairs"] --> D["0.13<br/>everyday<br/>spreadsheets"] --> E["0.14<br/>documents<br/>and slides"] --> F["0.15<br/>very large files,<br/>OpenDocument"] --> G["1.0<br/>stable API"]
+    A["0.13.x<br/>repairs"] --> D["0.14<br/>everyday<br/>spreadsheets"] --> E["0.15<br/>documents<br/>and slides"] --> F["0.16<br/>very large files,<br/>OpenDocument"] --> G["1.0<br/>stable API"]
 ```
 
 | Release | Theme | What it brings |
 |---|---|---|
-| **0.12.x** | Repairs | <ul><li>small losses of text and formatting that we know of</li><li>what apps report about the Tauri plugin and the toolbars with tabs</li></ul> |
-| **0.13** | Everyday spreadsheets | <ul><li>the rest of AutoFilter</li><li>editing conditional formats, all kinds of data validation, defined names</li><li>inserting charts</li><li>hiding and showing rows and columns, sorting by several columns, new files</li><li>a mark on numbers stored as text</li></ul> |
-| **0.14** | Documents and slides | <ul><li>documents: equations on the page, changes recorded as you type, links, line breaks closer to Word's, PDF from the editor</li><li>slides: pictures, fills and lines, aligning and grouping, replace, new decks, a full-screen show</li></ul> |
-| **0.15** | Very large files, OpenDocument | <ul><li>faster pasting, formatting and opening in very large workbooks</li><li>`.odt` and `.odp`: view, and edit by converting to `.docx` and `.pptx`</li></ul> |
+| **0.13.x** | Repairs | <ul><li>small losses of text and formatting that we know of</li><li>what apps report about the Tauri plugin and about CSV files</li></ul> |
+| **0.14** | Everyday spreadsheets | <ul><li>the rest of AutoFilter</li><li>editing conditional formats, all kinds of data validation, defined names</li><li>inserting charts</li><li>hiding and showing rows and columns, sorting by several columns, new files</li><li>a mark on numbers stored as text</li></ul> |
+| **0.15** | Documents and slides | <ul><li>documents: equations on the page, changes recorded as you type, links, line breaks closer to Word's, PDF from the editor</li><li>slides: pictures, fills and lines, aligning and grouping, replace, new decks, a full-screen show</li></ul> |
+| **0.16** | Very large files, OpenDocument | <ul><li>faster pasting, formatting and opening in very large workbooks</li><li>`.odt` and `.odp`: view, and edit by converting to `.docx` and `.pptx`</li></ul> |
 | **1.0** | Stable API | <ul><li>only a major release breaks the API from here on</li><li>before it: use in several independent apps, complete guides, longer fuzzing</li></ul> |
 
 ## Formats
@@ -27,7 +27,7 @@ flowchart LR
 | `.xlsx` · `.docx` · `.pptx` | Edited in depth. This is where the work goes. |
 | `.xls` · `.doc` · `.ppt` · `.xlsb` · `.ods` | Shown right, with the editing there is today. What they cannot carry is refused with a reason, and saving as a modern format is offered. |
 | `.csv` · `.tsv` | Edited in place, in their own encoding. |
-| `.odt` · `.odp` | 0.15, see above. |
+| `.odt` · `.odp` | 0.16, see above. |
 
 ## Not planned
 

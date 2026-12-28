@@ -9,13 +9,13 @@ public API, the same API the AMBA desktop app uses.
 [The model](#the-model-edit-gate-save) · [Recipes](#recipes) · [Errors](#errors) · [Limits](#limits) ·
 [Architecture](#architecture) · [Preview in a file browser](#preview-in-a-file-browser) ·
 [Viewer: pages](#viewer-drawing-pages-yourself) · [Viewer: a workbook grid](#viewer-a-workbook-grid) ·
-[Host patterns](#host-patterns) · [Fonts](#fonts) · [Size](#size) · [Moving to 0.12](#moving-to-012) · [Moving to 0.11](#moving-to-011) · [Features](#features) · [Stability](#stability)
+[Host patterns](#host-patterns) · [Fonts](#fonts) · [Size](#size) · [Moving to 0.13](#moving-to-013) · [Moving to 0.12](#moving-to-012) · [Moving to 0.11](#moving-to-011) · [Features](#features) · [Stability](#stability)
 
 ## Add the crate
 
 ```toml
 [dependencies]
-amba-office = "0.12"
+amba-office = "0.13"
 serde_json = "1" # op batches are JSON values
 ```
 
@@ -1037,6 +1037,19 @@ as a proxy for an NSIS/LZMA installer:
 The crate uses zip 9; a host on zip 4.6 links both (about 0.05–0.08 MB). Gating the edit and
 gate side saves nothing: link-time optimisation already drops what a preview does not call.
 
+## Moving to 0.13
+
+`.csv` and `.tsv` files are edited like a sheet. The engine alone needs no change.
+
+| Where | What to do |
+|---|---|
+| `Cargo.toml`, a host with its own session | Take `amba-office` 0.13 and `amba-office-session` 0.4 together. |
+| `csv_view::CsvView::open` of the session | It is `delimited::DelimitedView::open` of the engine and takes the bytes and `ViewOptions`. `from_text` is as before. |
+| An app on Tauri 2 | Take `amba-office-tauri` 0.2 and `amba-office-vue` 0.6 together: the editors of one do not go with the other's older version. |
+| Delimited files that are not UTF-8 | The plugin reads them by the language of the page, no longer always as Windows-1258. `Builder::legacy_text` fixes the encoding. |
+| Delimited files your app only shows | The editors of the plugin edit them now. Open them with `viewer` to show them only. |
+| Your own sheet host, if you like | Give the slot `footer-file` a button for the delimiter and the encoding, and leave out `fill`, `previewFill` and `putCells` for such a file. |
+
 ## Moving to 0.12
 
 What a host changes when it goes from 0.11 to 0.12, in the session and the two npm packages. The engine alone needs no
@@ -1127,8 +1140,8 @@ the functions of the session stay, and what needs one is refused with the code `
 `legacy_not_in_build` or `encryption_not_in_build`; `left_out()` names those a build is without.
 
 ```toml
-amba-office = { version = "0.12", default-features = false, features = ["pdf", "legacy", "encryption"] }
-amba-office-session = { version = "0.3", default-features = false, features = ["pdf", "legacy", "encryption"] }
+amba-office = { version = "0.13", default-features = false, features = ["pdf", "legacy", "encryption"] }
+amba-office-session = { version = "0.4", default-features = false, features = ["pdf", "legacy", "encryption"] }
 ```
 
 The licences of the fonts ask that their texts come with each copy, so an app that ships the fonts

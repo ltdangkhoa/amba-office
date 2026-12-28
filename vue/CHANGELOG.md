@@ -9,6 +9,9 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
+What a host changes is in [Moving to 0.13](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-013).
 Needs `amba-office-tauri` 0.2 for the editors of `amba-office-vue/tauri`: update both together.
 
 ### Added

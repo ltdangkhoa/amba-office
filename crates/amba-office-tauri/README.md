@@ -140,7 +140,7 @@ and the check of the numbers.
 | `qa` | off | hooks for tests in a running app; nothing of it exists without debug assertions |
 
 ```toml
-amba-office-tauri = { version = "0.1", default-features = false, features = ["bundled-fonts", "fallback-fonts"] }
+amba-office-tauri = { version = "0.2", default-features = false, features = ["bundled-fonts", "fallback-fonts"] }
 ```
 
 An app without one of `pdf`, `legacy` and `encryption` is written as before. The page hides the PDF export, and says of a

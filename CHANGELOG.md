@@ -8,6 +8,10 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-28
+
+CSV and TSV files are edited in place. What a host changes is in [Moving to 0.13](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-013).
+
 ### Added
 
 - `delimited`: `ViewOptions` takes the `encoding` of a file, the `legacy_encoding` for one that is not UTF-8 (Windows-1258
@@ -3003,7 +3007,8 @@ The lists below record what was built before this release, in more detail.
 
 - Name reservation on crates.io. The published package contains no code.
 
-[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/ltdangkhoa/amba-office/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/ltdangkhoa/amba-office/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/ltdangkhoa/amba-office/compare/v0.10.2...v0.11.0
