@@ -531,8 +531,8 @@ and the reports to the host are made there. What a host adds goes in as `attach(
 Slots, in the order they are drawn: `bar` (over the formula row), `chips` (at its right end; set
 `has-chips` when there are any), `dialogs-first`, `find-extra` (in the find bar), `dialogs`,
 `notice-action`, `overlay-back` (under the selection), `overlay-middle` (between the ranges and the
-active cell), `overlay-front` (over the active cell), `dock` (beside the grid) and `footer-end`
-(after the tabs). Overlay content is placed in view pixels with `boxStyle`; `useSheetOverlayBoxes`
+active cell), `overlay-front` (over the active cell), `dock` (beside the grid), `footer-end`
+(after the tabs) and `footer-file` (at the right end of the footer, also in a viewer). Overlay content is placed in view pixels with `boxStyle`; `useSheetOverlayBoxes`
 gives the boxes of a range. `canvas-sheet-viewer`, `canvas-scroller`, `sel-active`, `sel-range` and
 the `data-testid`s are stable hooks.
 
