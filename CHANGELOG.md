@@ -8,6 +8,14 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-29
+
+### Fixed
+
+- CSV: `delimited::to_xlsx` changed the last digits of card numbers and codes with more than 15 digits, when the view has a
+  `Typing`: `9704123456789012345` became `9704123456789012480`. `Typing::type_field` reads such a number as text now, so it is
+  copied as it is, and it is no longer in the sum of a selection.
+
 ## [0.13.0] - 2026-12-28
 
 CSV and TSV files are edited in place. What a host changes is in [Moving to 0.13](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-013).
