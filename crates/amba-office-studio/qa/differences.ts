@@ -1,9 +1,9 @@
 const STAYS_OPEN = "the studio keeps a document open while a text of it is not saved";
 const NO_DOC = "the studio opens .docx documents only, no .doc";
+const NO_BIG_XLS = "the big .xls file of this scenario is not written here yet";
 const NO_PPT = "the studio opens .pptx decks only, no .ppt";
 const NO_PICTURE = "the studio has no way to choose a picture file";
 const NO_DOCUMENT_PDF = "the studio writes no PDF of a document or a deck";
-const NO_COUNTERS = "it reads the counters of live objects, which the studio does not have yet";
 /** Every step of a scenario, `id-1` to `id-count`. */
 function skipped(id: string, count: number, why: string): Record<string, string> {
   return Object.fromEntries(Array.from({ length: count }, (_, i) => [`${id}-${i + 1}`, why]));
@@ -32,6 +32,11 @@ export const DIFFERENCES: Readonly<Record<string, string>> = {
   "m-ppt": NO_PPT,
   "m-doc": NO_DOC,
   "m-keep": "it compares a .ppt and a .doc too, which the studio does not open",
+  "big-big-doc": NO_DOC,
+  "big-big-xls": NO_BIG_XLS,
+  "mem-big-xls": NO_BIG_XLS,
+  "mem-big-doc": NO_DOC,
+  "mem-pdf": NO_DOCUMENT_PDF,
   "fc-4": STAYS_OPEN,
   "fc-6": NO_PICTURE,
   "p3c-3": NO_PICTURE,
@@ -62,7 +67,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   "w-doc-structure": NO_DOC,
   "w3-image": `${NO_PICTURE}, and every step works on the one that the first puts in`,
   "w-type-widths": "it needs the measure of typed letters, which the document editor keeps to itself",
-  "office-mem": NO_COUNTERS,
 };
 
 /** Skipped too when the run is not given a program that converts workbooks (`STUDIO_QA_CONVERTER`). */

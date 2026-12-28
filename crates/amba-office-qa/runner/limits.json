@@ -3,6 +3,7 @@
   "w-busy-keys": 1200,
   "w-hunt3-perf": 1800,
   "w-hunt3-soak": 1200,
+  "w3-edit-sweep": 6000,
   "w3-type-sweep": 1200,
   "x-edit-sweep": 9000
 }

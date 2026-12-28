@@ -226,13 +226,16 @@ const scenario: Scenario = {
     const mem: { idle: HostMemory | null; perFile: typeof perFile; afterClose: typeof afterClose; holders: typeof holders; afterCollect: typeof afterCollect } = { idle: null, perFile, afterClose, holders, afterCollect };
     const enforce = memEnforced();
     h.metrics = { timeoutMs: TIMEOUT_MS, rounds: ROUNDS, settleAfterCloseMs: SETTLE_AFTER_CLOSE_MS, mem, budget: MEM_BUDGET, budgetEnforced: enforce, run: qaRun() };
+    // An app that opens no such file names `mem-<kind>` or `mem-pdf` in its differences.
+    const opens = FIXTURES.filter((f) => !h.differences[`mem-${f.kind}`]);
+    const pdf = !h.differences["mem-pdf"];
     const p = await projectWith(h, PROJECT, [["deck-pptx", DECK]]);
 
     const ready = await h.step("mem-0", "Generate the files, host memory idle", "Generate the five big fixtures into the project once; with the project open and quiet (~3 s), read the app's memory: phys_footprint and RSS of the core and of the WebKit helpers, and the cache counters.", async (s) => {
-      for (const f of FIXTURES) await invoke("qa_fixture", { kind: f.kind, path: p.abs(f.file) });
+      for (const f of opens) await invoke("qa_fixture", { kind: f.kind, path: p.abs(f.file) });
       // The watcher adds the files to the tree; let its sync and the app settle.
       await sleep(3000);
-      await exportPdf();
+      if (pdf) await exportPdf();
       await sleep(3000);
       const m = await hostMemory();
       mem.idle = m;
@@ -244,7 +247,7 @@ const scenario: Scenario = {
       const ok = await h.step(`mem-r${round}`, `Round ${round}: open, scroll and close the five files`, `Open the five big files from the file tree one by one, wait until each viewer is idle (Word: the whole layout and its writes settled), scroll it a little and read the host memory; then close all five with their tab's close button, wait ${SETTLE_AFTER_CLOSE_MS / 1000} s and read the memory again. Core footprint budgets (perf with MallocSpaceEfficient=1; noted only otherwise): each file's peak within its type's budget, after close ≤ idle + ${MEM_BUDGET.afterCloseIdlePct} % + ${MEM_BUDGET.afterCloseSlackMb} MB, and round 3 no more than ${MEM_BUDGET.growthR2R3Mb} MB above round 2.`, async (s: StepContext) => {
         const files: Record<string, HostMemory> = {};
         perFile.push(files);
-        for (const f of FIXTURES) {
+        for (const f of opens) {
           try {
             await openIdle(f);
           } catch (e) {
@@ -261,23 +264,25 @@ const scenario: Scenario = {
           const cap = MEM_BUDGET.peakMb[f.kind];
           if (cap != null) budgetCheck(s, enforce, pk != null && pk <= cap, `${f.kind}: peak core footprint ${pk ?? "?"} MB ≤ ${cap}`);
         }
-        try {
-          await openPdfIdle();
-        } catch (e) {
-          s.check(false, `${PDF} opens within ${TIMEOUT_MS / 1000} s (${String(e)})`);
-          throw e;
+        if (pdf) {
+          try {
+            await openPdfIdle();
+          } catch (e) {
+            s.check(false, `${PDF} opens within ${TIMEOUT_MS / 1000} s (${String(e)})`);
+            throw e;
+          }
+          s.note(`pdf: web ${(await hostMemory()).footprintWebMb ?? "?"} MB footprint`);
         }
-        s.note(`pdf: web ${(await hostMemory()).footprintWebMb ?? "?"} MB footprint`);
         await s.shot();
         try {
           // Every tab, front first, with its close button (the PDF's tab is titled by the app, not by `PDF`).
           const closed = await closeAll(TIMEOUT_MS);
           s.note(`closed ${closed.length} tabs`);
         } catch (e) {
-          s.check(false, `the six tabs close within ${TIMEOUT_MS / 1000} s (${String(e)})`);
+          s.check(false, `the tabs close within ${TIMEOUT_MS / 1000} s (${String(e)})`);
           throw e;
         }
-        s.check(live("__ambaCanvasGrids") + live("__ambaWordViewers") + live("__ambaSlideViewers") === 0 && !document.querySelector(".pdf-document-viewer"), "no Office or PDF viewer left mounted after closing the six tabs");
+        s.check(live("__ambaCanvasGrids") + live("__ambaWordViewers") + live("__ambaSlideViewers") === 0 && !document.querySelector(".pdf-document-viewer"), "no Office or PDF viewer left mounted after closing the tabs");
         await sleep(SETTLE_AFTER_CLOSE_MS);
         const m = await hostMemory();
         afterClose.push(m);

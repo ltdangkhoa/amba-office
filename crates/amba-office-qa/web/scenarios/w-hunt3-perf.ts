@@ -20,7 +20,7 @@ import { byTestId, click, frames, sleep, waitFor } from "../dom";
 import { openFromTree, projectWith } from "../files";
 import { control, pressControl } from "../grid";
 import type { Harness, StepContext } from "../harness";
-import { hostCan } from "../host";
+import { host } from "../host";
 import { fmtSpans, hostSpans, nextPaint, r1, spanSummary } from "../officePerf";
 import { clickText, paragraphs, paraIndex, wordReady, wordView } from "../word";
 import { breakdown, callsIn, clickToCaret, shownWhen, fireChar, fireKey, fling, fmtStat, pagesInView, stat, traceIpc, typingInput, viewPainted, watchJumps, type Stat } from "../wordFeel";
@@ -428,13 +428,15 @@ async function openStep(h: Harness, size: (typeof SIZES)[number]) {
     for (let r = 1; r <= RUNS; r++) {
       await hostSpans();
       const before = views();
-      const row = await hostCan("openControl")(OPEN(size.label, r));
+      // An app without a control to click is timed from the call that opens the file.
+      const row = await host().openControl?.(OPEN(size.label, r));
       await nextPaint();
       const t0 = performance.now();
-      click(row);
+      const opened = row ? click(row) : openFromTree(OPEN(size.label, r));
       await waitFor(() => views() > before, "the new Word view", 30_000);
       first.push(await shownWhen(() => !!wordView().el.querySelector('.wpv-page[data-page="0"] .word-page[data-painted="true"]'), "page 1 painted", t0, 60_000));
       whole.push(await shownWhen(() => !!wordView().layout.value && !wordView().layout.value!.partial, "every page laid out", t0, 60_000));
+      await opened;
       const sp = spanSummary(await hostSpans());
       s.note(`[open ${r}] first page ${first[first.length - 1]} ms, all laid out ${whole[whole.length - 1]} ms, ${wordView().layout.value?.pageCount} pages · host ${fmtSpans(sp)} · ${breakdown(t0, whole[whole.length - 1]).text}`);
       await sleep(400);

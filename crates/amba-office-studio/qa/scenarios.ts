@@ -158,6 +158,7 @@ export const SCENARIOS: ScenarioTable = {
   "x-scroll-changed": () => import("./scenarios/x-scroll-changed"),
 
   // Long runs and speed runs: compared with the version before, ahead of a release.
+  "office-mem": () => import("amba-office-qa/scenarios/office-mem"),
   "office-big": () => import("amba-office-qa/scenarios/office-big"),
   "p-edit-sweep": () => import("./scenarios/p-edit-sweep"),
   "slides-perf": () => import("amba-office-qa/scenarios/slides-perf"),
