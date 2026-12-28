@@ -21,6 +21,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - CSV: a quote inside a field that does not start with one, as in `5" pipe,x`, hid the delimiters after it, so the next fields
   were read as one.
 - CSV: the delimiter is no longer looked for inside quotes, and a title line without any does not decide it.
+- CSV: an edited record kept the text of its other fields but not their bytes, so bytes that are no character in the file's
+  encoding became `�`, and some letters with two marks in Windows-1258 made the save fail. They are copied now.
+- CSV: a row or a field added after a quote that is never closed became part of that field.
+- CSV: in a file with both `\r` and `\n` line ends, an emptied row after a `\r` was gone.
+- CSV: in Shift_JIS, EUC-KR and GB18030, a delimiter after half a character is a delimiter.
 
 ## [0.12.1] - 2026-12-28
 

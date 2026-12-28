@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use encoding_rs::Encoding;
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{char::canonical_combining_class, UnicodeNormalization};
 
 /// The text encoding a delimited file was read in (and is written back in).
 #[non_exhaustive]
@@ -80,17 +80,61 @@ impl TextEncoding {
         matches!(self, TextEncoding::Utf16Le | TextEncoding::Utf16Be)
     }
 
-    /// Tells the first byte of a character of two (or, in GB18030, twice two) bytes.
-    pub(crate) fn lead(self) -> fn(u8) -> bool {
+    /// Tells whether two bytes are read as one character. After a first byte that has no such second
+    /// one, a decoder reads an ASCII byte again, as what it is: a delimiter there is a delimiter.
+    pub(crate) fn pair(self) -> fn(u8, u8) -> bool {
+        fn known(codec: &'static Encoding, a: u8, b: u8) -> bool {
+            // In GB18030 a digit is the second of four bytes, which the rest finds as two and two.
+            b >= 0x80
+                || b >= 0x40
+                    && codec
+                        .decode_without_bom_handling_and_without_replacement(&[a, b])
+                        .is_some()
+        }
         match self {
-            TextEncoding::ShiftJis => |b| matches!(b, 0x81..=0x9F | 0xE0..=0xFC),
-            TextEncoding::EucKr | TextEncoding::Gb18030 => |b| matches!(b, 0x81..=0xFE),
-            _ => |_| false,
+            TextEncoding::ShiftJis => {
+                |a, b| matches!(a, 0x81..=0x9F | 0xE0..=0xFC) && known(encoding_rs::SHIFT_JIS, a, b)
+            }
+            TextEncoding::EucKr => {
+                |a, b| matches!(a, 0x81..=0xFE) && known(encoding_rs::EUC_KR, a, b)
+            }
+            TextEncoding::Gb18030 => {
+                |a, b| matches!(a, 0x81..=0xFE) && known(encoding_rs::GB18030, a, b)
+            }
+            _ => |_, _| false,
+        }
+    }
+
+    /// Some of its characters have a second byte that looks like an ASCII one.
+    fn has_pairs(self) -> bool {
+        matches!(
+            self,
+            TextEncoding::ShiftJis | TextEncoding::EucKr | TextEncoding::Gb18030
+        )
+    }
+
+    /// `bytes` for looking at their ASCII characters: as they are where those are never part of another one.
+    pub(crate) fn ascii_view(self, bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+        if self.has_pairs() {
+            self.decode(bytes).0.into_bytes().into()
+        } else {
+            bytes.into()
         }
     }
 
     /// `bytes` (without a BOM) as text, and whether some of them had to be replaced.
     pub(crate) fn decode(self, bytes: &[u8]) -> (String, bool) {
+        // Half a character at the end reads as it does before a line end, so that a field alone has
+        // the text it has in the file.
+        if self.has_pairs()
+            && bytes[bytes.len().saturating_sub(3)..]
+                .iter()
+                .any(|b| *b >= 0x80)
+        {
+            let with_end = [bytes, b"\n"].concat();
+            let (text, lossy) = self.codec().decode_without_bom_handling(&with_end);
+            return (text[..text.len() - 1].to_string(), lossy);
+        }
         let (text, lossy) = self.codec().decode_without_bom_handling(bytes);
         if self == TextEncoding::Windows1258 {
             // Its tone marks are characters of their own; composed they read like typed text.
@@ -185,12 +229,18 @@ fn encode_1258_into(text: &str, out: &mut Vec<u8>) -> Result<(), char> {
             table.get(&c).copied()
         }
     };
-    for c in text.chars() {
-        if let Some(b) = one(c) {
-            out.push(b);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        // A letter goes with its marks: "ụ" and two dots are "ü" and a dot below here.
+        let mut letter = vec![c];
+        while let Some(mark) = chars.next_if(|&c| canonical_combining_class(c) != 0) {
+            letter.push(mark);
+        }
+        if let Some(bytes) = letter.iter().map(|&c| one(c)).collect::<Option<Vec<u8>>>() {
+            out.extend(bytes);
             continue;
         }
-        let parts: Vec<char> = std::iter::once(c).nfd().collect();
+        let parts: Vec<char> = letter.iter().copied().nfd().collect();
         let (base, marks) = parts.split_first().map_or((c, &[][..]), |(b, m)| (*b, m));
         let mut done = false;
         if marks.len() <= 4 {
@@ -210,8 +260,8 @@ fn encode_1258_into(text: &str, out: &mut Vec<u8>) -> Result<(), char> {
                     }
                 }
                 let composed: String = composed.nfc().collect();
-                let mut chars = composed.chars();
-                let (Some(b0), None) = (chars.next(), chars.next()) else {
+                let mut whole = composed.chars();
+                let (Some(b0), None) = (whole.next(), whole.next()) else {
                     continue;
                 };
                 let Some(b) = one(b0) else { continue };
@@ -225,7 +275,15 @@ fn encode_1258_into(text: &str, out: &mut Vec<u8>) -> Result<(), char> {
             }
         }
         if !done {
-            return Err(c);
+            let bad = |&&c: &&char| {
+                one(c).is_none()
+                    && encode_1258_into(c.encode_utf8(&mut [0; 4]), &mut Vec::new()).is_err()
+            };
+            return Err(letter
+                .iter()
+                .find(|c| letter.len() > 1 && bad(c))
+                .copied()
+                .unwrap_or(c));
         }
     }
     Ok(())

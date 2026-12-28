@@ -52,6 +52,9 @@ fn generated() -> BTreeMap<String, Vec<u8>> {
             harness::numfmt_input(*value, *flags, code),
         );
     }
+    for (i, bytes) in harness::delimited_seeds().into_iter().enumerate() {
+        out.insert(format!("delimited/{i:02}"), bytes);
+    }
     for (i, bytes) in harness::cfb_seeds().into_iter().enumerate() {
         out.insert(format!("cfb/{i:02}"), bytes);
     }
@@ -107,6 +110,7 @@ fn seeds_pass_every_harness() {
         harness::package(bytes);
         harness::xml_part(bytes);
         harness::numfmt(bytes);
+        harness::delimited(bytes);
         harness::cfb_read(bytes);
         harness::cfb_roundtrip(bytes);
         harness::odraw_read(bytes);
@@ -244,4 +248,36 @@ fn same_zip_entries(a: &[u8], b: &[u8]) -> bool {
             .collect()
     }
     matches!((entries(a), entries(b)), (Some(x), Some(y)) if x == y)
+}
+
+/// The seeds with bytes changed, taken out and doubled: the harness compares cells, so this finds
+/// more than a crash. `AMBA_FUZZ_ROUNDS` runs it longer.
+#[test]
+fn a_changed_delimited_file_keeps_its_cells() {
+    let rounds = std::env::var("AMBA_FUZZ_ROUNDS").map_or(4_000, |n| n.parse().expect("a number"));
+    let seeds = harness::delimited_seeds();
+    let mut random = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = |below: usize| {
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
+        (random >> 16) as usize % below
+    };
+    const SIGNS: &[u8] = b"\",;\t|\r\n= a1\xEF\xBB\xBF\x81\xDE\0";
+    for _ in 0..rounds {
+        let mut bytes = seeds[next(seeds.len())].clone();
+        for _ in 0..=next(8) {
+            let at = next(bytes.len());
+            match next(4) {
+                0 => bytes[at] = SIGNS[next(SIGNS.len())],
+                1 => bytes.insert(at, SIGNS[next(SIGNS.len())]),
+                2 if bytes.len() > 3 => drop(bytes.remove(at)),
+                _ => bytes[at] ^= 1 << next(8),
+            }
+        }
+        if let Err(e) = std::panic::catch_unwind(|| harness::delimited(&bytes)) {
+            eprintln!("the file: b\"{}\"", bytes.escape_ascii());
+            std::panic::resume_unwind(e);
+        }
+    }
 }

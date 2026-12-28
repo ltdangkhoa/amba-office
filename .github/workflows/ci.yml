@@ -316,7 +316,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [package, xml_parts, numfmt]
+        target: [package, xml_parts, numfmt, delimited]
     env:
       FUZZ_SECONDS: ${{ github.event.inputs.fuzz_seconds || '600' }}
     steps:

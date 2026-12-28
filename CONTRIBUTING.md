@@ -159,6 +159,7 @@ The parsers that read untrusted files are fuzzed with
 | `package` | arbitrary bytes as a package: zip reader, OPC part store, the xlsx, docx and pptx openers and inspectors, and the streaming xlsx view reader |
 | `xml_parts` | the first byte picks one XML part of a small valid xlsx, docx or pptx; the rest of the input replaces that part |
 | `numfmt` | an 8-byte `f64`, a flag byte, then a number-format code, formatted in every locale |
+| `delimited` | two bytes that choose how, then a CSV or TSV file: shown, one cell written, rows and columns inserted and deleted; the other cells must stay |
 | `encrypted` | a password-protected package, the header of one, or its content |
 
 ```bash

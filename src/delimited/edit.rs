@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use super::encoding::sniff;
-use super::scan::{field, value, After, Rec, Scan, Split};
+use super::scan::{field, value, After, Rec, Scan, Span, Split};
 use super::view::{ViewOptions, INDEX_STRIDE, MAX_FIELD_BYTES};
 use super::{delim_byte, TextEncoding};
 
@@ -129,8 +129,8 @@ impl SaveOptions {
 #[derive(Clone, Debug, PartialEq)]
 struct Field {
     value: String,
-    /// The field as the file wrote it (quotes and spaces included); `None` once set.
-    raw: Option<String>,
+    /// The bytes of the field in the file (quotes and spaces included); `None` once set.
+    raw: Option<Vec<u8>>,
     /// The original field was quoted (a new value keeps the quotes).
     quoted: bool,
 }
@@ -219,6 +219,8 @@ pub struct DelimitedDoc {
     records: u32,
     /// The original file ends with a line end (or is empty).
     trailing_eol: bool,
+    /// The last field has a quote that is never closed: whatever is written after it needs it closed.
+    unclosed: bool,
     runs: Vec<Run>,
     /// Original records edited, parsed with every column op so far applied.
     edited: HashMap<u32, Vec<Field>>,
@@ -239,10 +241,10 @@ impl DelimitedDoc {
             bytes.drain(..bom_len);
             (bytes, encoding)
         };
-        let (delim, first) = opts.begin(&raw);
+        let (delim, first) = opts.begin(&raw_in.ascii_view(&raw));
         let by = Split {
             delim: delim_byte(delim),
-            lead: raw_in.lead(),
+            pair: raw_in.pair(),
         };
         let mut marks = Vec::new();
         let mut n = 0u32;
@@ -261,6 +263,16 @@ impl DelimitedDoc {
             n += 1;
         }
         let trailing_eol = last.is_none_or(|r| r.next > r.end);
+        let unclosed = last.is_some_and(|r| {
+            let mut at = r.start;
+            loop {
+                let (s, after) = field(&raw, at, by);
+                match after {
+                    After::Delim => at = s.end + 1,
+                    _ => return never_closed(&s),
+                }
+            }
+        });
         DelimitedDoc {
             raw,
             raw_in,
@@ -273,6 +285,7 @@ impl DelimitedDoc {
             first,
             records: n,
             trailing_eol,
+            unclosed,
             runs: if n > 0 {
                 vec![Run::Orig { first: 0, len: n }]
             } else {
@@ -335,7 +348,7 @@ impl DelimitedDoc {
     fn split(&self) -> Split {
         Split {
             delim: delim_byte(self.delim),
-            lead: self.raw_in.lead(),
+            pair: self.raw_in.pair(),
         }
     }
 
@@ -364,8 +377,7 @@ impl DelimitedDoc {
         let Some(r) = self.record(k) else {
             return Vec::new();
         };
-        let text = self.text_of(&self.raw[r.start..r.end]);
-        let mut fields = split_fields(&text, self.delim, self.keep_spaces);
+        let mut fields = self.split_fields(&self.raw[r.start..r.end]);
         for &op in &self.col_ops {
             apply_col_op(&mut fields, op);
         }
@@ -590,6 +602,7 @@ impl DelimitedDoc {
             out: Vec::with_capacity(self.raw.len() + 4),
             target,
             raw_in: self.raw_in,
+            cr: false,
         };
         if bom {
             match target {
@@ -613,18 +626,16 @@ impl DelimitedDoc {
         let mut open = false;
         // The last record written is a new row, its line end not written yet.
         let mut new_pending = false;
-        let mut text = String::new();
         let rewrite_all = !self.col_ops.is_empty();
-        for run in &self.runs {
+        for (i, run) in self.runs.iter().enumerate() {
             match run {
                 Run::New(rows) => {
                     for fields in rows {
                         if open || new_pending {
-                            w.text(eol, None)?;
+                            w.line_end(eol)?;
                         }
-                        text.clear();
-                        self.write_fields(&mut text, fields);
-                        w.text(&text, Some((row, fields)))?;
+                        w.begin(is_blank(fields) && eol == "\n")?;
+                        self.write_fields(w, row, fields)?;
                         open = false;
                         new_pending = true;
                         row += 1;
@@ -632,7 +643,7 @@ impl DelimitedDoc {
                 }
                 Run::Orig { first, len } => {
                     if new_pending {
-                        w.text(eol, None)?;
+                        w.line_end(eol)?;
                         new_pending = false;
                     }
                     let (first, end) = (*first, first + len);
@@ -646,12 +657,20 @@ impl DelimitedDoc {
                             }
                         }
                         if open {
-                            w.text(eol, None)?;
+                            w.line_end(eol)?;
                         }
                         if stop > k {
                             let chunk = &self.raw[self.offset(k)..self.offset(stop)];
+                            w.begin(chunk.first() == Some(&b'\n'))?;
                             w.raw(chunk)?;
+                            w.cr = chunk.last() == Some(&b'\r');
                             open = !matches!(chunk.last(), Some(b'\n' | b'\r'));
+                            let more = self.runs[i + 1..].iter().any(|run| run.len() > 0);
+                            if self.unclosed && stop == self.records && more {
+                                w.text("\"", None)?;
+                                w.cr = false;
+                                open = true;
+                            }
                             row += stop - k;
                             k = stop;
                             continue;
@@ -661,10 +680,11 @@ impl DelimitedDoc {
                             Some(f) => f.clone(),
                             None => self.parse(k),
                         };
-                        text.clear();
-                        self.write_fields(&mut text, &fields);
-                        w.text(&text, Some((row, &fields)))?;
-                        w.raw(&self.raw[r.end..r.next])?;
+                        let end = &self.raw[r.end..r.next];
+                        w.begin(is_blank(&fields) && end == b"\n")?;
+                        self.write_fields(w, row, &fields)?;
+                        w.raw(end)?;
+                        w.cr = end == b"\r";
                         open = r.next == r.end;
                         row += 1;
                         k += 1;
@@ -680,16 +700,69 @@ impl DelimitedDoc {
         Ok(())
     }
 
-    /// `fields` as a record (no line end).
-    fn write_fields(&self, out: &mut String, fields: &[Field]) {
+    /// `fields` as record `row` (no line end). Those that were not set keep their bytes, also bytes
+    /// that are no character in the file's encoding.
+    fn write_fields(&self, w: &mut Writer, row: u32, fields: &[Field]) -> Result<(), EditError> {
+        let mut text = String::new();
         for (i, f) in fields.iter().enumerate() {
             if i > 0 {
-                out.push(self.delim);
+                w.text(self.delim.encode_utf8(&mut [0; 4]), None)?;
             }
+            let at = Some((row, i as u32));
+            // Half a character at the end of a record: a delimiter behind it could be its other half.
+            let joins = |raw: &[u8]| {
+                let half = || {
+                    w.raw_in
+                        .decode(raw)
+                        .0
+                        .ends_with(char::REPLACEMENT_CHARACTER)
+                };
+                let last = raw.last().copied().unwrap_or(0);
+                i + 1 < fields.len() && (w.raw_in.pair())(last, delim_byte(self.delim)) && half()
+            };
             match &f.raw {
-                Some(raw) => out.push_str(raw),
-                None if f.quoted || needs_quotes(&f.value, self.delim) => quote_into(out, &f.value),
-                None => out.push_str(&f.value),
+                Some(raw) if w.target == w.raw_in && joins(raw) => {
+                    return Err(EditError::Unencodable {
+                        ch: char::REPLACEMENT_CHARACTER,
+                        row: Some(row),
+                        col: Some(i as u32),
+                    });
+                }
+                Some(raw) if w.target == w.raw_in => w.out.extend_from_slice(raw),
+                Some(raw) => w.text(&w.raw_in.decode(raw).0, at)?,
+                None if f.quoted || needs_quotes(&f.value, self.delim) => {
+                    text.clear();
+                    quote_into(&mut text, &f.value);
+                    w.text(&text, at)?;
+                }
+                None => w.text(&f.value, at)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// The fields of one record (no line end), each with its original bytes.
+    fn split_fields(&self, record: &[u8]) -> Vec<Field> {
+        let by = Split::at(delim_byte(self.delim));
+        let mut out = Vec::new();
+        let mut at = 0;
+        loop {
+            let (s, after) = field(record, at, self.split());
+            let raw = &record[s.start..s.end];
+            let text = self.text_of(raw);
+            let whole = field(text.as_bytes(), 0, by).0;
+            let mut raw = raw.to_vec();
+            if never_closed(&s) {
+                raw.push(b'"');
+            }
+            out.push(Field {
+                value: value(&text, &whole, self.keep_spaces, usize::MAX),
+                raw: Some(raw),
+                quoted: whole.inner.is_some(),
+            });
+            match after {
+                After::Delim => at = s.end + 1,
+                _ => return out,
             }
         }
     }
@@ -701,9 +774,25 @@ struct Writer {
     target: TextEncoding,
     /// What the document's own bytes are in.
     raw_in: TextEncoding,
+    /// The record before ends with a lone `\r`.
+    cr: bool,
 }
 
 impl Writer {
+    /// Before a record; `lf`: nothing is in it, and a `\n` ends it. After a lone `\r` the two would be
+    /// one line end, and the record would be gone.
+    fn begin(&mut self, lf: bool) -> Result<(), EditError> {
+        if std::mem::take(&mut self.cr) && lf {
+            self.text("\n", None)?;
+        }
+        Ok(())
+    }
+
+    fn line_end(&mut self, eol: &str) -> Result<(), EditError> {
+        self.cr = eol == "\r";
+        self.text(eol, None)
+    }
+
     /// Bytes of the document's own body (its raw encoding).
     fn raw(&mut self, bytes: &[u8]) -> Result<(), EditError> {
         if self.target == self.raw_in {
@@ -713,39 +802,33 @@ impl Writer {
         self.text(&self.raw_in.decode(bytes).0, None)
     }
 
-    /// Text; `at` is the row and fields it comes from, to locate a character the target
-    /// cannot write.
-    fn text(&mut self, text: &str, at: Option<(u32, &[Field])>) -> Result<(), EditError> {
+    /// Text; `at` is the cell it comes from, to locate a character the target cannot write.
+    fn text(&mut self, text: &str, at: Option<(u32, u32)>) -> Result<(), EditError> {
         self.target
             .encode_into(text, &mut self.out)
             .map_err(|ch| EditError::Unencodable {
                 ch,
                 row: at.map(|(row, _)| row),
-                col: at.and_then(|(_, fields)| {
-                    let col = fields.iter().position(|f| f.value.contains(ch));
-                    col.map(|c| c as u32)
-                }),
+                col: at.map(|(_, col)| col),
             })
     }
 }
 
-/// The fields of one record's text (no line end), each with its original text.
-fn split_fields(text: &str, delim: char, keep_spaces: bool) -> Vec<Field> {
-    let by = Split::at(delim_byte(delim));
-    let mut out = Vec::new();
-    let mut at = 0;
-    loop {
-        let (s, after) = field(text.as_bytes(), at, by);
-        out.push(Field {
-            value: value(text, &s, keep_spaces, usize::MAX),
-            raw: Some(text[s.start..s.end].to_string()),
-            quoted: s.inner.is_some(),
-        });
-        match after {
-            After::Delim => at = s.end + 1,
-            _ => return out,
-        }
+/// The record writes nothing but its line end.
+fn is_blank(fields: &[Field]) -> bool {
+    match fields {
+        [] => true,
+        [f] => f
+            .raw
+            .as_ref()
+            .map_or(f.value.is_empty() && !f.quoted, Vec::is_empty),
+        _ => false,
     }
+}
+
+/// The field starts with a quote, and the file ends before the next one.
+fn never_closed(s: &Span) -> bool {
+    s.inner.is_some_and(|(_, to)| to == s.end)
 }
 
 /// The field needs quotes to read back as written.

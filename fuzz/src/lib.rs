@@ -11,6 +11,8 @@
 //!   replaces that part, and the package is opened as in [`package`]. This reaches the XML
 //!   parsers without the fuzzer first having to discover the zip format.
 //! - [`numfmt`]: a number-format code and a value, formatted in every locale.
+//! - [`delimited`]: two bytes that choose how, then a CSV or TSV file: it is shown, one cell is
+//!   written, and rows and columns come and go. The other cells must stay.
 //! - [`cfb_read`]: bytes as a compound file: open, read every stream, validate, read the
 //!   summary information.
 //! - [`cfb_roundtrip`]: a file that opens is written again and must read back equal.
@@ -27,6 +29,9 @@
 use std::io::{Cursor, Write};
 
 use amba_office::cfb;
+use amba_office::delimited::{
+    DelimitedDoc, DelimitedView, EditError, TextEncoding, ViewOptions, MAX_FIELD_BYTES,
+};
 use amba_office::docx::Document;
 use amba_office::numfmt::{self, FormatOptions, Locale, NumFormat, Value};
 use amba_office::opc::{Parts, CONTENT_TYPES};
@@ -304,6 +309,122 @@ pub const NUMFMT_SEEDS: &[(f64, u8, &str)] = &[
     (f64::NAN, 0, "0.00"),
     (-1.0, 0, "yyyy-mm-dd"),
 ];
+
+/// Shows and edits a delimited file. Layout: a byte of choices (bits 0 and 1: the name and the
+/// delimiter, bit 2: spaces are kept, bit 3: a tab in the new text, bits 4 to 7: the encoding),
+/// a byte for the edited cell (4 bits each), then the file.
+///
+/// What a viewer shows is what the editor holds; a file without a change is written as it was; a
+/// written cell reads back as typed, and the cells around it as before.
+pub fn delimited(data: &[u8]) {
+    let (Some(&how), Some(&at)) = (data.first(), data.get(1)) else {
+        return;
+    };
+    let file = &data[2..];
+    let mut opts = ViewOptions::named(if how & 1 == 0 { "a.csv" } else { "a.tsv" })
+        .with_keep_spaces(how & 4 != 0);
+    if how & 2 != 0 {
+        opts = opts.with_delimiter(';');
+    }
+    if let Some(encoding) = TextEncoding::ALL.get(usize::from(how >> 4)) {
+        opts = opts.with_encoding(*encoding);
+    }
+    let view = DelimitedView::open(file.to_vec(), &opts);
+    let _ = view.layout();
+    let _ = view.tile(0..MAX_ROWS, 0..MAX_COLS);
+    let mut doc = DelimitedDoc::open(file.to_vec(), &opts);
+    let (rows, cols) = (view.row_count().min(24), view.col_count().min(24));
+    assert_eq!(view.delimiter(), doc.delimiter(), "the delimiter");
+    let cells = |doc: &DelimitedDoc| -> Vec<Vec<String>> {
+        (0..rows)
+            .map(|r| {
+                (0..cols)
+                    .map(|c| doc.cell(r, c).unwrap_or_default())
+                    .collect()
+            })
+            .collect()
+    };
+    let before = cells(&doc);
+    for (r, row) in before.iter().enumerate() {
+        for (c, text) in row.iter().enumerate() {
+            let shown = view.cell(r as u32, c as u32).unwrap_or_default();
+            assert!(
+                shown == *text || text.len() > MAX_FIELD_BYTES,
+                "row {r}, column {c}: {shown:?} is shown, {text:?} is held"
+            );
+        }
+    }
+    let wide = matches!(
+        doc.encoding(),
+        TextEncoding::Utf16Le | TextEncoding::Utf16Be
+    );
+    // UTF-16 with half a character in it cannot be written as it was.
+    if !wide {
+        assert_eq!(doc.save().expect("no change"), file, "unchanged");
+    }
+
+    let typed = if how & 8 == 0 { "x;\"1\",\n2" } else { "a\tb" };
+    let (row, col) = (u32::from(at >> 4), u32::from(at & 15));
+    match doc.set_cell(row, col, typed) {
+        Ok(()) => {}
+        Err(EditError::TooLong) => return,
+        Err(e) => panic!("cell {row}, {col}: {e}"),
+    }
+    let saved = match doc.save() {
+        Ok(saved) => saved,
+        // Half a character, which the delimiter behind it would complete.
+        Err(EditError::Unencodable { ch: '\u{FFFD}', .. }) => return,
+        Err(e) => panic!("plain letters: {e}"),
+    };
+    let again = ViewOptions::named("a.csv")
+        .with_keep_spaces(how & 4 != 0)
+        .with_encoding(doc.encoding())
+        .with_delimiter(doc.delimiter());
+    let read = DelimitedDoc::open(saved, &again);
+    assert_eq!(
+        read.cell(row, col).as_deref(),
+        Some(typed),
+        "the typed cell"
+    );
+    for (r, (was, is)) in before.iter().zip(cells(&read)).enumerate() {
+        for (c, (was, is)) in was.iter().zip(is).enumerate() {
+            assert!(
+                *was == is || (r, c) == (row as usize, col as usize),
+                "row {r}, column {c}: {was:?} became {is:?}"
+            );
+        }
+    }
+
+    // Rows and columns that come and go leave the text.
+    let held = cells(&doc);
+    let there = row.min(doc.row_count());
+    doc.insert_rows(there, 2).expect("rows");
+    doc.delete_rows(there, 2).expect("rows");
+    doc.insert_cols(col, 1).expect("a column");
+    doc.delete_cols(col, 1).expect("a column");
+    assert_eq!(cells(&doc), held, "inserted and deleted");
+    let _ = doc.save();
+}
+
+/// Files for [`delimited`], with its two bytes in front.
+pub fn delimited_seeds() -> Vec<Vec<u8>> {
+    let files: [(u8, u8, &[u8]); 10] = [
+        (0xF0, 0x11, b"a,b\r\n\"1,5\",\"x \"\"y\"\"\"\r\n"),
+        (0xF2, 0x21, b"\xEF\xBB\xBFa;b\n007;1,5\n\n;\n"),
+        (0xF1, 0x00, b"a\t\"two\nlines\"\tc\rd\re"),
+        (0xF4, 0x35, b" a , \"b\" ,5\" pipe,c\"d\n"),
+        (0xF0, 0x12, b"sep=|\r\na|b\r\n1|2"),
+        (0x3A, 0x01, b"H\xE0 N\xF4\xF2i;1\r\n\xD0\xE3\xDE;2\r\n"),
+        (0x50, 0x10, b"\x93\xFA\x96\x7B,\x83\x5C\n"),
+        (0xF0, 0x01, b"\xFF\xFEa\0;\0b\0\n\0\xAC\x20\n\0"),
+        (0xF0, 0x7F, b"\"never closed,1\n2,3\n"),
+        (0x70, 0x02, b"\x81\x30\x81\x30,\xC4\xE3\n"),
+    ];
+    files
+        .iter()
+        .map(|(how, at, file)| [&[*how, *at], *file].concat())
+        .collect()
+}
 
 /// The bytes [`numfmt`] reads for one seed.
 pub fn numfmt_input(value: f64, flags: u8, code: &str) -> Vec<u8> {

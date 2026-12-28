@@ -201,3 +201,79 @@ fn a_one_cell_edit_of_a_large_file_parses_one_record() {
     let expect = src.replace("150000,\"dòng 150000\",x\n", "150000,\"dòng 150000\",y\n");
     assert_eq!(utf8(out), expect);
 }
+
+/// A cell that is written leaves the bytes of its neighbours, also bytes that are no character.
+#[test]
+fn the_other_fields_of_an_edited_record_keep_their_bytes() {
+    let edited = |bytes: &[u8], encoding| {
+        let opts = ViewOptions::named("a.csv").with_encoding(encoding);
+        let mut doc = DelimitedDoc::open(bytes.to_vec(), &opts);
+        doc.set_cell(0, 1, "x").unwrap();
+        doc.save().unwrap()
+    };
+    // Cut-off UTF-8, a tone before a tone that composes the other way round, half a character.
+    let cases: [(&[u8], TextEncoding, &[u8]); 3] = [
+        (b"a\xC3,b,c\xFF\n", TextEncoding::Utf8, b"a\xC3,x,c\xFF\n"),
+        (b"\xFC\xF2,b\n", TextEncoding::Windows1258, b"\xFC\xF2,x\n"),
+        (b"\x81,b\n", TextEncoding::ShiftJis, b"\x81,x\n"),
+    ];
+    for (file, encoding, want) in cases {
+        assert_eq!(edited(file, encoding), want, "{encoding:?}");
+    }
+}
+
+#[test]
+fn a_letter_with_two_marks_is_written_whichever_comes_first() {
+    let mut doc = DelimitedDoc::open(
+        b"\xE0\n".to_vec(),
+        &ViewOptions::named("a.csv").with_encoding(TextEncoding::Windows1258),
+    );
+    doc.set_cell(0, 0, "\u{1EE5}\u{308}").unwrap();
+    assert_eq!(doc.save().unwrap(), b"\xFC\xF2\n");
+}
+
+#[test]
+fn what_is_written_after_a_quote_that_never_closes_stays_out_of_it() {
+    let mut doc = DelimitedDoc::open(b"1\n\"open".to_vec(), &ViewOptions::named("a.csv"));
+    assert_eq!(doc.save().unwrap(), b"1\n\"open");
+    doc.set_cell(2, 0, "next").unwrap();
+    assert_eq!(doc.save().unwrap(), b"1\n\"open\"\nnext");
+    doc.set_cell(1, 1, "beside").unwrap();
+    assert_eq!(doc.save().unwrap(), b"1\n\"open\",beside\nnext");
+}
+
+/// In GB18030 `\xBB|` is one character.
+#[test]
+fn a_delimiter_does_not_complete_half_a_character() {
+    let opts = ViewOptions::named("a.csv").with_encoding(TextEncoding::Gb18030);
+    let mut doc = DelimitedDoc::open(b"a|b\xBB\n".to_vec(), &opts.with_delimiter('|'));
+    doc.set_cell(0, 2, "c").unwrap();
+    let e = doc.save().unwrap_err();
+    assert!(
+        matches!(
+            e,
+            EditError::Unencodable {
+                row: Some(0),
+                col: Some(1),
+                ..
+            }
+        ),
+        "{e}"
+    );
+    doc.set_cell(0, 1, "b").unwrap();
+    assert_eq!(doc.save().unwrap(), b"a|b|c\n");
+}
+
+/// Files that end some lines with `\r` and some with `\n`.
+#[test]
+fn an_empty_row_after_a_lone_cr_is_not_lost() {
+    let mut doc = DelimitedDoc::open(b"a\nb\rc\nd\n".to_vec(), &ViewOptions::named("a.csv"));
+    doc.set_cell(2, 0, "").unwrap();
+    let saved = doc.save().unwrap();
+    assert_eq!(saved, b"a\nb\r\n\nd\n");
+    let read = DelimitedDoc::open(saved, &ViewOptions::named("a.csv"));
+    assert_eq!(
+        (read.row_count(), read.cell(3, 0).as_deref()),
+        (4, Some("d"))
+    );
+}

@@ -27,8 +27,8 @@ pub(crate) enum After {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Split {
     pub delim: u8,
-    /// Tells the first byte of a two-byte character, whose second byte may look like `delim`.
-    pub lead: fn(u8) -> bool,
+    /// Tells whether two bytes are one character, whose second byte may look like `delim`.
+    pub pair: fn(u8, u8) -> bool,
 }
 
 impl Split {
@@ -36,7 +36,7 @@ impl Split {
     pub(crate) fn at(delim: u8) -> Split {
         Split {
             delim,
-            lead: |_| false,
+            pair: |_, _| false,
         }
     }
 }
@@ -82,8 +82,7 @@ pub(crate) fn field(b: &[u8], pos: usize, by: Split) -> (Span, After) {
             let two = c == b'\r' && b.get(i + 1) == Some(&b'\n');
             return (span(i), After::Line(i + 1 + usize::from(two)));
         }
-        // Second bytes start at 0x30; one that is missing is no reason to miss a line end.
-        let two = (by.lead)(c) && b.get(i + 1).is_some_and(|&n| n >= 0x30);
+        let two = c >= 0x80 && b.get(i + 1).is_some_and(|&n| (by.pair)(c, n));
         i += 1 + usize::from(two);
     }
     (span(b.len()), After::Text)
