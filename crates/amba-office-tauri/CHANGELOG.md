@@ -19,6 +19,11 @@ It goes with the next `amba-office-vue`: update both together.
   its path. An app that lists the permissions of the plugin one by one adds `allow-pick-picture`.
 - The command `word_export_pdf` saves a document as a PDF, with the feature `pdf`. Its permission is `allow-word-export-pdf`.
 
+### Changed
+
+- Pages, slides, charts and PDFs also use the fonts of the machine. A PDF has Japanese, Chinese, Korean and Thai text where it
+  had empty boxes, and a document that asks for a family only the machine has is laid out in it.
+
 ## [0.2.0] - 2026-12-28
 
 It goes with `amba-office-vue` 0.6. What a host changes is in [Moving to 0.13](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-013).

@@ -63,12 +63,18 @@ pub fn licences() -> Vec<Licence> {
     .collect()
 }
 
-/// The fonts of charts, loaded when the first one is drawn.
+/// The fonts of pages, slides, charts and PDFs, loaded when the first one is laid out: those in the
+/// plugin, then the machine's own, for Japanese, Chinese, Korean and Thai and for the families only
+/// the machine has. A font file of the machine is read when a text needs it.
 #[derive(Default)]
 pub struct ChartFonts(OnceLock<FontLibrary>);
 
 impl FontSource for ChartFonts {
     fn fonts(&self) -> &FontLibrary {
-        self.0.get_or_init(FontLibrary::bundled)
+        self.0.get_or_init(|| {
+            let mut fonts = FontLibrary::bundled();
+            fonts.load_system_fonts();
+            fonts
+        })
     }
 }
