@@ -141,6 +141,7 @@ export const word: WordMessages = {
   word_pages_no_headings: "File này không có đề mục",
   word_pages_outline: "Đề mục",
   word_pages_page_of: "Trang {page}/{total}",
+  word_export_pdf: "Xuất PDF",
   word_pages_sidebar: "Hình thu nhỏ và đề mục",
   word_pages_thumbnails: "Trang",
   word_pages_truncated_tip: "File rất dài: chỉ hiện các trang đầu.",

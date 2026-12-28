@@ -1036,3 +1036,20 @@ fn an_edit_in_a_positioned_table_writes_to_the_paragraph_that_was_clicked() {
         assert_eq!(after.doc.texts, expected);
     }
 }
+
+/// Page for page what the viewer shows, from its layout.
+#[cfg(feature = "pdf")]
+#[test]
+fn a_pdf_has_the_pages_of_the_viewer_and_costs_no_second_layout() {
+    let d = Desk::new("a.docx", long_docx());
+    let laid = d.session.laid_document(&d.target, false).unwrap();
+    let layouts = work(&d.host).len();
+    let options = PdfOptions::default().with_title("a").with_lang("vi");
+    let pdf = d.session.document_pdf(&d.target, false, &options).unwrap();
+    assert!(laid.doc.pages.len() > 1);
+    let alone = laid.doc.to_pdf(&FontLibrary::bundled(), &options).unwrap();
+    assert!(pdf == alone, "the bytes the engine makes");
+    assert_eq!(work(&d.host).len(), layouts);
+    let gone = Target::without_revisions(d.path.with_file_name("none.docx"));
+    assert!(d.session.document_pdf(&gone, false, &options).is_err());
+}

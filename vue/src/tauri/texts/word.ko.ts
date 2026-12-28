@@ -141,6 +141,7 @@ export const word: WordMessages = {
   word_pages_no_headings: "이 문서에는 제목이 없습니다",
   word_pages_outline: "제목",
   word_pages_page_of: "페이지 {page}/{total}",
+  word_export_pdf: "PDF 내보내기",
   word_pages_sidebar: "썸네일과 제목",
   word_pages_thumbnails: "페이지",
   word_pages_truncated_tip: "매우 긴 문서입니다. 앞쪽 페이지만 표시합니다.",

@@ -1,7 +1,9 @@
 //! The names of the options of a PDF, in a build without the feature `pdf`: they hold nothing of what
-//! writes one. [`Session::print_pdf`](crate::Session::print_pdf) and
+//! writes one. [`Session::print_pdf`](crate::Session::print_pdf),
+//! [`Session::document_pdf`](crate::Session::document_pdf) and
 //! [`Session::deck_pdf`](crate::Session::deck_pdf) refuse with the code `pdf_not_in_build`.
 
+use amba_office::docx_layout::PagedDocument;
 use amba_office::numfmt::NumberLocale;
 use amba_office::pptx_layout::SlideDeck;
 use amba_office::text::FontLibrary;
@@ -96,6 +98,14 @@ pub fn collect_missing_scripts<R>(f: impl FnOnce() -> R) -> (R, Vec<String>) {
 /// Refuses in a build without PDF output.
 pub(crate) fn needed() -> Result<(), SessionError> {
     Err(SessionError::invalid(LEFT_OUT.code, LEFT_OUT.why))
+}
+
+pub(crate) fn pages_pdf(
+    _: &PagedDocument,
+    _: &FontLibrary,
+    _: &PdfOptions,
+) -> Result<Vec<u8>, LeftOut> {
+    Err(LEFT_OUT)
 }
 
 pub(crate) fn slides_pdf(

@@ -4,17 +4,21 @@
 //! `amba_office_session::document_text`. `target` names a header, a footer, a text box or a note
 //! whose paragraphs are counted instead of the body's.
 
+use std::path::Path;
 use std::time::Duration;
 
 use amba_office_session::document_format::{FormatReadout, PageReadout};
 use amba_office_session::document_text::{scope_of, within, ParaTarget, ParagraphCheck, Span};
 use amba_office_session::page_layout::PageLayout;
+use amba_office_session::pdf::{collect_missing_scripts, PdfOptions};
 use amba_office_session::{LayoutAsk, PageUpdate, SessionError, ShownLayout, Version};
 use serde::Serialize;
 use tauri::ipc::Response;
+use tauri::{Runtime, WebviewWindow};
 
+use crate::printing::{save_pdf, Pdf};
 use crate::views::shown;
-use crate::{blocking, App, Office, Result};
+use crate::{blocking, dialogs, App, Office, Result};
 
 /// How long after a typed text its layout is prepared. While the person types on, the next text
 /// has then changed the file, and nothing is done for the one before.
@@ -62,6 +66,28 @@ pub fn layout(
     let layout = s.session.document_layout(&t, &ask)?;
     shown(s, id, &t, &layout.file_version);
     Ok(layout)
+}
+
+/// Saves the document as the PDF `to`, page for page as the page shows it. `language`: a tag such
+/// as `vi`, for programs that read the text aloud.
+pub fn export(
+    s: &Office,
+    id: &str,
+    markup: bool,
+    language: Option<&str>,
+    to: &Path,
+) -> Result<Pdf> {
+    let t = s.files.target(id)?;
+    let title = t.path.file_stem().unwrap_or_default().to_string_lossy();
+    let mut options = PdfOptions::default().with_title(title);
+    if let Some(language) = language.filter(|l| !l.trim().is_empty()) {
+        options = options.with_lang(language);
+    }
+    save_pdf(s, to, || {
+        let make = || s.session.document_pdf(&t, markup, &options);
+        let (pdf, missing) = collect_missing_scripts(make);
+        Ok((pdf?, missing))
+    })
 }
 
 /// What changed since the layout of `held` that the page has.
@@ -172,6 +198,24 @@ pub async fn word_layout_command(
 ) -> Result<PageLayout> {
     let (markup, lines) = (markup.unwrap_or_default(), lines.unwrap_or_default());
     blocking(app, move |s| layout(s, &id, markup, first_pages, lines)).await
+}
+
+/// `None` when the person cancelled the save dialog.
+#[tauri::command(async, rename = "word_export_pdf")]
+pub async fn word_export_pdf_command<R: Runtime>(
+    app: App<'_>,
+    window: WebviewWindow<R>,
+    id: String,
+    markup: bool,
+    language: Option<String>,
+) -> Result<Option<Pdf>> {
+    blocking(app, move |s| {
+        let source = s.files.target(&id)?;
+        let to = dialogs::save(&window, &source.path, "pdf", "")?;
+        to.map(|to| export(s, &id, markup, language.as_deref(), &to))
+            .transpose()
+    })
+    .await
 }
 
 #[tauri::command(async, rename = "word_layout_update")]

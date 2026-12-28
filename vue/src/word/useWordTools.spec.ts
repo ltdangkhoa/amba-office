@@ -9,7 +9,7 @@ import { useWordTools, type WordToolsOptions } from "./useWordTools";
 const t = (k: string) => k;
 const btn = (id: string): FormatControl => ({ kind: "button", id, icon: "mdi:x", label: id });
 
-function tools(over: { locked?: boolean; busy?: boolean; inTable?: boolean; changes?: boolean; typingOn?: boolean } = {}) {
+function tools(over: { locked?: boolean; busy?: boolean; inTable?: boolean; changes?: boolean; typingOn?: boolean; pdf?: { exporting: boolean } } = {}) {
   const on = { typingOn: over.typingOn ?? true, zoomElsewhere: false };
   const o = {
     editor: { undo: vi.fn(), redo: vi.fn() },
@@ -27,6 +27,8 @@ function tools(over: { locked?: boolean; busy?: boolean; inTable?: boolean; chan
     toggleSidebar: vi.fn(),
     openFind: vi.fn(),
     zoomElsewhere: () => on.zoomElsewhere,
+    pdf: () => over.pdf ?? null,
+    exportPdf: vi.fn(),
   };
   return { o, on, ...useWordTools(o as unknown as WordToolsOptions) };
 }
@@ -46,6 +48,16 @@ describe("the tabs of the Word toolbar", () => {
   it("has only what looks at the pages on a file that cannot be edited, and the table's tab only in a table", () => {
     expect(seen(tools({ locked: true, inTable: true }).tabs)).toEqual(["view pages | comments | zoom"]);
     expect(seen(tools().tabs).map((x) => x.split(" ")[0])).toEqual(["home", "insert", "page", "view"]);
+  });
+
+  it("has the PDF in the view tab of a host that saves one, also on a file that cannot be edited", () => {
+    const { o, tabs, run } = tools({ locked: true, busy: true, pdf: { exporting: false } });
+    expect(seen(tabs)).toEqual(["view pages | comments | zoom | exportPdf"]);
+    const button = (all: typeof tabs) => all.value[0].controls.find((c) => c.kind !== "separator" && c.id === "exportPdf") as { disabled?: boolean };
+    expect(button(tabs).disabled).toBe(false);
+    run("exportPdf");
+    expect(o.exportPdf).toHaveBeenCalledOnce();
+    expect(button(tools({ locked: true, pdf: { exporting: true } }).tabs).disabled).toBe(true);
   });
 
   it("while another writer has the file only undo, redo, view and find can be pressed", () => {

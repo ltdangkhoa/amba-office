@@ -17,7 +17,8 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
   offers a `.docx` or `.pptx` copy.
 - `amba-office-vue/tauri`: a picture from a file is put into a document or a slide, and takes the place of another one on a
   slide.
-- `amba-office-vue/tauri`: a deck is saved as a PDF, with or without the pages of its notes, from the toolbar and the menu.
+- `amba-office-vue/tauri`: documents and decks are saved as a PDF, a deck with or without the pages of its notes.
+- `WordEditor`: `pdf-export`, `exporting-pdf` and the event `exportPdf`, as `SlideEditor` has them.
 - `amba-office-vue/tauri`: after a save repaired a damaged `.doc` or `.ppt` file, a notice says so, as for an `.xls`.
 - `amba-office-vue/tauri`: a file of Word 95, Excel 95, PowerPoint 95 or older says so and what to do, in place of "damaged".
 

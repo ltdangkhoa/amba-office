@@ -1,4 +1,4 @@
-/** "Export PDF" of a deck: what is typed is written first, for the PDF is made of the file. */
+/** "Export PDF" of a document or a deck: what is typed is written first, for the PDF is made of the file. */
 import { ref } from "vue";
 import type { Office } from "./office";
 

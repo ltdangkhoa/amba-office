@@ -967,3 +967,16 @@ fn a_person_opens_documents_and_decks_of_both_types_but_no_template() {
         assert_eq!(opened.failed[0].error.code, "unsupported_format", "{name}");
     }
 }
+
+#[test]
+fn a_document_of_either_type_is_saved_as_a_pdf_and_stays_as_it_is() {
+    let d = Desk::new();
+    for (kind, name) in [("edit-docx", "a.docx"), ("bin-doc-pages", "b.doc")] {
+        let (id, base) = open(&d, kind, name);
+        let to = d.dir.path().join(format!("{name}.pdf"));
+        let done = word::export(&d.office, &id, false, Some("vi"), &to).unwrap();
+        assert_eq!(done.name, format!("{name}.pdf"));
+        assert!(read(&to).starts_with(b"%PDF-"), "{name}");
+        assert_eq!(version(&d.dir.path().join(name)), base);
+    }
+}

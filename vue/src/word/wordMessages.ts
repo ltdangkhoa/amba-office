@@ -144,6 +144,7 @@ export const wordMessages = {
   word_pages_no_headings: "No headings in this document",
   word_pages_outline: "Headings",
   word_pages_page_of: "Page {page}/{total}",
+  word_export_pdf: "Export PDF",
   word_pages_sidebar: "Thumbnails and headings",
   word_pages_thumbnails: "Pages",
   word_pages_truncated_tip: "Very long document: only the first pages are shown.",

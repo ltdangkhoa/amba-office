@@ -141,6 +141,7 @@ export const word: WordMessages = {
   word_pages_no_headings: "この文書には見出しがありません",
   word_pages_outline: "見出し",
   word_pages_page_of: "ページ {page}/{total}",
+  word_export_pdf: "PDFを出力",
   word_pages_sidebar: "サムネイルと見出し",
   word_pages_thumbnails: "ページ",
   word_pages_truncated_tip: "非常に長い文書です。最初のページのみ表示しています。",

@@ -46,6 +46,8 @@ const props = defineProps<{
   typingOn: boolean;
   find: ReturnType<typeof useWordFind>;
   replace: ReturnType<typeof useWordReplace>;
+  pdfExport?: boolean;
+  exportingPdf?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -55,6 +57,7 @@ const emit = defineEmits<{
   (e: "zoomStep", dir: 1 | -1): void;
   (e: "fit"): void;
   (e: "formatDone"): void;
+  (e: "exportPdf"): void;
 }>();
 
 /** `barTarget`: the preview header's slot, page number and zoom move there; absent, they stay in this bar. */
@@ -75,6 +78,8 @@ const tools = useWordTools({
   toggleSidebar: () => emit("toggleSidebar"),
   openFind: () => emit("openFind"),
   zoomElsewhere: () => inHeader.value,
+  pdf: () => (props.pdfExport ? { exporting: !!props.exportingPdf } : null),
+  exportPdf: () => emit("exportPdf"),
 });
 const setup = computed(() => toValue(toolbar));
 function setMarkup(all: boolean) {

@@ -84,6 +84,7 @@
     "word_check_paragraph",
     "word_check_range",
     "word_edit",
+    "word_export_pdf",
     "word_format",
     "word_hit",
     "word_insert_picture",

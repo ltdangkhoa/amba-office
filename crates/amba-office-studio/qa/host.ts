@@ -246,7 +246,10 @@ export const studioHost: QaHost = {
   async pdfSaved(rel, timeout) {
     const name = rel.split("/").pop()!;
     const line = () => document.querySelector<HTMLElement>("[data-testid='studio-notice']")?.textContent?.trim() ?? "";
-    return waitFor(() => wordings("pdf_saved").some((w) => line().includes(w.split("{name}").join(name))) && line(), `the notice of ${name}`, timeout);
+    const says = (key: EditorTextKey) => wordings(key).some((w) => w.split("{name}").every((part) => line().includes(part.split("{scripts}")[0])));
+    const said = await waitFor(() => (says("pdf_saved") || says("pdf_missing_fonts")) && line().includes(name) && line(), `the notice of ${name}`, timeout);
+    if (says("pdf_missing_fonts")) throw new Error(said);
+    return said;
   },
   pdfInfo,
   zoomInBar: true,

@@ -91,6 +91,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-word-check-paragraph`
 - `allow-word-check-range`
 - `allow-word-edit`
+- `allow-word-export-pdf`
 - `allow-word-format`
 - `allow-word-hit`
 - `allow-word-insert-picture`
@@ -2316,6 +2317,32 @@ Enables the word_edit command without any pre-configured scope.
 <td>
 
 Denies the word_edit command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-word-export-pdf`
+
+</td>
+<td>
+
+Enables the word_export_pdf command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-word-export-pdf`
+
+</td>
+<td>
+
+Denies the word_export_pdf command without any pre-configured scope.
 
 </td>
 </tr>

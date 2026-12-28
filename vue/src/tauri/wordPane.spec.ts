@@ -460,6 +460,38 @@ describe("a document in its pane", () => {
     expect(files).toEqual([]);
   });
 
+  it("saves a PDF of what is typed, with its name said, and nothing after Cancel", async () => {
+    const state = rust();
+    const plain = tauri.invoke.getMockImplementation()!;
+    const asked: Args[] = [];
+    let pdf: object | null = null;
+    tauri.invoke.mockImplementation(async (command: string, a: Args) => {
+      if (command !== "plugin:amba-office-tauri|word_export_pdf") return plain(command, a);
+      asked.push({ ...a, text: state.text[0] });
+      return pdf;
+    });
+    await open();
+    await by("tool-tab-view").trigger("click");
+    await by("word-export-pdf").trigger("click");
+    await until(() => expect(asked).toHaveLength(1));
+    await settle();
+    expect(notice.value).toBeNull();
+    await click(0, 10);
+    await type("!");
+    pdf = { name: "Plan.pdf", missingScripts: [] };
+    await by("word-export-pdf").trigger("click");
+    await until(() => expect(notice.value?.text).toBe(t("pdf_saved", { name: "Plan.pdf" })));
+    expect(asked[1]).toMatchObject({ id: "f1", language: "en", text: "First line!" });
+    expect(typeof asked[1].markup).toBe("boolean");
+  });
+
+  it("offers no PDF in an app without the PDF writer", async () => {
+    rust();
+    await open({ leftOut: ["pdf"] });
+    await by("tool-tab-view").trigger("click");
+    expect(by("word-export-pdf").exists()).toBe(false);
+  });
+
   it("says that a change cannot be made without speaking of a sheet", async () => {
     const state = rust();
     await open();

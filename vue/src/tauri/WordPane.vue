@@ -3,6 +3,8 @@
 import { ContextMenu } from "../context-menu";
 import { provideWordPort, WordEditor, type WordMenuRequest, type WordTextKey } from "../word";
 import { nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { commands } from "./commands";
+import { useDocumentPdf } from "./documentPdf";
 import type { Office } from "./office";
 import { isReadOnly } from "./openFile";
 import { useLocked } from "./password";
@@ -16,6 +18,8 @@ const { file, t } = props.office;
 const { locked, errorText } = useLocked(props.office);
 const editor = useTemplateRef<InstanceType<typeof WordEditor>>("editor");
 provideWordPort<WordTextKey>(useWordPort(props.office, () => !!editor.value?.editor.held.value?.view.value, errorText));
+
+const { offered: pdfExport, exporting: exportingPdf, run: exportPdf } = useDocumentPdf(props.office, (markup: boolean) => commands.wordExportPdf(file.id, markup, props.office.locale.value.language));
 
 /** Why the file could not be laid out. */
 const failed = ref<string | null>(null);
@@ -57,7 +61,7 @@ watch(
   <section ref="pane" class="office-pane">
     <PasswordPane v-if="failed && locked" :office="office" :shown="shown" @unlocked="unlocked" />
     <p v-else-if="failed" class="pane-state" role="alert">{{ failed }}</p>
-    <WordEditor v-else ref="editor" class="office-pane-editor" :read-only="isReadOnly(file)" :legacy="file.format === 'doc'" save-copy @upgrade-legacy="office.copyAsNewer()" @fallback="failed = $event" @request-context-menu="menu = $event" />
+    <WordEditor v-else ref="editor" class="office-pane-editor" :read-only="isReadOnly(file)" :legacy="file.format === 'doc'" save-copy :pdf-export="pdfExport" :exporting-pdf="exportingPdf" @export-pdf="exportPdf($event.markup)" @upgrade-legacy="office.copyAsNewer()" @fallback="failed = $event" @request-context-menu="menu = $event" />
     <ContextMenu v-if="menu?.items?.length" :at="menu" :items="menu.items" :label="t('menu')" @close="menu = null" />
   </section>
 </template>

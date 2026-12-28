@@ -14,7 +14,7 @@
 import { click, frames, press, sleep, testId, waitFor } from "../dom";
 import { fileBytes, openFromTree, projectWith, sameBytes, squash, zipPart, officeVerify } from "../files";
 import type { Harness, StepContext } from "../harness";
-import { hostCan } from "../host";
+import { host, hostCan } from "../host";
 import { inView, isOn, stripShows, texts, viewer } from "../slides";
 import type { Scenario } from "../scenario";
 
@@ -152,8 +152,11 @@ const scenario: Scenario = {
     }
 
     await h.step("p3ph-2", "The prompts are in neither the PDF nor the thumbnails", "Export the slide to PDF with the prompts showing: the PDF has none of the prompt text; the thumbnail strip has none either.", async (s) => {
-      click(await testId("slides-export-pdf", viewer()!, 10_000));
-      await waitFor(() => document.querySelector('[data-testid="preview-export-notice"]'), "the export notice", 30_000);
+      const button = await testId("slides-export-pdf", viewer()!, 10_000);
+      const pdf = FILE.replace(/\.pptx$/, ".pdf");
+      await host().willSave(pdf);
+      click(button);
+      await hostCan("pdfSaved")(pdf, 30_000);
       const info = await hostCan("pdfInfo")(await fileBytes(abs.replace(/\.pptx$/, ".pdf")));
       const all = squash(info.text.join(" "));
       const words = ["Bấm để thêm", "Click to add", "tiêu đề", "nội dung"].map(squash);

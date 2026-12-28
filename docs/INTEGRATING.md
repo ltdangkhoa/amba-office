@@ -1045,7 +1045,7 @@ The engine alone needs no change.
 |---|---|
 | An app on Tauri 2 | Take the next `amba-office-tauri` and `amba-office-vue` together: the editors of one do not go with the other's older version. |
 | `.doc` and `.ppt` files your app opens another way | The editors of the plugin open and edit them now, with its feature `legacy`. Open them with `viewer` to show them only. |
-| Permissions of the plugin listed one by one | Add `allow-pick-picture`, or the editors cannot insert a picture from a file. `allow-deck-export-pdf` is used now too. |
+| Permissions of the plugin listed one by one | Add `allow-pick-picture`, or the editors cannot insert a picture from a file, and `allow-word-export-pdf` and `allow-deck-export-pdf` for the PDF of documents and decks. |
 
 ## Moving to 0.13
 

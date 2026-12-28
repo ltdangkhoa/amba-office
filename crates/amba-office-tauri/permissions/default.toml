@@ -92,6 +92,7 @@ permissions = [
   "allow-word-check-paragraph",
   "allow-word-check-range",
   "allow-word-edit",
+  "allow-word-export-pdf",
   "allow-word-format",
   "allow-word-hit",
   "allow-word-insert-picture",

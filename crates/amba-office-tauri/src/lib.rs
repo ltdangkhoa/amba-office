@@ -319,6 +319,7 @@ impl Builder {
                 xlsx_copy::repaired_command,
                 newer_copy::copy_as_newer_command,
                 pictures::pick_picture_command,
+                word::word_export_pdf_command,
                 word::word_layout_command,
                 word::word_layout_update_command,
                 word::word_page_command,

@@ -83,6 +83,10 @@ const props = defineProps<{
   initialScrollTop?: number;
   /** The host shows the file read-only: no text edits. */
   readOnly?: boolean;
+  /** The host saves a PDF on `exportPdf`: the View tab has the button. */
+  pdfExport?: boolean;
+  /** The host saves it now. */
+  exportingPdf?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -93,6 +97,8 @@ const emit = defineEmits<{
   (e: "scroll", scrollTop: number): void;
   /** Save a .docx copy of a legacy .doc (an edit the .doc cannot hold). */
   (e: "upgradeLegacy"): void;
+  /** Save the document as a PDF. `markup`: with tracked changes, as the pages show them now. */
+  (e: "exportPdf", opts: { markup: boolean }): void;
 }>();
 
 /** What the pages, the bars and the edits ask of the host; it names the file shown. */
@@ -589,6 +595,9 @@ defineExpose({ view: handle, editor, typing, image, review, comments, fmt, zoom,
       :typing-on="typingOn"
       :find="find"
       :replace="replace"
+      :pdf-export="pdfExport"
+      :exporting-pdf="exportingPdf"
+      @export-pdf="emit('exportPdf', { markup })"
       @toggle-sidebar="sidebarOpen = !sidebarOpen"
       @open-find="openFind"
       @close-find="closeFind"

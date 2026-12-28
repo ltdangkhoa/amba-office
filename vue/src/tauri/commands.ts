@@ -82,6 +82,7 @@ import type {
   WordTypedAsk,
 } from "../word";
 import type { SheetComplete, SheetFindCells, SheetLayoutData, SheetPdfSheets, SheetPrintLayout, SheetPrintOverrides } from "../sheet";
+import type { SavedPdf } from "./documentPdf";
 import { office } from "./invoke";
 import type { OfficeFile } from "./openFile";
 
@@ -370,6 +371,8 @@ export const commands = {
   licences: () => office<{ name: string; text: string }[]>("licences"),
   /** The pages of a document. `markup`: with tracked changes shown; `lines`: with text lines, for an editor. */
   wordLayout: (id: string, markup?: boolean, lines?: boolean, firstPages?: number) => office<DocxPageLayout>("word_layout", { id, markup, lines, firstPages }),
+  /** `markup`: with tracked changes shown. Null when the person cancelled the save dialog. */
+  wordExportPdf: (id: string, markup: boolean, language: string) => office<SavedPdf | null>("word_export_pdf", { id, markup, language }),
   /** What changed since the layout `base`; `basePartial`: it has the first pages only. */
   wordLayoutUpdate: (id: string, base: string, basePartial: boolean, markup?: boolean, lines?: boolean) => office<DocxLayoutUpdate>("word_layout_update", { id, base, basePartial, markup, lines }),
   wordPage: (id: string, page: number, version: string, markup?: boolean, lines?: boolean) => office<ArrayBuffer>("word_page", { id, page, version, markup, lines }),

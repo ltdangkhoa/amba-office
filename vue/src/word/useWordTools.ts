@@ -33,6 +33,9 @@ export interface WordToolsOptions {
   openFind: () => void;
   /** The zoom is in the host's header. */
   zoomElsewhere: () => boolean;
+  /** The host saves the document as a PDF; `exporting`: it does so now. */
+  pdf?: () => { exporting: boolean } | null;
+  exportPdf?: () => void;
 }
 
 /** The table menu's entries that have a button of their own in the Table tab, by the button's id. */
@@ -110,6 +113,7 @@ export function useWordTools(o: WordToolsOptions) {
   };
   const view = (): ToolCommand[][] => {
     const { review, comments } = o;
+    const pdf = o.pdf?.();
     const changes: ToolCommand[] = [
       { kind: "custom", id: "markup", label: o.t("word_review_markup"), fold: 40 },
       { kind: "toggle", id: "changes", testid: "word-review-toggle", icon: "mdi:file-document-edit-outline", label: o.t("word_review_open"), active: review.paneOpen.value, fold: 50 },
@@ -123,6 +127,7 @@ export function useWordTools(o: WordToolsOptions) {
           : []),
       ],
       o.zoomElsewhere() ? [] : [{ kind: "custom", id: "zoom", label: office("tool_zoom"), fold: 90 }],
+      pdf ? [{ kind: "button", id: "exportPdf", testid: "word-export-pdf", icon: "mdi:file-pdf-box", label: o.t("word_export_pdf"), disabled: pdf.exporting, fold: 70 }] : [],
     ];
   };
 
@@ -151,6 +156,7 @@ export function useWordTools(o: WordToolsOptions) {
     else if (id === "find") o.openFind();
     else if (id === "footnote" || id === "endnote") void o.notes.insert(id);
     else if (id === "comment") o.comments.startAdd();
+    else if (id === "exportPdf") o.exportPdf?.();
     else if (id === "pages") o.toggleSidebar();
     else if (id === "changes") o.review.paneOpen.value = !o.review.paneOpen.value;
     else if (id === "comments") o.comments.toggle();

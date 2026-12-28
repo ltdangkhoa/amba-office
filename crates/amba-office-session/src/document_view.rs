@@ -7,6 +7,7 @@ use amba_office::docx_layout::{join_page, LineBytes};
 
 use crate::document_cache::check_layable;
 use crate::page_layout::PageLayout;
+use crate::pdf::{self, pages_pdf, PdfOptions};
 use crate::reads::go_on;
 use crate::session::version_of;
 use crate::text_page::text_page;
@@ -404,6 +405,20 @@ impl Session {
         let version = self.document_version(t)?;
         let read = || self.documents().get(&t.path, &version, markup);
         self.reading(&t.path).run(read)
+    }
+
+    /// The document as a PDF, page for page as its viewer shows it. `markup`: with tracked changes
+    /// shown. A document that a viewer shows in that view is not laid out again.
+    pub fn document_pdf(
+        &self,
+        t: &Target,
+        markup: bool,
+        o: &PdfOptions,
+    ) -> Result<Vec<u8>, SessionError> {
+        pdf::needed()?;
+        let laid = self.laid_document(t, markup)?;
+        pages_pdf(&laid.doc, self.ports().fonts.fonts(), o)
+            .map_err(|e| SessionError::invalid("pdf", e.to_string()))
     }
 
     /// Lays out the document ahead of its viewer, in the view it was last shown in. Call it from

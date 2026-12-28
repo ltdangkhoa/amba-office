@@ -8,6 +8,10 @@ may break the API.
 
 ## [Unreleased]
 
+### Added
+
+- `Session::document_pdf` makes a PDF of a document, page for page as its viewer shows it.
+
 ## [0.4.0] - 2026-12-28
 
 ### Breaking
