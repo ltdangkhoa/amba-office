@@ -427,7 +427,9 @@ pub(crate) fn qa_zip_part(path: String, part: String) -> Answer<Option<String>> 
     let bytes = std::fs::read(&path).map_err(text)?;
     let ext = path.extension().unwrap_or_default().to_string_lossy();
     amba_office_qa::package::part_text(&ext, bytes, &part, |ext, bytes| match ext {
-        "doc" => amba_office::doc::convert(bytes).map(|c| c.docx).map_err(text),
+        "doc" => amba_office::doc::convert(bytes)
+            .map(|c| c.docx)
+            .map_err(text),
         "ppt" => amba_office::ppt::to_pptx(bytes).map_err(text),
         _ => legacy_sheet::to_xlsx(ext, bytes).map_err(text),
     })
