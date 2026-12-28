@@ -10,7 +10,9 @@ use rust_xlsxwriter::{Workbook as Writer, Worksheet};
 use serde_json::{json, Value};
 
 use super::recalc_package;
+use super::scope::ALL_AT_ONCE;
 use crate::edit::{edit_xlsx_bytes, Edited};
+use crate::verifier::package::Package;
 use crate::xlsx::ops::parse_ops;
 use crate::xlsx::test_support::part_text;
 
@@ -27,6 +29,18 @@ fn assert_current(book: &[u8], what: &str) {
     let (_, stats) = recalc_package(book.to_vec()).unwrap();
     let changed = &stats.changed_sheets;
     assert_eq!(stats.updated, 0, "{what}: old values on {changed:?}");
+}
+
+/// The workbook with the values of all formulas, as a spreadsheet saves it.
+fn calculated(mut wb: Writer) -> Vec<u8> {
+    let book = recalc_package(wb.save_to_buffer().unwrap()).unwrap().0;
+    let mut p = Package::open(book).unwrap();
+    let xml = p.read_str("xl/workbook.xml").unwrap();
+    let library = r#"calcId="124519""#;
+    assert!(xml.contains(library), "{xml}");
+    let xml = xml.replace(library, r#"calcId="191029""#);
+    p.write("xl/workbook.xml", xml.into_bytes());
+    p.save().unwrap()
 }
 
 /// A workbook of ten sheets that read each other, its number of rows divided by `part`: a small list,
@@ -159,7 +173,7 @@ fn linked(part: usize) -> Vec<u8> {
         ws.write(r, 2, 1.0 + i as f64 / 10.0).unwrap();
         formula(ws, r, 3, format!("LEFT(A{},1)", i + 2));
     }
-    recalc_package(wb.save_to_buffer().unwrap()).unwrap().0
+    calculated(wb)
 }
 
 #[test]
@@ -167,35 +181,119 @@ fn an_edit_of_linked_sheets_leaves_no_old_value_and_calculates_what_it_reaches()
     let part = 30;
     let book = linked(part);
     assert_current(&book, "the file");
-    let all = 148_000 / part;
-    // Cells of every sheet, with the most formulas each may need.
+    // Formulas with an error for a value are calculated at every edit.
+    let errors: usize = (1..=10)
+        .map(|i| part_text(&book, &format!("xl/worksheets/sheet{i}.xml")))
+        .map(|xml| xml.matches("t=\"e\"").count())
+        .sum();
+    let mut many = vec![];
+    // Cells of every sheet, with the most formulas each may need of the 4,900.
     for (sheet, cell, value, most) in [
-        ("List", "C5", json!(9.5), all),
+        ("List", "C5", json!(9.5), 1_800),
         ("List", "B5", json!("Other"), 200),
-        ("Goods", "D7", json!(5), 400),
-        ("Goods", "B7", json!("Renamed"), 200),
-        ("Goods", "A7", json!("none"), all),
+        ("Goods", "D7", json!(5), 1_400),
+        ("Goods", "B7", json!("Renamed"), 1_000),
+        ("Goods", "A7", json!("none"), 2_500),
         ("Grid", "C9", json!(500), 200),
-        ("Grid", "A9", json!("G0001"), 300),
-        ("In", "C12", json!(1_000), 500),
-        ("Out", "B12", json!(45_300), 500),
+        ("Grid", "A9", json!("G0001"), 1_200),
+        ("In", "C12", json!(1_000), 700),
+        ("Out", "B12", json!(45_300), 700),
         ("Back", "C5", json!(4), 10),
         ("R1", "A3", json!("G0000-01/2024"), 10),
         ("R1", "E9", json!("a note"), 5),
     ] {
-        let out = edit(&book, set(sheet, cell, value));
+        let out = edit(&book, set(sheet, cell, value.clone()));
         let n = out.recalc.evaluated;
-        println!("{sheet}!{cell}: {n}");
         assert_current(&out.bytes, &format!("{sheet}!{cell}"));
-        // Formulas with an error for a value are calculated at every edit.
-        let errors: usize = (1..=10)
-            .map(|i| part_text(&book, &format!("xl/worksheets/sheet{i}.xml")))
-            .map(|xml| xml.matches("t=\"e\"").count())
-            .sum();
-        assert!(
-            n <= most + errors,
-            "{sheet}!{cell}: {n} formulas, {errors} errors"
-        );
+        ALL_AT_ONCE.set(true);
+        let all = edit(&book, set(sheet, cell, value));
+        ALL_AT_ONCE.set(false);
+        let sheets = 1..=10;
+        for part in sheets.map(|i| format!("xl/worksheets/sheet{i}.xml")) {
+            let same = part_text(&out.bytes, &part) == part_text(&all.bytes, &part);
+            assert!(same, "{sheet}!{cell}: {part} is another one");
+        }
+        println!("{sheet}!{cell}: {n} of {}", all.recalc.evaluated);
+        if n > most + errors {
+            many.push(format!("{sheet}!{cell}: {n}"));
+        }
+    }
+    assert!(many.is_empty(), "{many:?}, {errors} errors");
+}
+
+/// One sheet with the formulas in column B, calculated, and numbers in A1:A9.
+fn one_sheet(formulas: &[&str]) -> Vec<u8> {
+    let mut wb = Writer::new();
+    let ws = wb.add_worksheet().set_name("Own").unwrap();
+    for i in 0..9 {
+        ws.write(i, 0, f64::from(i + 1)).unwrap();
+    }
+    for (i, f) in formulas.iter().enumerate() {
+        ws.write_formula(i as u32, 1, *f).unwrap();
+    }
+    calculated(wb)
+}
+
+#[test]
+fn a_formula_whose_inputs_came_to_the_same_value_is_not_calculated() {
+    let book = one_sheet(&["A1>0", "IF(B1,A2,A3)", "B2*2", "B1+B3"]);
+    let out = edit(&book, set("Own", "A1", json!(5)));
+    assert_eq!(out.recalc.evaluated, 1);
+    // The last one is reached first by B1 and then by B3.
+    let out = edit(&book, set("Own", "A1", json!(-5)));
+    assert_eq!(out.recalc.evaluated, 4);
+    assert_current(&out.bytes, "A1 is negative");
+    let long: Vec<String> = (1..200).map(|i| format!("B{i}+1")).collect();
+    let long: Vec<&str> = std::iter::once("A1")
+        .chain(long.iter().map(String::as_str))
+        .collect();
+    let out = edit(&one_sheet(&long), set("Own", "A1", json!(100)));
+    assert_eq!(out.recalc.evaluated, 200);
+    assert_current(&out.bytes, "a chain of more than the rounds");
+}
+
+#[test]
+fn a_formula_that_reads_itself_is_seen() {
+    let book = one_sheet(&["A1*2", "B1+1", "B2+1"]);
+    for formula in ["B3+1", "B2+B3*0"] {
+        let ops = json!([{ "op": "set_cells", "sheet": "Own",
+            "cells": [{ "ref": "B1", "formula": formula }] }]);
+        let out = edit(&book, ops);
+        let why = &out.recalc.unresolved;
+        assert!(why.iter().any(|w| w.contains("circular")), "{why:?}");
+    }
+}
+
+/// The values of a file that nothing calculated are not taken for inputs.
+#[test]
+fn all_is_calculated_where_the_saved_values_do_not_hold() {
+    let book = one_sheet(&["A1*2", "A2*2"]);
+    let with = |attributes: &str| {
+        let mut p = Package::open(book.clone()).unwrap();
+        let xml = p.read_str("xl/workbook.xml").unwrap();
+        let from = xml.find("<calcPr").unwrap();
+        let to = from + xml[from..].find("/>").unwrap() + 2;
+        let xml = format!("{}{attributes}{}", &xml[..from], &xml[to..]);
+        p.write("xl/workbook.xml", xml.into_bytes());
+        let out = edit(&p.save().unwrap(), set("Own", "A1", json!(5)));
+        out.recalc.evaluated
+    };
+    for trusted in [
+        "",
+        r#"<calcPr calcId="191029"/>"#,
+        r#"<calcPr calcId="191029" fullCalcOnLoad="1"/>"#,
+        r#"<calcPr calcId="191029" calcMode="manual"/>"#,
+    ] {
+        assert_eq!(with(trusted), 1, "{trusted}");
+    }
+    for not in [
+        r#"<calcPr calcId="124519"/>"#,
+        r#"<calcPr fullCalcOnLoad="1"/>"#,
+        r#"<calcPr calcId="0" fullCalcOnLoad="true"/>"#,
+        r#"<calcPr calcId="191029" calcMode="manual" calcOnSave="0"/>"#,
+        r#"<calcPr calcId="191029" calcCompleted="0"/>"#,
+    ] {
+        assert_eq!(with(not), 2, "{not}");
     }
 }
 
@@ -230,7 +328,7 @@ fn two_sheets(formula: &str) -> Vec<u8> {
     let ws = wb.add_worksheet().set_name("Own").unwrap();
     ws.write_formula(0, 0, formula).unwrap();
     ws.write_formula(0, 1, "A1*2").unwrap();
-    recalc_package(wb.save_to_buffer().unwrap()).unwrap().0
+    calculated(wb)
 }
 
 #[test]
@@ -269,6 +367,15 @@ fn times_of_a_linked_workbook() {
         ("In", "C12", json!(1_000)),
         ("R1", "A3", json!("G0000-01/2024")),
     ] {
+        ALL_AT_ONCE.set(true);
+        let t = Instant::now();
+        let all = edit(&book, set(sheet, cell, value.clone()));
+        let before = t.elapsed();
+        ALL_AT_ONCE.set(false);
+        println!(
+            "  all at once: {before:?}, {} formulas",
+            all.recalc.evaluated
+        );
         let t = Instant::now();
         let out = edit(&book, set(sheet, cell, value));
         let edited = t.elapsed();

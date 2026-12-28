@@ -138,8 +138,8 @@ struct SheetCells {
     formula_bools: HashSet<(u32, u32)>,
     /// Formulas that are stored plain, with a value or without.
     plain: HashSet<(u32, u32)>,
-    /// Formulas whose cached value is an error.
-    formula_errors: HashSet<(u32, u32)>,
+    /// The errors that formulas have for a cached value.
+    formula_errors: HashMap<(u32, u32), String>,
     /// Formulas whose cached value may be out of date (`ca="1"`).
     outdated: HashSet<(u32, u32)>,
     /// Hidden rows (0-based), for `SUBTOTAL(109,…)`.
@@ -204,7 +204,7 @@ fn read_cells(root: &El, sst: &[String]) -> (SheetCells, Dates) {
         blocks: vec![],
         formula_bools: HashSet::new(),
         plain: HashSet::new(),
-        formula_errors: HashSet::new(),
+        formula_errors: HashMap::new(),
         outdated: HashSet::new(),
         hidden: vec![],
         filtered: vec![],
@@ -238,8 +238,8 @@ fn read_cells(root: &El, sst: &[String]) -> (SheetCells, Dates) {
                     out.plain.insert(at);
                 }
                 let error = (c.get("t") == Some("e")).then(|| v.clone()).flatten();
-                if error.is_some() {
-                    out.formula_errors.insert(at);
+                if let Some(e) = &error {
+                    out.formula_errors.insert(at, e.clone());
                 }
                 let mark = c.child("f").and_then(|f| f.get("ca"));
                 if matches!(mark, Some("1" | "true")) {
@@ -381,6 +381,7 @@ pub fn recalc(wb: &mut Workbook) -> EResult<RecalcStats> {
 /// `whole`: every sheet counts as changed, and every formula left without a value is
 /// reported (not only those the batch wrote).
 fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
+    mark("before");
     // Only these may become arrays. Any other formula is what the file says, moved or filled as well.
     let mut typed_of = wb.take_typed()?;
     let sheets: Vec<_> = wb
@@ -431,11 +432,13 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         }
         cells.push(c);
     }
+    mark("read sheets");
     // What the edit changed; `None`: every formula of the sheets it may reach is calculated.
     let changed = match whole {
         true => None,
         false => scope::changed(wb, &sheets, &dirty, &cells)?,
     };
+    mark("compare with the file");
     let renamed = scope::reading_names(&cells, &changed_names);
     let total: usize = cells
         .iter()
@@ -510,7 +513,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         }
     }
     let reached = affected(&names, &dirty, &cells);
-    let again = match changed {
+    let mut again = match changed {
         None => scope::Again::sheets(reached),
         Some(changed) => scope::formulas(
             scope::Edit {
@@ -524,6 +527,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         ),
     };
 
+    mark("follow");
     // Per sheet: the cells the owner wrote in this batch, and the dynamic-array anchors
     // evaluated again with the range they filled before.
     let mut written_of: Vec<HashSet<(u32, u32)>> = Vec::with_capacity(sheets.len());
@@ -578,6 +582,11 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     // The cells of older arrays whose saved values do not hold, or may not.
     let mut stale: Vec<HashSet<(u32, u32)>> = vec![HashSet::new(); sheets.len()];
     let date1904 = counts_from_1904(wb)?;
+    // No array is calculated: whether one still fills its cells would have to be looked at as below.
+    let mut rounds = again.rounds.take();
+    if !old_spills.iter().all(Vec::is_empty) || !doubtful_of.iter().all(Vec::is_empty) {
+        rounds = None;
+    }
     let (grids, targets) = loop {
         let mut grids = Vec::with_capacity(sheets.len());
         let mut targets: Vec<Vec<(u32, u32)>> = Vec::with_capacity(sheets.len());
@@ -656,6 +665,18 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                         g.set_formula(r1, c1, format!("={f}"), None);
                     }
                     t.push((*r, *c));
+                    if rounds.is_some() {
+                        let bool_of = |n: f64| match s.formula_bools.contains(&(*r, *c)) {
+                            true => Val::Bool(n != 0.0),
+                            false => Val::Num(n),
+                        };
+                        let value = text.clone().map(Val::Text).or(number.map(bool_of));
+                        if let Some(value) = value {
+                            g.hold(r1, c1, value);
+                        } else if let Some(e) = s.formula_errors.get(&(*r, *c)) {
+                            g.hold_error(r1, c1, e);
+                        }
+                    }
                 } else if let Some(text) = text {
                     g.set_formula_text(r1, c1, format!("={f}"), text.clone());
                 } else if let (Some(n), true) = (number, s.formula_bools.contains(&(*r, *c))) {
@@ -666,6 +687,19 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             }
             grids.push(g);
             targets.push(t);
+        }
+    mark("build grids");
+        if let Some(plan) = rounds.take() {
+            match plan.run(&mut grids) {
+                Some(done) => {
+                    for (t, done) in targets.iter_mut().zip(done) {
+                        t.retain(|at| done.contains(at));
+                    }
+                    break (grids, targets);
+                }
+                // All of them at once.
+                None => continue,
+            }
         }
         evaluate_workbook(&mut grids);
         let mut more = false;
@@ -700,6 +734,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         }
     };
 
+    mark("calculate");
     let mut stats = RecalcStats::default();
     let mut unsupported = BTreeSet::new();
     let mut in_merges: Vec<String> = Vec::new();
@@ -873,6 +908,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             stats.changed_sheets.push(s.name.clone());
         }
     }
+    mark("write");
     refuse_merged(&in_merges)?;
     if stats.unresolved_total > 0 {
         stats.unsupported = unsupported.into_iter().collect();
@@ -1243,3 +1279,10 @@ mod bool_tests;
 #[cfg(test)]
 #[path = "tests_time.rs"]
 mod time_tests;
+
+thread_local! { static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) }; }
+#[allow(clippy::print_stderr)]
+fn mark(what: &str) {
+    let now = std::time::Instant::now();
+    if let Some(t) = LAST.replace(Some(now)) { if std::env::var_os("MARKS").is_some() { eprintln!("    {what}: {:?}", now - t); } }
+}

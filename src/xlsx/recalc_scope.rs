@@ -8,13 +8,15 @@
 //! may have changed is calculated.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::time::Instant;
 
 use super::super::deps::{self, Area};
 use super::super::names::uses_any;
 use super::super::{sheet_key, EResult, SheetInfo, Workbook};
 use super::{read_cells, read_dates, SheetCells, Span};
 use crate::clock::is_asked;
-use crate::evaluator::{stored_form, StoredForm};
+use crate::evaluator::rounds::Rounds;
+use crate::evaluator::{stored_form, SheetGrid, StoredForm, EVAL_TIME_BUDGET};
 use crate::verifier::xml;
 
 type Cell = (u32, u32);
@@ -30,15 +32,21 @@ const MAX_STEPS: usize = 50_000_000;
 pub(super) struct Again {
     /// Per sheet: all of them.
     all: Vec<bool>,
-    /// Per sheet: these, when not all.
+    /// Per sheet: these, when not all. They may have another value; most do not.
     cells: Vec<HashSet<Cell>>,
+    /// How to find those that do.
+    pub(super) rounds: Option<Plan>,
 }
 
 impl Again {
     /// Every formula of the sheets marked in `all`.
     pub(super) fn sheets(all: Vec<bool>) -> Again {
         let cells = vec![HashSet::new(); all.len()];
-        Again { all, cells }
+        Again {
+            all,
+            cells,
+            rounds: None,
+        }
     }
 
     pub(super) fn has(&self, sheet: usize, at: Cell) -> bool {
@@ -55,6 +63,13 @@ pub(super) fn changed(
     now: &[SheetCells],
 ) -> EResult<Option<Vec<HashSet<Cell>>>> {
     let mut out = vec![HashSet::new(); sheets.len()];
+    #[cfg(test)]
+    if ALL_AT_ONCE.get() {
+        return Ok(None);
+    }
+    if !saved_values_hold(wb)? {
+        return Ok(None);
+    }
     // A table that grew or was renamed is read by references that do not name its cells.
     if wb.dirty.iter().any(|p| p.starts_with("xl/tables/")) {
         return Ok(None);
@@ -85,6 +100,39 @@ pub(super) fn changed(
     Ok(Some(out))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Every formula of the sheets is calculated, as a comparison.
+    pub(super) static ALL_AT_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What the libraries that write 0 for every formula, and leave the calculation to whoever opens the
+/// file, call the program that calculated it last.
+const NOT_CALCULATED: &str = "124519";
+
+/// Whether the values that the file has for its formulas are the ones of its cells. Not in a file that
+/// was written without calculating it, or saved with a calculation outstanding.
+fn saved_values_hold(wb: &mut Workbook) -> EResult<bool> {
+    let rewritten = wb.pkg.modified_parts();
+    if rewritten.iter().any(|p| p == super::super::WORKBOOK) {
+        return Ok(false);
+    }
+    let doc = original(wb, super::super::WORKBOOK)?;
+    let Some(calc) = doc.root.child("calcPr") else {
+        return Ok(true);
+    };
+    let is = |name: &str, values: [&str; 2]| calc.get(name).is_some_and(|v| values.contains(&v));
+    if is("calcOnSave", ["0", "false"]) || is("calcCompleted", ["0", "false"]) {
+        return Ok(false);
+    }
+    Ok(match calc.get("calcId") {
+        Some(NOT_CALCULATED) => false,
+        // This engine asks for a calculation too, and leaves the number of the program.
+        None | Some("0") => !is("fullCalcOnLoad", ["1", "true"]),
+        Some(_) => true,
+    })
+}
+
 /// The part as the file has it.
 fn original(wb: &mut Workbook, part: &str) -> EResult<xml::Doc> {
     let raw = wb.pkg.read_uncached(part)?;
@@ -97,7 +145,7 @@ fn differing(a: &SheetCells, b: &SheetCells, out: &mut HashSet<Cell>) {
         // Both are in the order of the sheet, unless the file is not.
         let sorted = |v: &[T]| v.windows(2).all(|w| key(&w[0]) < key(&w[1]));
         if !sorted(a) || !sorted(b) {
-            out.extend(a.iter().chain(b).map(|t| key(t)));
+            out.extend(a.iter().chain(b).map(key));
             return;
         }
         let (mut i, mut j) = (0, 0);
@@ -155,13 +203,21 @@ impl Readers {
     }
 }
 
-/// The areas of a sheet that no changed cell was found in yet, by column.
+/// The areas of a sheet by column, to find those with a cell.
 struct Open {
-    /// Per column: (first row, last row, area), by first row, and the most rows of one.
-    by_col: HashMap<u32, (Vec<(u32, u32, usize)>, u32)>,
+    by_col: HashMap<u32, Column>,
     /// The tall and wide ones.
     big: Vec<usize>,
+    /// The areas that were found since [`Open::again`].
     found: Vec<bool>,
+}
+
+#[derive(Default)]
+struct Column {
+    /// First row, last row and area, by first row.
+    areas: Vec<(u32, u32, usize)>,
+    /// The most rows that one has below its first.
+    tallest: u32,
 }
 
 /// Rows and columns from which an area is a big one.
@@ -170,7 +226,7 @@ const WIDE: u32 = 64;
 
 impl Open {
     fn new(areas: &[(Area, Vec<usize>)]) -> Open {
-        let mut by_col: HashMap<u32, (Vec<(u32, u32, usize)>, u32)> = HashMap::new();
+        let mut by_col: HashMap<u32, Column> = HashMap::new();
         let mut big = vec![];
         for (i, (a, _)) in areas.iter().enumerate() {
             if a.r1 - a.r0 >= TALL || a.c1 - a.c0 >= WIDE {
@@ -178,19 +234,24 @@ impl Open {
                 continue;
             }
             for col in a.c0..=a.c1 {
-                let (list, tallest) = by_col.entry(col).or_default();
-                list.push((a.r0, a.r1, i));
-                *tallest = (*tallest).max(a.r1 - a.r0);
+                let column = by_col.entry(col).or_default();
+                column.areas.push((a.r0, a.r1, i));
+                column.tallest = column.tallest.max(a.r1 - a.r0);
             }
         }
-        for (list, _) in by_col.values_mut() {
-            list.sort_unstable();
+        for column in by_col.values_mut() {
+            column.areas.sort_unstable();
         }
         Open {
             by_col,
             big,
             found: vec![false; areas.len()],
         }
+    }
+
+    /// Every area can be found again.
+    fn again(&mut self) {
+        self.found.fill(false);
     }
 
     /// The areas with the cell `(row, col)` that were not found before. `steps` counts what is looked at.
@@ -201,10 +262,11 @@ impl Open {
         steps: &mut usize,
     ) -> Vec<usize> {
         let mut out = vec![];
-        if let Some((list, tallest)) = self.by_col.get(&col) {
-            let end = list.partition_point(|e| e.0 <= row);
-            let floor = row.saturating_sub(*tallest);
-            for &(_, last, i) in list[..end].iter().rev().take_while(|e| e.0 >= floor) {
+        if let Some(column) = self.by_col.get(&col) {
+            let end = column.areas.partition_point(|e| e.0 <= row);
+            let floor = row.saturating_sub(column.tallest);
+            let near = column.areas[..end].iter().rev();
+            for &(_, last, i) in near.take_while(|e| e.0 >= floor) {
                 *steps += 1;
                 if last >= row && !self.found[i] {
                     self.found[i] = true;
@@ -213,13 +275,12 @@ impl Open {
             }
         }
         *steps += self.big.len();
-        self.big.retain(|&i| {
-            let hit = areas[i].0.contains(row, col);
-            if hit {
+        for &i in &self.big {
+            if !self.found[i] && areas[i].0.contains(row, col) {
+                self.found[i] = true;
                 out.push(i);
             }
-            !hit
-        });
+        }
         out
     }
 }
@@ -258,21 +319,140 @@ struct Formula {
 
 /// The formulas to calculate again after `edit`.
 pub(super) fn formulas(edit: Edit, cells: &[SheetCells]) -> Again {
-    match follow(&edit, cells) {
-        Some(found) => Again {
-            all: vec![false; cells.len()],
-            cells: found,
-        },
-        None => Again::sheets(edit.sheets),
+    follow(&edit, cells).unwrap_or_else(|| Again::sheets(edit.sheets))
+}
+
+/// Which formula reads which cells, on the sheets that may have changed.
+struct Graph {
+    all: Vec<Formula>,
+    readers: Vec<Readers>,
+    open: Vec<Open>,
+    /// How many areas were looked at.
+    steps: usize,
+}
+
+impl Graph {
+    /// The formulas that read one of `cells`, each once.
+    fn reading(&mut self, cells: impl Iterator<Item = (usize, Cell)>) -> Vec<usize> {
+        self.open.iter_mut().for_each(Open::again);
+        let mut out = vec![];
+        for (sheet, at) in cells {
+            self.read(sheet, at, &mut out);
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// Adds the formulas that read the cell, without those of an area that was found before.
+    fn read(&mut self, sheet: usize, at: Cell, out: &mut Vec<usize>) {
+        let r = &self.readers[sheet];
+        out.extend(r.of_cell.get(&at).into_iter().flatten());
+        for area in self.open[sheet].take(at, &r.areas, &mut self.steps) {
+            out.extend(&r.areas[area].1);
+        }
+    }
+
+    /// The formulas `from` and all that read them, directly or through others. `None` when it takes too
+    /// long, or when one of them may fill other cells than before, which only an evaluation tells.
+    fn reach(&mut self, from: &[usize]) -> Option<Vec<bool>> {
+        self.open.iter_mut().for_each(Open::again);
+        let mut seen = vec![false; self.all.len()];
+        let mut found = from.to_vec();
+        while let Some(id) = found.pop() {
+            if std::mem::replace(&mut seen[id], true) {
+                continue;
+            }
+            let f = &self.all[id];
+            if f.spills || self.steps > MAX_STEPS {
+                return None;
+            }
+            let (sheet, at) = (f.sheet, f.at);
+            let (r0, c0, r1, c1) = f.fills.unwrap_or((at.0, at.1, at.0, at.1));
+            if u64::from(r1 - r0 + 1) * u64::from(c1 - c0 + 1) > MAX_SPAN {
+                return None;
+            }
+            for at in (r0..=r1).flat_map(|r| (c0..=c1).map(move |c| (r, c))) {
+                self.read(sheet, at, &mut found);
+            }
+        }
+        Some(seen)
+    }
+}
+
+/// The calculation of an edit in rounds: the formulas that read what changed, then those that read one
+/// of these that came to another value, and so on. A lookup depends on two whole columns, and has
+/// the same value as before for nearly every edit in them.
+pub(super) struct Plan {
+    graph: Graph,
+    first: Vec<usize>,
+}
+
+/// After so many rounds all that is left is calculated at once.
+const MAX_ROUNDS: usize = 40;
+
+impl Plan {
+    /// The formulas that were calculated, per sheet. In `sheets` every formula has the value of the file.
+    /// `None` when all are to be calculated at once.
+    pub(super) fn run(mut self, sheets: &mut [SheetGrid]) -> Option<Vec<HashSet<Cell>>> {
+        let count = sheets.len();
+        let mut rounds = Rounds::new(sheets, Instant::now() + EVAL_TIME_BUDGET);
+        let graph = &mut self.graph;
+        let mut done = vec![false; graph.all.len()];
+        let mut next = self.first;
+        for round in 0.. {
+            if next.is_empty() {
+                break;
+            }
+            // One that was calculated has another input now: it came too early, or reads itself. All
+            // that is left goes together then, in its order, and a circle is seen.
+            let last = round == MAX_ROUNDS || next.iter().any(|id| done[*id]);
+            if last {
+                let reached = graph.reach(&next)?;
+                next = (0..reached.len()).filter(|id| reached[*id]).collect();
+            }
+            next.iter().for_each(|id| done[*id] = true);
+            let place = |id: &usize| {
+                let f = &graph.all[*id];
+                (f.sheet, (f.at.0 as usize + 1, f.at.1 as usize + 1))
+            };
+            let formulas: Vec<_> = next.iter().map(place).collect();
+            let other = rounds.calculate(&formulas);
+            if last {
+                break;
+            }
+            let other = other.into_iter();
+            let other = other.map(|(sheet, (r, c))| (sheet, (r as u32 - 1, c as u32 - 1)));
+            next = graph.reading(other);
+            if graph.steps > MAX_STEPS {
+                return None;
+            }
+            if rounds.out_of_time() {
+                // What was not reached keeps its value, with a mark.
+                let left = graph.reach(&next)?;
+                let left: Vec<usize> = (0..left.len()).filter(|id| left[*id]).collect();
+                left.iter().for_each(|id| done[*id] = true);
+                rounds.give_up(&left.iter().map(place).collect::<Vec<_>>());
+                break;
+            }
+        }
+        let mut out = vec![HashSet::new(); count];
+        for (f, _) in graph.all.iter().zip(&done).filter(|(_, done)| **done) {
+            out[f.sheet].insert(f.at);
+        }
+        Some(out)
     }
 }
 
 /// `None` when every formula of the sheets is to be calculated.
-fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Vec<HashSet<Cell>>> {
+fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Again> {
     let keys: Vec<String> = edit.names.iter().map(|n| sheet_key(n)).collect();
     let mut all: Vec<Formula> = vec![];
     let mut readers: Vec<Readers> = cells.iter().map(|_| Readers::default()).collect();
     let mut first: Vec<usize> = vec![];
+    // Those with an error or nothing for a value, which are calculated at every edit, and those of
+    // this edit.
+    let (mut unvalued, mut typed) = (vec![], vec![]);
     for (i, s) in cells.iter().enumerate().filter(|(i, _)| edit.sheets[*i]) {
         let blocks: HashMap<Cell, Span> = s.blocks.iter().map(|b| (b.at, b.span)).collect();
         let renamed: HashSet<Cell> = edit.renamed[i].iter().copied().collect();
@@ -286,7 +466,11 @@ fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Vec<HashSet<Cell>>> {
         if !changed.is_empty() && (arrays || blocks.values().any(inside)) {
             return None;
         }
-        for (at, f, number, text, _, range) in &s.formulas {
+        for (at, f, number, text, array, range) in &s.formulas {
+            // A data table: it keeps the value it has.
+            if *array && !blocks.contains_key(at) {
+                continue;
+            }
             let info = deps::analyze(f, &edit.names[i]);
             let id = all.len();
             for a in &info.areas {
@@ -302,14 +486,19 @@ fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Vec<HashSet<Cell>>> {
                     readers[sheet].add(a, id);
                 }
             }
-            let changed = changed.contains(at);
-            // One typed now may fill cells that nothing filled before.
-            if changed && stored_form(f) != StoredForm::Plain {
-                return None;
+            if changed.contains(at) {
+                // One typed now may fill cells that nothing filled before.
+                if stored_form(f) != StoredForm::Plain {
+                    return None;
+                }
+                typed.push(id);
             }
-            let none = number.is_none() && text.is_none() && !s.formula_errors.contains(at);
-            if changed
-                || none
+            let none = number.is_none() && text.is_none();
+            if none {
+                unvalued.push(id);
+            }
+            if changed.contains(at)
+                || (none && !s.formula_errors.contains_key(at))
                 || !info.known()
                 || info.subtotal
                 || s.outdated.contains(at)
@@ -327,47 +516,32 @@ fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Vec<HashSet<Cell>>> {
         }
     }
 
-    let mut open: Vec<Open> = readers.iter().map(|r| Open::new(&r.areas)).collect();
+    let mut graph = Graph {
+        all,
+        open: readers.iter().map(|r| Open::new(&r.areas)).collect(),
+        readers,
+        steps: 0,
+    };
+    let sheets = edit.changed.iter().enumerate();
+    let changed = sheets.flat_map(|(i, changed)| changed.iter().map(move |at| (i, *at)));
+    first.extend(graph.reading(changed));
+    let reached = graph.reach(&first)?;
     let mut out: Vec<HashSet<Cell>> = vec![HashSet::new(); cells.len()];
-    let mut seen = vec![false; all.len()];
-    let mut work: Vec<(usize, Cell)> = vec![];
-    for (i, changed) in edit.changed.iter().enumerate() {
-        work.extend(changed.iter().map(|at| (i, *at)));
+    for (f, _) in graph.all.iter().zip(&reached).filter(|(_, r)| **r) {
+        out[f.sheet].insert(f.at);
     }
-    let mut found = first;
-    let mut steps = 0;
-    loop {
-        for id in found.drain(..) {
-            if std::mem::replace(&mut seen[id], true) {
-                continue;
-            }
-            let f = &all[id];
-            // It may fill other cells than before, which only an evaluation tells.
-            if f.spills {
-                return None;
-            }
-            out[f.sheet].insert(f.at);
-            match f.fills {
-                None => work.push((f.sheet, f.at)),
-                Some((r0, c0, r1, c1)) => {
-                    if u64::from(r1 - r0 + 1) * u64::from(c1 - c0 + 1) > MAX_SPAN {
-                        return None;
-                    }
-                    let cells = (r0..=r1).flat_map(|r| (c0..=c1).map(move |c| (r, c)));
-                    work.extend(cells.map(|at| (f.sheet, at)));
-                }
-            }
-        }
-        let Some((sheet, at)) = work.pop() else {
-            return Some(out);
-        };
-        let r = &readers[sheet];
-        found.extend(r.of_cell.get(&at).into_iter().flatten());
-        for area in open[sheet].take(at, &r.areas, &mut steps) {
-            found.extend(&r.areas[area].1);
-        }
-        if steps > MAX_STEPS {
-            return None;
-        }
-    }
+    // A formula of this edit that reads itself is found when all in the circle are calculated at once.
+    let place = |id: &usize| (graph.all[*id].sheet, graph.all[*id].at);
+    let cells_of_typed: Vec<_> = typed.iter().map(place).collect();
+    let behind = graph.reading(cells_of_typed.into_iter());
+    let behind = graph.reach(&behind)?;
+    let circle = typed.iter().any(|id| behind[*id]);
+    first.extend(unvalued);
+    first.sort_unstable();
+    first.dedup();
+    Some(Again {
+        all: vec![false; cells.len()],
+        cells: out,
+        rounds: (!circle).then_some(Plan { graph, first }),
+    })
 }

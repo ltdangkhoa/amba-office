@@ -12,6 +12,9 @@ use super::{
 /// How often arrays without a value are calculated again while others get one.
 const MAX_ARRAY_ROUNDS: usize = 8;
 
+/// See [`SheetGrid::outcome`]: value, error, whether that is sure, whether it may be a value elsewhere.
+pub(super) type Outcome = (Option<Val>, Option<&'static str>, bool, bool);
+
 impl SheetGrid {
     /// An empty, unnamed grid.
     pub fn new() -> Self {
@@ -176,50 +179,108 @@ impl SheetGrid {
             ..ExternalSheet::default()
         };
         for (&coord, entry) in &self.cells {
-            match entry {
-                CellEntry::Number(n) => {
-                    ext.values.insert(coord, *n);
-                }
-                CellEntry::Bool(b) => {
-                    ext.bools.insert(coord, *b);
-                }
-                CellEntry::Text(t) => {
-                    ext.texts.insert(coord, t.clone());
-                }
-                CellEntry::Formula {
-                    cached_result: Some(v),
-                    ..
-                } => {
-                    ext.values.insert(coord, *v);
-                }
-                CellEntry::Formula {
-                    cached_result: None,
-                    ..
-                } => match self.text_results.get(&coord) {
-                    Some(t) => {
-                        ext.texts.insert(coord, t.clone());
-                        ext.formula_texts.insert(coord);
-                    }
-                    None if self.bool_results.contains_key(&coord) => {
-                        ext.bools.insert(coord, self.bool_results[&coord]);
-                    }
-                    None => {
-                        if let Some(e) = self.errors.get(&coord) {
-                            ext.errors.insert(coord, e);
-                            if self.sure_errors.contains(&coord) {
-                                ext.sure_errors.insert(coord);
-                            }
-                            if self.gap_errors.contains(&coord) {
-                                ext.gap_errors.insert(coord);
-                            }
-                        }
-                        ext.pending.insert(coord);
-                    }
-                },
-                CellEntry::Empty => {}
-            }
+            self.show(coord, entry, &mut ext);
         }
         ext
+    }
+
+    /// Puts what a cell holds into `ext`, which has nothing of it.
+    fn show(&self, coord: (usize, usize), entry: &CellEntry, ext: &mut ExternalSheet) {
+        match entry {
+            CellEntry::Number(n) => {
+                ext.values.insert(coord, *n);
+            }
+            CellEntry::Bool(b) => {
+                ext.bools.insert(coord, *b);
+            }
+            CellEntry::Text(t) => {
+                ext.texts.insert(coord, t.clone());
+            }
+            CellEntry::Formula {
+                cached_result: Some(v),
+                ..
+            } => {
+                ext.values.insert(coord, *v);
+            }
+            CellEntry::Formula {
+                cached_result: None,
+                ..
+            } => match self.text_results.get(&coord) {
+                Some(t) => {
+                    ext.texts.insert(coord, t.clone());
+                    ext.formula_texts.insert(coord);
+                }
+                None if self.bool_results.contains_key(&coord) => {
+                    ext.bools.insert(coord, self.bool_results[&coord]);
+                }
+                None => {
+                    if let Some(e) = self.errors.get(&coord) {
+                        ext.errors.insert(coord, e);
+                        if self.sure_errors.contains(&coord) {
+                            ext.sure_errors.insert(coord);
+                        }
+                        if self.gap_errors.contains(&coord) {
+                            ext.gap_errors.insert(coord);
+                        }
+                    }
+                    ext.pending.insert(coord);
+                }
+            },
+            CellEntry::Empty => {}
+        }
+    }
+
+    /// Puts what the cells hold now into `ext`, whatever it had of them.
+    pub(super) fn show_again(&self, cells: &[(usize, usize)], ext: &mut ExternalSheet) {
+        for &at in cells {
+            ext.values.remove(&at);
+            ext.pending.remove(&at);
+            ext.texts.remove(&at);
+            ext.formula_texts.remove(&at);
+            ext.bools.remove(&at);
+            ext.errors.remove(&at);
+            ext.sure_errors.remove(&at);
+            ext.gap_errors.remove(&at);
+            if let Some(entry) = self.cells.get(&at) {
+                self.show(at, entry, ext);
+            }
+        }
+    }
+
+    /// The value the file has for the formula in a cell, which is calculated again only when one of
+    /// its inputs changes.
+    pub(crate) fn hold(&mut self, row: usize, col: usize, value: Val) {
+        self.store(row, col, Some(value), None);
+    }
+
+    /// The error the file has for it, see [`Self::hold`].
+    pub(crate) fn hold_error(&mut self, row: usize, col: usize, literal: &str) {
+        let error = error_literal(literal);
+        self.errors.insert((row, col), error);
+        if error.eq_ignore_ascii_case(literal.trim()) {
+            self.sure_errors.insert((row, col));
+        }
+    }
+
+    /// Takes the value of a formula away, so that it is calculated again.
+    pub(super) fn forget(&mut self, at: (usize, usize)) {
+        if let Some(CellEntry::Formula { cached_result, .. }) = self.cells.get_mut(&at) {
+            *cached_result = None;
+        }
+        self.text_results.remove(&at);
+        self.bool_results.remove(&at);
+        self.errors.remove(&at);
+        self.sure_errors.remove(&at);
+        self.gap_errors.remove(&at);
+        self.issues.remove(&at);
+    }
+
+    /// What a formula has come to: its value, or its error and how certain that is.
+    pub(super) fn outcome(&self, at: (usize, usize)) -> Outcome {
+        let error = self.errors.get(&at).copied();
+        let sure = self.sure_errors.contains(&at);
+        let gap = self.gap_errors.contains(&at);
+        (self.formula_value(at.0, at.1), error, sure, gap)
     }
 
     pub(super) fn has_value(&self, coord: &(usize, usize)) -> bool {
@@ -259,7 +320,9 @@ impl SheetGrid {
         }
         b.steps += 1;
         if b.steps > MAX_EVAL_STEPS
-            || (b.steps.is_multiple_of(1024) && b.deadline.is_some_and(|d| Instant::now() > d))
+            || (b.steps.is_multiple_of(1024)
+                && (b.deadline.is_some_and(|d| Instant::now() > d)
+                    || crate::preview::guard::expired()))
         {
             b.exhausted = true;
             tracing::warn!(
@@ -314,6 +377,21 @@ impl SheetGrid {
                 break;
             }
             let _ = self.evaluate_value(coord.0, coord.1, &mut visited);
+        }
+        self.index.end();
+    }
+
+    /// Evaluates those of `cells` that have no value, and what they need.
+    pub(super) fn evaluate_these(&mut self, cells: &[(usize, usize)], deadline: Instant) {
+        self.begin_budget(deadline);
+        let mut visited = HashSet::new();
+        for at in cells {
+            if self.budget.exhausted {
+                break;
+            }
+            if !self.has_value(at) {
+                let _ = self.evaluate_value(at.0, at.1, &mut visited);
+            }
         }
         self.index.end();
     }

@@ -3,6 +3,8 @@
 //! `=ROWS(A1#)`. The argument is read by the array parser of [`super::spill`]; a function that
 //! wants positions (`INDEX`, `COUNTA`, …) gets the array as a small scratch sheet.
 
+use std::sync::Arc;
+
 use super::super::parser::may_be_gap;
 use super::super::{ExternalSheet, Token, Val};
 use super::spill::{base_name, Arr, ARRAY_FNS};
@@ -84,7 +86,7 @@ impl Parser<'_> {
                 }
             }
         }
-        self.grid.external.insert(key.clone(), ext);
+        self.grid.external.insert(key.clone(), Arc::new(ext));
         self.scratch.push(key.clone());
         Rect {
             target: Some(key),

@@ -400,12 +400,18 @@ fn verify_inner(
             &mut r.warnings,
         );
     }
+    if stopped(&mut r) {
+        return r;
+    }
     let skip = cells_unchanged(&orig, &out, scope);
     let model_o = model_xlsx::load_skipping(&orig, &skip).map(packed);
     drop(orig);
     let model_a = model_xlsx::load_skipping(&out, &skip);
     drop(out);
 
+    if stopped(&mut r) {
+        return r;
+    }
     match (model_o, model_a) {
         (Ok(o), Ok(a)) => {
             let ex = expected_model(o, &a, scope, &mut r.changed_cells);
@@ -427,6 +433,13 @@ fn verify_inner(
     }
     r.ok = r.problems.is_empty();
     r
+}
+
+/// Whether the check runs in a [`Stop`](crate::stop::Stop) that says to stop: it says no then.
+fn stopped(r: &mut GateReport) -> bool {
+    let why = crate::stop::stopped().err();
+    r.problems.extend(why.map(|w| w.to_string()));
+    why.is_some()
 }
 
 /// `m` with each cell map rebuilt from its entries: the same contents in full tree nodes.

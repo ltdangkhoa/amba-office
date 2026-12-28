@@ -1,10 +1,12 @@
-//! Reads that can be given up: a [`Stop`] carries a deadline, a [`Cancel`] token or both, and
+//! Reads and edits in memory that can be given up: a [`Stop`] carries a deadline, a [`Cancel`] token or both, and
 //! [`Stop::run`] makes the reading and layout done by a closure end soon once either says so.
 //!
 //! The long loops look at it: between the elements of an XML part, the blocks and table rows of a
-//! Word file, its pages, the slides of a deck and the rows of a sheet. What was read until then
-//! is dropped. It holds for the calling thread, and for work that only reads: a write that stops
-//! half way is of no use.
+//! Word file, its pages, the slides of a deck, the rows of a sheet and the formulas of a workbook.
+//! What was done until then is dropped. It holds for the calling thread, and for work that gives a
+//! result and changes nothing outside: [`crate::edit::edit_xlsx_bytes`] and
+//! [`crate::gate::verify_xlsx_edit`] are such, as they take bytes and give bytes or a report. A write
+//! to a file is not.
 //!
 //! ```
 //! use amba_office::preview::Cancel;
@@ -44,8 +46,8 @@ pub enum Stopped {
 impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Stopped::Cancelled => "the read was cancelled",
-            Stopped::TimedOut => "the read took too long",
+            Stopped::Cancelled => "it was cancelled",
+            Stopped::TimedOut => "it took too long",
         })
     }
 }
@@ -103,3 +105,7 @@ impl Stop {
         stopped.map(|()| out)
     }
 }
+
+#[cfg(test)]
+#[path = "stop_tests.rs"]
+mod tests;

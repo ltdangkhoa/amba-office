@@ -466,7 +466,6 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
                             before: (out.areas.len(), out.outside.len()),
                             ..Default::default()
                         }],
-                        ..Default::default()
                     });
                     i += 1;
                     continue;

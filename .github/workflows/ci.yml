@@ -13,17 +13,23 @@ concurrency:
 env:
   CARGO_INCREMENTAL: "0"
   RUST_BACKTRACE: "1"
+  MARKS: "1"
 jobs:
   try:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: clippy, run: "cargo clippy --locked --lib --tests -- -D warnings" }
+          - { name: tests, run: "cargo test --locked --lib" }
+          - { name: times, run: "cargo test --locked --release --lib times_of_a_linked -- --ignored --nocapture" }
+          - { name: qa, run: "cargo test --locked -p amba-office-qa --lib big_books" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: try
-      - run: cargo clippy --locked --lib --tests -- -D warnings
-      - run: cargo test --locked --lib
-        if: always()
-      - run: cargo test --locked --release --lib times_of_a_linked -- --ignored --nocapture
-        if: always()
+          key: try-${{ matrix.name }}
+      - run: ${{ matrix.run }}
