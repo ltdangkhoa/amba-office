@@ -15,7 +15,7 @@ use super::super::names::uses_any;
 use super::super::{sheet_key, EResult, SheetInfo, Workbook};
 use super::{read_cells, read_dates, SheetCells, Span};
 use crate::clock::is_asked;
-use crate::evaluator::rounds::Rounds;
+use crate::evaluator::rounds::{At, Rounds};
 use crate::evaluator::{stored_form, SheetGrid, StoredForm, EVAL_TIME_BUDGET};
 use crate::verifier::xml;
 
@@ -332,6 +332,15 @@ struct Graph {
 }
 
 impl Graph {
+    /// Where the formulas are, for [`Rounds`].
+    fn places(&self, formulas: &[usize]) -> Vec<At> {
+        let place = |id: &usize| {
+            let f = &self.all[*id];
+            (f.sheet, (f.at.0 as usize + 1, f.at.1 as usize + 1))
+        };
+        formulas.iter().map(place).collect()
+    }
+
     /// The formulas that read one of `cells`, each once.
     fn reading(&mut self, cells: impl Iterator<Item = (usize, Cell)>) -> Vec<usize> {
         self.open.iter_mut().for_each(Open::again);
@@ -412,12 +421,7 @@ impl Plan {
                 next = (0..reached.len()).filter(|id| reached[*id]).collect();
             }
             next.iter().for_each(|id| done[*id] = true);
-            let place = |id: &usize| {
-                let f = &graph.all[*id];
-                (f.sheet, (f.at.0 as usize + 1, f.at.1 as usize + 1))
-            };
-            let formulas: Vec<_> = next.iter().map(place).collect();
-            let other = rounds.calculate(&formulas);
+            let other = rounds.calculate(&graph.places(&next));
             if last {
                 break;
             }
@@ -432,7 +436,7 @@ impl Plan {
                 let left = graph.reach(&next)?;
                 let left: Vec<usize> = (0..left.len()).filter(|id| left[*id]).collect();
                 left.iter().for_each(|id| done[*id] = true);
-                rounds.give_up(&left.iter().map(place).collect::<Vec<_>>());
+                rounds.give_up(&graph.places(&left));
                 break;
             }
         }

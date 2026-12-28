@@ -25,11 +25,14 @@ jobs:
           - { name: clippy, run: "cargo clippy --locked --lib --tests -- -D warnings" }
           - { name: tests, run: "cargo test --locked --lib" }
           - { name: times, run: "cargo test --locked --release --lib times_of_a_linked -- --ignored --nocapture" }
-          - { name: qa, run: "cargo test --locked -p amba-office-qa --lib big_books" }
+          - { name: session, run: "cargo test --locked -p amba-office-session --lib reads" }
+          - { name: qa, run: "cargo test --locked --manifest-path crates/amba-office-studio/src-tauri/Cargo.toml -p amba-office-qa -p amba-office-tauri --lib -- big_books locked_tests" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: try-${{ matrix.name }}
+      - if: matrix.name == 'qa'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev
       - run: ${{ matrix.run }}
