@@ -157,6 +157,16 @@ export const SCENARIOS: ScenarioTable = {
   "x-keep-name": () => import("./scenarios/x-keep-name"),
   "x-scroll-changed": () => import("./scenarios/x-scroll-changed"),
 
+  // Long runs and speed runs: compared with the version before, ahead of a release.
+  "office-big": () => import("amba-office-qa/scenarios/office-big"),
+  "p-edit-sweep": () => import("./scenarios/p-edit-sweep"),
+  "slides-perf": () => import("amba-office-qa/scenarios/slides-perf"),
+  "w-hunt3-perf": () => import("amba-office-qa/scenarios/w-hunt3-perf"),
+  "w-hunt3-soak": () => import("amba-office-qa/scenarios/w-hunt3-soak"),
+  "w3-edit-sweep": () => import("amba-office-qa/scenarios/w3-edit-sweep"),
+  "w3-type-sweep": () => import("amba-office-qa/scenarios/w3-type-sweep"),
+  "word-perf": () => import("amba-office-qa/scenarios/word-perf"),
+
   dialogs: () => import("./scenarios/dialogs"),
   "everyday-edits": () => import("./scenarios/everyday-edits"),
   "today": () => import("./scenarios/today"),

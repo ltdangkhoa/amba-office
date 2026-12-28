@@ -3,7 +3,7 @@ const NO_DOC = "the studio opens .docx documents only, no .doc";
 const NO_PPT = "the studio opens .pptx decks only, no .ppt";
 const NO_PICTURE = "the studio has no way to choose a picture file";
 const NO_DOCUMENT_PDF = "the studio writes no PDF of a document or a deck";
-const LONG = "a long or a speed run of the editors, not registered here yet";
+const NO_COUNTERS = "it reads the counters of live objects, which the studio does not have yet";
 /** Every step of a scenario, `id-1` to `id-count`. */
 function skipped(id: string, count: number, why: string): Record<string, string> {
   return Object.fromEntries(Array.from({ length: count }, (_, i) => [`${id}-${i + 1}`, why]));
@@ -62,15 +62,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   "w-doc-structure": NO_DOC,
   "w3-image": `${NO_PICTURE}, and every step works on the one that the first puts in`,
   "w-type-widths": "it needs the measure of typed letters, which the document editor keeps to itself",
-  "office-big": LONG,
-  "office-mem": LONG,
-  "p-edit-sweep": LONG,
-  "slides-perf": LONG,
-  "w-hunt3-perf": LONG,
-  "w-hunt3-soak": LONG,
-  "w3-edit-sweep": LONG,
-  "w3-type-sweep": LONG,
-  "word-perf": LONG,
+  "office-mem": NO_COUNTERS,
 };
 
 /** Skipped too when the run is not given a program that converts workbooks (`STUDIO_QA_CONVERTER`). */
