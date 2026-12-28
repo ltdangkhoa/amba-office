@@ -48,10 +48,15 @@ mod glyph_width;
 mod scan;
 #[path = "tail.rs"]
 mod tail;
+#[cfg(any(test, not(feature = "bundled-fonts")))]
+#[path = "twin_advances.rs"]
+mod twin_advances;
 pub use autosize::{col_width_px, line_height_pt, width_from_base_col_width, MAX_DIGIT_WIDTH_PX};
 pub use glyph_width::{max_digit_width, text_width_px};
 pub(crate) use scan::ScanCell;
 pub(crate) use tail::SheetTail;
+#[cfg(any(test, not(feature = "bundled-fonts")))]
+pub(crate) use twin_advances::twin_width_pt;
 
 /// Excel's default row height in points for its default font (Calibri 11), used when
 /// `sheetFormatPr` gives none and the workbook's styles are not read.

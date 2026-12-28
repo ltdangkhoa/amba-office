@@ -3,13 +3,14 @@
 
 use std::ops::Range;
 
-use super::scan::Scan;
+use super::encoding::sniff;
+use super::scan::{Scan, Split};
 use super::typed::{TypedValue, Typing};
 use super::{
-    decode, decode_1258, delim_byte, delimiter_for, ext_of, general_align, sniff_encoding, Decoded,
-    Records, TextEncoding,
+    decode_as, delim_byte, detect, ext_of, general_align, sep_line, Decoded, Records, TextEncoding,
 };
 use crate::numfmt::AlignHint;
+use crate::stop::stopped;
 use crate::xlsx::autofit::text_len;
 use crate::xlsx::tile_text::{encode_typed_text_tile, TextCell, TextGridSize, TextValue};
 use crate::xlsx::view::{
@@ -21,6 +22,11 @@ use crate::xlsx::view::{
 pub const INDEX_STRIDE: usize = 64;
 /// Records read to size the columns.
 pub const AUTO_WIDTH_ROWS: usize = 200;
+/// Columns of a sheet. A record may have more: the view goes without them.
+pub const MAX_COLS: u32 = 16_384;
+/// Bytes of one field that a tile shows. A longer one is cut there, and
+/// [`DelimitedDoc::set_cell`](super::DelimitedDoc::set_cell) does not replace it.
+pub const MAX_FIELD_BYTES: usize = 128 << 10;
 /// Widest automatic column, characters.
 const MAX_AUTO_WIDTH: f64 = 45.0;
 /// The one sheet's name.
@@ -28,7 +34,7 @@ pub const SHEET_NAME: &str = "Sheet 1";
 /// Bytes a head read decodes first; doubled until it holds the rows asked.
 const HEAD_FIRST_BYTES: usize = 64 << 10;
 
-/// How a [`DelimitedView`] reads its file.
+/// How a [`DelimitedView`] and a [`DelimitedDoc`](super::DelimitedDoc) read their file.
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewOptions {
@@ -39,6 +45,13 @@ pub struct ViewOptions {
     /// Read numbers, percentages, booleans and dates as values ([`Typing`]). Default off:
     /// every field is text.
     pub typing: Option<Typing>,
+    /// The encoding, instead of the one the bytes suggest.
+    pub encoding: Option<TextEncoding>,
+    /// The encoding of a file that has no BOM and is not UTF-8, usually that of the person's
+    /// language. Default: Windows-1258.
+    pub legacy_encoding: Option<TextEncoding>,
+    /// The spaces around a field belong to it. Default off: fields are trimmed.
+    pub keep_spaces: bool,
 }
 
 impl ViewOptions {
@@ -62,9 +75,43 @@ impl ViewOptions {
         self
     }
 
-    fn delimiter_of(&self, text: &str) -> char {
-        self.delimiter
-            .unwrap_or_else(|| delimiter_for(&ext_of(self.name.as_deref().unwrap_or("")), text))
+    /// Sets [`ViewOptions::encoding`].
+    pub fn with_encoding(mut self, encoding: TextEncoding) -> ViewOptions {
+        self.encoding = Some(encoding);
+        self
+    }
+
+    /// Sets [`ViewOptions::legacy_encoding`].
+    pub fn with_legacy_encoding(mut self, encoding: TextEncoding) -> ViewOptions {
+        self.legacy_encoding = Some(encoding);
+        self
+    }
+
+    /// Sets [`ViewOptions::keep_spaces`].
+    pub fn with_keep_spaces(mut self, keep: bool) -> ViewOptions {
+        self.keep_spaces = keep;
+        self
+    }
+
+    /// The delimiter of the text `b` (ASCII-compatible) and where its first record starts.
+    pub(super) fn begin(&self, b: &[u8]) -> (char, usize) {
+        let named = sep_line(b);
+        let first = named.map_or(0, |(_, len)| len);
+        let delim = self.delimiter.or(named.map(|(d, _)| d));
+        let by_name = || if self.named_tab() { '\t' } else { detect(b) };
+        (delim.unwrap_or_else(by_name), first)
+    }
+
+    fn named_tab(&self) -> bool {
+        matches!(
+            ext_of(self.name.as_deref().unwrap_or("")).as_str(),
+            "tsv" | "tab"
+        )
+    }
+
+    /// Neither the options nor the name say the delimiter: the text does.
+    pub(super) fn finds_delimiter(&self) -> bool {
+        self.delimiter.is_none() && !self.named_tab()
     }
 }
 
@@ -82,12 +129,14 @@ pub struct DelimitedView {
     bom: bool,
     delim: char,
     typing: Option<Typing>,
+    keep_spaces: bool,
     /// Byte offset of records 0, [`INDEX_STRIDE`], 2 × [`INDEX_STRIDE`], …
     marks: Vec<usize>,
     /// Records in the text (blank ones counted).
     records: usize,
     /// Records up to the last one with a value.
     rows: u32,
+    /// Fields of the widest record with a value, also those past [`MAX_COLS`].
     cols: u32,
     /// Column widths (characters) of the first columns; the rest have the default.
     widths: Vec<f64>,
@@ -97,25 +146,24 @@ pub struct DelimitedView {
 
 impl DelimitedView {
     /// The view of a file's bytes: decoded ([`super::decode`]) and indexed in one pass. A host
-    /// caps the size it opens (for example with a [`crate::preview::Limits`] value).
+    /// caps the size it opens (for example with a [`crate::preview::Limits`] value). Inside a
+    /// [`Stop`](crate::stop::Stop) that says to stop, the rows end early.
     pub fn open(bytes: Vec<u8>, opts: &ViewOptions) -> DelimitedView {
-        DelimitedView::from_decoded(decode(bytes), opts)
+        let d = decode_as(bytes, opts.encoding, opts.legacy_encoding);
+        DelimitedView::from_decoded(d, opts)
     }
 
     /// The view of text already decoded.
     pub fn from_decoded(d: Decoded, opts: &ViewOptions) -> DelimitedView {
-        let delim = opts.delimiter_of(&d.text);
-        let mut v = DelimitedView::index(d.text, delim);
+        let mut v = DelimitedView::index(d.text, opts);
         v.encoding = d.encoding;
         v.bom = d.bom;
-        v.typing = opts.typing;
         v
     }
 
     /// The view of `text` from a file with extension `ext` (no dot), every field text.
     pub fn from_text(text: String, ext: &str) -> DelimitedView {
-        let delim = delimiter_for(ext, &text);
-        DelimitedView::index(text, delim)
+        DelimitedView::index(text, &ViewOptions::named(&format!(".{ext}")))
     }
 
     /// The first rows of a file, for a grid's first screen while the whole file is read on
@@ -127,18 +175,19 @@ impl DelimitedView {
     pub fn head(bytes: &[u8], opts: &ViewOptions, rows: u32) -> DelimitedView {
         // At least the rows that size the columns, so the head's widths are the file's.
         let rows = rows.max(AUTO_WIDTH_ROWS as u32);
-        let (encoding, bom_len) = sniff_encoding(bytes);
+        let (encoding, bom_len) = sniff(bytes, opts.encoding, opts.legacy_encoding);
         let body = &bytes[bom_len..];
         let mut take = HEAD_FIRST_BYTES.min(body.len());
         loop {
             let whole = take >= body.len();
             let text = prefix_text(body, take, encoding, whole);
-            let delim = opts.delimiter_of(&text);
             let mut v = if whole {
-                DelimitedView::index(text, delim)
+                DelimitedView::index(text, opts)
             } else {
                 // The last record of a cut prefix may be cut too: it is left out.
-                let mut scan = Scan::new(text.as_bytes(), 0, delim_byte(delim));
+                let (delim, first) = opts.begin(text.as_bytes());
+                let by = Split::at(delim_byte(delim));
+                let mut scan = Scan::new(text.as_bytes(), first, by);
                 let mut starts = Vec::new();
                 for r in scan.by_ref() {
                     starts.push(r.start);
@@ -150,26 +199,29 @@ impl DelimitedView {
                 let keep = starts.len() - 1;
                 let mut text = text;
                 text.truncate(starts[keep]);
-                let mut v = DelimitedView::index(text, delim);
+                let mut v = DelimitedView::index(text, &opts.clone().with_delimiter(delim));
                 v.rows_read = Some(keep as u32);
                 v
             };
             v.encoding = encoding;
             v.bom = bom_len > 0;
-            v.typing = opts.typing;
             return v;
         }
     }
 
-    /// Indexes `text` split at `delim`.
-    fn index(text: String, delim: char) -> DelimitedView {
+    /// Indexes `text`.
+    fn index(text: String, opts: &ViewOptions) -> DelimitedView {
+        let (delim, first) = opts.begin(text.as_bytes());
         let mut marks = Vec::new();
         let (mut rows, mut cols) = (0u32, 0u32);
         let mut n = 0usize;
-        let mut scan = Scan::new(text.as_bytes(), 0, delim_byte(delim)).values();
+        let mut scan = Scan::new(text.as_bytes(), first, Split::at(delim_byte(delim))).values();
         loop {
             if n.is_multiple_of(INDEX_STRIDE) {
                 marks.push(scan.position());
+                if stopped().is_err() {
+                    break;
+                }
             }
             let Some(rec) = scan.next() else { break };
             n += 1;
@@ -179,7 +231,8 @@ impl DelimitedView {
             }
         }
         let mut lens: Vec<usize> = Vec::new();
-        for rec in Records::new(&text, delim).take(AUTO_WIDTH_ROWS) {
+        let head = Records::at(&text, first, delim).at_most(MAX_COLS as usize, 4 * AUTO_WIDTH_ROWS);
+        for rec in head.take(AUTO_WIDTH_ROWS) {
             lens.resize(lens.len().max(rec.len()), 0);
             for (l, f) in lens.iter_mut().zip(&rec) {
                 *l = (*l).max(text_len(f));
@@ -194,7 +247,8 @@ impl DelimitedView {
             encoding: TextEncoding::Utf8,
             bom: false,
             delim,
-            typing: None,
+            typing: opts.typing,
+            keep_spaces: opts.keep_spaces,
             marks,
             records: n,
             rows,
@@ -255,9 +309,14 @@ impl DelimitedView {
         self.rows
     }
 
-    /// Columns of the widest record with a value.
+    /// Columns of the widest record with a value, [`MAX_COLS`] at most.
     pub fn col_count(&self) -> u32 {
-        self.cols
+        self.cols.min(MAX_COLS)
+    }
+
+    /// A record has more fields than a sheet has columns: the view goes without the others.
+    pub fn cuts_columns(&self) -> bool {
+        self.cols > MAX_COLS
     }
 
     fn col_width(&self, col: u32) -> f64 {
@@ -274,11 +333,25 @@ impl DelimitedView {
         (pos, row as usize - mark * INDEX_STRIDE)
     }
 
-    /// Records of sheet rows `range` (0-based, cut to the grid's rows), each with its row.
+    /// Records of sheet rows `range` (0-based, cut to the grid's rows and columns), each with its
+    /// row.
     pub fn rows(&self, range: Range<u32>) -> impl Iterator<Item = (u32, Vec<String>)> + '_ {
+        self.rows_at_most(range, MAX_COLS as usize, usize::MAX)
+    }
+
+    fn rows_at_most(
+        &self,
+        range: Range<u32>,
+        cols: usize,
+        bytes: usize,
+    ) -> impl Iterator<Item = (u32, Vec<String>)> + '_ {
         let range = range.start.min(self.rows)..range.end.min(self.rows);
         let (pos, skip) = self.seek(range.start);
-        Records::at(&self.text, pos, self.delim)
+        let mut records = Records::at(&self.text, pos, self.delim).at_most(cols, bytes);
+        if self.keep_spaces {
+            records = records.keep_spaces();
+        }
+        records
             .skip(skip)
             .take(range.len())
             .zip(range)
@@ -321,7 +394,7 @@ impl DelimitedView {
         }
         SheetLayout {
             last_row: self.rows.checked_sub(1),
-            last_col: self.cols.checked_sub(1),
+            last_col: self.col_count().checked_sub(1),
             default_row_height: DEFAULT_ROW_HEIGHT,
             default_col_width: DEFAULT_COL_WIDTH,
             default_col_width_px: col_width_px(DEFAULT_COL_WIDTH, MAX_DIGIT_WIDTH_PX),
@@ -352,7 +425,9 @@ impl DelimitedView {
     /// the field as written.
     pub fn tile(&self, rows: Range<u32>, cols: Range<u32>) -> Vec<u8> {
         let want = cols.clone();
-        let cells = self.rows(rows.clone()).flat_map(move |(row, rec)| {
+        let last = cols.end.min(MAX_COLS) as usize;
+        let records = self.rows_at_most(rows.clone(), last, MAX_FIELD_BYTES);
+        let cells = records.flat_map(move |(row, rec)| {
             let cols = want.clone();
             rec.into_iter().enumerate().filter_map(move |(c, text)| {
                 let col = c as u32;
@@ -405,16 +480,10 @@ fn prefix_text(body: &[u8], take: usize, encoding: TextEncoding, whole: bool) ->
             // A character cut at the end falls in the last record, which a cut head drops.
             String::from_utf8_lossy(part).into_owned()
         }
-        TextEncoding::Windows1258 => decode_1258(&body[..take]),
         TextEncoding::Utf16Le | TextEncoding::Utf16Be => {
             let le = encoding == TextEncoding::Utf16Le;
             if whole {
-                let enc = if le {
-                    encoding_rs::UTF_16LE
-                } else {
-                    encoding_rs::UTF_16BE
-                };
-                return enc.decode_without_bom_handling(body).0.into_owned();
+                return encoding.decode(body).0;
             }
             let mut units: Vec<u16> = body[..take & !1]
                 .as_chunks::<2>()
@@ -433,5 +502,7 @@ fn prefix_text(body: &[u8], take: usize, encoding: TextEncoding, whole: bool) ->
             }
             String::from_utf16_lossy(&units)
         }
+        // As for UTF-8: what the cut takes from a character is in the record that is dropped.
+        _ => encoding.decode(&body[..take]).0,
     }
 }

@@ -2,11 +2,11 @@
 //! (previews, graders, the app's own readers) show the cached `<v>`; Excel recalculates
 //! anyway because the engine sets `fullCalcOnLoad`.
 //!
-//! Scope: the formulas of every sheet whose inputs may have changed are
-//! re-evaluated in dependency order across the whole workbook: the sheets the batch
-//! changed, and every sheet whose formulas reference one of them (transitively), so a
-//! summary on an untouched sheet follows its detail sheet. Formulas without any cached
-//! value are computed wherever they are. A value is written only when the evaluator
+//! Scope: the formulas that read a cell the batch changed, directly or through other formulas and on
+//! any sheet, are re-evaluated in dependency order, so a summary on an untouched sheet follows its
+//! detail sheet ([`scope`]). Where that cannot be followed (dynamic arrays, a changed table), it is
+//! every formula of the changed sheets and of those that reference one of them. Formulas without any
+//! cached value are computed wherever they are. A value is written only when the evaluator
 //! produces one (number or text), so unsupported functions keep their previous cache;
 //! sheets without a changed value stay byte-identical. A sheet whose formulas read a defined
 //! name that was changed or deleted counts as changed ([`super::names`]). So does a sheet whose
@@ -17,16 +17,16 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::verifier::refs;
-use crate::verifier::xml::{El, Node};
+use crate::verifier::xml::{Doc, El, Node};
 
 use super::deps::is_volatile;
-use super::names::{in_table, uses_any, Names};
+use super::names::{in_table, Names};
 use super::spill::{self, Span};
 use super::structured_eval;
 use super::{cell_name, fmt_num, parse_range, shared, sheet_key, EResult, Workbook};
 use crate::clock::is_asked;
 use crate::evaluator::{
-    evaluate_workbook, is_other_as_array, stored_form, SheetGrid, StoredForm, Val,
+    evaluate_workbook, is_other_as_array, stored_form, SheetGrid, StoredForm, Val, OUT_OF_TIME,
 };
 
 /// Beyond this many cells the evaluation is skipped (`fullCalcOnLoad` still applies).
@@ -90,11 +90,12 @@ pub(super) fn sst_texts(wb: &mut Workbook) -> EResult<Vec<String>> {
     if !wb.has_part("xl/sharedStrings.xml") {
         return Ok(vec![]);
     }
-    let d = wb.doc("xl/sharedStrings.xml")?;
-    Ok(d.root
-        .els()
-        .map(|si| si.find_all("t").iter().map(|t| t.text()).collect())
-        .collect())
+    Ok(texts_of(wb.doc("xl/sharedStrings.xml")?))
+}
+
+fn texts_of(d: &Doc) -> Vec<String> {
+    let text = |si: &El| si.find_all("t").iter().map(|t| t.text()).collect();
+    d.root.els().map(text).collect()
 }
 
 /// A legacy (Ctrl+Shift+Enter) array or data table: the engine leaves its cache alone. A
@@ -137,6 +138,10 @@ struct SheetCells {
     formula_bools: HashSet<(u32, u32)>,
     /// Formulas that are stored plain, with a value or without.
     plain: HashSet<(u32, u32)>,
+    /// Formulas whose cached value is an error.
+    formula_errors: HashSet<(u32, u32)>,
+    /// Formulas whose cached value may be out of date (`ca="1"`).
+    outdated: HashSet<(u32, u32)>,
     /// Hidden rows (0-based), for `SUBTOTAL(109,…)`.
     hidden: Vec<u32>,
     /// The data rows (0-based, inclusive) of each filter with a filtered column (the sheet's
@@ -169,8 +174,26 @@ fn filter_spans(wb: &mut Workbook, part: &str) -> EResult<Vec<(u32, u32)>> {
 }
 
 fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCells> {
-    let d = wb.doc(part)?;
-    let expanded = shared::expanded_formulas(&d.root);
+    let (mut out, dates) = read_cells(&wb.doc(part)?.root, sst);
+    read_dates(wb, dates, &mut out)?;
+    Ok(out)
+}
+
+/// Cells stored as dates (`t="d"`), with their text.
+type Dates = Vec<((u32, u32), Option<String>)>;
+
+fn read_dates(wb: &mut Workbook, dates: Dates, out: &mut SheetCells) -> EResult<()> {
+    for (at, v) in dates {
+        match date_value(wb, v.as_deref())? {
+            Some(n) => out.numbers.push((at, n)),
+            None => out.unread.push(at),
+        }
+    }
+    Ok(())
+}
+
+fn read_cells(root: &El, sst: &[String]) -> (SheetCells, Dates) {
+    let expanded = shared::expanded_formulas(root);
     let mut out = SheetCells {
         formulas: vec![],
         numbers: vec![],
@@ -181,13 +204,15 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
         blocks: vec![],
         formula_bools: HashSet::new(),
         plain: HashSet::new(),
+        formula_errors: HashSet::new(),
+        outdated: HashSet::new(),
         hidden: vec![],
         filtered: vec![],
     };
-    let Some(sd) = d.root.child("sheetData") else {
-        return Ok(out);
-    };
     let mut dates = vec![];
+    let Some(sd) = root.child("sheetData") else {
+        return (out, dates);
+    };
     for row in sd.els() {
         if matches!(row.get("hidden"), Some("1" | "true")) {
             if let Some(r) = row.get("r").and_then(|r| r.parse::<u32>().ok()) {
@@ -213,6 +238,13 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
                     out.plain.insert(at);
                 }
                 let error = (c.get("t") == Some("e")).then(|| v.clone()).flatten();
+                if error.is_some() {
+                    out.formula_errors.insert(at);
+                }
+                let mark = c.child("f").and_then(|f| f.get("ca"));
+                if matches!(mark, Some("1" | "true")) {
+                    out.outdated.insert(at);
+                }
                 let text = match c.get("t") {
                     Some("str") => Some(v.unwrap_or_default()),
                     _ => None,
@@ -264,13 +296,7 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
             }
         }
     }
-    for (at, v) in dates {
-        match date_value(wb, v.as_deref())? {
-            Some(n) => out.numbers.push((at, n)),
-            None => out.unread.push(at),
-        }
-    }
-    Ok(out)
+    (out, dates)
 }
 
 /// Whether the workbook counts its days from 1904.
@@ -306,7 +332,18 @@ pub(super) fn date_value(wb: &mut Workbook, v: Option<&str>) -> EResult<Option<f
     Ok(Some(n).filter(|n| !of_1904 && *n >= 61.0))
 }
 
-/// Indices of the sheets to re-evaluate: the dirty ones and, transitively, every sheet
+/// The sheets that a formula names. One that names several at once (`Jan:Mar!A1`) may read any.
+fn read_sheets(f: &str, keys: &[String]) -> Vec<usize> {
+    let named = refs::referenced_sheets(f);
+    let several = |n: &String| n.contains(':') || f.contains(&format!(":{n}!"));
+    if named.iter().any(several) {
+        return (0..keys.len()).collect();
+    }
+    let place = |n: &String| keys.iter().position(|k| *k == sheet_key(n));
+    named.iter().filter_map(place).collect()
+}
+
+/// Indices of the sheets that may have to be calculated: the dirty ones and, transitively, every sheet
 /// with a formula that references one of them.
 fn affected(names: &[String], dirty: &[bool], cells: &[SheetCells]) -> Vec<bool> {
     let keys: Vec<String> = names.iter().map(|n| sheet_key(n)).collect();
@@ -315,8 +352,7 @@ fn affected(names: &[String], dirty: &[bool], cells: &[SheetCells]) -> Vec<bool>
         .map(|s| {
             s.formulas
                 .iter()
-                .flat_map(|(_, f, ..)| refs::referenced_sheets(f))
-                .filter_map(|n| keys.iter().position(|k| *k == sheet_key(&n)))
+                .flat_map(|(_, f, ..)| read_sheets(f, &keys))
                 .collect()
         })
         .collect();
@@ -395,18 +431,19 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         }
         cells.push(c);
     }
+    // What the edit changed; `None`: every formula of the sheets it may reach is calculated.
+    let changed = match whole {
+        true => None,
+        false => scope::changed(wb, &sheets, &dirty, &cells)?,
+    };
+    let renamed = scope::reading_names(&cells, &changed_names);
     let total: usize = cells
         .iter()
         .map(|c| c.formulas.len() + c.numbers.len() + c.texts.len() + c.bools.len())
         .sum();
     // A formula with a changed name may have another value now.
-    for (c, dirty) in cells.iter().zip(&mut dirty) {
-        if c.formulas
-            .iter()
-            .any(|(_, f, ..)| uses_any(f, &changed_names))
-        {
-            *dirty = true;
-        }
+    for (renamed, dirty) in renamed.iter().zip(&mut dirty) {
+        *dirty |= !renamed.is_empty();
     }
     if !timed && !dirty.iter().any(|d| *d) {
         return Ok(RecalcStats {
@@ -472,7 +509,20 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             });
         }
     }
-    let recompute = affected(&names, &dirty, &cells);
+    let reached = affected(&names, &dirty, &cells);
+    let again = match changed {
+        None => scope::Again::sheets(reached),
+        Some(changed) => scope::formulas(
+            scope::Edit {
+                names: &names,
+                sheets: reached,
+                changed,
+                renamed,
+                timed,
+            },
+            &cells,
+        ),
+    };
 
     // Per sheet: the cells the owner wrote in this batch, and the dynamic-array anchors
     // evaluated again with the range they filled before.
@@ -494,8 +544,8 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         let anchors: Vec<((u32, u32), Span)> = s
             .formulas
             .iter()
-            .filter(|(_, _, n, t, _, range)| {
-                range.is_some() && (recompute[i] || (n.is_none() && t.is_none()))
+            .filter(|(at, _, n, t, _, range)| {
+                range.is_some() && (again.has(i, *at) || (n.is_none() && t.is_none()))
             })
             .filter_map(|(at, .., range)| range.map(|r| (*at, r)))
             .collect();
@@ -511,7 +561,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         let doubtful: Vec<&Block> = s
             .blocks
             .iter()
-            .filter(|b| recompute[i] || uncached.contains(&b.at))
+            .filter(|b| again.has(i, b.at) || uncached.contains(&b.at))
             .collect();
         saved.push(blocks::saved_of(s, &doubtful));
         // What an anchor spilled before is its result, not an input that could block it.
@@ -577,7 +627,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             }
             for ((r, c), f, number, text, array, range) in &s.formulas {
                 let (r1, c1) = (*r as usize + 1, *c as usize + 1);
-                let uncached = number.is_none() && text.is_none();
+                let wanted = number.is_none() && text.is_none() || again.has(i, (*r, *c));
                 if stale[i].contains(&(*r, *c)) {
                     continue;
                 }
@@ -590,11 +640,11 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                     g.dynamic.insert((r1, c1));
                 }
                 // An anchor kept as the file has it still spills over its range: `A1#` reads it.
-                if let (Some((r0, c0, r2, c2)), false) = (range, recompute[i] || uncached) {
+                if let (Some((r0, c0, r2, c2)), false) = (range, wanted) {
                     g.spills
                         .insert((r1, c1), ((r2 - r0 + 1) as usize, (c2 - c0 + 1) as usize));
                 }
-                if !array && (recompute[i] || uncached) {
+                if !array && wanted {
                     // Stored plain, a range where one value is needed is its cell in the own row or
                     // column. A formula typed in this edit is stored as what it is calculated as.
                     let typed = typed_of
@@ -655,6 +705,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     let mut in_merges: Vec<String> = Vec::new();
     // No error is sure when a sheet has a circular reference: another one may have taken it from there.
     let circular = grids.iter().any(|g| g.circular);
+    let late = grids.iter().any(SheetGrid::out_of_time);
     for (i, s) in sheets.iter().enumerate() {
         if targets[i].is_empty() {
             continue;
@@ -753,18 +804,16 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                 let (r1, c1) = (r as usize + 1, c as usize + 1);
                 let at = format!("{}!{}", s.name, super::cell_name(r, c));
                 if stats.unresolved.len() < MAX_UNRESOLVED {
-                    let why = grids[i].issues.get(&(r1, c1));
+                    let why = why_not(&grids[i], (r1, c1), late);
                     stats.unresolved.push(match why {
                         Some(w) => format!("{at} ({w})"),
                         None => at.clone(),
                     });
                 }
                 if whole && stats.unresolved_cells.len() < MAX_UNRESOLVED_CELLS {
-                    let why = grids[i]
-                        .issues
-                        .get(&(r1, c1))
-                        .cloned()
-                        .unwrap_or_else(|| "not computable here".into());
+                    let why = why_not(&grids[i], (r1, c1), late)
+                        .unwrap_or("not computable here")
+                        .to_string();
                     let reason = match grids[i].formula_error(r1, c1) {
                         Some(e) => format!("{e}: {why}"),
                         None => why,
@@ -830,6 +879,17 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     }
     stats.spilled.extend(cleared);
     Ok(stats)
+}
+
+/// Why a formula cell (from 1) has no value. `late`: the evaluation of the workbook ran out of time. A
+/// reason of the first pass, which sees no other sheet, says nothing about a formula then.
+fn why_not(grid: &SheetGrid, at: (usize, usize), late: bool) -> Option<&str> {
+    let why = grid.issues.get(&at).map(String::as_str);
+    let waits = why.is_none_or(|w| w.starts_with("unknown sheet "));
+    match late && waits && !grid.errors.contains_key(&at) {
+        true => Some(OUT_OF_TIME),
+        false => why,
+    }
 }
 
 /// The merged ranges of a sheet: first and last cell, 0-based.
@@ -1044,9 +1104,20 @@ pub fn recalc_package(bytes: Vec<u8>) -> EResult<(Vec<u8>, RecalcStats)> {
 mod blocks;
 use blocks::Block;
 
+#[path = "recalc_scope.rs"]
+mod scope;
+
+#[cfg(test)]
+#[path = "recalc_scope_tests.rs"]
+mod scope_tests;
+
 #[cfg(test)]
 #[path = "recalc_package_tests.rs"]
 mod package_tests;
+
+#[cfg(test)]
+#[path = "recalc_large_tests.rs"]
+mod large_tests;
 
 #[cfg(test)]
 #[path = "recalc_errors_tests.rs"]
@@ -1066,8 +1137,27 @@ mod xlookup_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::recalc_package;
+    use super::{recalc_package, why_not, SheetGrid, OUT_OF_TIME};
     use crate::xlsx::test_support::part_text;
+
+    #[test]
+    fn a_formula_that_an_evaluation_did_not_reach_says_so() {
+        let mut g = SheetGrid::named("S");
+        g.set_formula(1, 1, "=NOSUCH(1)".into(), None);
+        for r in 2..=2_000 {
+            g.set_formula(r, 1, "=1+1".into(), None);
+        }
+        // The clock is looked at after a number of steps: the time is over then.
+        g.evaluate_all_until(std::time::Instant::now());
+        assert!(g.out_of_time());
+        let late = g.out_of_time();
+        assert_eq!(why_not(&g, (2_000, 1), late), Some(OUT_OF_TIME));
+        assert_eq!(
+            why_not(&g, (1, 1), late),
+            Some("unsupported function NOSUCH")
+        );
+        assert_eq!(why_not(&g, (2_000, 1), false), None);
+    }
 
     #[test]
     fn whole_package_recalc_fills_missing_cached_values() {

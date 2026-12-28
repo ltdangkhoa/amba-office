@@ -594,7 +594,7 @@ pub(crate) fn layout_docx_limited(
     limits: &crate::zip_limits::Limits,
 ) -> Result<PagedDocument, LayoutError> {
     let (mut parts, main) = open_package(bytes, limits)?;
-    layout_parts(&mut parts, &main, fonts, options)
+    layout_parts(&mut parts, &main, fonts, options, false)
 }
 
 /// Body bytes of `word/document.xml` a first-page layout reads ([`layout_docx_shared`]):
@@ -628,7 +628,7 @@ pub(crate) fn layout_docx_shared(
             was_cut = true;
         }
     }
-    let doc = layout_parts(&mut parts, &main, fonts, options)?;
+    let doc = layout_parts(&mut parts, &main, fonts, options, false)?;
     Ok((doc, was_cut))
 }
 
@@ -666,19 +666,32 @@ pub fn layout_document(
     options: &LayoutOptions,
 ) -> Result<PagedDocument, LayoutError> {
     let main = doc.main.clone();
-    layout_parts(doc, &main, fonts, options)
+    layout_parts(doc, &main, fonts, options, true)
 }
 
+/// [`layout_document`] of a document that is needed no more.
+pub(crate) fn layout_document_once(
+    mut doc: crate::docx::Document,
+    fonts: &FontLibrary,
+    options: &LayoutOptions,
+) -> Result<PagedDocument, LayoutError> {
+    let main = doc.main.clone();
+    layout_parts(&mut doc, &main, fonts, options, false)
+}
+
+/// `keep`: the parsed main part stays in `parts`.
 fn layout_parts(
     parts: &mut Parts,
     main: &str,
     fonts: &FontLibrary,
     options: &LayoutOptions,
+    keep: bool,
 ) -> Result<PagedDocument, LayoutError> {
     if fonts.is_empty() {
         return Err(LayoutError::Text(TextError::NoFonts));
     }
-    let mut model = read::read(parts, main, options.markup, fonts).map_err(LayoutError::Package)?;
+    let read = if keep { read::read } else { read::read_once };
+    let mut model = read(parts, main, options.markup, fonts).map_err(LayoutError::Package)?;
     images::play_metafiles(&mut model.images, fonts);
     if options.lines {
         lines::map_texts(&mut model);

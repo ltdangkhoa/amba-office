@@ -3,21 +3,24 @@
 //! Untouched entries are copied with `raw_copy_file` (compressed bytes, CRC and
 //! local header data carried over verbatim); only modified or new parts are re-deflated.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{Cursor, Write};
+use std::sync::Arc;
 
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::zip_limits::{self, Limits};
 
-/// The bytes a package was opened from: owned, or shared with the caller (a preview).
+/// The bytes a package was opened from: its own, or shared with the caller (a preview). A clone
+/// is the same bytes.
+#[derive(Clone)]
 enum Original {
-    Owned(Vec<u8>),
-    Shared(std::sync::Arc<[u8]>),
+    Owned(Arc<Vec<u8>>),
+    Shared(Arc<[u8]>),
 }
 
-impl Original {
-    fn as_slice(&self) -> &[u8] {
+impl AsRef<[u8]> for Original {
+    fn as_ref(&self) -> &[u8] {
         match self {
             Original::Owned(b) => b,
             Original::Shared(b) => b,
@@ -26,9 +29,12 @@ impl Original {
 }
 
 pub struct Package {
-    original: Original,
+    /// The original with its directory, which is read once: a deck has thousands of parts.
+    original: ZipArchive<Cursor<Original>>,
     /// Entry names in original order.
     order: Vec<String>,
+    /// The same names, to look one up.
+    entries: HashSet<String>,
     /// Lazily read part contents.
     cache: BTreeMap<String, Vec<u8>>,
     modified: BTreeMap<String, Vec<u8>>,
@@ -57,19 +63,16 @@ impl Package {
     /// that is never read is copied raw on save (never inflated), so a part over the
     /// per-part cap does not stop edits of other parts or of the core properties.
     pub fn open_with_limits(bytes: Vec<u8>, limits: &Limits) -> Result<Self, String> {
-        Self::open_original(Original::Owned(bytes), limits)
+        Self::open_original(Original::Owned(Arc::new(bytes)), limits)
     }
 
     /// [`Package::open_with_limits`] over bytes shared with the caller (no copy).
-    pub(crate) fn open_shared(
-        bytes: std::sync::Arc<[u8]>,
-        limits: &Limits,
-    ) -> Result<Self, String> {
+    pub(crate) fn open_shared(bytes: Arc<[u8]>, limits: &Limits) -> Result<Self, String> {
         Self::open_original(Original::Shared(bytes), limits)
     }
 
     fn open_original(bytes: Original, limits: &Limits) -> Result<Self, String> {
-        let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(|e| e.to_string())?;
+        let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
         zip_limits::check_declared(&mut zip, limits)?;
         let mut order = Vec::new();
         let mut sizes = BTreeMap::new();
@@ -82,7 +85,8 @@ impl Package {
             order.push(name);
         }
         Ok(Self {
-            original: bytes,
+            original: zip,
+            entries: order.iter().cloned().collect(),
             order,
             cache: BTreeMap::new(),
             modified: BTreeMap::new(),
@@ -119,7 +123,8 @@ impl Package {
     }
 
     pub fn has(&self, name: &str) -> bool {
-        self.names().iter().any(|n| n == name)
+        (self.entries.contains(name) && !self.removed.iter().any(|n| n == name))
+            || self.added_order.iter().any(|n| n == name)
     }
 
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>, String> {
@@ -132,9 +137,10 @@ impl Package {
         if let Some(c) = self.cache.get(name) {
             return Ok(c.clone());
         }
-        let mut zip =
-            ZipArchive::new(Cursor::new(self.original.as_slice())).map_err(|e| e.to_string())?;
-        let mut f = zip.by_name(name).map_err(|e| format!("{name}: {e}"))?;
+        let mut f = self
+            .original
+            .by_name(name)
+            .map_err(|e| format!("{name}: {e}"))?;
         let buf = zip_limits::read_entry_limited(&mut f, &self.limits, &mut self.inflated)?;
         self.cache.insert(name.to_string(), buf.clone());
         Ok(buf)
@@ -146,9 +152,10 @@ impl Package {
         if self.modified.contains_key(name) || self.cache.contains_key(name) {
             return self.read(name);
         }
-        let mut zip =
-            ZipArchive::new(Cursor::new(self.original.as_slice())).map_err(|e| e.to_string())?;
-        let mut f = zip.by_name(name).map_err(|e| format!("{name}: {e}"))?;
+        let mut f = self
+            .original
+            .by_name(name)
+            .map_err(|e| format!("{name}: {e}"))?;
         zip_limits::read_entry_limited(&mut f, &self.limits, &mut self.inflated)
             .map_err(|e| e.to_string())
     }
@@ -188,9 +195,8 @@ impl Package {
             return Err(format!("{name}: not an entry of the package"));
         }
         let time = {
-            let mut zip = ZipArchive::new(Cursor::new(self.original.as_slice()))
-                .map_err(|e| e.to_string())?;
-            let f = zip.by_name(name).map_err(|e| format!("{name}: {e}"))?;
+            let f = self.original.by_name(name);
+            let f = f.map_err(|e| format!("{name}: {e}"))?;
             f.last_modified()
         };
         let one = crate::zip_write::one_entry_zip_pieces(name, pieces, crc, size, time)
@@ -228,8 +234,7 @@ impl Package {
     }
 
     pub fn save(&self) -> Result<Vec<u8>, String> {
-        let mut src =
-            ZipArchive::new(Cursor::new(self.original.as_slice())).map_err(|e| e.to_string())?;
+        let mut src = self.original.clone();
         // The output is allocated at about its size up front, not grown by doubling from
         // nothing: entries copied raw keep their size, a precompressed entry takes its own,
         // a rewritten one is guessed at its old compressed size (it grows from there).

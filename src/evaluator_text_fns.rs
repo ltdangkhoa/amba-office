@@ -24,9 +24,11 @@ pub(super) fn is_mark(c: char) -> bool {
 pub(super) fn wants_text(name: &str, at: usize) -> bool {
     match name {
         "SUBSTITUTE" => at < 3,
+        "TEXT" => at < 2,
         "REPLACE" => at == 0 || at == 3,
         "SEARCH" | "FIND" => at < 2,
         "PROPER" | "REPT" | "CLEAN" | "CODE" | "UNICODE" => at == 0,
+        "CONCATENATE" => true,
         _ => false,
     }
 }

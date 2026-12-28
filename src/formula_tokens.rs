@@ -133,7 +133,13 @@ pub(super) fn tokenize(expr: &str) -> Result<Vec<Token>, String> {
                     ident.push(chars[i]);
                     i += 1;
                 }
-                tokens.push(Token::Ident(ident.to_uppercase()));
+                tokens.push(match deleted_at(&ident, &chars[i..]) {
+                    Some((kind, n)) => {
+                        i += n;
+                        Token::Error(kind)
+                    }
+                    None => Token::Ident(ident.to_uppercase()),
+                });
             } else {
                 return Err("unterminated quoted sheet name".into());
             }
@@ -147,7 +153,13 @@ pub(super) fn tokenize(expr: &str) -> Result<Vec<Token>, String> {
                 ident.push(chars[i]);
                 i += 1;
             }
-            tokens.push(Token::Ident(ident.to_uppercase()));
+            tokens.push(match deleted_at(&ident, &chars[i..]) {
+                Some((kind, n)) => {
+                    i += n;
+                    Token::Error(kind)
+                }
+                None => Token::Ident(ident.to_uppercase()),
+            });
             continue;
         }
 
@@ -378,6 +390,16 @@ fn anchor_calls(tokens: Vec<Token>) -> Vec<Token> {
         i += 1;
     }
     out
+}
+
+/// The `#REF!` that `rest` starts with behind the name of a sheet (`Sheet1!#REF!`, a deleted cell of it):
+/// the sheet says nothing then.
+fn deleted_at(name: &str, rest: &[char]) -> Option<(&'static str, usize)> {
+    // Asked for every name of a formula: nearly none has such a sign behind it.
+    if rest.first() != Some(&'#') || name.len() < 2 || !name.ends_with('!') {
+        return None;
+    }
+    error_at(rest).filter(|(kind, _)| *kind == "#REF!")
 }
 
 /// The error literal `chars` starts with (canonical spelling, length), if any.

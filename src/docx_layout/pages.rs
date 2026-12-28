@@ -302,6 +302,9 @@ impl Flow<'_> {
         }
         let model = self.model;
         for i in 0..total {
+            if crate::preview::guard::expired() {
+                break;
+            }
             let (section, number, header, footer) = {
                 let p = &self.pages[i];
                 (p.section, p.number, p.header.clone(), p.footer.clone())

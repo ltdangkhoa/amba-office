@@ -122,6 +122,12 @@ impl SheetGrid {
         }
     }
 
+    /// The steps of all passes over this sheet.
+    #[cfg(test)]
+    pub(crate) fn all_steps(&self) -> usize {
+        self.budget.earlier + self.budget.steps
+    }
+
     /// Whether an evaluation ended before every formula had its turn.
     pub(crate) fn out_of_time(&self) -> bool {
         self.budget.exhausted
@@ -133,7 +139,8 @@ impl SheetGrid {
     }
 
     /// The error of a formula cell when a spreadsheet surely shows the same: one that a cell of the
-    /// file has or a division by zero, taken over by operators and by the functions of a short list.
+    /// file has, a division by zero or a lookup with an exact match that surely finds nothing, taken over
+    /// by operators and by the functions of a short list.
     /// `None` for any other error, and on a sheet with a circular reference.
     pub fn sure_error(&self, row: usize, col: usize) -> Option<&'static str> {
         let sure = !self.circular && self.sure_errors.contains(&(row, col));
@@ -235,10 +242,13 @@ impl SheetGrid {
 
     pub(super) fn begin_budget(&mut self, deadline: Instant) {
         self.budget = EvalBudget {
+            #[cfg(test)]
+            earlier: self.all_steps(),
             steps: 0,
             deadline: Some(deadline),
             exhausted: false,
         };
+        self.index.begin();
     }
 
     /// Counts one unit of work; false once the step or time budget is spent.
@@ -305,6 +315,7 @@ impl SheetGrid {
             }
             let _ = self.evaluate_value(coord.0, coord.1, &mut visited);
         }
+        self.index.end();
     }
 
     /// Recursively evaluate a single cell with cycle detection. A text value counts as a

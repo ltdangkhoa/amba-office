@@ -82,6 +82,10 @@ impl Reader<'_> {
         let n_rows = row_els.len();
         let mut rows = Vec::new();
         for (ri, tr) in row_els.into_iter().enumerate() {
+            // As in `blocks`: a table can be the whole document.
+            if crate::preview::guard::expired_every(ri, 16) {
+                break;
+            }
             let mut rf = row_base.clone();
             if let Some(p) = tr.child("trPr") {
                 rf.apply(p);

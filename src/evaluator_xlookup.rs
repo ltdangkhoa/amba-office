@@ -4,7 +4,8 @@
 //!
 //! Excel's rules: a text matches without regard to case, a number never matches a text, a
 //! cell holding an Excel error never matches, an empty lookup value finds the first empty
-//! cell. Nothing found is `#N/A` (or `if_not_found`); arrays of different sizes, a lookup
+//! cell. Nothing found is `#N/A` (or `if_not_found`), which is sure for an exact match from the first
+//! cell or the last one under the conditions of [`super::super::miss`]; arrays of different sizes, a lookup
 //! block of several rows and columns and an unknown mode are `#VALUE!`.
 //!
 //! A `return_array` of several columns (or rows) gives the whole row (or column) found,
@@ -13,6 +14,7 @@
 
 use std::cmp::Ordering;
 
+use super::super::miss::{is_whole, Passed, Sought};
 use super::super::{compare, Parser, Val};
 use super::lookup::same_kind;
 use super::{wildcard, Arg, Rect};
@@ -218,17 +220,48 @@ impl Parser<'_> {
             }
         }
         let modes = if x { 4 } else { 2 };
-        let m = self.x_match_mode(args.get(modes))?;
-        let s = self.x_search_mode(args.get(modes + 1))?;
+        let (m, m_whole) = self.x_match_mode(args.get(modes))?;
+        let (s, s_whole) = self.x_search_mode(args.get(modes + 1))?;
         if m == MatchMode::Wildcard && matches!(s, SearchMode::Ascending | SearchMode::Descending) {
             return self.excel_error(&format!("{name}: wildcards with a binary search"));
         }
-        let line = self.x_line(look, vertical)?;
-        let Some(i) = x_find(&line, &want, m, s) else {
-            return match args.get(3) {
-                Some(a) if x && !matches!(a, Arg::Omitted) => self.arg_value(a).map(XHit::Value),
-                _ => self.excel_error_as("#N/A", &format!("{name}: no match")),
-            };
+        let plain = m == MatchMode::Exact && s == SearchMode::First && !blank(&want);
+        let exact = m == MatchMode::Exact
+            && matches!(s, SearchMode::First | SearchMode::Last)
+            && m_whole
+            && s_whole
+            && !Self::is_scratch(look)
+            && !Self::is_array(&args[0]);
+        let sought = exact.then_some(&want);
+        let mut passed = Passed::new(sought.and_then(|want| Sought::of(want, false)));
+        let known = if plain && vertical && self.may_index(look) {
+            let live = self.live_rows(look);
+            self.grid.look_up_whole(
+                &look.target,
+                (look.r1, look.c1),
+                live,
+                &want,
+                passed.sought(),
+            )?
+        } else {
+            None
+        };
+        let found = match known {
+            Some(found) => found,
+            None => {
+                let line = self.x_line(look, vertical, &mut passed)?;
+                x_find(&line, &want, m, s).ok_or_else(|| passed.is_sure())
+            }
+        };
+        let i = match (found, args.get(3)) {
+            (Ok(i), _) => i,
+            (Err(_), Some(a)) if x && !matches!(a, Arg::Omitted) => {
+                return self.arg_value(a).map(XHit::Value)
+            }
+            (Err(sure), _) => {
+                let sure = sure && !self.in_circle(&look.target);
+                return self.no_match(name, sure);
+            }
         };
         let Some(ret) = ret else {
             return Some(XHit::Value(Val::Num((i + 1) as f64)));
@@ -240,42 +273,48 @@ impl Parser<'_> {
         })
     }
 
-    fn x_match_mode(&mut self, a: Option<&Arg>) -> Option<MatchMode> {
-        let t = match a {
-            None | Some(Arg::Omitted) => return Some(MatchMode::Exact),
+    /// The mode, and whether it is a whole number for certain.
+    fn x_match_mode(&mut self, a: Option<&Arg>) -> Option<(MatchMode, bool)> {
+        let (t, whole) = match a {
+            None | Some(Arg::Omitted) => return Some((MatchMode::Exact, true)),
             Some(a) => {
                 let v = self.arg_value(a)?;
-                self.num(v)?.trunc()
+                let whole = is_whole(&v);
+                (self.num(v)?.trunc(), whole)
             }
         };
-        match t as i64 {
-            0 => Some(MatchMode::Exact),
-            -1 => Some(MatchMode::OrSmaller),
-            1 => Some(MatchMode::OrLarger),
-            2 => Some(MatchMode::Wildcard),
-            _ => self.excel_error(&format!("match_mode {t}")),
-        }
+        let mode = match t as i64 {
+            0 => MatchMode::Exact,
+            -1 => MatchMode::OrSmaller,
+            1 => MatchMode::OrLarger,
+            2 => MatchMode::Wildcard,
+            _ => return self.excel_error(&format!("match_mode {t}")),
+        };
+        Some((mode, whole))
     }
 
-    fn x_search_mode(&mut self, a: Option<&Arg>) -> Option<SearchMode> {
-        let t = match a {
-            None | Some(Arg::Omitted) => return Some(SearchMode::First),
+    /// The mode, and whether it is a whole number for certain.
+    fn x_search_mode(&mut self, a: Option<&Arg>) -> Option<(SearchMode, bool)> {
+        let (t, whole) = match a {
+            None | Some(Arg::Omitted) => return Some((SearchMode::First, true)),
             Some(a) => {
                 let v = self.arg_value(a)?;
-                self.num(v)?.trunc()
+                let whole = is_whole(&v);
+                (self.num(v)?.trunc(), whole)
             }
         };
-        match t as i64 {
-            1 => Some(SearchMode::First),
-            -1 => Some(SearchMode::Last),
-            2 => Some(SearchMode::Ascending),
-            -2 => Some(SearchMode::Descending),
-            _ => self.excel_error(&format!("search_mode {t}")),
-        }
+        let mode = match t as i64 {
+            1 => SearchMode::First,
+            -1 => SearchMode::Last,
+            2 => SearchMode::Ascending,
+            -2 => SearchMode::Descending,
+            _ => return self.excel_error(&format!("search_mode {t}")),
+        };
+        Some((mode, whole))
     }
 
-    /// The cells of a one-row or one-column block, through the used rows.
-    fn x_line(&mut self, rect: &Rect, vertical: bool) -> Option<Line> {
+    /// The cells of a one-row or one-column block, through the used rows; `passed` gets each.
+    fn x_line(&mut self, rect: &Rect, vertical: bool, passed: &mut Passed) -> Option<Line> {
         let (len, live) = if vertical {
             (rect.rows, self.live_rows(rect))
         } else {
@@ -284,7 +323,9 @@ impl Parser<'_> {
         let mut vals = Vec::with_capacity(live);
         for i in 0..live {
             let (dr, dc) = if vertical { (i, 0) } else { (0, i) };
-            vals.push(self.lookup_cell(rect, dr, dc)?);
+            let cell = self.lookup_cell(rect, dr, dc)?;
+            passed.cell(&cell);
+            vals.push(cell.ok());
         }
         Some(Line { vals, len })
     }

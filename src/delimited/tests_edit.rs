@@ -201,3 +201,145 @@ fn a_one_cell_edit_of_a_large_file_parses_one_record() {
     let expect = src.replace("150000,\"dòng 150000\",x\n", "150000,\"dòng 150000\",y\n");
     assert_eq!(utf8(out), expect);
 }
+
+/// A cell that is written leaves the bytes of its neighbours, also bytes that are no character.
+#[test]
+fn the_other_fields_of_an_edited_record_keep_their_bytes() {
+    let edited = |bytes: &[u8], encoding| {
+        let opts = ViewOptions::named("a.csv").with_encoding(encoding);
+        let mut doc = DelimitedDoc::open(bytes.to_vec(), &opts);
+        doc.set_cell(0, 1, "x").unwrap();
+        doc.save().unwrap()
+    };
+    // Cut-off UTF-8, a tone before a tone that composes the other way round, half a character.
+    let cases: [(&[u8], TextEncoding, &[u8]); 3] = [
+        (b"a\xC3,b,c\xFF\n", TextEncoding::Utf8, b"a\xC3,x,c\xFF\n"),
+        (b"\xFC\xF2,b\n", TextEncoding::Windows1258, b"\xFC\xF2,x\n"),
+        (b"\x81,b\n", TextEncoding::ShiftJis, b"\x81,x\n"),
+    ];
+    for (file, encoding, want) in cases {
+        assert_eq!(edited(file, encoding), want, "{encoding:?}");
+    }
+}
+
+#[test]
+fn a_letter_with_two_marks_is_written_whichever_comes_first() {
+    let mut doc = DelimitedDoc::open(
+        b"\xE0\n".to_vec(),
+        &ViewOptions::named("a.csv").with_encoding(TextEncoding::Windows1258),
+    );
+    doc.set_cell(0, 0, "\u{1EE5}\u{308}").unwrap();
+    assert_eq!(doc.save().unwrap(), b"\xFC\xF2\n");
+}
+
+#[test]
+fn what_is_written_after_a_quote_that_never_closes_stays_out_of_it() {
+    let mut doc = DelimitedDoc::open(b"1\n\"open".to_vec(), &ViewOptions::named("a.csv"));
+    assert_eq!(doc.save().unwrap(), b"1\n\"open");
+    doc.set_cell(2, 0, "next").unwrap();
+    assert_eq!(doc.save().unwrap(), b"1\n\"open\"\nnext");
+    doc.set_cell(1, 1, "beside").unwrap();
+    assert_eq!(doc.save().unwrap(), b"1\n\"open\",beside\nnext");
+}
+
+/// In GB18030 `\xBB|` is one character.
+#[test]
+fn a_delimiter_does_not_complete_half_a_character() {
+    let opts = ViewOptions::named("a.csv").with_encoding(TextEncoding::Gb18030);
+    let mut doc = DelimitedDoc::open(b"a|b\xBB\n".to_vec(), &opts.with_delimiter('|'));
+    doc.set_cell(0, 2, "c").unwrap();
+    let e = doc.save().unwrap_err();
+    assert!(
+        matches!(
+            e,
+            EditError::Unencodable {
+                row: Some(0),
+                col: Some(1),
+                ..
+            }
+        ),
+        "{e}"
+    );
+    doc.set_cell(0, 1, "b").unwrap();
+    assert_eq!(doc.save().unwrap(), b"a|b|c\n");
+}
+
+/// Files that end some lines with `\r` and some with `\n`.
+#[test]
+fn an_empty_row_after_a_lone_cr_is_not_lost() {
+    let mut doc = DelimitedDoc::open(b"a\nb\rc\nd\n".to_vec(), &ViewOptions::named("a.csv"));
+    doc.set_cell(2, 0, "").unwrap();
+    let saved = doc.save().unwrap();
+    assert_eq!(saved, b"a\nb\r\n\nd\n");
+    let read = DelimitedDoc::open(saved, &ViewOptions::named("a.csv"));
+    assert_eq!(
+        (read.row_count(), read.cell(3, 0).as_deref()),
+        (4, Some("d"))
+    );
+}
+
+/// A file of that line alone: a row written behind it is not part of it.
+#[test]
+fn a_sep_line_without_an_end_gets_one() {
+    for (file, saved) in [
+        ("sep=;", "sep=;\r\n\r\n;x\r\n"),
+        ("sep=;\n", "sep=;\n\n;x\n"),
+    ] {
+        let opts = ViewOptions::named("a.csv");
+        let mut doc = DelimitedDoc::open(file.as_bytes().to_vec(), &opts);
+        assert_eq!(doc.save().unwrap(), file.as_bytes(), "no change");
+        doc.set_cell(1, 1, "x").unwrap();
+        let bytes = doc.save().unwrap();
+        assert_eq!(
+            bytes.escape_ascii().to_string(),
+            saved.escape_default().to_string()
+        );
+        let read = DelimitedDoc::open(bytes, &opts);
+        assert_eq!(read.cell(1, 1).as_deref(), Some("x"));
+    }
+}
+
+/// What the document at `file` is saved as after `edit`, and that it reads back the same.
+fn saved_and_read(file: &str, edit: impl Fn(&mut DelimitedDoc)) -> String {
+    let opts = ViewOptions::named("a.csv");
+    let mut doc = DelimitedDoc::open(file.as_bytes().to_vec(), &opts);
+    edit(&mut doc);
+    let saved = doc.save().unwrap();
+    let read = DelimitedDoc::open(saved.clone(), &opts);
+    assert_eq!(read.delimiter(), doc.delimiter(), "the delimiter");
+    for row in 0..doc.row_count().max(read.row_count()) {
+        for col in 0..4 {
+            assert_eq!(read.cell(row, col), doc.cell(row, col), "{row}, {col}");
+        }
+    }
+    String::from_utf8(saved).unwrap()
+}
+
+/// The first line tells the delimiter to whoever opens the file next.
+#[test]
+fn a_typed_title_does_not_change_the_delimiter() {
+    let typed =
+        |text: &'static str| move |doc: &mut DelimitedDoc| doc.set_cell(0, 0, text).unwrap();
+    assert_eq!(
+        saved_and_read("Total;Date\n1,5;2\n", typed("Total, VND, 2026")),
+        "\"Total, VND, 2026\";Date\n1,5;2\n"
+    );
+    assert_eq!(
+        saved_and_read("a,b\n1,2\n", typed("x;y;z")),
+        "\"x;y;z\",b\n1,2\n"
+    );
+    // Nothing to mistake: no quotes.
+    assert_eq!(
+        saved_and_read("a;b;c\n1;2;3\n", typed("1,5")),
+        "1,5;b;c\n1;2;3\n"
+    );
+}
+
+#[test]
+fn a_first_row_that_reads_as_a_sep_line_stays_a_row() {
+    let typed = |doc: &mut DelimitedDoc| doc.set_cell(0, 0, "sep=;").unwrap();
+    assert_eq!(saved_and_read("a\nb\n", typed), "sep=,\n\"sep=;\"\nb\n");
+    // The quote is closed when a row follows.
+    let below = |doc: &mut DelimitedDoc| doc.set_cell(1, 0, "b").unwrap();
+    assert_eq!(saved_and_read("\"sep=;", below), "sep=,\r\n\"sep=;\"\r\nb");
+}

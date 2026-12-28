@@ -27,7 +27,7 @@ fn main_part(bytes: &[u8]) -> Vec<u8> {
 /// The layout without a cache.
 fn cold_layout(bytes: &[u8]) -> PagedDocument {
     let mut parts = Parts::open(bytes.to_vec()).unwrap();
-    layout_parts(&mut parts, DOC, fonts(), &LayoutOptions::default()).unwrap()
+    layout_parts(&mut parts, DOC, fonts(), &LayoutOptions::default(), true).unwrap()
 }
 
 /// This file's own cache: other tests running at once fill the shared one.
@@ -39,7 +39,7 @@ fn local() -> &'static HotParts {
 /// The layout through `local()`.
 fn hot_layout(bytes: &[u8]) -> PagedDocument {
     let mut parts = Parts::open(bytes.to_vec()).unwrap().with_hot(local());
-    layout_parts(&mut parts, DOC, fonts(), &LayoutOptions::default()).unwrap()
+    layout_parts(&mut parts, DOC, fonts(), &LayoutOptions::default(), true).unwrap()
 }
 
 fn edit(bytes: &[u8]) -> Vec<u8> {

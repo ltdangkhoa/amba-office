@@ -6,7 +6,8 @@
 //! slides, rows and records, and stop early (as if truncated) once it is true: the deadline
 //! passed or the call's [`Cancel`](super::Cancel) token was cancelled. The preview then sees
 //! the trip and returns `Error::Timeout` or `Error::Cancelled`, never the partial result.
-//! Outside a scope (every non-preview caller) nothing is set and the checks cost one
+//! Other readers open one with [`Scope::stoppable`] ([`crate::stop`]): it stops the same loops
+//! and changes nothing else. Outside a scope nothing is set and the checks cost one
 //! thread-local read. No thread is created.
 
 use std::cell::{Cell, RefCell};
@@ -70,13 +71,27 @@ impl Scope {
         cancel: Option<Arc<AtomicBool>>,
         max_xml_depth: usize,
     ) -> Scope {
+        Scope::open(deadline, cancel, Some(max_xml_depth))
+    }
+
+    /// Opens a scope that only stops: no depth cap, no fixed date ([`in_scope`] stays as it
+    /// was).
+    pub(crate) fn stoppable(deadline: Option<Instant>, cancel: Option<Arc<AtomicBool>>) -> Scope {
+        Scope::open(deadline, cancel, max_xml_depth())
+    }
+
+    fn open(
+        deadline: Option<Instant>,
+        cancel: Option<Arc<AtomicBool>>,
+        max_xml_depth: Option<usize>,
+    ) -> Scope {
         let prev = STATE.with(|s| s.get());
         let has_cancel = cancel.is_some();
         let prev_cancel = CANCEL.with(|c| c.replace(cancel));
         STATE.with(|s| {
             s.set(State {
                 deadline,
-                max_xml_depth: Some(max_xml_depth),
+                max_xml_depth,
                 timed_out: false,
                 cancelled: false,
                 too_deep: false,
@@ -89,6 +104,11 @@ impl Scope {
     /// What tripped so far in this scope (a cancel or a deadline that passed after the last
     /// poll counts too).
     pub(crate) fn tripped(&self) -> Tripped {
+        Scope::now()
+    }
+
+    /// What tripped in the scope this thread is in.
+    pub(crate) fn now() -> Tripped {
         expired();
         let s = STATE.with(|s| s.get());
         Tripped {
@@ -117,6 +137,12 @@ pub(crate) fn unguarded() -> Scope {
         })
     });
     Scope { prev, prev_cancel }
+}
+
+/// [`unguarded`] inside a scope of [`Scope::stoppable`], for the work after a sheet's cells are
+/// read; `None` in a preview, which drops the workbook with its result, and outside a scope.
+pub(crate) fn whole() -> Option<Scope> {
+    (can_stop() && !in_scope()).then(unguarded)
 }
 
 impl Drop for Scope {
@@ -163,7 +189,15 @@ pub(crate) fn expired_every(step: usize, every: usize) -> bool {
     step.is_multiple_of(every.max(1)) && expired()
 }
 
-/// The XML depth cap of the current scope; `None` outside a scope.
+/// Whether the current scope has a deadline or a cancel token.
+pub(crate) fn can_stop() -> bool {
+    STATE.with(|s| {
+        let st = s.get();
+        st.deadline.is_some() || st.has_cancel
+    })
+}
+
+/// The XML depth cap of the current scope; `None` outside a preview.
 pub(crate) fn max_xml_depth() -> Option<usize> {
     STATE.with(|s| s.get().max_xml_depth)
 }

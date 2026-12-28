@@ -16,6 +16,9 @@ pub enum DateOrder {
     IsoOnly,
 }
 
+/// The digits of a whole number that a workbook keeps.
+const MAX_DIGITS: usize = 15;
+
 /// How fields are typed ([`Typing::type_field`]). ISO `yyyy-mm-dd` dates are always read.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -69,7 +72,8 @@ impl Typing {
         self
     }
 
-    /// The typed value of a field (already trimmed).
+    /// The typed value of a field (already trimmed). A number with more than 15 digits before the
+    /// decimal sign is a card number or a code, and stays text: a workbook keeps 15 digits.
     ///
     /// ```
     /// use amba_office::delimited::{TypedValue, Typing};
@@ -148,6 +152,10 @@ impl Typing {
         };
         // Leading zeros carry meaning (codes, phone numbers): such a field stays text.
         if digits.len() > 1 && digits.starts_with('0') {
+            return None;
+        }
+        // So do the digits a workbook would round: card numbers, long order codes.
+        if digits.len() > MAX_DIGITS {
             return None;
         }
         let mut lit = digits;

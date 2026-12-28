@@ -76,6 +76,23 @@ pub(crate) fn is_array_formula(tokens: &[Token]) -> bool {
     dynamic(tokens, false)
 }
 
+/// Whether a formula is one call of `XLOOKUP` and nothing else.
+pub(crate) fn is_lone_xlookup(tokens: &[Token]) -> bool {
+    let [Token::Ident(name), Token::LParen, rest @ ..] = tokens else {
+        return false;
+    };
+    let mut depth = 1usize;
+    let end = rest.iter().position(|t| {
+        match t {
+            Token::LParen => depth += 1,
+            Token::RParen => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    });
+    base_name(name) == "XLOOKUP" && end == rest.len().checked_sub(1)
+}
+
 fn dynamic(tokens: &[Token], bare_xlookup: bool) -> bool {
     // Frames an array passes through: a parenthesis (1) or a call (2); 0 stops it.
     let mut stack: Vec<u8> = Vec::new();
@@ -145,6 +162,7 @@ impl SheetGrid {
                 }
             }
         }
+        self.index.cells_filled();
         self.spills.insert((row, col), (arr.rows, arr.cols));
         true
     }
@@ -529,7 +547,11 @@ impl Parser<'_> {
                     self.note("XLOOKUP: arguments not understood");
                     return None;
                 };
-                match self.xlookup_hit(&name, &args)? {
+                let hit = self.xlookup_hit(&name, &args);
+                // An array does not tell why an element is an error: only where the call is all there
+                // is, that it surely finds nothing is kept for the formula.
+                self.missed &= is_lone_xlookup(self.tokens);
+                match hit? {
                     super::xlookup::XHit::Value(v) => Some(Arr::scalar(v)),
                     super::xlookup::XHit::Line { ret, vertical, i } => {
                         let (rows, cols, at) = if vertical {

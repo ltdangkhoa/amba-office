@@ -187,6 +187,63 @@ fn members_of_a_shared_formula_are_marked_and_stay_members() {
     }
 }
 
+/// A lookup that surely finds nothing has its error in place of the value that was saved, and no mark;
+/// nor have the sums over it. One that is not sure is kept, also where it is the error that was saved,
+/// and the view marks the formulas that read it, although they are calculated.
+#[test]
+fn a_lookup_that_surely_finds_nothing_is_not_kept() {
+    let input = book(&[
+        ("D2", "><f>VLOOKUP(5,$A$2:$B$10,2,0)</f><v>50</v>"),
+        ("D3", "><f>VLOOKUP(6,$A$2:$B$10,2,0)</f><v>60</v>"),
+        (
+            "D4",
+            r#" t="e"><f>VLOOKUP(99,$A$2:$B$10,2,0)</f><v>#N/A</v>"#,
+        ),
+        ("D5", "><f>SUMIF($D$2:$D$4,60,$B$2:$B$4)</f><v>30</v>"),
+        ("D6", "><f>IF(D5>0,D5*2,0)</f><v>60</v>"),
+        ("D8", r#" t="e"><f>MATCH(1,$A$2:$A$10)</f><v>#N/A</v>"#),
+        ("E8", "><f>IFERROR(D8,3)</f><v>4</v>"),
+    ]);
+    for out in edited(&input, "A5", 7) {
+        assert_eq!(
+            saved(&out, &["D2", "D3", "D4", "D5", "D6", "D8", "E8"]),
+            ["#N/A", "60", "#N/A", "30", "60", "#N/A", "3"]
+        );
+        let xml = part_text(&out, SHEET);
+        assert!(xml.contains(r#"<c r="D2" t="e">"#), "{xml}");
+        assert_eq!(xml.matches("ca=").count(), 1, "{xml}");
+        assert_eq!(marked(&out), ["D8", "E8"]);
+    }
+}
+
+/// The row that an `XLOOKUP` filled is gone when it surely finds nothing, as in a spreadsheet; where that
+/// is not sure, the row stays.
+#[test]
+fn a_row_that_is_surely_not_found_any_more_is_gone() {
+    for (mode, first, stays) in [("0", "#N/A", false), ("2", "5", true)] {
+        let f = format!("_xlfn.XLOOKUP(5,$A$2:$A$10,$A$2:$B$10,,{mode})");
+        let row = format!(r#" cm="1"><f t="array" ref="D4:E4">{f}</f><v>5</v>"#);
+        let out = set(&book(&[("D4", &row), ("E4", "><v>50</v>")]), "A5", 7);
+        assert_eq!(saved(&out, &["D4"]), [first], "{mode}");
+        let xml = part_text(&out, SHEET);
+        assert_eq!(xml.contains(r#"<c r="E4"><v>50</v>"#), stays, "{xml}");
+    }
+}
+
+/// A deleted reference with the name of its sheet is an error like one without.
+#[test]
+fn a_deleted_cell_of_a_sheet_is_not_kept() {
+    let input = book(&[
+        ("D3", "><f>CONCATENATE(A3,Data!#REF!)</f><v>3</v>"),
+        ("D4", "><f>'My Sheet'!#REF!+A4</f><v>4</v>"),
+        ("D5", "><f>IFERROR('My Sheet'!#REF!,A5)</f><v>5</v>"),
+    ]);
+    let out = set(&input, "A5", 7);
+    assert_eq!(saved(&out, &["D3", "D4", "D5"]), ["#REF!", "#REF!", "7"]);
+    let xml = part_text(&out, SHEET);
+    assert!(!xml.contains("ca="), "{xml}");
+}
+
 /// The file does not say who wrote an attribute. A volatile function keeps what it has; any other
 /// formula loses it with a sure value, and only then.
 #[test]

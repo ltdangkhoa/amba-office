@@ -112,3 +112,56 @@ fn number_words_stay_text() {
     // Excel reads the text "0111" as the number 111.
     assert_eq!(eval(&cells, "=COUNTIF(A1:A3,111)"), "1");
 }
+
+/// A criterion of signs and spaces is a text: a number, a date and a time all have a digit.
+#[test]
+fn a_criterion_of_signs_alone_is_a_text() {
+    let signs = [
+        "-", ".", "/", ",", "%", "+", ":", ";", "(", ")", "$", "'", "!", "&", "--", "- -", "./.",
+        "€",
+    ];
+    for sign in signs {
+        let text = format!("'{sign}");
+        // Beside a text, a number, 0, a logical and an empty cell; A7 is the criterion.
+        let cells = [
+            ("A1", text.as_str()),
+            ("A2", "'x"),
+            ("A3", "5"),
+            ("A4", "0"),
+            ("A5", "TRUE"),
+            ("A7", text.as_str()),
+            ("B1", "10"),
+            ("B2", "20"),
+            ("B3", "40"),
+            ("B4", "80"),
+            ("B5", "160"),
+            ("B6", "320"),
+        ];
+        assert_eq!(eval(&cells, "=SUMIF(A1:A6,A7,B1:B6)"), "10", "{sign}");
+        assert_eq!(eval(&cells, "=COUNTIF(A1:A6,\"=\"&A7)"), "1", "{sign}");
+        assert_eq!(eval(&cells, "=COUNTIF(A1:A6,\"<>\"&A7)"), "5", "{sign}");
+    }
+}
+
+/// A total over a row whose code is `-`, and one over a row whose criterion is an order alone, which has
+/// no value here: what a spreadsheet does with it is not known.
+#[test]
+fn a_total_depends_on_a_criterion_of_one_sign() {
+    let mut cells = vec![
+        ("A1", "'a"),
+        ("A2", "'-"),
+        ("A3", "5"),
+        ("B1", "10"),
+        ("B2", "20"),
+        ("B3", "40"),
+        ("D1", "'a"),
+        ("D2", "'-"),
+        ("E1", "=SUMIF(A1:A3,D1,B1:B3)"),
+        ("E2", "=SUMIF(A1:A3,D2,B1:B3)"),
+    ];
+    assert_eq!(eval(&cells, "=SUM(E1:E2)"), "30");
+    for order in ["'>", "'<", "'>=", "'<="] {
+        cells[7].1 = order;
+        assert_eq!(eval(&cells, "=SUM(E1:E2)"), "None", "{order}");
+    }
+}

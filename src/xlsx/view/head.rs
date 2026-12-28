@@ -172,6 +172,7 @@ impl ViewWorkbook {
             }
             None => (ViewSheet::empty(self.sst.clone()), None),
         };
+        let _whole = crate::preview::guard::whole();
         if let (Some(t), Some(_)) = (tail, read) {
             parsed.graft_tail(t);
         }

@@ -164,14 +164,15 @@ pub(crate) fn parse_split(
     let mut decl = None;
     let mut buf = Vec::new();
     let mut in_text = false;
-    // Set only inside a preview call (`crate::preview`): a depth cap and a deadline.
+    // Set only inside a preview call (`crate::preview`): a depth cap.
     let max_depth = crate::preview::guard::max_xml_depth();
+    let can_stop = max_depth.is_some() || crate::preview::guard::can_stop();
     let mut events = 0u32;
     loop {
         let ev = reader
             .read_event_into(&mut buf)
             .map_err(|e| format!("xml: {e}"))?;
-        if max_depth.is_some() {
+        if can_stop {
             events = events.wrapping_add(1);
             if events.is_multiple_of(4096) && crate::preview::guard::expired() {
                 return Err("xml: deadline passed".into());

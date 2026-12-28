@@ -52,12 +52,17 @@ mod subtotal;
 pub(crate) mod own_row;
 
 use super::dates::iso_text;
+use super::index::{At, Sums, Wanted, MIN_ROWS};
 use super::number_text::may_be_number;
 use super::{
     parse_cell_ref, parse_col_ref, split_sheet_prefix, text_of, CellEntry, Parser, SheetGrid,
-    Token, Val, MAX_RANGE_CELLS,
+    Token, Val, MAX_EVAL_DEPTH, MAX_RANGE_CELLS,
 };
 use crate::evaluator::decimal::same_number;
+
+/// From this many cells on a conditional sum is kept for the next formula that asks for it. In the tests
+/// nearly every one is, so that small sheets try that, too.
+const MANY_CELLS: usize = if cfg!(test) { 1 } else { 33 };
 
 /// Characters of a text a cell can hold.
 const MAX_TEXT: usize = 32_767;
@@ -101,6 +106,7 @@ enum Reading {
     Regional,
 }
 
+#[derive(Debug)]
 struct Criterion {
     op: Op,
     num: Option<f64>,
@@ -167,6 +173,26 @@ impl Criterion {
             logical,
             epoch: grid.epoch(),
         }
+    }
+
+    /// What an index is asked for the cells that may meet the criterion; `None` when it does not tell.
+    fn wanted(&self) -> Option<Wanted<'_>> {
+        if self.op != Op::Eq || self.reading != Reading::Plain {
+            return None;
+        }
+        match (self.logical, self.num) {
+            (Some(b), _) => Some(Wanted::Bool(b)),
+            (None, Some(n)) => Some(Wanted::Number(n)),
+            // Empty cells, an error, wildcards.
+            (None, None) if self.text.is_empty() || self.text.starts_with('#') => None,
+            (None, None) if self.text.contains(['*', '?', '~']) => None,
+            (None, None) => Some(Wanted::Text(&self.text)),
+        }
+    }
+
+    /// Whether it is known of every value if it meets the criterion: [`Self::meets`] is never `None`.
+    fn is_certain(&self) -> bool {
+        self.reading != Reading::Regional && !(self.text.is_empty() && self.num.is_none())
     }
 
     /// Whether an error value meets the criterion: it is the one that is named, or "is not" another.
@@ -320,7 +346,7 @@ impl Parser<'_> {
             n if spill_lift::IS_FNS.contains(&n) => Some(self.is_function(n)),
             "SUMPRODUCT" => Some(self.sumproduct().map(Val::Num)),
             "INDEX" | "MATCH" | "VLOOKUP" | "HLOOKUP" => {
-                let Some(args) = self.criteria_args() else {
+                let Some(args) = self.args_of(name) else {
                     self.note(format!("{name}: arguments not understood"));
                     return Some(None);
                 };
@@ -577,6 +603,10 @@ impl Parser<'_> {
                             Some(v) => v,
                             None => Val::Bool(false),
                         },
+                        "VLOOKUP" | "HLOOKUP" | "MATCH" if args.is_empty() => {
+                            let v = self.parse_expression();
+                            self.looked_for(v)?
+                        }
                         _ => self.parse_expression()?,
                     };
                     if v == Val::Empty && name == "COUNTA" && self.found_empty(from).is_some() {
@@ -739,6 +769,12 @@ impl Parser<'_> {
         Some(Err(error))
     }
 
+    /// Whether the cells of `rect` may be looked up in an index ([`super::index`]). Not those of an
+    /// array, which are gone with the formula, nor where the formula is too deep to read others.
+    fn may_index(&self, rect: &Rect) -> bool {
+        !Self::is_scratch(rect) && self.visited.len() < MAX_EVAL_DEPTH
+    }
+
     /// Rows of a block that can hold anything (whole columns stop at the used range).
     fn live_rows(&self, rect: &Rect) -> usize {
         rect.rows
@@ -822,50 +858,7 @@ impl Parser<'_> {
         if rows.saturating_mul(shape.cols) > MAX_RANGE_CELLS {
             return None;
         }
-        let (mut sum, mut count) = (0.0, 0usize);
-        let mut extreme: Option<f64> = None;
-        for dr in 0..rows {
-            for dc in 0..shape.cols {
-                let mut hit = true;
-                for (r, c) in &pairs {
-                    let met = match self.cell_or_error(r, dr, dc)? {
-                        Ok(v) => c.meets(&v),
-                        Err(e) => Some(c.matches_error(e)),
-                    };
-                    match met {
-                        Some(true) => {}
-                        Some(false) => {
-                            hit = false;
-                            break;
-                        }
-                        None => {
-                            self.note(format!(
-                                "{name}: what the criterion \"{}\" finds is not certain",
-                                c.text.trim()
-                            ));
-                            return None;
-                        }
-                    }
-                }
-                if !hit {
-                    continue;
-                }
-                match &values {
-                    None => count += 1,
-                    Some(v) => {
-                        if let Val::Num(n) = self.cell_at(v, dr, dc).ok()? {
-                            sum += n;
-                            count += 1;
-                            extreme = Some(match (extreme, name) {
-                                (Some(e), "MAXIFS") => e.max(n),
-                                (Some(e), "MINIFS") => e.min(n),
-                                _ => n,
-                            });
-                        }
-                    }
-                }
-            }
-        }
+        let (sum, count, extreme) = self.known_sums(name, &pairs, &values, rows)?;
         match name {
             "COUNTIF" | "COUNTIFS" if empty => {
                 Some((count + (shape.rows - rows) * shape.cols) as f64)
@@ -876,6 +869,126 @@ impl Parser<'_> {
             "MAXIFS" | "MINIFS" => Some(extreme.unwrap_or(0.0)),
             _ => Some(sum),
         }
+    }
+
+    /// [`Self::sums`], by the indexes where they tell which rows to go through.
+    fn known_sums(
+        &mut self,
+        name: &str,
+        pairs: &[(Rect, Criterion)],
+        values: &Option<Rect>,
+        rows: usize,
+    ) -> Option<Sums> {
+        if rows <= MIN_ROWS || !pairs.iter().all(|(r, _)| self.may_index(r)) {
+            return self.sums(name, pairs, values, rows, (vec![], 0));
+        }
+        let fills = self.grid.index.fills();
+        let (test, rest) = self.cells_to_test(pairs, rows);
+        // Few cells are read again sooner than their sum is found.
+        let many = test.len() + rows * pairs[0].0.cols - rest >= MANY_CELLS;
+        let asked = many.then(|| format!("{name} {rows} {values:?} {pairs:?}"));
+        if let Some(sums) = asked.as_ref().and_then(|a| self.grid.index.sums(a)) {
+            return self.grid.spend().then_some(sums);
+        }
+        let sums = self.sums(name, pairs, values, rows, (test, rest))?;
+        // With a result, every cell it read has a value or an error now, which stays. Only a formula in a
+        // circle reads a cell as empty that has a value for others.
+        if let Some(asked) = asked.filter(|_| !self.grid.circular) {
+            self.grid.index.keep_sums(asked, sums, fills);
+        }
+        Some(sums)
+    }
+
+    /// The cells in the first `rows` rows of the criteria blocks that are to be tested, in the order of
+    /// the scan: those listed, as rows and columns from 0, and then every one from the place on that is
+    /// given, counted row by row. No other cell meets all criteria.
+    fn cells_to_test(&mut self, pairs: &[(Rect, Criterion)], rows: usize) -> (Vec<At>, usize) {
+        let mut best = None;
+        for (i, (r, c)) in pairs.iter().enumerate() {
+            // A cell may be left out for a later criterion only when those before it, which the scan
+            // reads first, cannot leave the formula without a value.
+            if !c.is_certain() {
+                break;
+            }
+            let (start, want) = ((r.r1, r.c1), c.wanted());
+            let size = (rows, r.cols);
+            let like = self
+                .grid
+                .cells_like(&r.target, start, size, want.as_ref(), i);
+            let Some((clean, found)) = like else {
+                break;
+            };
+            let whole = clean == rows * r.cols;
+            if let Some(cells) = found.filter(|_| whole || i == 0) {
+                if best
+                    .as_ref()
+                    .is_none_or(|(b, _): &(Vec<At>, usize)| cells.len() < b.len())
+                {
+                    best = Some((cells, clean));
+                }
+            }
+            if !whole {
+                break;
+            }
+        }
+        best.unwrap_or_default()
+    }
+
+    /// Goes through the first `rows` rows of the blocks, as [`Self::cells_to_test`] tells: the sum of the
+    /// values beside the cells that meet all criteria, how many there are, and the largest or smallest.
+    fn sums(
+        &mut self,
+        name: &str,
+        pairs: &[(Rect, Criterion)],
+        values: &Option<Rect>,
+        rows: usize,
+        (test, rest): (Vec<At>, usize),
+    ) -> Option<Sums> {
+        let (mut sum, mut count) = (0.0, 0usize);
+        let mut extreme: Option<f64> = None;
+        let cols = pairs[0].0.cols;
+        let listed = test.iter().map(|at| (at.0 as usize, at.1 as usize));
+        for (dr, dc) in listed.chain((rest..rows * cols).map(|i| (i / cols, i % cols))) {
+            let mut hit = true;
+            for (r, c) in pairs {
+                let met = match self.cell_or_error(r, dr, dc)? {
+                    Ok(v) => c.meets(&v),
+                    Err(e) => Some(c.matches_error(e)),
+                };
+                match met {
+                    Some(true) => {}
+                    Some(false) => {
+                        hit = false;
+                        break;
+                    }
+                    None => {
+                        self.note(format!(
+                            "{name}: what the criterion \"{}\" finds is not certain",
+                            c.text.trim()
+                        ));
+                        return None;
+                    }
+                }
+            }
+            if !hit {
+                continue;
+            }
+            match values {
+                None => count += 1,
+                Some(v) => {
+                    if let Val::Num(n) = self.cell_at(v, dr, dc).ok()? {
+                        sum += n;
+                        count += 1;
+                        extreme = Some(match (extreme, name) {
+                            (Some(e), "MAXIFS") => e.max(n),
+                            (Some(e), "MINIFS") => e.min(n),
+                            _ => n,
+                        });
+                    }
+                }
+            }
+        }
+        Some((sum, count, extreme))
     }
 
     /// `COUNTA` (cells that are not empty) and `COUNTBLANK` (empty cells) over ranges.

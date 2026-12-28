@@ -107,6 +107,8 @@ pub use layout::{sheet_layout, AxisRun, LayoutTable, LayoutTableStyleOptions, Sh
 pub use parsed::MAX_PARSED_SHEETS;
 pub use print_setup::{DefinedName, HeaderFooter, Margins, Orientation, PageOrder, PageSetup};
 pub use refresh::SheetRefresh;
+#[cfg(any(test, not(feature = "bundled-fonts")))]
+pub(crate) use sheet::twin_width_pt;
 pub use sheet::{
     col_width_px, line_height_pt, max_digit_width, text_width_px, width_from_base_col_width,
     CellRange, ColSpan, Frozen, Hyperlink, RowMeta, Tile, TileCell, ViewSheet, DEFAULT_COL_WIDTH,
@@ -423,8 +425,12 @@ impl ViewWorkbook {
     /// non-worksheet entries read as an empty sheet. Formulas the file left without a cached
     /// value get display values computed by AMBA on first use (`compute.rs`), and in a view that
     /// knows the time ([`ViewWorkbook::with_clock`]) so do those that depend on it (`live.rs`).
+    ///
+    /// Within a [`Stop`](crate::stop::Stop) reading the cells may be given up, with nothing of the
+    /// sheet kept.
     pub fn sheet_at(&self, index: usize) -> EResult<Arc<ViewSheet>> {
         let sheet = self.loaded_sheet(index)?;
+        let _whole = crate::preview::guard::whole();
         self.calculate_time(index, &sheet);
         if sheet.uncached > 0 && sheet.computed.get().is_none() && !sheet.is_calculated() {
             self.compute_values(index);
@@ -478,7 +484,10 @@ impl ViewWorkbook {
                     }
                     None => ViewSheet::empty(self.sst.clone()),
                 };
-                let _whole = whole_layout.then(crate::preview::guard::unguarded);
+                let _whole = match whole_layout {
+                    true => Some(crate::preview::guard::unguarded()),
+                    false => crate::preview::guard::whole(),
+                };
                 self.lay_out(&mut archive, part, &mut parsed);
                 parsed
             }

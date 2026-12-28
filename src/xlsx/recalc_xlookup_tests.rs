@@ -156,15 +156,11 @@ fn excel_cached_values_are_reproduced_exactly() {
 #[test]
 fn uncached_formulas_get_the_values_excel_computed() {
     let (out, stats) = recalc_package(book(false)).unwrap();
-    assert_eq!(stats.updated, EXCEL.len() - 1, "{stats:?}");
+    // Also the #N/A of the lookup that surely finds nothing.
+    assert_eq!(stats.updated, EXCEL.len(), "{stats:?}");
     assert_eq!(stats.changed_sheets, vec!["BCTC".to_string()]);
     let xml = part_text(&out, "xl/worksheets/sheet2.xml");
     for (cell, _, v, t) in EXCEL {
-        if *t == Some("e") {
-            // No value is cached for an error; Excel computes it on open.
-            assert_eq!(cached(&xml, cell), (None, String::new()), "{cell}");
-            continue;
-        }
         assert_eq!(
             cached(&xml, cell),
             (t.map(String::from), v.to_string()),

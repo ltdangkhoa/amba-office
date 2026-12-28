@@ -34,6 +34,22 @@ pub(crate) fn same_number(a: f64, b: f64) -> bool {
         && (off <= 5e-16 * size || digits15(a) == digits15(b))
 }
 
+/// Whether two numbers may be the same for a spreadsheet, though they are not here: a wider net than
+/// [`same_number`], for what an answer of "no" has to be certain of. Whole numbers of up to 15 digits
+/// are what they are.
+pub(crate) fn may_be_same_number(a: f64, b: f64) -> bool {
+    if a == b || a.is_nan() || b.is_nan() {
+        return true;
+    }
+    let (off, size) = ((a - b).abs(), a.abs().max(b.abs()));
+    let whole = a.fract() == 0.0 && b.fract() == 0.0;
+    size.is_finite() && (off < 1e-9 || off <= size * if whole { 1e-15 } else { NEAR })
+}
+
+/// Two numbers that [`may_be_same_number`] takes for one are at most this part of their size apart, or
+/// 1e-9.
+pub(crate) const NEAR: f64 = 1.2e-14;
+
 /// `a + b`; 0 where the two cancel but for the error of binary fractions (`-0.3+3*0.1`).
 pub(crate) fn add(a: f64, b: f64) -> f64 {
     if a != 0.0 && same_number(a, -b) {

@@ -5,11 +5,15 @@
 //!   other valid UTF-8 is used as is; anything else is Vietnamese Windows-1258, decoded and
 //!   composed (NFC) so its combining tone marks read and search like typed text. The
 //!   [`Decoded`] text says which encoding and BOM were found, so a save writes them back.
-//! - Delimiter ([`delimiter_for`]): tab for `.tsv` and `.tab`; otherwise whichever of `,` `;`
-//!   and tab is most frequent on the first line, comma on a tie. A host may override it.
+//!   [`ViewOptions`] names another encoding, or another one for what is not UTF-8.
+//! - Delimiter ([`delimiter_for`]): that of a first line `sep=;`, as Excel writes it (the line is
+//!   no row, and a save keeps it); else tab for `.tsv` and `.tab`; otherwise whichever of `,` `;`
+//!   and tab is most frequent outside quotes in the first line that has any, comma on a tie. A
+//!   host may override it.
 //! - Records ([`Records`]): RFC 4180 quotes (`""` is a quote; delimiters and line breaks
-//!   inside quotes are text), lines end at `\n`, `\r\n` or a lone `\r`, fields are trimmed.
-//!   Record `n` (0-based, blank lines counted) is sheet row `n`.
+//!   inside quotes are text), lines end at `\n`, `\r\n` or a lone `\r`, fields are trimmed unless
+//!   [`ViewOptions::keep_spaces`] is set. A quote inside a field that does not start with one is
+//!   a character like others. Record `n` (0-based, blank lines counted) is sheet row `n`.
 //!
 //! [`DelimitedView`] shows a file in a canvas grid with the same [`SheetLayout`] and text
 //! tiles as a worksheet; [`crate::preview::ViewFinder::delimited_find_page`] and
@@ -31,6 +35,7 @@
 
 mod convert;
 mod edit;
+mod encoding;
 mod scan;
 mod typed;
 mod view;
@@ -40,32 +45,23 @@ mod tests;
 #[cfg(test)]
 mod tests_edit;
 #[cfg(test)]
+mod tests_read;
+#[cfg(test)]
 mod tests_typed;
 #[cfg(test)]
 mod tests_view;
 
-use unicode_normalization::UnicodeNormalization;
-
 use crate::numfmt::AlignHint;
+use scan::{field, value, After, Split};
 
-pub use convert::{sheet_to_csv, to_xlsx, CsvExport};
+pub use convert::{sheet_to_csv, to_xlsx, to_xlsx_named, CsvExport};
 pub use edit::{DelimitedDoc, EditError, LineEnding, SaveOptions};
+pub use encoding::TextEncoding;
 pub use typed::{DateOrder, TypedValue, Typing};
-pub use view::{DelimitedView, ViewOptions, AUTO_WIDTH_ROWS, INDEX_STRIDE, SHEET_NAME};
-
-/// The text encoding a delimited file was read in (and is written back in).
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TextEncoding {
-    /// UTF-8 (with or without a BOM).
-    Utf8,
-    /// UTF-16 little-endian (read only with its BOM).
-    Utf16Le,
-    /// UTF-16 big-endian (read only with its BOM).
-    Utf16Be,
-    /// Vietnamese Windows-1258: the reading of any file that is not valid UTF-8.
-    Windows1258,
-}
+pub use view::{
+    DelimitedView, ViewOptions, AUTO_WIDTH_ROWS, INDEX_STRIDE, MAX_COLS, MAX_FIELD_BYTES,
+    SHEET_NAME,
+};
 
 /// The text of a delimited file's bytes and how it was stored ([`decode`]).
 #[non_exhaustive]
@@ -92,35 +88,24 @@ pub struct Decoded {
 /// assert_eq!((d.text.as_str(), d.encoding, d.bom), ("Tiếng Việt", TextEncoding::Windows1258, false));
 /// ```
 pub fn decode(bytes: Vec<u8>) -> Decoded {
-    if let Some((enc, _)) = encoding_rs::Encoding::for_bom(&bytes) {
-        let encoding = if enc == encoding_rs::UTF_16LE {
-            TextEncoding::Utf16Le
-        } else if enc == encoding_rs::UTF_16BE {
-            TextEncoding::Utf16Be
-        } else {
-            TextEncoding::Utf8
-        };
-        let (text, _, lossy) = encoding_rs::UTF_8.decode(&bytes);
-        return Decoded {
-            text: text.into_owned(),
-            encoding,
-            bom: true,
-            lossy,
-        };
-    }
-    match String::from_utf8(bytes) {
-        Ok(text) => Decoded {
-            text,
-            encoding: TextEncoding::Utf8,
-            bom: false,
-            lossy: false,
+    decode_as(bytes, None, None)
+}
+
+/// [`decode`] with the encoding `asked` for, or `legacy` for a file that is not UTF-8.
+fn decode_as(bytes: Vec<u8>, asked: Option<TextEncoding>, legacy: Option<TextEncoding>) -> Decoded {
+    let (encoding, bom) = encoding::sniff(&bytes, asked, legacy);
+    let (text, lossy) = match (encoding, bom) {
+        (TextEncoding::Utf8, 0) => match String::from_utf8(bytes) {
+            Ok(text) => (text, false),
+            Err(e) => encoding.decode(e.as_bytes()),
         },
-        Err(e) => Decoded {
-            text: decode_1258(e.as_bytes()),
-            encoding: TextEncoding::Windows1258,
-            bom: false,
-            lossy: false,
-        },
+        _ => encoding.decode(&bytes[bom..]),
+    };
+    Decoded {
+        text,
+        encoding,
+        bom: bom > 0,
+        lossy,
     }
 }
 
@@ -129,39 +114,51 @@ pub fn decode_text(bytes: Vec<u8>) -> String {
     decode(bytes).text
 }
 
-/// Windows-1258 bytes as NFC text.
-pub(crate) fn decode_1258(bytes: &[u8]) -> String {
-    let (text, _) = encoding_rs::WINDOWS_1258.decode_without_bom_handling(bytes);
-    text.nfc().collect()
-}
+/// The lines looked at for a delimiter.
+const DELIMITER_LINES: usize = 20;
 
-/// The encoding [`decode`] would find for `bytes`, without decoding them: a BOM, else a UTF-8
-/// check of the whole input (fast), else Windows-1258. Also the BOM's length.
-pub(crate) fn sniff_encoding(bytes: &[u8]) -> (TextEncoding, usize) {
-    if let Some((enc, len)) = encoding_rs::Encoding::for_bom(bytes) {
-        let e = if enc == encoding_rs::UTF_16LE {
-            TextEncoding::Utf16Le
-        } else if enc == encoding_rs::UTF_16BE {
-            TextEncoding::Utf16Be
-        } else {
-            TextEncoding::Utf8
-        };
-        return (e, len);
-    }
-    if std::str::from_utf8(bytes).is_ok() {
-        (TextEncoding::Utf8, 0)
-    } else {
-        (TextEncoding::Windows1258, 0)
-    }
-}
-
-/// The delimiter of a file whose first line is in `text`: whichever of `,` `;` and tab is
-/// most frequent on the first line (lines end at `\n`; a `\r` before it is ignored), comma
-/// on a tie or when none appears.
+/// The delimiter `text` seems to have: whichever of `,` `;` and tab is most frequent outside
+/// quotes in the first line that has any (of the first 20), comma on a tie or when there is none.
 pub fn detect_delimiter(text: &str) -> char {
-    let first = text.lines().next().unwrap_or("");
-    let count = |d: char| first.chars().filter(|&c| c == d).count();
-    let (comma, semi, tab) = (count(','), count(';'), count('\t'));
+    detect(text.as_bytes())
+}
+
+/// [`detect_delimiter`] of UTF-8 text or of a code page.
+fn detect(b: &[u8]) -> char {
+    let (mut comma, mut semi, mut tab, mut lines) = (0u32, 0u32, 0u32, 0);
+    // A field starts here, so a quote would open it.
+    let mut opens = true;
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        i += 1;
+        match c {
+            b',' => comma += 1,
+            b';' => semi += 1,
+            b'\t' => tab += 1,
+            b' ' => continue,
+            b'\n' | b'\r' => {
+                lines += 1;
+                if comma + semi + tab > 0 || lines == DELIMITER_LINES {
+                    break;
+                }
+            }
+            b'"' if opens => {
+                // To the closing quote; the second one of `""` opens again, which is the same.
+                while i < b.len() && b[i] != b'"' {
+                    i += 1;
+                }
+                i += 1;
+                opens = b.get(i) == Some(&b'"');
+                continue;
+            }
+            _ => {
+                opens = false;
+                continue;
+            }
+        }
+        opens = true;
+    }
     if semi > comma && semi > tab {
         ';'
     } else if tab > comma && tab > semi {
@@ -169,6 +166,28 @@ pub fn detect_delimiter(text: &str) -> char {
     } else {
         ','
     }
+}
+
+/// The delimiter a first line `sep=;` names and the length of the line with its end.
+fn sep_line(b: &[u8]) -> Option<(char, usize)> {
+    let line = b.iter().take(9).position(|c| matches!(c, b'\n' | b'\r'));
+    let end = match line {
+        Some(end) => end,
+        None if b.len() <= 7 => b.len(),
+        None => return None,
+    };
+    let bare = match &b[..end] {
+        [b'"', inner @ .., b'"'] => inner,
+        all => all,
+    };
+    let [s, e, p, b'=', d] = bare else {
+        return None;
+    };
+    let named = [*s, *e, *p].eq_ignore_ascii_case(b"sep");
+    let fits = matches!(*d, b'\t' | b'!'..=b'~') && !d.is_ascii_alphanumeric() && *d != b'"';
+    let two = b.get(end) == Some(&b'\r') && b.get(end + 1) == Some(&b'\n');
+    let next = (end + 1 + usize::from(two)).min(b.len());
+    (named && fits).then_some((*d as char, next))
 }
 
 /// The delimiter of a file with extension `ext` (any case, no dot) and text `text`: tab for
@@ -190,16 +209,17 @@ pub(crate) fn ext_of(name: &str) -> String {
     }
 }
 
-/// The delimiter as a byte (a non-ASCII delimiter reads as a comma).
+/// The delimiter as a byte. What cannot be one (a quote, a line end, not ASCII) reads as a comma.
 pub(crate) fn delim_byte(delim: char) -> u8 {
-    if delim.is_ascii() {
+    if delim.is_ascii() && !matches!(delim, '"' | '\n' | '\r') {
         delim as u8
     } else {
         b','
     }
 }
 
-/// The records of `text` from byte offset `pos` (a record start), each its trimmed fields.
+/// The records of a text from a record start on, each its fields: trimmed, unless
+/// [`Records::keep_spaces`] is asked for.
 ///
 /// ```
 /// use amba_office::delimited::Records;
@@ -211,6 +231,10 @@ pub struct Records<'a> {
     text: &'a str,
     pos: usize,
     delim: u8,
+    keep_spaces: bool,
+    /// Fields of a record that are given, and bytes of one.
+    cols: usize,
+    bytes: usize,
 }
 
 impl<'a> Records<'a> {
@@ -225,7 +249,23 @@ impl<'a> Records<'a> {
             text,
             pos: pos.min(text.len()),
             delim: delim_byte(delim),
+            keep_spaces: false,
+            cols: usize::MAX,
+            bytes: usize::MAX,
         }
+    }
+
+    /// The spaces around a field belong to it. Those outside its quotes never do.
+    pub fn keep_spaces(mut self) -> Self {
+        self.keep_spaces = true;
+        self
+    }
+
+    /// At most the first `cols` fields of a record, and about the first `bytes` of each.
+    pub fn at_most(mut self, cols: usize, bytes: usize) -> Self {
+        self.cols = cols;
+        self.bytes = bytes;
+        self
     }
 
     /// Byte offset of the next record.
@@ -242,50 +282,25 @@ impl Iterator for Records<'_> {
         if self.pos >= b.len() {
             return None;
         }
+        let by = Split::at(self.delim);
         let mut row = Vec::new();
-        let mut field = String::new();
-        let mut in_quotes = false;
-        let (mut start, mut i) = (self.pos, self.pos);
-        while i < b.len() {
-            let c = b[i];
-            if c == b'"' {
-                field.push_str(&text[start..i]);
-                if in_quotes && b.get(i + 1) == Some(&b'"') {
-                    field.push('"');
-                    i += 2;
-                } else {
-                    in_quotes = !in_quotes;
-                    i += 1;
+        loop {
+            let (s, after) = field(b, self.pos, by);
+            if row.len() < self.cols {
+                row.push(value(text, &s, self.keep_spaces, self.bytes));
+            }
+            match after {
+                After::Delim => self.pos = s.end + 1,
+                After::Line(next) => {
+                    self.pos = next;
+                    return Some(row);
                 }
-                start = i;
-            } else if in_quotes {
-                i += 1;
-            } else if c == self.delim {
-                field.push_str(&text[start..i]);
-                row.push(field.trim().to_string());
-                field.clear();
-                i += 1;
-                start = i;
-            } else if c == b'\n' || c == b'\r' {
-                field.push_str(&text[start..i]);
-                row.push(field.trim().to_string());
-                self.pos = i + if c == b'\r' && b.get(i + 1) == Some(&b'\n') {
-                    2
-                } else {
-                    1
-                };
-                return Some(row);
-            } else {
-                i += 1;
+                After::Text => {
+                    self.pos = b.len();
+                    return Some(row);
+                }
             }
         }
-        field.push_str(&text[start..i]);
-        self.pos = b.len();
-        if field.is_empty() && row.is_empty() {
-            return None;
-        }
-        row.push(field.trim().to_string());
-        Some(row)
     }
 }
 
