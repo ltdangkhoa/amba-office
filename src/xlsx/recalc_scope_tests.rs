@@ -1,0 +1,282 @@
+//! An edit calculates the formulas that read what it changed, on every sheet, and no others. Whether it
+//! found them all is told by calculating the whole workbook after it: no value may be another one then.
+//!
+//! The times at full size, to be read by a person:
+//! `cargo test --release --lib linked_workbook -- --ignored --nocapture`.
+
+use std::time::Instant;
+
+use rust_xlsxwriter::{Workbook as Writer, Worksheet};
+use serde_json::{json, Value};
+
+use super::recalc_package;
+use crate::edit::{edit_xlsx_bytes, Edited};
+use crate::xlsx::ops::parse_ops;
+use crate::xlsx::test_support::part_text;
+
+fn edit(book: &[u8], ops: Value) -> Edited {
+    edit_xlsx_bytes(book, &parse_ops(&ops).unwrap()).unwrap()
+}
+
+fn set(sheet: &str, cell: &str, value: Value) -> Value {
+    json!([{ "op": "set_cells", "sheet": sheet, "cells": [{ "ref": cell, "value": value }] }])
+}
+
+/// No formula of the workbook has another value when all are calculated.
+fn assert_current(book: &[u8], what: &str) {
+    let (_, stats) = recalc_package(book.to_vec()).unwrap();
+    let changed = &stats.changed_sheets;
+    assert_eq!(stats.updated, 0, "{what}: old values on {changed:?}");
+}
+
+/// A workbook of ten sheets that read each other, its number of rows divided by `part`: a small list,
+/// goods, three logs that look the goods up, a grid that sums the logs by a key of code and month, and
+/// four reports that look up the grid. The goods sum an input of the grid, so both read each other.
+fn linked(part: usize) -> Vec<u8> {
+    let mut wb = Writer::new();
+    let (goods, grid) = (3_690 / part, 12_120 / part);
+    let logs = [
+        ("In", 3_160 / part),
+        ("Out", 4_570 / part),
+        ("Back", 760 / part),
+    ];
+    let code = |i: usize| format!("G{:04}", i % goods);
+    let day = |i: usize| (45_292 + i % 360) as f64;
+    let last = goods + 1;
+    let row = |i: usize| i as u32 + 1;
+    fn formula(ws: &mut Worksheet, r: u32, c: u16, f: String) {
+        ws.write_formula(r, c, f.as_str()).unwrap();
+    }
+
+    let ws = wb.add_worksheet().set_name("Goods").unwrap();
+    for i in 0..goods {
+        let (r, n) = (row(i), i + 2);
+        ws.write(r, 0, code(i)).unwrap();
+        ws.write(r, 1, format!("Article {i}")).unwrap();
+        ws.write(r, 2, format!("L{:02}", i * 7 % 40)).unwrap();
+        ws.write(r, 3, (100 + i % 900) as f64).unwrap();
+        formula(ws, r, 4, format!("VLOOKUP(C{n},List!$A$2:$C$41,2,0)"));
+        formula(ws, r, 5, format!("VLOOKUP(C{n},List!$A$2:$C$41,3,0)"));
+        formula(ws, r, 6, format!("D{n}*F{n}"));
+        let to = grid + 1;
+        formula(
+            ws,
+            r,
+            7,
+            format!("SUMIF(Grid!$A$2:$A${to},A{n},Grid!$C$2:$C${to})"),
+        );
+    }
+    let ws = wb.add_worksheet().set_name("Grid").unwrap();
+    for i in 0..grid {
+        let (r, n) = (row(i), i + 2);
+        ws.write(r, 0, code(i * 13)).unwrap();
+        ws.write(r, 1, day(i * 31)).unwrap();
+        ws.write(r, 2, (1 + i % 12) as f64).unwrap();
+        formula(ws, r, 3, format!("VLOOKUP(A{n},Goods!$A$2:$H${last},2,0)"));
+        formula(ws, r, 4, format!("VLOOKUP(A{n},Goods!$A$2:$H${last},7,0)"));
+        formula(
+            ws,
+            r,
+            5,
+            format!("CONCATENATE(A{n},\"-\",TEXT(B{n},\"mm/yyyy\"))"),
+        );
+        formula(ws, r, 6, format!("CONCATENATE(D{n},\" \",E{n})"));
+        for (c, (log, rows)) in [7, 8].into_iter().zip(&logs) {
+            let to = rows + 1;
+            formula(
+                ws,
+                r,
+                c,
+                format!("SUMIF({log}!$G$2:$G${to},F{n},{log}!$F$2:$F${to})"),
+            );
+        }
+        formula(ws, r, 9, format!("IF(H{n}>I{n},H{n}-I{n},0)*E{n}"));
+        formula(ws, r, 10, format!("CONCATENATE(F{n},\"/\",J{n})"));
+    }
+    for (k, (name, rows)) in logs.iter().enumerate() {
+        let ws = wb.add_worksheet().set_name(*name).unwrap();
+        for i in 0..*rows {
+            let (r, n) = (row(i), i + 2);
+            // Some goods are not in the list of goods.
+            let known = i % 50 != 7;
+            ws.write(
+                r,
+                0,
+                if known {
+                    code(i * 13 + k)
+                } else {
+                    "none".into()
+                },
+            )
+            .unwrap();
+            ws.write(r, 1, day(i * 31 + k)).unwrap();
+            ws.write(r, 2, (1 + i % 30) as f64).unwrap();
+            formula(ws, r, 3, format!("VLOOKUP(A{n},Goods!$A$2:$H${last},2,0)"));
+            formula(ws, r, 4, format!("VLOOKUP(A{n},Goods!$A$2:$H${last},7,0)"));
+            formula(ws, r, 5, format!("IFERROR(C{n}*E{n},0)"));
+            formula(
+                ws,
+                r,
+                6,
+                format!("CONCATENATE(A{n},\"-\",TEXT(B{n},\"mm/yyyy\"))"),
+            );
+        }
+    }
+    for (name, rows, column) in [
+        ("R1", 625, 5),
+        ("R2", 1_836, 2),
+        ("R3", 3_817, 6),
+        ("R4", 1_133, 1),
+    ] {
+        let ws = wb.add_worksheet().set_name(name).unwrap();
+        for i in 0..rows / part {
+            let (r, n) = (row(i), i + 2);
+            let line = i * 3 % grid;
+            let month = chrono::NaiveDate::from_ymd_opt(1899, 12, 30).unwrap()
+                + chrono::Duration::days(day(line * 31) as i64);
+            ws.write(
+                r,
+                0,
+                format!("{}-{}", code(line * 13), month.format("%m/%Y")),
+            )
+            .unwrap();
+            let to = grid + 1;
+            formula(
+                ws,
+                r,
+                1,
+                format!("VLOOKUP(A{n},Grid!$F$2:$K${to},{column},0)"),
+            );
+            formula(ws, r, 2, format!("IF(ISNUMBER(B{n}),B{n}*2,B{n})"));
+        }
+        formula(ws, 0, 5, "SUM(B:B)".into());
+    }
+    let ws = wb.add_worksheet().set_name("List").unwrap();
+    for i in 0..40 {
+        let r = row(i);
+        ws.write(r, 0, format!("L{i:02}")).unwrap();
+        ws.write(r, 1, format!("Kind {i}")).unwrap();
+        ws.write(r, 2, 1.0 + i as f64 / 10.0).unwrap();
+        formula(ws, r, 3, format!("LEFT(A{},1)", i + 2));
+    }
+    recalc_package(wb.save_to_buffer().unwrap()).unwrap().0
+}
+
+#[test]
+fn an_edit_of_linked_sheets_leaves_no_old_value_and_calculates_what_it_reaches() {
+    let part = 30;
+    let book = linked(part);
+    assert_current(&book, "the file");
+    let all = 148_000 / part;
+    // Cells of every sheet, with the most formulas each may need.
+    for (sheet, cell, value, most) in [
+        ("List", "C5", json!(9.5), all),
+        ("List", "B5", json!("Other"), 200),
+        ("Goods", "D7", json!(5), 400),
+        ("Goods", "B7", json!("Renamed"), 200),
+        ("Goods", "A7", json!("none"), all),
+        ("Grid", "C9", json!(500), 200),
+        ("Grid", "A9", json!("G0001"), 300),
+        ("In", "C12", json!(1_000), 500),
+        ("Out", "B12", json!(45_300), 500),
+        ("Back", "C5", json!(4), 10),
+        ("R1", "A3", json!("G0000-01/2024"), 10),
+        ("R1", "E9", json!("a note"), 5),
+    ] {
+        let out = edit(&book, set(sheet, cell, value));
+        let n = out.recalc.evaluated;
+        println!("{sheet}!{cell}: {n}");
+        assert_current(&out.bytes, &format!("{sheet}!{cell}"));
+        // Formulas with an error for a value are calculated at every edit.
+        let errors: usize = (1..=10)
+            .map(|i| part_text(&book, &format!("xl/worksheets/sheet{i}.xml")))
+            .map(|xml| xml.matches("t=\"e\"").count())
+            .sum();
+        assert!(
+            n <= most + errors,
+            "{sheet}!{cell}: {n} formulas, {errors} errors"
+        );
+    }
+}
+
+#[test]
+fn edits_that_move_cells_leave_no_old_value() {
+    let book = linked(60);
+    for ops in [
+        json!([{ "op": "insert_rows", "sheet": "Goods", "before": 5, "count": 2 }]),
+        json!([{ "op": "delete_rows", "sheet": "In", "from": 5, "count": 3,
+            "allow_ref_errors": true }]),
+        json!([{ "op": "delete_cols", "sheet": "List", "from": "B",
+            "allow_ref_errors": true }]),
+        json!([{ "op": "rename_sheet", "from": "Goods", "to": "Articles" }]),
+        json!([{ "op": "clear_cells", "sheet": "Goods", "range": "A5:D9" }]),
+        json!([{ "op": "set_cells", "sheet": "Grid", "cells": [
+            { "ref": "C3", "formula": "In!C4*2" }, { "ref": "D8", "value": "typed" } ] }]),
+    ] {
+        let out = edit(&book, ops.clone());
+        assert_current(&out.bytes, &ops.to_string());
+    }
+}
+
+/// `A1:A9` with 1 to 9 on `Data`, the formula on `Own`, and one that reads its result.
+fn two_sheets(formula: &str) -> Vec<u8> {
+    let mut wb = Writer::new();
+    let ws = wb.add_worksheet().set_name("Data").unwrap();
+    for i in 0..9 {
+        ws.write(i, 0, f64::from(i + 1)).unwrap();
+        ws.write(i, 1, f64::from(i + 1) * 10.0).unwrap();
+        ws.write(i, 2, f64::from(i + 1) * 100.0).unwrap();
+    }
+    let ws = wb.add_worksheet().set_name("Own").unwrap();
+    ws.write_formula(0, 0, formula).unwrap();
+    ws.write_formula(0, 1, "A1*2").unwrap();
+    recalc_package(wb.save_to_buffer().unwrap()).unwrap().0
+}
+
+#[test]
+fn what_a_formula_reads_beyond_its_text_is_seen() {
+    for (formula, cell) in [
+        // As many cells to add as there are to test.
+        ("SUMIF(Data!A1:A9,\">0\",Data!B1)", "B6"),
+        ("SUM(Data!A1:INDEX(Data!B1:B9,5))", "A3"),
+        ("SUM(OFFSET(Data!A1,3,0,2,1))", "A4"),
+        ("SUM(INDIRECT(\"Data!A\"&1&\":A9\"))+Data!C1*0", "A4"),
+        ("VLOOKUP(3,Data!A1:C9,3,0)", "C3"),
+        ("VLOOKUP(3,Data!A1:C9,1+1,0)", "B3"),
+        ("SUBTOTAL(9,Data!A1:A9)", "A3"),
+    ] {
+        let book = two_sheets(formula);
+        let out = edit(&book, set("Data", cell, json!(77)));
+        assert_current(&out.bytes, formula);
+    }
+    // Not read: the second column of three.
+    let book = two_sheets("VLOOKUP(3,Data!A1:C9,3,0)");
+    let out = edit(&book, set("Data", "B3", json!(77)));
+    assert_eq!(out.recalc.evaluated, 0);
+}
+
+#[test]
+#[ignore = "measures times, in a release build"]
+fn times_of_a_linked_workbook() {
+    let t = Instant::now();
+    let book = linked(1);
+    println!("{} KB, made in {:?}", book.len() / 1024, t.elapsed());
+    for (sheet, cell, value) in [
+        ("List", "C5", json!(9.5)),
+        ("List", "B5", json!("Other")),
+        ("Goods", "D7", json!(5)),
+        ("Grid", "C9", json!(500)),
+        ("In", "C12", json!(1_000)),
+        ("R1", "A3", json!("G0000-01/2024")),
+    ] {
+        let t = Instant::now();
+        let out = edit(&book, set(sheet, cell, value));
+        let edited = t.elapsed();
+        let t = Instant::now();
+        let gate = crate::gate::verify_xlsx_edit(&book, &out.bytes, &out.scope);
+        let checked = t.elapsed();
+        assert!(gate.problems.is_empty(), "{:?}", gate.problems);
+        let n = out.recalc.evaluated;
+        println!("{sheet}!{cell}: edit {edited:?}, check {checked:?}, {n} formulas");
+    }
+}

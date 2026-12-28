@@ -7,6 +7,7 @@ use super::edit::{needs_quotes, quote_into, LineEnding};
 use super::typed::TypedValue;
 use super::view::{DelimitedView, SHEET_NAME};
 use crate::numfmt::Value;
+use crate::xlsx::sheets::{clean_sheet_name, validate_sheet_name};
 use crate::xlsx::style_table::StyleTable;
 use crate::xlsx::view::{CellValue, ViewSheet};
 use crate::xlsx::EResult;
@@ -31,6 +32,14 @@ const STYLES_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes
 /// assert_eq!(book.sheets()[0].name, "Sheet 1");
 /// ```
 pub fn to_xlsx(view: &DelimitedView) -> EResult<Vec<u8>> {
+    to_xlsx_named(view, SHEET_NAME)
+}
+
+/// [`to_xlsx`] with a name for the sheet. The error of a name that a workbook does not take (over 31
+/// characters, or with one of `[ ] : * ? / \`) says why.
+pub fn to_xlsx_named(view: &DelimitedView, name: &str) -> EResult<Vec<u8>> {
+    let name = clean_sheet_name(name);
+    validate_sheet_name(&name)?;
     let layout = view.layout();
     let mut s = String::with_capacity(view.text().len() * 2 + 1024);
     let _ = write!(
@@ -103,7 +112,7 @@ pub fn to_xlsx(view: &DelimitedView) -> EResult<Vec<u8>> {
     let workbook = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="{NS}" xmlns:r="{REL_NS}"><sheets><sheet name="{}" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
-        esc(SHEET_NAME)
+        esc(&name)
     );
     let sst = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

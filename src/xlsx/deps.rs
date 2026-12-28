@@ -79,12 +79,15 @@ pub(crate) struct FormulaInfo {
     pub areas: Vec<Area>,
     /// Sheets other than its own it names (keys of [`sheet_key`]).
     pub other_sheets: Vec<String>,
+    /// Areas on those sheets: index in `other_sheets`, area.
+    pub outside: Vec<(usize, Area)>,
     /// A name that is not a function, a reference or a logical: a defined name, a `LET`
     /// variable.
     pub names: bool,
     /// `[…]`: a structured reference or an external workbook.
     pub structured: bool,
-    /// `INDIRECT` or `OFFSET`: precedents computed at evaluation.
+    /// Precedents computed at evaluation (`INDIRECT`, `OFFSET`, `A1:INDEX(…)`), or on every sheet
+    /// between two (`Jan:Mar!A1`).
     pub dynamic_refs: bool,
     /// `RAND`, `NOW`, `TODAY`…: a new value on every calculation.
     pub volatile: bool,
@@ -207,6 +210,100 @@ pub(crate) fn parse_area(tok: &str) -> Option<Area> {
     })
 }
 
+/// A call that is being read, with its arguments so far.
+#[derive(Default)]
+struct Call {
+    name: String,
+    args: Vec<Arg>,
+}
+
+/// An argument of a [`Call`].
+#[derive(Clone, Copy, Default)]
+struct Arg {
+    /// How many areas there were before it, on the own sheet and on others.
+    before: (usize, usize),
+    tokens: usize,
+    /// The whole number it begins with.
+    number: Option<u32>,
+}
+
+impl Call {
+    fn token(&mut self) -> &mut Arg {
+        let last = self.args.last_mut().expect("a call has an argument");
+        last.tokens += 1;
+        last
+    }
+
+    /// The area that argument `i` is, on its own: `true` for one of another sheet, and its place.
+    fn area(&self, i: usize, out: &FormulaInfo) -> Option<(bool, usize)> {
+        let a = self.args.get(i).filter(|a| a.tokens == 1)?;
+        let end = match self.args.get(i + 1) {
+            Some(next) => next.before,
+            None => (out.areas.len(), out.outside.len()),
+        };
+        match (end.0 - a.before.0, end.1 - a.before.1) {
+            (1, 0) => Some((false, a.before.0)),
+            (0, 1) => Some((true, a.before.1)),
+            _ => None,
+        }
+    }
+}
+
+fn area_at(out: &mut FormulaInfo, (other, i): (bool, usize)) -> &mut Area {
+    match other {
+        true => &mut out.outside[i].1,
+        false => &mut out.areas[i],
+    }
+}
+
+/// What a function reads of its areas when that is not all of them, or more: `VLOOKUP` the column it
+/// searches and the one it returns, `SUMIF` as many cells to add as it has to compare.
+fn read_by(call: &Call, out: &mut FormulaInfo) {
+    match call.name.as_str() {
+        "VLOOKUP" => {
+            let column = call.args.get(2).filter(|a| a.tokens == 1);
+            let (Some(at), Some(n)) = (call.area(1, out), column.and_then(|a| a.number)) else {
+                return;
+            };
+            let a = *area_at(out, at);
+            let width = a.c1 - a.c0 + 1;
+            if !(1..=width).contains(&n) || width < 3 {
+                return;
+            }
+            let column = |c: u32| Area {
+                c0: c,
+                c1: c,
+                abs: [a.abs[0], a.abs[1], a.abs[2], a.abs[1]],
+                whole: a.whole && a.r1 == LAST_ROW,
+                ..a
+            };
+            *area_at(out, at) = column(a.c0);
+            let returned = column(a.c0 + n - 1);
+            match at {
+                (true, i) => out.outside.push((out.outside[i].0, returned)),
+                (false, _) => out.areas.push(returned),
+            }
+        }
+        "SUMIF" | "AVERAGEIF" if call.args.len() > 2 => {
+            let (Some(tested), Some(added)) = (call.area(0, out), call.area(2, out)) else {
+                out.dynamic_refs = true;
+                return;
+            };
+            let t = *area_at(out, tested);
+            let a = area_at(out, added);
+            let (rows, cols) = (t.r1 - t.r0, t.c1 - t.c0);
+            if rows > a.r1 - a.r0 || cols > a.c1 - a.c0 {
+                a.r1 = a.r1.max(a.r0.saturating_add(rows).min(LAST_ROW));
+                a.c1 = a.c1.max(a.c0.saturating_add(cols).min(LAST_COL));
+                a.abs = [a.abs[0], a.abs[1], a.abs[0], a.abs[1]];
+                // Copied along, a range that grows has another size in each cell.
+                out.dynamic_refs |= t.abs[0] != t.abs[2] || t.abs[1] != t.abs[3];
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Reads the precedents of `formula` (without its leading `=`), written on sheet `own`.
 pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
     let own = sheet_key(own);
@@ -224,10 +321,15 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
         } else {
             // `Inputs!Rate`: a name of that sheet may stand for cells of any sheet. Nothing is
             // read here of `Inputs!#REF!`.
-            out.names |= !tok.is_empty() && parse_area(tok).is_none();
-            if !out.other_sheets.contains(&key) {
+            let area = parse_area(tok);
+            out.names |= !tok.is_empty() && area.is_none();
+            out.dynamic_refs |= sheet.contains(':');
+            let i = out.other_sheets.iter().position(|k| *k == key);
+            let i = i.unwrap_or_else(|| {
                 out.other_sheets.push(key);
-            }
+                out.other_sheets.len() - 1
+            });
+            out.outside.extend(area.map(|a| (i, a)));
         }
     };
     let take_ref = |i: &mut usize| -> String {
@@ -238,8 +340,21 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
         }
         chars[s..*i].iter().collect()
     };
+    let mut calls: Vec<Call> = vec![];
     while i < n {
         let c = chars[i];
+        if let Some(call) = calls.last_mut() {
+            match c {
+                ',' => {
+                    call.args.push(Arg {
+                        before: (out.areas.len(), out.outside.len()),
+                        ..Default::default()
+                    });
+                }
+                ')' | '}' | ' ' | '\n' | '\r' | '\t' => {}
+                _ => call.token().number = None,
+            }
+        }
         match c {
             '"' => {
                 i += 1;
@@ -317,6 +432,10 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
                 }
                 let tok: String = chars[s..i].iter().collect();
                 if c.is_ascii_digit() && !tok.contains(':') {
+                    if let Some(call) = calls.last_mut() {
+                        let arg = call.args.last_mut().expect("a call has an argument");
+                        arg.number = tok.parse().ok();
+                    }
                     // A number; `E` after a digit is its exponent (`1E+3`).
                     if matches!(chars.get(i), Some('+' | '-')) && tok.ends_with(['E', 'e']) {
                         i += 1;
@@ -339,6 +458,17 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
                     out.dynamic_refs |= DYNAMIC.contains(&name);
                     out.subtotal |= matches!(name, "SUBTOTAL" | "AGGREGATE");
                     out.names |= matches!(name, "LET" | "LAMBDA");
+                    // `A1:INDEX(…)`.
+                    out.dynamic_refs |= name.contains(':');
+                    calls.push(Call {
+                        name: name.to_string(),
+                        args: vec![Arg {
+                            before: (out.areas.len(), out.outside.len()),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    });
+                    i += 1;
                     continue;
                 }
                 if let Some(a) = parse_area(&tok) {
@@ -351,6 +481,24 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
                 if !tok.eq_ignore_ascii_case("TRUE") && !tok.eq_ignore_ascii_case("FALSE") {
                     out.names = true;
                 }
+            }
+            '(' | '{' => {
+                calls.push(Call {
+                    args: vec![Arg::default()],
+                    ..Default::default()
+                });
+                i += 1;
+            }
+            ')' | '}' => {
+                if let Some(call) = calls.pop() {
+                    read_by(&call, &mut out);
+                }
+                i += 1;
+            }
+            // `INDEX(…):A5`, `A1 : B2`.
+            ':' => {
+                out.dynamic_refs = true;
+                i += 1;
             }
             _ => i += 1,
         }
@@ -486,11 +634,62 @@ mod tests {
         assert!(analyze("SUBTOTAL(9,A1:A3)", "S").subtotal);
         assert!(analyze("A1#", "S").spill_ref);
         assert!(analyze("IFERROR(A1,#N/A)+TRUE", "S").known());
-        assert_eq!(analyze("Sheet1:Sheet3!A1", "S").other_sheets.len(), 1);
+        let several = analyze("Sheet1:Sheet3!A1", "S");
+        assert!(several.other_sheets.len() == 1 && !several.known());
         // A name of another sheet may stand for cells of this one.
         assert!(analyze("Inputs!Rate*2", "S").names);
         assert!(analyze("'My inputs'!Rate*2", "S").names);
         assert!(!analyze("Inputs!$B$2+SUM('My inputs'!A:B)", "S").names);
+    }
+
+    /// The areas a formula of sheet `S` reads, with the sheet of those outside.
+    fn read(formula: &str) -> Vec<String> {
+        let f = analyze(formula, "S");
+        assert!(f.known(), "{formula}: {f:?}");
+        let name = |a: &Area| {
+            let cell = |r, c| crate::xlsx::cell_name(r, c);
+            format!("{}:{}", cell(a.r0, a.c0), cell(a.r1, a.c1))
+        };
+        let own = f.areas.iter().map(name);
+        let outside = f.outside.iter();
+        let outside = outside.map(|(i, a)| format!("{}!{}", f.other_sheets[*i], name(a)));
+        own.chain(outside).collect()
+    }
+
+    #[test]
+    fn a_lookup_reads_two_columns_and_a_conditional_sum_as_many_cells_as_it_tests() {
+        for (formula, areas) in [
+            (
+                "VLOOKUP(A1,Data!$A$2:$D$9,3,0)",
+                "A1:A1 data!A2:A9 data!C2:C9",
+            ),
+            ("VLOOKUP(A1,B2:F9,5,0)*2", "A1:A1 B2:B9 F2:F9"),
+            ("VLOOKUP(A1,B2:F9,1,0)", "A1:A1 B2:B9 B2:B9"),
+            (
+                "IFERROR(VLOOKUP(LEFT(A1,2),B2:F9, 2 ,0),G1)",
+                "A1:A1 B2:B9 C2:C9 G1:G1",
+            ),
+            // The column is not known, or there is none.
+            ("VLOOKUP(A1,B2:F9,H1,0)", "A1:A1 B2:F9 H1:H1"),
+            ("VLOOKUP(A1,B2:F9,1+2,0)", "A1:A1 B2:F9"),
+            ("VLOOKUP(A1,B2:F9,2*H1,0)", "A1:A1 B2:F9 H1:H1"),
+            ("VLOOKUP(A1,B2:F9,7,0)", "A1:A1 B2:F9"),
+            ("SUMIF(A1:A9,1,B1)", "A1:A9 B1:B9"),
+            ("SUMIF(A1:A9,C1,B1:B9)", "A1:A9 C1:C1 B1:B9"),
+            ("SUMIF(Data!A1:B9,1,Data!F1:F9)", "data!A1:B9 data!F1:G9"),
+            ("SUMIF(A1:A9,1)", "A1:A9"),
+            ("SUM({1,2,3},A1)", "A1:A1"),
+        ] {
+            assert_eq!(read(formula).join(" "), areas, "{formula}");
+        }
+        for f in [
+            "SUM(A1:INDEX(B1:B9,3))",
+            "SUM(INDEX(B1:B9,3):B9)",
+            "SUMIF(A1:A9,1,CHOOSE(1,B1,C1))",
+            "SUMIF($A$1:A9,1,B1)",
+        ] {
+            assert!(!analyze(f, "S").known(), "{f}");
+        }
     }
 
     #[test]

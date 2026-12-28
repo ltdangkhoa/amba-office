@@ -65,6 +65,17 @@ fn fields_are_typed_by_the_locale_and_nothing_is_guessed() {
 }
 
 #[test]
+fn the_sheet_of_the_workbook_takes_the_name_given() {
+    let view = DelimitedView::open(b"a,b\n".to_vec(), &ViewOptions::default());
+    let names = |xlsx| ViewWorkbook::from_bytes(xlsx).unwrap().sheet_names();
+    let named = to_xlsx_named(&view, "Chi & thu").unwrap();
+    assert_eq!(names(named), ["Chi & thu"]);
+    for bad in ["", "a/b", &"x".repeat(32)] {
+        assert!(to_xlsx_named(&view, bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
 fn codes_of_more_digits_than_a_number_keeps_are_text_in_a_workbook_too() {
     let en = Typing::en_us();
     for text in [
