@@ -217,9 +217,13 @@ export interface QaHost<P extends QaPlace = QaPlace> {
    * save has repaired it, and the [?] tip of the latter.
    */
   fileNotice(kind: "macros" | "repaired" | "repairedTip"): HTMLElement | null;
+  /** The sentence in place of a file of PowerPoint 95 that says why it is not shown, and the one that says what to do. */
+  tooOldNotice?(): { why: HTMLElement; tip: HTMLElement } | null;
   /** What the app shows in place of the file in front when it cannot open it. */
   openError(): HTMLElement | null;
 
+  /** The sentence that says a deck was saved as the PDF `rel`. */
+  pdfSaved?(rel: string, timeout?: number): Promise<string>;
   /** Reads a PDF the app wrote, with the app's own reader. */
   pdfInfo?(bytes: Uint8Array): Promise<QaPdf>;
 
@@ -254,7 +258,7 @@ export function host(): QaHost {
 }
 
 /** A member of the host that not every app has. */
-export function hostCan<K extends "openControl" | "pickPicture" | "slideLayout" | "chartData" | "slideFormat" | "resolveReference" | "pdfInfo" | "openFileMenu" | "closeFileMenu">(name: K): NonNullable<QaHost[K]> {
+export function hostCan<K extends "openControl" | "pickPicture" | "slideLayout" | "chartData" | "slideFormat" | "resolveReference" | "tooOldNotice" | "pdfSaved" | "pdfInfo" | "openFileMenu" | "closeFileMenu">(name: K): NonNullable<QaHost[K]> {
   const h = host();
   const f = h[name];
   if (!f) throw new Error(`this app has no ${name}: name the step in its differences`);

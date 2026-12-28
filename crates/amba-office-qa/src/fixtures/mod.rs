@@ -447,6 +447,7 @@ mod tests {
             "pictures",
             "pictures-fields",
             "group",
+            "unsorted",
         ] {
             let path = dir.join(kind);
             write(&format!("bin-doc-{kind}"), &path).unwrap().unwrap();
@@ -514,7 +515,7 @@ mod tests {
     fn the_powerpoint_97_decks_are_written() {
         let dir = std::env::temp_dir().join(format!("amba-qa-ppt97-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for kind in ["slides", "nonotes", "damaged"] {
+        for kind in ["slides", "nonotes", "damaged", "unsorted"] {
             let path = dir.join(kind);
             write(&format!("bin-ppt-{kind}"), &path).unwrap().unwrap();
             amba_office::ppt::convert(&std::fs::read(&path).unwrap()).unwrap();

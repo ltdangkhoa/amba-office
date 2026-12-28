@@ -14,6 +14,7 @@ import type {
   SlideTableAction,
   SlideTableGrid,
 } from "../slides";
+import type { SavedPdf } from "./documentPdf";
 import { office } from "./invoke";
 
 /** A paragraph: in a shape, or in a cell of a table. */
@@ -63,6 +64,8 @@ export const deckCommands = {
   chart: (id: string, slide: number, shapeId: number) => office<SlideChartRead>("deck_chart", { id, slide, shapeId }),
   table: (id: string, slide: number, shapeId: number) => office<SlideTableGrid>("deck_table", { id, slide, shapeId }),
   format: (id: string, at: DeckParagraph, from: number, to: number) => office<SlideFormatReadout>("deck_format", { id, at, from, to }),
+  /** `notes`: a page for the notes of each slide. Hidden slides are left out. Null when the person cancelled the save dialog. */
+  exportPdf: (id: string, notes: boolean, locale: OfficeLocale) => office<SavedPdf | null>("deck_export_pdf", { id, job: { notes, slides: null, includeHidden: false }, locale }),
   edit: <T extends object = object>(id: string, edit: DeckEdit, base: string) => office<DeckWritten & T>("deck_edit", { id, edit, base }),
   /** `shapeId`: the picture it takes the place of. */
   insertPicture: (id: string, slide: number, shapeId: number | null, bytes: Uint8Array, base: string) =>

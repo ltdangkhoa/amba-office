@@ -9,7 +9,7 @@ public API, the same API the AMBA desktop app uses.
 [The model](#the-model-edit-gate-save) · [Recipes](#recipes) · [Errors](#errors) · [Limits](#limits) ·
 [Architecture](#architecture) · [Preview in a file browser](#preview-in-a-file-browser) ·
 [Viewer: pages](#viewer-drawing-pages-yourself) · [Viewer: a workbook grid](#viewer-a-workbook-grid) ·
-[Host patterns](#host-patterns) · [Fonts](#fonts) · [Size](#size) · [Moving to 0.13](#moving-to-013) · [Moving to 0.12](#moving-to-012) · [Moving to 0.11](#moving-to-011) · [Features](#features) · [Stability](#stability)
+[Host patterns](#host-patterns) · [Fonts](#fonts) · [Size](#size) · [Moving to 0.14](#moving-to-014) · [Moving to 0.13](#moving-to-013) · [Moving to 0.12](#moving-to-012) · [Moving to 0.11](#moving-to-011) · [Features](#features) · [Stability](#stability)
 
 ## Add the crate
 
@@ -1036,6 +1036,16 @@ as a proxy for an NSIS/LZMA installer:
 
 The crate uses zip 9; a host on zip 4.6 links both (about 0.05–0.08 MB). Gating the edit and
 gate side saves nothing: link-time optimisation already drops what a preview does not call.
+
+## Moving to 0.14
+
+The engine alone needs no change.
+
+| Where | What to do |
+|---|---|
+| An app on Tauri 2 | Take the next `amba-office-tauri` and `amba-office-vue` together: the editors of one do not go with the other's older version. |
+| `.doc` and `.ppt` files your app opens another way | The editors of the plugin open and edit them now, with its feature `legacy`. Open them with `viewer` to show them only. |
+| Permissions of the plugin listed one by one | Add `allow-pick-picture`, or the editors cannot insert a picture from a file. `allow-deck-export-pdf` is used now too. |
 
 ## Moving to 0.13
 

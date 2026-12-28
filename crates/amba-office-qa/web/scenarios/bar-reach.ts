@@ -5,7 +5,7 @@
  */
 import type { SlideProbe } from "amba-office-vue/slides";
 import { barReach } from "../barReach";
-import { byTestId, frames, sleep, waitFor } from "../dom";
+import { frames, sleep, waitFor } from "../dom";
 import { openFromTree, projectWith } from "../files";
 import { bar } from "../grid";
 import { inView, stripShows, viewer, viewTestId } from "../slides";
@@ -57,18 +57,15 @@ const scenario: Scenario = {
       s.check(["pageBreak", "insertImage", "pageSetup", "headerFooter"].every((id) => [...r.inline, ...r.folded].includes(id)), `${Math.round(bar().clientWidth)} px: in the bar ${r.inline.join(", ")}; in the menu ${r.folded.join(", ")}`);
       await s.shot();
     });
-    await h.step("br-slide", "Slide bar", "Double-click a text on a slide and move the pointer to every control of the bar over it: each is on top, and its popup too.", async (s) => {
+    await h.step("br-slide", "Slide bar", "Double-click a text on a slide and move the pointer to every control of every tab of the toolbar: each is on top, and its popup too.", async (s) => {
       await openFromTree(DECK);
       const main = await viewTestId("slides-main", 20_000);
       await stripShows(6, 20_000);
       const at = await waitFor(textPoint, `"${TEXT}" on the slide`);
       await doubleClick(at.x, at.y, main);
-      const float = await waitFor(() => inView("slide-format-bar"), "the bar over the text", 5000);
-      await sleep(300);
+      await waitFor(() => inView("fb-bold") && !(inView("fb-bold") as HTMLButtonElement).disabled, "the commands of the text", 5000);
       await frames(3);
-      const box = float.getBoundingClientRect();
-      s.check(box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, `the bar is at ${Math.round(box.left)} to ${Math.round(box.right)} of ${innerWidth}`);
-      const r = await barReach(byTestId("office-format-bar", float)!);
+      const r = await barReach(await viewTestId("office-format-bar", 5000));
       s.check(r.lost.length === 0, `out of reach: ${r.lost.join(", ") || "none"}`);
       s.check(r.inline.length + r.folded.length >= 14, `${r.inline.length + r.folded.length} controls`);
       await s.shot();

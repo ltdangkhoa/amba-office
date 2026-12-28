@@ -3,6 +3,9 @@
 //! - `bin-doc-lenient`, `bin-ppt-lenient`: the directory's red-black tree is out of name order,
 //!   as Word and PowerPoint write it; the `cfb` crate refuses such files, `amba_office::cfb`
 //!   reads them.
+//!   They hold text and nothing to lay out.
+//! - `bin-doc-unsorted`, `bin-ppt-unsorted`: `bin-doc-pages` and `bin-ppt-slides` (without its
+//!   picture) with such a directory.
 //! - `bin-xls-props`, `bin-doc-props`, `bin-ppt-props`: a `\u{5}SummaryInformation` stream with
 //!   a Vietnamese title and author.
 //! - `bin-doc-pages`: the synthetic Word 97 document of `amba_office::doc::test_writer`.
@@ -32,7 +35,7 @@
 
 use std::path::Path;
 
-use amba_office::cfb::{propset, Writer};
+use amba_office::cfb::{propset, CfbError, Compound, Limits, Writer};
 use amba_office::xls::test_writer::{label_sst, sheet, sst, standard_globals, stream};
 
 /// Test password of the encrypted `.doc`/`.ppt` fixtures (a QA value, never a real secret).
@@ -108,6 +111,16 @@ fn unsort(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
+/// The two streams `names` of the compound file `whole`, the longer name first, in an [`unsort`]ed file.
+fn unsorted(whole: &[u8], names: [&str; 2]) -> Result<Vec<u8>, CfbError> {
+    let file = Compound::open(whole, &Limits::default())?;
+    let mut writer = Writer::new();
+    for name in names {
+        writer.stream(name, file.stream(name)?);
+    }
+    writer.finish().map(unsort)
+}
+
 fn xls_with_props() -> Result<Vec<u8>, String> {
     let mut g = standard_globals();
     g.push(sst(&["Báo cáo"]));
@@ -135,6 +148,14 @@ pub(super) fn write(kind: &str, path: &Path) -> Option<Result<(), String>> {
                 .finish()
                 .map(unsort)
         }
+        "bin-doc-unsorted" => unsorted(
+            &amba_office::doc::test_writer::sample(amba_office::doc::test_writer::Pieces::Unicode),
+            ["WordDocument", "1Table"],
+        ),
+        "bin-ppt-unsorted" => unsorted(
+            &amba_office::ppt::test_writer::sample(false),
+            ["PowerPoint Document", "Current User"],
+        ),
         "bin-doc-props" => {
             let (word, table) = doc_streams(&format!("{}\r", DOC_TEXT[0]));
             Writer::new()
@@ -146,46 +167,76 @@ pub(super) fn write(kind: &str, path: &Path) -> Option<Result<(), String>> {
         "bin-xls-props" => xls_with_props().map_err(amba_office::cfb::CfbError::Invalid),
         // The synthetic Word 97 sample (heading, formatted text, a table with a merged
         // cell, a numbered and a bulleted list, a PAGE field, a landscape second section).
-        "bin-doc-pages" => Ok(amba_office::doc::test_writer::sample(amba_office::doc::test_writer::Pieces::Unicode)),
+        "bin-doc-pages" => Ok(amba_office::doc::test_writer::sample(
+            amba_office::doc::test_writer::Pieces::Unicode,
+        )),
         // The sample whose body font is a roman family no machine has.
-        "bin-doc-unknown-font" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_writer::unknown_font_doc())),
+        "bin-doc-unknown-font" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_writer::unknown_font_doc(),
+        )),
         // The sample with a TOC entry: hanging indent, long heading, dots to "13".
-        "bin-doc-toc" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_writer::toc_doc())),
+        "bin-doc-toc" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_writer::toc_doc(),
+        )),
         // A positioned table and a framed paragraph.
-        "bin-doc-positioned" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_frames::positioned_doc())),
+        "bin-doc-positioned" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_frames::positioned_doc(),
+        )),
         // Cell padding and a footer with Word's hidden closing mark.
-        "bin-doc-padded" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_render::padded_doc())),
+        "bin-doc-padded" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_render::padded_doc(),
+        )),
         // Title-page header and footer, TOC and PAGE fields, a footnote, a comment, a
         // hyperlink, a tracked insertion and deletion, a nested table.
-        "bin-doc-stories" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_writer::stories_doc())),
+        "bin-doc-stories" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_writer::stories_doc(),
+        )),
         // The stories fixture with the table-stream layout Word writes.
-        "bin-doc-word-layout" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_writer::word_layout_doc())),
+        "bin-doc-word-layout" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_writer::word_layout_doc(),
+        )),
         // A plain three-row table, two lists, a field, two sections, a header and a footer.
-        "bin-doc-tables" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_writer::tables_doc())),
+        "bin-doc-tables" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_writer::tables_doc(),
+        )),
         // Four paragraphs, a footnote on the second and an endnote on the third.
-        "bin-doc-notes" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_writer::notes_doc())),
+        "bin-doc-notes" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_writer::notes_doc(),
+        )),
         // Two paragraphs with a tracked insertion and deletion each.
-        "bin-doc-revisions" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_writer::revisions_doc())),
+        "bin-doc-revisions" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_writer::revisions_doc(),
+        )),
         // A ranged comment by Lan and a comment by Minh.
-        "bin-doc-comments" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_writer::comments_doc())),
+        "bin-doc-comments" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_writer::comments_doc(),
+        )),
         // The Word sample with an inline PNG, a floating JPEG wrapped square, a text box
         // and a WMF placeholder.
-        "bin-doc-pictures" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_draw::pictures_doc())),
+        "bin-doc-pictures" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_draw::pictures_doc(),
+        )),
         // The pictures sample with a second inline picture, a DATE field and a footer.
-        "bin-doc-pictures-fields" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_draw::pictures_fields_doc())),
+        "bin-doc-pictures-fields" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_draw::pictures_fields_doc(),
+        )),
         // The pictures sample whose text box is a group with a text box and a red box.
-        "bin-doc-group" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_draw::group_doc())),
+        "bin-doc-group" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_draw::group_doc(),
+        )),
         // An inline WMF logo in a Word document, the same logo on F2:G4 of a worksheet.
-        "bin-metafile-doc" => Ok(amba_office::doc::test_writer::write(&amba_office::doc::test_draw::metafile_doc(
-            &amba_office::metafile::writer::logo_wmf(),
-        ))),
+        "bin-metafile-doc" => Ok(amba_office::doc::test_writer::write(
+            &amba_office::doc::test_draw::metafile_doc(&amba_office::metafile::writer::logo_wmf()),
+        )),
         "bin-metafile-xls" => Ok(amba_office::xls::test_writer::picture_book_with(
             &amba_office::doc::test_draw::png(),
             &amba_office::metafile::writer::logo_wmf(),
         )),
         // The `bin-doc-pages` document encrypted with RC4 CryptoAPI under the test password.
         "bin-doc-crypto" => {
-            let plain = amba_office::doc::test_writer::sample(amba_office::doc::test_writer::Pieces::Unicode);
+            let plain = amba_office::doc::test_writer::sample(
+                amba_office::doc::test_writer::Pieces::Unicode,
+            );
             return Some(encrypted(&plain).and_then(|b| put(path, b)));
         }
         "bin-ppt-lenient" => {

@@ -1,6 +1,6 @@
 const STAYS_OPEN = "the studio keeps a document open while a text of it is not saved";
 const NO_BIG_XLS = "the big .xls file of this scenario is not written here yet";
-const NO_DOCUMENT_PDF = "the studio writes no PDF of a document or a deck";
+const NO_DOCUMENT_PDF = "the studio writes no PDF of a document";
 /**
  * What the studio cannot do of the shared scenarios: the step, and why. The report shows each as
  * skipped with this reason. A line goes away when the studio has the tool.
@@ -28,7 +28,6 @@ export const DIFFERENCES: Readonly<Record<string, string>> = {
 export const LEFT_OUT: Readonly<Record<string, string>> = {
   "cjk-pdf": NO_DOCUMENT_PDF,
   "markdown-pdf": "the studio opens no Markdown files",
-  "slides-pdf": NO_DOCUMENT_PDF,
   "office-file-lock": "the studio has no folder whose files are locked, and no file header with a lock",
   "w-type-widths": "it needs the measure of typed letters, which the document editor keeps to itself",
 };
@@ -47,5 +46,5 @@ export const WITHOUT_CONVERTER: Readonly<Record<string, string>> = {
 /** Skipped too when there is no pdf.js next to the studio. */
 const NO_PDF_READER = "the written PDF is read with pdf.js, which is not installed here";
 export const WITHOUT_PDF_READER: Readonly<Record<string, string>> = Object.fromEntries(
-  ["x-pdf-2", "x-pdf-3", "x-pdf-5", "x-pdf-7", "x-pdf-11", "x-pdf-12", "x-pdf-13", "x-pdf-8", "x-pdf-text-4", "x-pdf-text-5", "x-pdf-text-8", "unc-5"].map((id) => [id, NO_PDF_READER]),
+  ["x-pdf-2", "x-pdf-3", "x-pdf-5", "x-pdf-7", "x-pdf-11", "x-pdf-12", "x-pdf-13", "x-pdf-8", "x-pdf-text-4", "x-pdf-text-5", "x-pdf-text-8", "unc-5", "slides-pdf"].map((id) => [id, NO_PDF_READER]),
 );

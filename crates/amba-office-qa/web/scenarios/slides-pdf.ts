@@ -9,7 +9,7 @@
 import { click, sleep, testId, waitFor } from "../dom";
 import { fileBytes, fileExists, openFromTree, projectWith, sameBytes, sizeIs, squash } from "../files";
 import type { Harness } from "../harness";
-import { hostCan, type QaPdf } from "../host";
+import { host, hostCan, type QaPdf } from "../host";
 import { stripShows, texts, viewTestId, viewer } from "../slides";
 import type { Scenario } from "../scenario";
 
@@ -18,13 +18,11 @@ const DECK43 = "desk/Deck43.pptx";
 const MENU = "desk/Menu.pptx";
 const NOTES = "Ghi chú diễn giả của slide một";
 
-/** Waits for the preview's export notice naming `rel`; its text. */
-async function exportNotice(rel: string, timeout = 30_000): Promise<string> {
-  const el = await waitFor(() => {
-    const n = document.querySelector<HTMLElement>('[data-testid="preview-export-notice"]');
-    return n && (n.textContent ?? "").includes(rel) ? n : null;
-  }, `the export notice naming ${rel}`, timeout);
-  return (el.textContent ?? "").trim();
+/** The answer of the next export goes to `rel`; `start` asks for it. The sentence that names the PDF. */
+async function exported(rel: string, start: () => unknown): Promise<string> {
+  await host().willSave(rel);
+  await start();
+  return hostCan("pdfSaved")(rel, 30_000);
 }
 
 async function openDeck(rel: string, slides: number) {
@@ -48,9 +46,9 @@ const scenario: Scenario = {
 
     await h.step("slides-pdf-1", "6 slides with 1 hidden give 5 pages of 960×540", "Export PDF on a 16:9 deck of 6 slides with one hidden: the PDF has 5 pages of 960×540 pt.", async (s) => {
       await openDeck(DECK, 6);
-      click(await viewTestId("slides-export-pdf"));
-      const notice = await exportNotice("desk/Deck.pdf");
-      s.check(texts("md_export_success", { path: "desk/Deck.pdf" }).includes(notice), `the notice names the PDF ("${notice}")`);
+      const button = await viewTestId("slides-export-pdf");
+      const notice = await exported("desk/Deck.pdf", () => click(button));
+      s.check(notice.includes("Deck.pdf"), `the notice names the PDF ("${notice}")`);
       deckPdf = await hostCan("pdfInfo")(await fileBytes(p.abs("desk/Deck.pdf")));
       s.check(deckPdf.pages === 5, `5 pages (got ${deckPdf.pages})`);
       s.check(deckPdf.sizes.every((z) => sizeIs(z, 960, 540)), `every page is 960×540 (${deckPdf.sizes.map((z) => z.map(Math.round).join("×")).join(", ")})`);
@@ -62,8 +60,8 @@ const scenario: Scenario = {
 
     await h.step("slides-pdf-2", "4:3 gives 720×540", "Export PDF on a 4:3 deck: the pages are 720×540 pt.", async (s) => {
       await openDeck(DECK43, 3);
-      click(await viewTestId("slides-export-pdf"));
-      await exportNotice("desk/Deck43.pdf");
+      const button = await viewTestId("slides-export-pdf");
+      await exported("desk/Deck43.pdf", () => click(button));
       const info = await hostCan("pdfInfo")(await fileBytes(p.abs("desk/Deck43.pdf")));
       s.check(info.pages === 3, `3 pages (got ${info.pages})`);
       s.check(info.sizes.every((z) => sizeIs(z, 720, 540)), `every page is 720×540 (${info.sizes.map((z) => z.map(Math.round).join("×")).join(", ")})`);
@@ -84,9 +82,9 @@ const scenario: Scenario = {
       const box = (await testId("slides-export-notes", document, 3000)) as HTMLInputElement;
       if (!box.checked) click(box);
       await waitFor(() => box.checked, "the notes option on", 2000);
-      click(await testId("slides-export-pdf-go"));
-      const notice = await exportNotice("desk/Deck-notes.pdf");
-      s.check(notice.includes("desk/Deck-notes.pdf"), `the notice names the notes PDF ("${notice}")`);
+      const go = await testId("slides-export-pdf-go");
+      const notice = await exported("desk/Deck-notes.pdf", () => click(go));
+      s.check(notice.includes("Deck-notes.pdf"), `the notice names the notes PDF ("${notice}")`);
       const info = await hostCan("pdfInfo")(await fileBytes(p.abs("desk/Deck-notes.pdf")));
       s.check(info.pages >= 5, `one page or more per visible slide (got ${info.pages})`);
       s.check(info.sizes.every((z) => sizeIs(z, 595, 842)), `every page is A4 portrait (${info.sizes.map((z) => z.map(Math.round).join("×")).join(", ")})`);
@@ -110,9 +108,8 @@ const scenario: Scenario = {
       s.check(texts("slides_export_pdf").includes(label), `the menu item reads "${label}" (vi "Xuất PDF", en "Export PDF")`);
       if (label !== "Xuất PDF") s.note(`the app runs in ${label === "Export PDF" ? "English" : "another language"}: the item is the same slides_export_pdf string`);
       await s.shot("menu");
-      click(item);
-      const notice = await exportNotice("desk/Menu.pdf");
-      s.check(texts("md_export_success", { path: "desk/Menu.pdf" }).includes(notice), `the notice names desk/Menu.pdf ("${notice}")`);
+      const notice = await exported("desk/Menu.pdf", () => click(item));
+      s.check(notice.includes("Menu.pdf"), `the notice names desk/Menu.pdf ("${notice}")`);
       s.check(await fileExists(p.abs("desk/Menu.pdf")), "desk/Menu.pdf was written");
       const info = await hostCan("pdfInfo")(await fileBytes(p.abs("desk/Menu.pdf")));
       s.check(info.pages === 5, `the menu export has the 5 visible slides (got ${info.pages})`);

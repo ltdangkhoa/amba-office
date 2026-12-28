@@ -239,6 +239,15 @@ export const studioHost: QaHost = {
     return kind === "repairedTip" ? line!.querySelector<HTMLElement>("[data-testid='studio-notice-tip']") : line;
   },
   openError: noSheet,
+  tooOldNotice() {
+    const line = [...document.querySelectorAll<HTMLElement>(".pane-state")].find((el) => el.offsetParent && wordings("error_ppt_pp95").includes(el.textContent!.trim()));
+    return line ? { why: line, tip: line } : null;
+  },
+  async pdfSaved(rel, timeout) {
+    const name = rel.split("/").pop()!;
+    const line = () => document.querySelector<HTMLElement>("[data-testid='studio-notice']")?.textContent?.trim() ?? "";
+    return waitFor(() => wordings("pdf_saved").some((w) => line().includes(w.split("{name}").join(name))) && line(), `the notice of ${name}`, timeout);
+  },
   pdfInfo,
   zoomInBar: true,
   setLanguage(code) {

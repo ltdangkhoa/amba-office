@@ -540,3 +540,36 @@ describe("pictures", () => {
     expect(by("slides-insert-picture").exists()).toBe(true);
   });
 });
+
+describe("the PDF of a deck", () => {
+  const PDF = "plugin:amba-office-tauri|deck_export_pdf";
+  const answers = (pdf: (() => unknown) | null) => tauri.invoke.mockImplementation((command: string, args: Parameters<typeof answer>[1]) => (command === PDF ? Promise.resolve(pdf?.() ?? null) : answer(command, args)));
+
+  it("is made after the typed text is written, and its name is said", async () => {
+    await open();
+    await type("Plan for May");
+    let edits = -1;
+    answers(() => ((edits = rust.edits.length), { name: "Plan.pdf", missingScripts: [] }));
+    await by("slides-export-pdf").trigger("click");
+    await vi.waitFor(() => expect(notice.value?.text).toBe(t("pdf_saved", { name: "Plan.pdf" })));
+    expect(edits).toBe(1);
+    expect(calls(PDF)).toHaveLength(1);
+    expect(calls(PDF)[0][1]).toMatchObject({ id: "f1", job: { notes: false, slides: null, includeHidden: false } });
+  });
+
+  it("says which scripts have no font, and nothing after Cancel", async () => {
+    await open();
+    answers(null);
+    await by("slides-export-pdf").trigger("click");
+    await flushPromises();
+    expect(notice.value).toBeNull();
+    answers(() => ({ name: "Plan.pdf", missingScripts: ["Thai"] }));
+    await by("slides-export-pdf").trigger("click");
+    await vi.waitFor(() => expect(notice.value?.text).toBe(t("pdf_missing_fonts", { name: "Plan.pdf", scripts: "Thai" })));
+  });
+
+  it("is not offered by an app without the PDF writer", async () => {
+    await open({ leftOut: ["pdf"] });
+    expect(by("slides-export-pdf").exists()).toBe(false);
+  });
+});

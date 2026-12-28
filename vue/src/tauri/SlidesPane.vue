@@ -4,7 +4,9 @@ import { ContextMenu } from "../context-menu";
 import { provideSlidePort, SlideEditor, type DocumentMenuRequest } from "../slides";
 import { nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { commands } from "./commands";
+import { deckCommands } from "./deckCommands";
 import { useDocumentClosing } from "./documentClosing";
+import { useDocumentPdf } from "./documentPdf";
 import type { Office } from "./office";
 import { isReadOnly } from "./openFile";
 import { useLocked } from "./password";
@@ -23,6 +25,8 @@ const editor = useTemplateRef<InstanceType<typeof SlideEditor>>("editor");
 const kept = () => !!(editor.value?.typing.held.value || editor.value?.notes.held.value);
 const { closing, watchWrites } = useDocumentClosing(office, { keepsRefused: false, kept });
 provideSlidePort(slidePort(office, { closing, watchWrites, pick: commands.pickPicture, errorText }));
+
+const { offered: pdfExport, exporting: exportingPdf, run: exportPdf } = useDocumentPdf(office, (notes: boolean) => deckCommands.exportPdf(file.id, notes, office.locale.value));
 
 /** Why the deck cannot be shown. */
 const failed = ref<string | null>(null);
@@ -63,7 +67,7 @@ watch(
   <section ref="pane" class="office-pane" @keydown="onRefused" @dblclick="onRefused">
     <PasswordPane v-if="failed && locked" :office="office" :shown="shown" @unlocked="unlocked" />
     <p v-else-if="failed" class="pane-state" role="alert">{{ failed }}</p>
-    <SlideEditor v-else ref="editor" class="office-pane-editor" :read-only="isReadOnly(file)" save-copy @upgrade-legacy="office.copyAsNewer()" @fallback="failed = $event" @request-context-menu="menu = $event" />
+    <SlideEditor v-else ref="editor" class="office-pane-editor" :read-only="isReadOnly(file)" save-copy :pdf-export="pdfExport" :exporting-pdf="exportingPdf" @export-pdf="exportPdf($event.notes)" @upgrade-legacy="office.copyAsNewer()" @fallback="failed = $event" @request-context-menu="menu = $event" />
     <ContextMenu v-if="menu?.items?.length" :at="menu" :items="menu.items" :label="t('menu')" @close="menu = null" />
   </section>
 </template>

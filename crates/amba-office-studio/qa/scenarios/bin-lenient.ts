@@ -13,20 +13,20 @@ const scenario: Scenario = {
   ref: "bin-lenient",
   title: "A .doc and a .ppt with an out-of-order directory",
   async run(h) {
-    const p = await projectWith(h, "Bin Lenient QA", [["bin-doc-lenient", DOC], ["bin-ppt-lenient", PPT]]);
-    await h.step("bin-lenient-1", "The .doc shows its text", "Open Report.doc: its page has both paragraphs.", async (s) => {
+    const p = await projectWith(h, "Bin Lenient QA", [["bin-doc-unsorted", DOC], ["bin-ppt-unsorted", PPT]]);
+    await h.step("bin-lenient-1", "The .doc shows its text", "Open Report.doc: its page has its text.", async (s) => {
       await openFromTree(DOC);
       await wordReady();
       const lines = await waitFor(() => wordView().textOf(0)?.lines.map((l) => l.text), "the text of the page");
-      for (const text of ["Executive Financial Overview 2026", "Operating margins expanded by 4.2% YoY."]) s.check(lines.some((l) => l.includes(text)), `"${text}" in: ${lines.join(" | ")}`);
+      for (const text of ["Tóm tắt", "Doanh thu"]) s.check(lines.some((l) => l.normalize("NFC").includes(text)), `"${text}" in: ${lines.join(" | ")}`);
       await s.shot();
     });
-    await h.step("bin-lenient-2", "The .ppt shows its slide", "Open Plan.ppt: its slide has both lines.", async (s) => {
+    await h.step("bin-lenient-2", "The .ppt shows its slide", "Open Plan.ppt: its three slides are there with their text.", async (s) => {
       await openFromTree(PPT);
-      await stripShows(1, 20_000);
+      await stripShows(3, 20_000);
       const { texts } = await host().slideLayout!({ projectId: p.project.id, path: PPT });
-      const said = texts.map((t) => t.text).join(" | ");
-      for (const text of ["Quarterly Plan 2026", "Revenue grows by twelve percent"]) s.check(said.includes(text), `"${text}" in: ${said}`);
+      const said = texts.map((t) => t.text).join(" | ").normalize("NFC");
+      for (const text of ["Báo cáo quý", "Blue box!"]) s.check(said.includes(text), `"${text}" in: ${said}`);
       await s.shot();
     });
   },

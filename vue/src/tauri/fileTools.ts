@@ -5,8 +5,9 @@
 import type { SheetTab } from "amba-office-render";
 import { useSheetPdfExport, useSheetTidy, type SheetFileInfo, type SheetPdfExportOptions, type SheetShell, type SheetTidyOptions } from "../sheet";
 import { onBeforeUnmount, watch } from "vue";
-import { commands, onOffice } from "./commands";
+import { onOffice } from "./commands";
 import type { Office } from "./office";
+import { sayRepaired } from "./repaired";
 import { sheetWords } from "./sheetWords";
 
 type Place = SheetTidyOptions & Omit<SheetPdfExportOptions, "onExported" | "errorText"> & { file: SheetFileInfo };
@@ -24,12 +25,10 @@ export function useFileTools(office: Office, shell: SheetShell<SheetTab>, place:
   const heard = onOffice("amba-office://tidy", ({ id, phase }) => id === place.file.key() && tidy.progress(phase));
   onBeforeUnmount(() => void heard.then((stop) => stop()));
 
-  // A damaged .xls is read all the same, and a save writes it anew.
   watch(
     () => shell.grid.layout.value?.fileVersion,
-    async (now, before) => {
-      if (!now || !before || place.file.binaryExt() !== ".xls") return;
-      if (await commands.repaired(place.file.key()).catch(() => false)) say("file_repaired", { name: place.file.name() }, false, "file_repaired_tip");
+    (now, before) => {
+      if (now && before && place.file.binaryExt() === ".xls") void sayRepaired(office);
     },
   );
 

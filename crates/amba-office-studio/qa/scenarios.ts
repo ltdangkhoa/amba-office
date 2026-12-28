@@ -90,6 +90,7 @@ export const SCENARIOS: ScenarioTable = {
   "p-ppt-edit-save": () => import("./scenarios/p-ppt-edit-save"),
   "p-ppt-open": () => import("amba-office-qa/scenarios/p-ppt-open"),
   "p-arrange": () => import("amba-office-qa/scenarios/p-arrange"),
+  "slides-pdf": () => import("amba-office-qa/scenarios/slides-pdf"),
   "p-insert": () => import("amba-office-qa/scenarios/p-insert"),
   "w3-image": () => import("amba-office-qa/scenarios/w3-image"),
   "bar-reach": () => import("amba-office-qa/scenarios/bar-reach"),

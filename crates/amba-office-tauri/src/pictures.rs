@@ -49,10 +49,11 @@ pub async fn pick_picture_command<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store_tests::Folder;
 
     #[test]
     fn a_picture_is_read_by_what_it_holds_and_up_to_the_limit() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Folder::new();
         let file = |name: &str, bytes: &[u8]| {
             let path = dir.path().join(name);
             std::fs::write(&path, bytes).unwrap();

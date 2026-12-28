@@ -7,11 +7,10 @@
  * says why it does not open, on screen and to the agent.
  */
 import { press, sleep, waitFor } from "../dom";
-import { onTop } from "../xls";
 import { fileBytes, openFromTree, projectWith, sameBytes } from "../files";
 import type { Harness } from "../harness";
 import { hostCan } from "../host";
-import { insertIsGrey, inView, stripShows, texts, thumbs, viewTestId, viewer } from "../slides";
+import { insertIsGrey, inView, stripShows, thumbs, viewTestId, viewer } from "../slides";
 import type { Scenario } from "../scenario";
 
 const PPT = "desk/Bao cao cu.ppt";
@@ -86,10 +85,9 @@ export const pptOpen = (read?: (abs: string, part: string) => Promise<{ content:
 
     await h.step("p-ppt-6", "File PowerPoint 95 nói lý do", "Bấm \"Ban 1996.ppt\" (dạng PowerPoint 95): khung xem hiện một dòng \"File PowerPoint 95 hoặc cũ hơn…\" có nút [?] giải thích, chữ khôi phục được hiện bên dưới; công cụ read của agent trả về cùng lý do (ppt_pp95).", async (s) => {
       await openFromTree(PP95);
-      const line = await waitFor(() => onTop("[data-testid='preview-bin-refusal']")[0], "the PowerPoint 95 notice", 20_000);
-      const want = texts("bin_open_old", { app: "PowerPoint", ext: ".pptx" });
-      s.check(want.some((t) => line.textContent!.includes(t)), `notice: ${line.textContent}`);
-      s.check(!!onTop("[data-testid='preview-bin-refusal-tip']")[0], "the [?] tip is there");
+      const { why: line, tip } = await waitFor(() => hostCan("tooOldNotice")(), "the PowerPoint 95 notice", 20_000);
+      s.check(line.textContent!.includes("PowerPoint 95"), `notice: ${line.textContent}`);
+      s.check(/\.pptx/.test(tip.textContent!) || tip !== line, "what to do is said, or there is a [?] tip");
       s.check(!line.textContent!.includes("ppt_pp95"), "no raw code on screen");
       await s.shot("ppt-pp95-notice");
       if (!read) return;

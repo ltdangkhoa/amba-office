@@ -78,6 +78,8 @@ export interface Office extends Words, Pick<OfficeOptions, "locale" | "dark" | "
   canClose(closing?: Closing): Promise<boolean>;
   /** A text is left that closing would lose: one that was not saved, is being typed in a cell, or is sent by the person only. Reactive. */
   waiting(): boolean;
+  /** Writes what is typed. False when a text could not be: the reason is said. */
+  allWritten(): Promise<boolean>;
   /** The name of the saved copy; null when there is none. */
   saveCopy(): Promise<string | null>;
   /** Saves an older file as `.xlsx`. The copy opens at the cell `at`. */
@@ -242,6 +244,7 @@ export function createOffice(o: OfficeOptions): Office {
     signature: () => o.author()?.trim() || t("author_default"),
     say,
     sayError,
+    allWritten: () => finished(),
     toolbar: (kind) => o.toolbar?.()[kind],
     questions: () => o.app().questions,
     openLink: async (address) => (o.app().openLink ?? commands.openLink)(address),

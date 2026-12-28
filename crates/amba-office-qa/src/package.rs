@@ -6,14 +6,14 @@ use zip::ZipArchive;
 
 /// The part `name` (`xl/styles.xml`) of the package `bytes` as text; `None` when it has none.
 ///
-/// `ext` is the type of the file. An `.xls` or `.xlsb` is read through the xlsx that `to_xlsx`
-/// makes of its type and bytes, as an app shows it. An `.xlsb` is a zip itself: a part of its own
+/// `ext` is the type of the file. An `.xls`, `.xlsb`, `.doc` or `.ppt` is read through the package that
+/// `to_package` makes of its type and bytes, as an app shows it. An `.xlsb` is a zip itself: a part of its own
 /// comes first, as text with replacements when it is a `.bin`.
 pub fn part_text(
     ext: &str,
     mut bytes: Vec<u8>,
     name: &str,
-    to_xlsx: impl FnOnce(&str, &[u8]) -> Result<Vec<u8>, String>,
+    to_package: impl FnOnce(&str, &[u8]) -> Result<Vec<u8>, String>,
 ) -> Result<Option<String>, String> {
     let ext = ext.to_ascii_lowercase();
     if ext == "xlsb" && ZipArchive::new(Cursor::new(&bytes)).is_ok() {
@@ -21,8 +21,8 @@ pub fn part_text(
             return Ok(Some(String::from_utf8_lossy(&own).into_owned()));
         }
     }
-    if ext == "xls" || ext == "xlsb" {
-        bytes = to_xlsx(&ext, &bytes)?;
+    if matches!(&*ext, "xls" | "xlsb" | "doc" | "ppt") {
+        bytes = to_package(&ext, &bytes)?;
     }
     let text = part(&bytes, name)?.map(String::from_utf8).transpose();
     text.map_err(|e| e.to_string())

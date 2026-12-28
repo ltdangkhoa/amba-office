@@ -9,6 +9,7 @@ import { onBeforeUnmount, ref, watch } from "vue";
 import { noteFailure, noteWritten } from "./elsewhere";
 import type { Office } from "./office";
 import type { Closing, Dropped } from "./openFile";
+import { sayRepaired } from "./repaired";
 
 type Typing = Parameters<DocumentClosing["typedBy"]>[0];
 
@@ -52,6 +53,7 @@ export function useDocumentClosing(office: Office, { keepsRefused, kept = () => 
           // Another text may still wait.
           file.unsaved = kept();
           noteWritten(office, done);
+          if (file.format === "doc" || file.format === "ppt") void sayRepaired(office);
           return done;
         } catch (e) {
           // "noChange": the file has it already.

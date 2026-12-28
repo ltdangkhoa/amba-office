@@ -10,9 +10,8 @@
  */
 import { click, frames, press, sleep, waitFor } from "../dom";
 import { fileBytes, openFromTree, projectWith, sameBytes, zipPart } from "../files";
-import { onTop } from "../xls";
 import type { Harness } from "../harness";
-import { hostCan, type QaDocument } from "../host";
+import { host, hostCan, type QaDocument } from "../host";
 import { fileSlides, insertIsGrey, inView, pickThumb, stripKey, stripShows, texts as uiTexts, viewer, viewTestId, written } from "../slides";
 import type { Scenario } from "../scenario";
 
@@ -246,7 +245,7 @@ export const pptEditSave = (insertPicture: (f: QaDocument, slide: number, image:
       await waitFor(noRefusal, "an earlier refusal to go", 15_000);
       press("Delete", {}, focusRoot());
       const notice = await waitFor(() => inView("slides-ppt-refused"), "the refusal notice", 8000);
-      s.check(notice.textContent!.includes("Lưu bản sao .pptx"), `notice: ${notice.textContent}`);
+      s.check(uiTexts("slides_ppt_save_copy").some((t) => notice.textContent!.includes(t)), `notice: ${notice.textContent}`);
       s.check(!!inView("slides-ppt-save-copy"), "the save-a-copy button is there");
       s.check(sameBytes(before, await fileBytes(abs)), "the file is byte-identical");
       await s.shot("ppt-refused");
@@ -300,7 +299,7 @@ export const pptEditSave = (insertPicture: (f: QaDocument, slide: number, image:
       await openFromTree(PPT_DAMAGED);
       await viewTestId("slides-thumbs", 20_000);
       await stripShows(3, 20_000);
-      s.check(onTop("[data-testid='preview-bin-repaired']").length === 0, "no notice before the save");
+      s.check(!host().fileNotice("repaired"), "no notice before the save");
       await pickThumb(0);
       await sleep(400);
       const box = (await viewTestId("slides-notes-input")) as HTMLTextAreaElement;
@@ -311,9 +310,9 @@ export const pptEditSave = (insertPicture: (f: QaDocument, slide: number, image:
       s.check(isCfb(after), "still a compound file");
       const notes = (await (hostCan("slideLayout")({ projectId: pid, path: PPT_DAMAGED }) as Promise<Layout>)).slides.map((x) => x.notes.normalize("NFC"));
       s.check(notes[0] === NEW_NOTES, `notes read back: ${JSON.stringify(notes)}`);
-      const line = await waitFor(() => onTop("[data-testid='preview-bin-repaired']")[0], "the repaired notice", 15_000);
+      const line = await waitFor(() => host().fileNotice("repaired"), "the repaired notice", 15_000);
       s.check(uiTexts("bin_save_repaired").some((t) => line.textContent!.includes(t)), `notice: ${line.textContent}`);
-      s.check(!!onTop("[data-testid='preview-bin-repaired-tip']")[0], "the [?] tip is there");
+      s.check(!!host().fileNotice("repairedTip"), "the [?] tip is there");
       await s.shot("ppt-repaired");
     });
   },
