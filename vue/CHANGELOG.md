@@ -17,6 +17,10 @@ may break the API. Changes up to 0.2.0 are in the
 - Sheets, `viewer`: the grid could not be reached with Tab, and a screen reader was not told the cell. Now it can, Tab goes on to
   the app's next control instead of the next cell, and the cell and its text are announced.
 - Sheets: copying a very wide range no longer holds up WebKit, with `amba-office-render` 0.6.1.
+- Toolbar: the first frame of a sheet came about 17 ms later than in 0.4, as the toolbar was a size container. It has the
+  classes `narrow` (640 px and less) and `tight` (480 px and less) now.
+- Word and slides: Redo went on and off with every key typed, which drew the toolbar again each time and made typing slower
+  (95th percentile 20 to 22 ms instead of 15 ms).
 
 ## [0.5.0] - 2026-12-27
 

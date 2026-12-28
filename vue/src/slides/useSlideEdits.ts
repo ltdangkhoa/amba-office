@@ -188,7 +188,7 @@ export function useSlideEdits(o: SlideEditsOptions) {
   let last: Promise<unknown> | null = null;
   /** An edit of the slides' order is not done yet; how many undos and redos are not. */
   let arranging = false;
-  let steps = 0;
+  const steps = shallowRef(0);
   /** How often someone else's version of the deck was shown. */
   let foreign = 0;
   /** What still has to be watched when the view is gone: edits that wait then have their slides, too. */
@@ -390,7 +390,7 @@ export function useSlideEdits(o: SlideEditsOptions) {
   async function run(ops: SlideEditOp[], before: number[], record = true): Promise<boolean> {
     if (!ops.length) return false;
     // Its places are those of the slides as shown: behind an edit that may change them it is not taken.
-    if (!editable.value || arranging || steps) return false;
+    if (!editable.value || arranging || steps.value) return false;
     arranging = true;
     try {
       first();
@@ -423,12 +423,12 @@ export function useSlideEdits(o: SlideEditsOptions) {
   }
 
   async function inStep(edit: () => Promise<boolean>): Promise<boolean> {
-    steps++;
+    steps.value++;
     try {
       first();
       return await asChange(undoStack.value[undoStack.value.length - 1]?.before ?? [], () => inTurn(edit));
     } finally {
-      steps--;
+      steps.value--;
     }
   }
   const undo = () => inStep(takeBack);
@@ -469,5 +469,5 @@ export function useSlideEdits(o: SlideEditsOptions) {
     if (pptTimer) clearTimeout(pptTimer);
   });
 
-  return { changes, stepping: () => steps > 0, asked: () => asked, before: (w: typeof waits) => void (waits = w), isPpt, pptRefused, pptRefusedText, saving, isOwn: (v: string) => own.has(v), moved, lasting, typed, writeText, writeCreate, runObject, undoStack, redoStack, notice, editable, locked, readOnly, canEdit, fileBusy, notify, run, undo, redo, clearHistory };
+  return { changes, stepping: () => steps.value > 0, asked: () => asked, before: (w: typeof waits) => void (waits = w), isPpt, pptRefused, pptRefusedText, saving, isOwn: (v: string) => own.has(v), moved, lasting, typed, writeText, writeCreate, runObject, undoStack, redoStack, notice, editable, locked, readOnly, canEdit, fileBusy, notify, run, undo, redo, clearHistory };
 }

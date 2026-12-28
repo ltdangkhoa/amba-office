@@ -561,7 +561,7 @@ export function useWordTyping(o: WordTypingOptions) {
     }).then(settle);
   }
 
-  const { undo, redo } = typingUndo({
+  const steps = typingUndo({
     ed, session, held, enqueue: (job) => enqueue(() => (forget(), job())), leave, stopped,
     acted: () => moves.acted(),
     spot: () => moves.spot(),
@@ -578,7 +578,19 @@ export function useWordTyping(o: WordTypingOptions) {
     const s = session.value;
     return ed.undoStack.value.length > 0 || atWork.value > 0 || ed.saving.value || !!composition.value || (!!s && (!!s.held || s.text !== s.saved));
   });
-  const canRedo = computed(() => ed.redoStack.value.length > 0 || atWork.value > 0 || ed.saving.value);
+  /**
+   * An undo or a redo is on its way, so there may be something to redo after it. Typing alone never makes any: a value
+   * that went on and off with every key would draw and measure the toolbar twice for each.
+   */
+  const stepping = shallowRef(false);
+  const busy = () => atWork.value > 0 || ed.saving.value;
+  watch(busy, (on) => on || (stepping.value = false), { flush: "sync" });
+  const stepOf = (go: () => void) => () => {
+    go();
+    if (busy()) stepping.value = true;
+  };
+  const [undo, redo] = [stepOf(steps.undo), stepOf(steps.redo)];
+  const canRedo = computed(() => ed.redoStack.value.length > 0 || stepping.value);
 
   const onKey = typingKeys({ ed, session, idle: () => pending === 0 && !ed.pendingCaret.value, insert, remove, enter, release, undo, redo, step, nav: (e) => void nav(e) });
 

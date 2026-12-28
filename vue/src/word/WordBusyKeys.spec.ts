@@ -413,6 +413,21 @@ describe.each(KINDS)("Word page view: keys while the file is being written (%s)"
     expect(lit()).toEqual([false, true]);
   });
 
+  it("typing changes no command of the toolbar with every key", async () => {
+    await click(1, 5);
+    const changes: string[] = [];
+    const seen = new MutationObserver((all) => changes.push(...all.map((m) => (m.target as HTMLElement).dataset.testid ?? "")));
+    seen.observe(wrapper!.find("[data-testid='office-tool-tabs']").element, { attributes: true, attributeFilter: ["disabled"], subtree: true });
+    for (let i = 0; i < 20; i++) {
+      await type("a");
+      await tick(i % 4 ? 80 : 1000);
+    }
+    await tick(2000);
+    seen.disconnect();
+    // Undo has something to take back from the first key on.
+    expect(changes).toEqual(["fb-undo"]);
+  });
+
   it("the page says after half a second that something waits, and that is gone with the wait", async () => {
     await select(1, 0, 5);
     take();

@@ -95,9 +95,6 @@
   --ao-shadow-tooltip: 0 8px 24px rgba(0, 0, 0, 0.5);
   --ao-dialog-shade: rgba(0, 0, 0, 0.4);
 }
-.ao\:\@container {
-  container-type: inline-size;
-}
 .ao\:pointer-events-auto {
   pointer-events: auto;
 }
@@ -1485,11 +1482,6 @@
 .ao\:data-\[state\=unchecked\]\:bg-input[data-state="unchecked"] {
   background-color: var(--ao-color-input);
 }
-@container (width < 480px) {
-  .ao\:\@max-\[480px\]\:px-\[6px\] {
-    padding-inline: 6px;
-  }
-}
 .ao\:\[\&_\[data-testid\=sheet-tabs-help\]\]\:mt-\[6px\] [data-testid=sheet-tabs-help] {
   margin-top: 6px;
 }
@@ -1516,6 +1508,9 @@
   @supports (color: color-mix(in lab, red, red)) {
     color: color-mix(in oklab, var(--ao-color-white) 90%, transparent);
   }
+}
+.tight .ao\:\[\.tight_\&\]\:px-\[6px\] {
+  padding-inline: 6px;
 }
 [dir=rtl] .ao\:\[\[dir\=rtl\]_\&\]\:rotate-180 {
   rotate: 180deg;

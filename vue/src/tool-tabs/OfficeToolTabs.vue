@@ -6,7 +6,7 @@
  *
  * The `status` slot is what is seen with every tab; `control-<id>` slots draw `custom` controls.
  */
-import { computed, nextTick, ref, useId } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from "vue";
 import { FormatBarControl, OfficeFormatBar } from "../format-bar";
 import { HelpTip } from "../help-tip";
 import { useOfficeI18n } from "../i18n";
@@ -68,15 +68,32 @@ function onKey(e: KeyboardEvent) {
   if (e.key === "Escape") emit("done");
 }
 
+/**
+ * Set by the width, for the tabs here and the notices in the `status` slot. Not a container query: with a size container
+ * in the page, a style that a canvas asks for needs a layout, which cost the first frame of a sheet 17 ms.
+ */
+const root = ref<HTMLElement | null>(null);
+const room = ref<"" | "narrow" | "narrow tight">("");
+let observer: ResizeObserver | null = null;
+onMounted(() => {
+  if (typeof ResizeObserver === "undefined" || !root.value) return;
+  observer = new ResizeObserver((entries) => {
+    const width = entries[0]?.contentRect.width;
+    if (width) room.value = width <= 480 ? "narrow tight" : width <= 640 ? "narrow" : "";
+  });
+  observer.observe(root.value);
+});
+onBeforeUnmount(() => observer?.disconnect());
+
 const tabClass = (on: boolean) =>
   cn(
-    "ott-tab ao:h-[28px] ao:px-[10px] ao:@max-[480px]:px-[6px] ao:whitespace-nowrap ao:border-b-2 ao:border-transparent ao:text-muted-foreground ao:hover:text-foreground ao:focus-visible:outline-hidden ao:focus-visible:ring-2 ao:focus-visible:ring-inset ao:focus-visible:ring-ring",
+    "ott-tab ao:h-[28px] ao:px-[10px] ao:[.tight_&]:px-[6px] ao:whitespace-nowrap ao:border-b-2 ao:border-transparent ao:text-muted-foreground ao:hover:text-foreground ao:focus-visible:outline-hidden ao:focus-visible:ring-2 ao:focus-visible:ring-inset ao:focus-visible:ring-ring",
     on && "on ao:border-primary ao:text-primary ao:hover:text-primary",
   );
 </script>
 
 <template>
-  <div class="office-tool-tabs ao:relative ao:z-[5] ao:@container ao:shrink-0 ao:bg-card ao:text-[12px]" data-testid="office-tool-tabs" @keydown="onKey">
+  <div ref="root" class="office-tool-tabs ao:relative ao:z-[5] ao:min-w-0 ao:shrink-0 ao:bg-card ao:text-[12px]" :class="room" data-testid="office-tool-tabs" @keydown="onKey">
     <div :class="cn('ott-row ao:flex ao:flex-wrap ao:items-center ao:gap-x-[4px] ao:px-[6px]', (folded || !open) && 'ao:border-b ao:border-border')">
       <div ref="list" class="ott-tabs ao:flex ao:items-center" role="tablist" :aria-label="t('tool_tabs_label')" @keydown="onTabKey">
         <button

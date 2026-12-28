@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, nextTick } from "vue";
@@ -148,5 +150,19 @@ describe("OfficeToolTabs", () => {
     await nextTick();
     expect(by("fb-more-pop").exists()).toBe(false);
     w.unmount();
+  });
+
+  it("knows its width without a size container, which costs a sheet's first frame a layout", async () => {
+    const { w } = show();
+    const root = w.find("[data-testid='office-tool-tabs']");
+    const at = async (width: number) => {
+      resized.get(root.element)!([{ contentRect: { width } }]);
+      await nextTick();
+      return ["narrow", "tight"].filter((c) => root.classes(c));
+    };
+    expect([await at(900), await at(640), await at(480), await at(700)]).toEqual([[], ["narrow"], ["narrow", "tight"], []]);
+    const src = resolve(__dirname, "..");
+    const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => /\.(vue|css)$/.test(f));
+    expect(files.filter((f) => /@container|container-type|ao:@/.test(readFileSync(join(src, f), "utf8")))).toEqual([]);
   });
 });

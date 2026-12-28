@@ -78,7 +78,8 @@ export function useSlideTools(o: SlideToolsOptions) {
     const typed = !!x && (!!x.held || x.text !== x.saved || o.typing.composing.value);
     return edits.undoStack.value.length > 0 || edits.saving.value || typed || o.typing.writing.value || o.notes.unsaved.value || o.transform.pending.value;
   });
-  const canRedo = computed(() => edits.redoStack.value.length > 0 || edits.saving.value);
+  // Not while something else is written, which never makes anything to redo: it would go on and off with every key.
+  const canRedo = computed(() => edits.redoStack.value.length > 0 || edits.stepping());
 
   /** The text format commands; without text being typed they are there and grey, and say nothing of a text. */
   const texts = computed(() => {
