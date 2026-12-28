@@ -940,14 +940,18 @@ fn an_older_document_with_a_password_keeps_it() {
     word::layout(&d.office, &copy.id, false, None, false).unwrap();
 }
 
-/// The page has no view of the older types yet, so neither the dialog nor the command line opens one.
+/// The older types open too. A template and a file with macros have no view yet, so neither the dialog
+/// nor the command line opens one.
 #[test]
-fn a_person_opens_a_document_and_a_deck_but_no_older_one() {
+fn a_person_opens_documents_and_decks_of_both_types_but_no_template() {
     let d = Desk::new();
-    for (kind, name, format) in [
+    let files = [
         ("edit-docx", "a.DOCX", "docx"),
         ("deck-pptx", "a.pptx", "pptx"),
-    ] {
+        ("bin-doc-pages", "a.doc", "doc"),
+        ("bin-ppt-slides", "a.ppt", "ppt"),
+    ];
+    for (kind, name, format) in files {
         let path = d.dir.path().join(name);
         write(kind, &path).unwrap().unwrap();
         let opened = d.office.open(&[path]);
@@ -955,7 +959,7 @@ fn a_person_opens_a_document_and_a_deck_but_no_older_one() {
         let info = &opened.files[0];
         assert_eq!((&*info.format, info.read_only), (format, None));
     }
-    for (kind, name) in [("bin-doc-pages", "a.doc"), ("bin-ppt-slides", "a.ppt")] {
+    for (kind, name) in [("edit-docx", "a.dotx"), ("deck-pptx", "a.pptm")] {
         let path = d.dir.path().join(name);
         write(kind, &path).unwrap().unwrap();
         let opened = d.office.open(&[path]);

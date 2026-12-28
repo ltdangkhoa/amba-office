@@ -57,7 +57,7 @@ watch(
   <section ref="pane" class="office-pane">
     <PasswordPane v-if="failed && locked" :office="office" :shown="shown" @unlocked="unlocked" />
     <p v-else-if="failed" class="pane-state" role="alert">{{ failed }}</p>
-    <WordEditor v-else ref="editor" class="office-pane-editor" :read-only="isReadOnly(file)" @fallback="failed = $event" @request-context-menu="menu = $event" />
+    <WordEditor v-else ref="editor" class="office-pane-editor" :read-only="isReadOnly(file)" :legacy="file.format === 'doc'" save-copy @upgrade-legacy="office.copyAsNewer()" @fallback="failed = $event" @request-context-menu="menu = $event" />
     <ContextMenu v-if="menu?.items?.length" :at="menu" :items="menu.items" :label="t('menu')" @close="menu = null" />
   </section>
 </template>

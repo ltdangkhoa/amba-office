@@ -534,9 +534,9 @@ describe("a read-only deck", () => {
 });
 
 describe("pictures", () => {
-  it("are not offered while the app cannot ask for one", async () => {
+  it("are offered beside the tables", async () => {
     await open();
     expect(by("slides-insert-table").exists()).toBe(true);
-    expect(by("slides-insert-picture").exists()).toBe(false);
+    expect(by("slides-insert-picture").exists()).toBe(true);
   });
 });

@@ -134,6 +134,8 @@ export const editor: EditorMessages = {
   error_too_many_lines: "一度に扱う行または列が多すぎます。何も書き込んでいません。",
   error_undo_gone: "この変更はもう元に戻せません。",
   error_unreadable: "ファイルが壊れているか、名前と違う形式です。",
+  error_not_a_picture: "PNG、JPEG、GIF のいずれの画像でもありません。",
+  error_picture_too_large: "画像が大きすぎます。上限は 20 MB です。",
   error_unsupported_format: "このアプリで開けるファイルではありません。",
   error_verification: "整理すると見た目が変わるため、何も書き込んでいません。",
   error_write: "ファイルに書き込めませんでした。ディスクとフォルダーを確認してください。",

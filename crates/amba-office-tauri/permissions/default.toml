@@ -59,6 +59,7 @@ permissions = [
   "allow-open-path",
   "allow-page-setup",
   "allow-paste",
+  "allow-pick-picture",
   "allow-pivot-fields",
   "allow-pivots",
   "allow-print-layout",

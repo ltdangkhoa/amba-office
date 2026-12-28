@@ -15,20 +15,20 @@ use crate::text::is_text;
 /// The spreadsheets a person can open.
 pub const TYPES: [&str; 7] = ["xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv"];
 
-/// The [`TYPES`] this build reads, for the dialogs. Another one that is opened all the same is refused
+/// Those of `types` this build reads, for the dialogs. Another one that is opened all the same is refused
 /// when it is read, with the reason.
-pub fn readable_types() -> Vec<&'static str> {
-    let older = |t: &str| matches!(t, "xls" | "xlsb");
+pub fn readable(types: &[&'static str]) -> Vec<&'static str> {
+    let older = |t: &str| matches!(t, "xls" | "xlsb" | "doc" | "ppt");
     let without = left_out().contains(&"legacy");
-    let types = TYPES.into_iter();
+    let types = types.iter().copied();
     types.filter(|t| !(without && older(t))).collect()
 }
 
 /// The text documents a person can open.
-pub const DOCUMENTS: [&str; 1] = ["docx"];
+pub const DOCUMENTS: [&str; 2] = ["docx", "doc"];
 
 /// The slide decks a person can open.
-pub const DECKS: [&str; 1] = ["pptx"];
+pub const DECKS: [&str; 2] = ["pptx", "ppt"];
 
 /// Why a file opens read-only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -136,7 +136,7 @@ impl Files {
         self.changing.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Adds the file at `path`, which the person chose: a spreadsheet, a `.docx` or a `.pptx`. A
+    /// Adds the file at `path`, which the person chose: a spreadsheet, a document or a deck. A
     /// file that is open already keeps its id. It stays until [`hold`](Files::hold),
     /// [`give`](Files::give) or [`drop_opening`](Files::drop_opening) says whose it is.
     pub fn add(&self, path: &Path) -> Result<FileInfo, OfficeError> {
@@ -158,8 +158,8 @@ impl Files {
         )
     }
 
-    /// [`add`](Files::add) of any type this side can edit. The page has no view of the other decks
-    /// and text documents yet, so a person does not get to one.
+    /// [`add`](Files::add) of any type this side can edit. The page has no view of templates and of
+    /// documents and decks with macros yet, so a person does not get to one.
     pub fn add_any(&self, path: &Path) -> Result<FileInfo, OfficeError> {
         let known = |p: &Path| {
             let format = format_of(p);

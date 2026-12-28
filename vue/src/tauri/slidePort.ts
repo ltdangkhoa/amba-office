@@ -7,15 +7,16 @@ import { dialog, zoomCluster } from "./documentParts";
 import { elsewhereText } from "./elsewhere";
 import type { Office } from "./office";
 import { usePictures, type PickPicture } from "./pictures";
+import { isPptRefusal } from "../slides/useSlideEdits";
 import { localSetting } from "./settings";
 import { isOfficeError } from "./words";
 
-/** The editor shows the message of a failed write as it is, so it gets one in the person's language. */
+/** The editor shows the message of a failed write as it is, so it gets one in the person's language. What a `.ppt` cannot hold it knows by the code in it. */
 const worded =
   <A extends unknown[], T>(write: (...args: A) => Promise<T>, documentErrorText: Office["documentErrorText"]) =>
   (...args: A): Promise<T> =>
     write(...args).catch((e: unknown) => {
-      throw isOfficeError(e) && (e.kind === "invalid" || e.kind === "failed") ? { ...e, message: documentErrorText(e) } : e;
+      throw isOfficeError(e) && (e.kind === "invalid" || e.kind === "failed") && !isPptRefusal(e.message) ? { ...e, message: documentErrorText(e) } : e;
     });
 
 function reads(id: string): SlideReads {

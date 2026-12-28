@@ -257,6 +257,13 @@ export const commands = {
   saveCopy: (id: string) => office<OfficeFile | null>("save_copy", { id }),
   /** The `.xlsx` copy of an older file; null when the person cancelled. `unprotected`: they agreed that it has no password. */
   copyAsXlsx: (id: string, unprotected: boolean, locale: OfficeLocale) => office<{ file: OfficeFile; macrosDropped: boolean } | null>("copy_as_xlsx", { id, unprotected, locale }),
+  /** The `.docx` copy of a `.doc`, the `.pptx` copy of a `.ppt`; the rest as `copyAsXlsx`. */
+  copyAsNewer: (id: string, unprotected: boolean) => office<OfficeFile | null>("copy_as_newer", { id, unprotected }),
+  /** The picture the person chose in the system's dialog; null when they cancelled. */
+  pickPicture: async () => {
+    const bytes = new Uint8Array(await office<ArrayBuffer>("pick_picture"));
+    return bytes.length ? bytes : null;
+  },
   /** Opens a file that has a password. The password is kept nowhere. `attempt` names the try for `cancelUnlock`. */
   unlock: (id: string, password: string, attempt: number) => office<void>("unlock", { id, password, attempt }),
   cancelUnlock: (id: string, attempt: number) => office<void>("unlock_cancel", { id, attempt }),

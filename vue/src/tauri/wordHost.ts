@@ -1,4 +1,5 @@
 /** The reads and writes of one document for the Word editor, over the commands of the plugin. */
+import { isDocRefusal } from "../word/editErrors";
 import type { DocxParagraphEditError, WordHost, WordReads, WordWrites } from "../word";
 import { commands, type WordEdit } from "./commands";
 import type { Office } from "./office";
@@ -6,7 +7,8 @@ import { isOfficeError } from "./words";
 
 /** The editor words what it knows by `kind` and `reason`. Any other error it shows as `message`, so that is in the person's language. */
 function worded(e: unknown, documentErrorText: Office["documentErrorText"]): unknown {
-  if (isOfficeError(e) && ["conflict", "busy", "refused"].includes(e.kind)) return e;
+  // It also knows what a `.doc` cannot hold, by the code at the start of the message.
+  if (isOfficeError(e) && (["conflict", "busy", "refused"].includes(e.kind) || isDocRefusal(e))) return e;
   return { kind: isOfficeError(e) ? e.kind : "failed", message: documentErrorText(e) } as DocxParagraphEditError;
 }
 function withWords<T extends object>(calls: T, documentErrorText: Office["documentErrorText"]): T {
@@ -37,7 +39,8 @@ export function wordReads(id: string): WordReads {
 
 type Writer = Pick<Office, "file" | "signature" | "documentErrorText">;
 
-export function wordWrites({ file: { id }, signature, documentErrorText }: Writer): WordWrites {
+/** `bytesOf`: the picture picked under a name (`usePictures`). */
+export function wordWrites({ file: { id }, signature, documentErrorText }: Writer, bytesOf: (picture: string) => Uint8Array): WordWrites {
   const edit = <T>(change: WordEdit, base: string, target?: Parameters<typeof commands.wordEdit>[3]) => commands.wordEdit<T>(id, change, base, target);
   return withWords<WordWrites>({
     editParagraph: (paragraph, expected, text, base, target, caret, burst) => edit({ kind: "type", paragraph, expected, text, caret, burst }, base, target),
@@ -61,10 +64,9 @@ export function wordWrites({ file: { id }, signature, documentErrorText }: Write
     deleteComment: (comment, base) => edit({ kind: "deleteComment", id: comment }, base),
     insertNote: (paragraph, offset, expected, note, base) => edit({ kind: "insertNote", at: { paragraph, expected, offset }, note }, base),
     deleteNoteRefs: (paragraph, expected, text, base) => edit({ kind: "deleteNoteRefs", paragraph, expected, text }, base),
-    // Without a picker the editor has pasted pictures only.
     insertImage: async (paragraph, offset, expected, source, base, target) => {
-      if ("imagePath" in source) throw new Error("No picture is read by its path.");
-      return commands.wordInsertPicture(id, { paragraph, expected, offset }, source.bytes, base, target);
+      const bytes = "imagePath" in source ? Array.from(bytesOf(source.imagePath)) : source.bytes;
+      return commands.wordInsertPicture(id, { paragraph, expected, offset }, bytes, base, target);
     },
     resizeImage: (paragraph, expected, index, widthPt, base, target) => edit({ kind: "resizePicture", picture: { paragraph, expected, index }, widthPt }, base, target),
     removeImage: (paragraph, expected, index, base, target) => edit({ kind: "removePicture", picture: { paragraph, expected, index } }, base, target),
@@ -82,4 +84,4 @@ export function wordWrites({ file: { id }, signature, documentErrorText }: Write
 }
 
 /** `watch`: counts the writes (`useDocumentClosing`). */
-export const wordHost = (office: Writer, watch: (writes: WordWrites) => WordWrites): WordHost => ({ ...wordReads(office.file.id), ...watch(wordWrites(office)) });
+export const wordHost = (office: Writer, watch: (writes: WordWrites) => WordWrites, bytesOf: (picture: string) => Uint8Array): WordHost => ({ ...wordReads(office.file.id), ...watch(wordWrites(office, bytesOf)) });

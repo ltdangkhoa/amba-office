@@ -43,6 +43,7 @@ mod objects;
 mod office;
 mod open_path;
 mod pages;
+mod pictures;
 mod pivots;
 mod ports;
 mod printing;
@@ -317,6 +318,7 @@ impl Builder {
                 text::convert_text_command,
                 xlsx_copy::repaired_command,
                 newer_copy::copy_as_newer_command,
+                pictures::pick_picture_command,
                 word::word_layout_command,
                 word::word_layout_update_command,
                 word::word_page_command,

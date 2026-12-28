@@ -6,7 +6,7 @@ account and makes no network call; a web or mail link of a file opens in the sys
 
 It opens `.xlsx`, `.xlsm`, `.xls`, `.xlsb`, `.ods`, `.csv` and `.tsv` files, and edits all but `.ods`.
 A `.csv` or `.tsv` file holds values, rows and columns; the button at the right end of the footer shows its delimiter and encoding, and changes them.
-It opens and edits `.docx` and `.pptx` files.
+It opens and edits `.docx`, `.doc`, `.pptx` and `.ppt` files.
 
 Spreadsheets:
 
@@ -38,24 +38,24 @@ Word documents:
 
 | Works | Not in this version yet |
 |---|---|
-| Type on the pages, also in headers, footers, notes and text boxes; undo and redo | `.doc` and `.docm` files |
+| Type on the pages, also in headers, footers, notes and text boxes; undo and redo | `.docm` files |
 | Fonts, colours, alignment, spacing, indents, lists | |
 | Find and replace; zoom; a sidebar with the pages | Export as PDF, printing |
 | Tables: insert, change, resize and delete them, and paste cells | |
-| Pictures: paste, resize and remove them | Insert a picture from a file |
+| Pictures: insert from a file, paste, resize and remove them | |
 | Page size and margins, page breaks, page numbers, headers and footers, footnotes and endnotes, a table of contents | |
 | Accept and reject tracked changes; write, answer, resolve and delete comments | Record changes as you type |
-| Save a copy | |
+| Save a copy; edit a `.doc` as it is, or save it as `.docx` | |
 
 Slide decks:
 
 | Works | Not in this version yet |
 |---|---|
-| Type on the slides, also in table cells and empty placeholders; undo and redo | `.ppt` and `.pptm` files, a new deck |
+| Type on the slides, also in table cells and empty placeholders; undo and redo | `.pptm` files, a new deck |
 | Fonts, sizes, colours, alignment, bullets, levels | |
 | Add, duplicate, delete and move slides; change their layout | Show animations and transitions |
 | Move, resize, turn, copy, arrange and delete shapes; add a text box | Fills and lines of shapes |
-| Insert tables and charts, change their rows, columns and numbers | Insert or replace a picture |
+| Insert tables and charts, change their rows, columns and numbers; insert or replace a picture | |
 | Speaker notes | |
 | Find in every slide; zoom; a sidebar with the slides | Export as PDF, printing, a full-screen show |
 | Save a copy | |
@@ -111,8 +111,7 @@ the window or press Ctrl-C to stop. The page is served on port 1450.
 | `scripts` | packing, starting, and the checks that nothing is imported from outside and that a release has nothing of the tests |
 | `qa` | the tests in the running app: the runner, the page's side and the scenarios |
 
-The plugin also has the commands for `.doc` and `.ppt` files, for a new deck and for the pictures
-of a deck. The page does not offer them yet.
+The plugin also has the command for a new deck. The page does not offer it yet.
 
 `amba-office-render` and `amba-office-vue` are not in `package.json`: the studio runs on the
 sources in this repository, not on the last published versions. `scripts/pack.mjs` builds them, runs

@@ -9,6 +9,15 @@ may break the API. Changes up to 0.2.0 are in the
 
 ## [Unreleased]
 
+Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: update both together.
+
+### Added
+
+- `amba-office-vue/tauri`: `.doc` and `.ppt` files open in the editors for documents and slides. An edit they cannot hold
+  offers a `.docx` or `.pptx` copy.
+- `amba-office-vue/tauri`: a picture from a file is put into a document or a slide, and takes the place of another one on a
+  slide.
+
 ## [0.6.0] - 2026-12-28
 
 What a host changes is in [Moving to 0.13](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-013).

@@ -135,6 +135,8 @@ export const editorMessages = {
   error_too_many_lines: "Too many rows or columns at once. Nothing was written.",
   error_undo_gone: "This change can no longer be undone.",
   error_unreadable: "The file is damaged, or it is not what its name says.",
+  error_not_a_picture: "This is not a PNG, JPEG or GIF picture.",
+  error_picture_too_large: "The picture is too large: at most 20 MB.",
   error_unsupported_format: "This is not a file the app can open.",
   error_verification: "The cleaned file would look different, so nothing was written.",
   error_write: "The file could not be written. Check the disk and the folder.",

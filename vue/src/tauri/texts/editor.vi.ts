@@ -134,6 +134,8 @@ export const editor: EditorMessages = {
   error_too_many_lines: "Quá nhiều hàng hoặc cột trong một lần. Chưa ghi gì vào file.",
   error_undo_gone: "Không còn hoàn tác được thay đổi này.",
   error_unreadable: "File bị hỏng hoặc không đúng loại như tên gọi.",
+  error_not_a_picture: "Đây không phải ảnh PNG, JPEG hay GIF.",
+  error_picture_too_large: "Ảnh quá lớn: tối đa 20 MB.",
   error_unsupported_format: "Ứng dụng không mở được loại file này.",
   error_verification: "File sau khi dọn sẽ trông khác đi nên chưa ghi gì vào file.",
   error_write: "Không ghi được file. Hãy kiểm tra ổ đĩa và thư mục.",

@@ -134,6 +134,8 @@ export const editor: EditorMessages = {
   error_too_many_lines: "한 번에 처리할 행 또는 열이 너무 많습니다. 아무것도 쓰지 않았습니다.",
   error_undo_gone: "이 변경은 더 이상 실행 취소할 수 없습니다.",
   error_unreadable: "파일이 손상되었거나 이름과 다른 형식입니다.",
+  error_not_a_picture: "PNG, JPEG 또는 GIF 그림이 아닙니다.",
+  error_picture_too_large: "그림이 너무 큽니다. 최대 20MB까지 가능합니다.",
   error_unsupported_format: "이 앱에서 열 수 있는 파일이 아닙니다.",
   error_verification: "정리하면 파일이 다르게 보이게 되어 아무것도 쓰지 않았습니다.",
   error_write: "파일을 쓸 수 없습니다. 디스크와 폴더를 확인하세요.",

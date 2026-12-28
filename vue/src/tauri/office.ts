@@ -82,6 +82,8 @@ export interface Office extends Words, Pick<OfficeOptions, "locale" | "dark" | "
   saveCopy(): Promise<string | null>;
   /** Saves an older file as `.xlsx`. The copy opens at the cell `at`. */
   copyAsXlsx(at?: CellPlace): Promise<void>;
+  /** Saves a `.doc` as `.docx`, a `.ppt` as `.pptx`, and opens the copy. */
+  copyAsNewer(): Promise<void>;
   /** Asks whether the file has a password now. */
   markPassword(): void;
   /** Why the editor shows nothing of the file, null once it does. `locked`: it only waits for its password. */
@@ -184,13 +186,28 @@ export function createOffice(o: OfficeOptions): Office {
     return (await askConfirm({ kind: "confirm", ...question, start: "cancel" }, o.context)) === "confirm";
   }
 
+  /** Makes a copy that cannot keep the password, once the person agreed to that. */
+  async function agreed<T>(make: (unprotected: boolean) => Promise<T | null>): Promise<T | null> {
+    return make(false).catch(async (e: unknown) => {
+      if (!isOfficeError(e) || e.code !== "crypto_copy_unprotected") throw e;
+      return (await withoutPassword()) ? make(true) : null;
+    });
+  }
+
+  const copyAsNewer: Office["copyAsNewer"] = async () => {
+    await copied(async () => {
+      if (!(await finished(undefined, true))) return;
+      const copy = await agreed((unprotected) => commands.copyAsNewer(file.id, unprotected));
+      if (!copy) return;
+      openCopy(copy);
+      say("copy_saved", { name: copy.name });
+    });
+  };
+
   const copyAsXlsx: Office["copyAsXlsx"] = async (at) => {
     await copied(async () => {
       if (!(await finished(undefined, true))) return;
-      const done = await commands.copyAsXlsx(file.id, false, o.locale.value).catch(async (e: unknown) => {
-        if (!isOfficeError(e) || e.code !== "crypto_copy_unprotected") throw e;
-        return (await withoutPassword()) ? commands.copyAsXlsx(file.id, true, o.locale.value) : null;
-      });
+      const done = await agreed((unprotected) => commands.copyAsXlsx(file.id, unprotected, o.locale.value));
       if (!done) return;
       openCopy(done.file, at);
       say(done.macrosDropped ? "copy_without_macros" : "copy_saved", { name: done.file.name }, done.macrosDropped);
@@ -236,6 +253,7 @@ export function createOffice(o: OfficeOptions): Office {
     waiting: () => file.unsaved || !!finisher?.open() || !!finisher?.waits(),
     saveCopy,
     copyAsXlsx,
+    copyAsNewer,
     markPassword,
     unreadable(why, locked = false) {
       file.unread = why !== null;

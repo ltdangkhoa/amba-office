@@ -3,10 +3,12 @@ import { groupCellMenu } from "../context-menu";
 import { cellMenuLabels } from "../sheet/useSheetStructure";
 import { wordText, type WordPort, type WordTextKey } from "../word";
 import { computed, ref } from "vue";
+import { commands } from "./commands";
 import { useDocumentClosing } from "./documentClosing";
 import { dialog, zoomCluster } from "./documentParts";
 import { elsewhereText } from "./elsewhere";
 import type { Office } from "./office";
+import { usePictures } from "./pictures";
 import { localSetting } from "./settings";
 import { sheetWords } from "./sheetWords";
 import { useUnsentComments } from "./unsentComments";
@@ -25,7 +27,8 @@ export function useWordPort(office: Office, kept: () => boolean, errorText = off
   const sheetT = sheetWords(office);
   const { unsent, waits } = useUnsentComments(office.signature, (value) => say("text_dropped", { value, place: file.name }, true));
   const { closing, watchWrites } = useDocumentClosing(office, { keepsRefused: true, kept, waits });
-  const host = wordHost(office, watchWrites);
+  const pictures = usePictures(commands.pickPicture, office.sayError);
+  const host = wordHost(office, watchWrites, pictures.bytesOf);
   return {
     // An own write does not change `outside`: the editor lays those out itself.
     file: { key: () => file.id, has: () => true, name: () => file.name, version: () => file.outside },
@@ -43,7 +46,7 @@ export function useWordPort(office: Office, kept: () => boolean, errorText = off
     // Nothing here asks for a place.
     useHighlightDismiss: () => {},
     dialog,
-    PicturePicker: null,
+    PicturePicker: pictures.PicturePicker,
     ZoomCluster: zoomCluster(office),
     barEnd: null,
     toolbar: () => office.toolbar("word"),

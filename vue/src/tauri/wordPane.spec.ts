@@ -139,6 +139,55 @@ afterEach(() => {
 });
 
 describe("a document in its pane", () => {
+  it("a .doc that cannot hold an edit offers its .docx copy, and opens it", async () => {
+    const doc = rust();
+    const plain = tauri.invoke.getMockImplementation()!;
+    const copies: Args[] = [];
+    tauri.invoke.mockImplementation(async (command: string, a: Args) => {
+      if (command !== "plugin:amba-office-tauri|copy_as_newer") return plain(command, a);
+      copies.push(a);
+      return { id: "f2", name: "Plan.docx", folder: "Work", format: "docx", readOnly: null };
+    });
+    doc.write = async () => {
+      throw { ...error("doc_table_merge_unsupported", "invalid"), message: "doc_table_merge_unsupported: a merged cell" };
+    };
+    await open({ name: "Plan.doc", format: "doc" });
+    expect([by("word-legacy-banner").exists(), by("word-doc-save-copy").exists()]).toEqual([true, false]);
+    await click(0, 3);
+    await type("x");
+    await until(() => expect(by("word-doc-save-copy").exists()).toBe(true));
+    // The text stays in sight. The copy is made of what the file has, so the person says first what becomes of it.
+    expect(by("word-held-text").text()).toBe("Firxst line");
+    await by("word-held-discard").trigger("click");
+    await settle();
+    await by("word-doc-save-copy").trigger("click");
+    await until(() => expect(copies).toEqual([{ id: "f1", unprotected: false }]));
+    expect(files.map((f) => f.name)).toEqual(["Plan.doc", "Plan.docx"]);
+  });
+
+  it("puts in the picture a person picks, as bytes", async () => {
+    rust();
+    const plain = tauri.invoke.getMockImplementation()!;
+    const [answers, put] = [[[], [1, 2, 3]], [] as Args[]];
+    tauri.invoke.mockImplementation(async (command: string, a: Args) => {
+      if (command === "plugin:amba-office-tauri|pick_picture") return new Uint8Array(answers.shift()!).buffer;
+      if (command !== "plugin:amba-office-tauri|word_insert_picture") return plain(command, a);
+      put.push(a);
+      return { fileVersion: a.base, revisionId: null };
+    });
+    await open();
+    await click(0, 5);
+    const press = async () => {
+      (w!.find("[data-tool-tab] [data-testid='fb-insertImage']").element as HTMLElement).click();
+      await settle();
+    };
+    await press();
+    expect([answers.length, put]).toEqual([1, []]);
+    await press();
+    await until(() => expect(put).toHaveLength(1));
+    expect(put[0]).toMatchObject({ id: "f1", at: { paragraph: 0, offset: 5 }, bytes: [1, 2, 3] });
+  });
+
   it("has the toolbar the app wants, also when that changes", async () => {
     rust();
     toolbar.value = { word: { hide: ["pageSetup"] }, sheet: { hide: ["font"] } };
@@ -152,6 +201,7 @@ describe("a document in its pane", () => {
 
   it("opens in the Word editor, a workbook in the sheet editor", async () => {
     expect([isDocument({ format: "docx" }), isDocument({ format: "xlsx" }), isDocument({ format: "constructor" })]).toEqual([true, false, false]);
+    expect(["doc", "ppt", "xls"].map((format) => isDocument({ format }))).toEqual([true, true, false]);
     expect([await loadPane({ format: "docx" }) === WordPane, await loadPane({ format: "xlsx" }) === WordPane]).toEqual([true, false]);
   });
 

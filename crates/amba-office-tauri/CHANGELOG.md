@@ -9,6 +9,15 @@ same release.
 
 ## [Unreleased]
 
+It goes with the next `amba-office-vue`: update both together.
+
+### Added
+
+- `.doc` and `.ppt` files are opened and edited, and saved in their own type. What such a file cannot hold is refused, and
+  the page can save a `.docx` or `.pptx` copy.
+- The command `pick_picture`: the system's dialog for a PNG, JPEG or GIF picture of up to 20 MB. The page gets its bytes, not
+  its path. An app that lists the permissions of the plugin one by one adds `allow-pick-picture`.
+
 ## [0.2.0] - 2026-12-28
 
 It goes with `amba-office-vue` 0.6. What a host changes is in [Moving to 0.13](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-013).

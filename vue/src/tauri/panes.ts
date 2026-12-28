@@ -5,8 +5,10 @@ import type { OfficeFile } from "./openFile";
 type Load = () => Promise<{ default: Component }>;
 
 const sheet: Load = () => import("./SheetPane.vue");
+const word: Load = () => import("./WordPane.vue");
+const slides: Load = () => import("./SlidesPane.vue");
 /** The files that are no spreadsheets, by their extension. */
-const DOCUMENTS: Record<string, Load> = { docx: () => import("./WordPane.vue"), pptx: () => import("./SlidesPane.vue") };
+const DOCUMENTS: Record<string, Load> = { docx: word, doc: word, pptx: slides, ppt: slides };
 
 type Format = Pick<OfficeFile, "format">;
 export const isDocument = ({ format }: Format): boolean => Object.hasOwn(DOCUMENTS, format);

@@ -58,6 +58,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-open-path`
 - `allow-page-setup`
 - `allow-paste`
+- `allow-pick-picture`
 - `allow-pivot-fields`
 - `allow-pivots`
 - `allow-print-layout`
@@ -1457,6 +1458,32 @@ Enables the paste command without any pre-configured scope.
 <td>
 
 Denies the paste command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-pick-picture`
+
+</td>
+<td>
+
+Enables the pick_picture command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-pick-picture`
+
+</td>
+<td>
+
+Denies the pick_picture command without any pre-configured scope.
 
 </td>
 </tr>

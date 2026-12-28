@@ -3,6 +3,7 @@
 import { ContextMenu } from "../context-menu";
 import { provideSlidePort, SlideEditor, type DocumentMenuRequest } from "../slides";
 import { nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { commands } from "./commands";
 import { useDocumentClosing } from "./documentClosing";
 import type { Office } from "./office";
 import { isReadOnly } from "./openFile";
@@ -21,7 +22,7 @@ const editor = useTemplateRef<InstanceType<typeof SlideEditor>>("editor");
 /** The editor shows a text or notes that the file refused. */
 const kept = () => !!(editor.value?.typing.held.value || editor.value?.notes.held.value);
 const { closing, watchWrites } = useDocumentClosing(office, { keepsRefused: false, kept });
-provideSlidePort(slidePort(office, { closing, watchWrites, pick: null, errorText }));
+provideSlidePort(slidePort(office, { closing, watchWrites, pick: commands.pickPicture, errorText }));
 
 /** Why the deck cannot be shown. */
 const failed = ref<string | null>(null);
@@ -62,7 +63,7 @@ watch(
   <section ref="pane" class="office-pane" @keydown="onRefused" @dblclick="onRefused">
     <PasswordPane v-if="failed && locked" :office="office" :shown="shown" @unlocked="unlocked" />
     <p v-else-if="failed" class="pane-state" role="alert">{{ failed }}</p>
-    <SlideEditor v-else ref="editor" class="office-pane-editor" :read-only="isReadOnly(file)" @fallback="failed = $event" @request-context-menu="menu = $event" />
+    <SlideEditor v-else ref="editor" class="office-pane-editor" :read-only="isReadOnly(file)" save-copy @upgrade-legacy="office.copyAsNewer()" @fallback="failed = $event" @request-context-menu="menu = $event" />
     <ContextMenu v-if="menu?.items?.length" :at="menu" :items="menu.items" :label="t('menu')" @close="menu = null" />
   </section>
 </template>

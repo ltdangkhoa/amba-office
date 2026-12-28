@@ -92,7 +92,7 @@ const slidesShown = () => Number(inFront("slides-thumbs")?.dataset.slideCount ??
 /** The editor of the file in front can be used. */
 function editorShown(): boolean {
   const format = activeFile.value?.format;
-  return format === "docx" ? pagesShown() : format === "pptx" ? slidesShown() : laidOut();
+  return format === "docx" || format === "doc" ? pagesShown() : format === "pptx" || format === "ppt" ? slidesShown() : laidOut();
 }
 
 /** The file in front shows why it has no sheet, or asks for its password. */
@@ -222,6 +222,10 @@ export const studioHost: QaHost = {
   checkNumbers: async () => click(await button("studio-check-numbers")),
   onSheetComplete: async (cb) => onSheetComplete((e) => cb({ filePath: relOf(e.id), fileVersion: e.fileVersion, layout: e.layout as unknown as QaLayout | null, error: e.error })),
   willSave: (rel) => willChoose([rel]),
+  async pickPicture(rel, press) {
+    await willChoose([rel]);
+    await press();
+  },
   startPdfExport: () => pressInFront("studio-export-pdf"),
   async exportPdfBytes(f, locale) {
     return { bytes: new Uint8Array(await invoke<ArrayBuffer>("qa_pdf_bytes", { id: await idOf(f.path), locale })), path: null };

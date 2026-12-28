@@ -35,7 +35,7 @@ const state = computed(() => {
   const file = activeFile.value;
   if (!file?.details.text) return null;
   // The document editors show what was not saved, and only they know when it is dropped.
-  if (file.state === "not-saved" && ["docx", "pptx"].includes(file.format)) return null;
+  if (file.state === "not-saved" && ["docx", "doc", "pptx", "ppt"].includes(file.format)) return null;
   return file.details;
 });
 

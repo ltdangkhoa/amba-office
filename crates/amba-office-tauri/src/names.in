@@ -1,4 +1,3 @@
-// The names of the commands: `build.rs` makes a permission of each.
 [
     "accept_numbers",
     "cell_format",
@@ -52,6 +51,7 @@
     "open_path",
     "page_setup",
     "paste",
+    "pick_picture",
     "pivot_fields",
     "pivots",
     "print_layout",
