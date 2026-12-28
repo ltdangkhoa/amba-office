@@ -65,6 +65,38 @@ fn fields_are_typed_by_the_locale_and_nothing_is_guessed() {
 }
 
 #[test]
+fn codes_of_more_digits_than_a_number_keeps_are_text_in_a_workbook_too() {
+    let en = Typing::en_us();
+    for text in [
+        "9704123456789012345",
+        "1234567890123456",
+        "-1234567890123456",
+        "1,234,567,890,123,456",
+        "1234567890123456.5",
+        "1234567890123456%",
+    ] {
+        assert_eq!(en.type_field(text), TypedValue::Text, "{text}");
+    }
+    let most = TypedValue::Number(123_456_789_012_345.0);
+    assert_eq!(en.type_field("123456789012345"), most);
+    assert_eq!(en.type_field("123,456,789,012,345"), most);
+    let long = TypedValue::Number(0.333_333_333_333_333_3);
+    assert_eq!(en.type_field("0.33333333333333331"), long);
+
+    let csv = b"card,amount\n9704123456789012345,12\n".to_vec();
+    let view = DelimitedView::open(csv, &ViewOptions::default().with_typing(en));
+    let wb = ViewWorkbook::from_bytes(to_xlsx(&view).unwrap()).unwrap();
+    let sheet = wb.sheet_at(0).unwrap();
+    let cells: Vec<_> = sheet.cells_in(1..2, 0..2).map(|c| c.value).collect();
+    use crate::xlsx::view::CellValue;
+    let want = [
+        CellValue::Text("9704123456789012345"),
+        CellValue::Number(12.0),
+    ];
+    assert_eq!(cells, want);
+}
+
+#[test]
 fn typing_is_off_by_default_and_types_tiles_when_on() {
     let bytes = b"a;b;c;d\n1,5;x;TRUE;31/12/2026\n007;15%;;\n".to_vec();
     let off = DelimitedView::open(bytes.clone(), &ViewOptions::default());
