@@ -338,7 +338,7 @@ fn a_typed_title_does_not_change_the_delimiter() {
 #[test]
 fn a_first_row_that_reads_as_a_sep_line_stays_a_row() {
     let typed = |doc: &mut DelimitedDoc| doc.set_cell(0, 0, "sep=;").unwrap();
-    assert_eq!(saved_and_read("a\nb\n", typed), "sep=,\nsep=;\nb\n");
+    assert_eq!(saved_and_read("a\nb\n", typed), "sep=,\n\"sep=;\"\nb\n");
     // The quote is closed when a row follows.
     let below = |doc: &mut DelimitedDoc| doc.set_cell(1, 0, "b").unwrap();
     assert_eq!(saved_and_read("\"sep=;", below), "sep=,\r\n\"sep=;\"\r\nb");

@@ -338,14 +338,14 @@ fn a_write_made_on_another_reading_is_refused() {
     assert_eq!(d.bytes(), b"a,b|c\n1,x\n");
 }
 
-/// Without its first column the line has more commas than semicolons.
+/// Without its first column the line has as many commas as semicolons, which reads as commas.
 #[test]
 fn a_file_keeps_its_delimiter_while_it_is_open() {
-    let from = b"Total;1,5;2,5\nx;1;2\n";
+    let from = b"Total;1,5;2,5;3\nx;1;2;3\n";
     let d = Desk::new("a.csv", from.to_vec());
     let delimiter = || d.session.text_format(&d.target).unwrap().delimiter;
     let out = change(&d, &[TextEdit::DeleteCols { at: 0, count: 1 }]).unwrap();
-    assert_eq!(d.bytes(), b"1,5;2,5\n1;2\n");
+    assert_eq!(d.bytes(), b"1,5;2,5;3\n1;2;3\n");
     assert_eq!(delimiter(), ';');
     assert_eq!(out.write.version, Some(seen(&d)), "the reader's version");
     let rev = out.write.recorded.revision().unwrap();
