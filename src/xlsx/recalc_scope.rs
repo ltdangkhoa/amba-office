@@ -399,6 +399,9 @@ pub(super) struct Plan {
 
 /// After so many rounds all that is left is calculated at once.
 const MAX_ROUNDS: usize = 40;
+/// So often a formula is calculated because another of its inputs came to a new value. One that asks for
+/// more may read itself.
+const MAX_TIMES: u8 = 4;
 
 impl Plan {
     /// The formulas that were calculated, per sheet. In `sheets` every formula has the value of the file.
@@ -407,20 +410,19 @@ impl Plan {
         let count = sheets.len();
         let mut rounds = Rounds::new(sheets, Instant::now() + EVAL_TIME_BUDGET);
         let graph = &mut self.graph;
-        let mut done = vec![false; graph.all.len()];
+        let mut times = vec![0u8; graph.all.len()];
         let mut next = self.first;
         for round in 0.. {
             if next.is_empty() {
                 break;
             }
-            // One that was calculated has another input now: it came too early, or reads itself. All
-            // that is left goes together then, in its order, and a circle is seen.
-            let last = round == MAX_ROUNDS || next.iter().any(|id| done[*id]);
+            // Calculated together, all that is left goes in its order, and a circle is seen.
+            let last = round == MAX_ROUNDS || next.iter().any(|id| times[*id] == MAX_TIMES);
             if last {
                 let reached = graph.reach(&next)?;
                 next = (0..reached.len()).filter(|id| reached[*id]).collect();
             }
-            next.iter().for_each(|id| done[*id] = true);
+            next.iter().for_each(|id| times[*id] += 1);
             let other = rounds.calculate(&graph.places(&next));
             if last {
                 break;
@@ -435,13 +437,13 @@ impl Plan {
                 // What was not reached keeps its value, with a mark.
                 let left = graph.reach(&next)?;
                 let left: Vec<usize> = (0..left.len()).filter(|id| left[*id]).collect();
-                left.iter().for_each(|id| done[*id] = true);
+                left.iter().for_each(|id| times[*id] += 1);
                 rounds.give_up(&graph.places(&left));
                 break;
             }
         }
         let mut out = vec![HashSet::new(); count];
-        for (f, _) in graph.all.iter().zip(&done).filter(|(_, done)| **done) {
+        for (f, _) in graph.all.iter().zip(&times).filter(|(_, n)| **n > 0) {
             out[f.sheet].insert(f.at);
         }
         Some(out)

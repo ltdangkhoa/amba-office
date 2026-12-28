@@ -252,6 +252,32 @@ fn a_formula_whose_inputs_came_to_the_same_value_is_not_calculated() {
     assert_current(&out.bytes, "a chain of more than the rounds");
 }
 
+/// The file has a value for a function that is not known here. It holds until an input of it changes.
+#[test]
+fn a_value_that_cannot_be_calculated_here_is_read_while_it_holds() {
+    let book = one_sheet(&["A9*2", "B1+A1"]);
+    let mut p = Package::open(book).unwrap();
+    let part = "xl/worksheets/sheet1.xml";
+    let xml = p.read_str(part).unwrap();
+    assert!(xml.contains("<f>A9*2</f>"), "{xml}");
+    p.write(part, xml.replace("A9*2", "NOSUCH(A9)").into_bytes());
+    let book = p.save().unwrap();
+    let value = |bytes: &[u8]| {
+        let xml = part_text(bytes, part);
+        let cell = &xml[xml.find("<c r=\"B2\"").unwrap()..];
+        let cell = &cell[..cell.find("</c>").unwrap()];
+        let v = cell.split("<v>").nth(1).unwrap();
+        (
+            v.split('<').next().unwrap().to_string(),
+            cell.contains("ca=\"1\""),
+        )
+    };
+    let out = edit(&book, set("Own", "A1", json!(5)));
+    assert_eq!(value(&out.bytes), ("23".into(), false));
+    let out = edit(&book, set("Own", "A9", json!(5)));
+    assert_eq!(value(&out.bytes), ("19".into(), true));
+}
+
 #[test]
 fn a_formula_that_reads_itself_is_seen() {
     let book = one_sheet(&["A1*2", "B1+1", "B2+1"]);

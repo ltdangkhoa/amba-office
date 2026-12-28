@@ -1282,7 +1282,7 @@ mod time_tests;
 
 thread_local! { static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) }; }
 #[allow(clippy::print_stderr)]
-fn mark(what: &str) {
+pub(crate) fn mark(what: &str) {
     let now = std::time::Instant::now();
     if let Some(t) = LAST.replace(Some(now)) { if std::env::var_os("MARKS").is_some() { eprintln!("    {what}: {:?}", now - t); } }
 }

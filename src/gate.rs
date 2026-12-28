@@ -354,6 +354,7 @@ fn verify_inner(
         .cloned()
         .collect();
 
+    crate::xlsx::recalc::mark("save, and gate reads");
     // Parts left out whole must be ones the gate can vouch for; nothing else is checked when
     // one is not.
     r.problems
@@ -390,6 +391,7 @@ fn verify_inner(
                 .map(|i| format!("package: {i}")),
         );
     }
+    crate::xlsx::recalc::mark("gate xml checks");
     // The reader's pass, then the two workbook models, one after the other: run at once, their
     // memory added up. Each package is dropped once its model is built.
     if reader {
@@ -403,15 +405,18 @@ fn verify_inner(
     if stopped(&mut r) {
         return r;
     }
+    crate::xlsx::recalc::mark("gate calamine");
     let skip = cells_unchanged(&orig, &out, scope);
     let model_o = model_xlsx::load_skipping(&orig, &skip).map(packed);
     drop(orig);
+    crate::xlsx::recalc::mark("gate model before");
     let model_a = model_xlsx::load_skipping(&out, &skip);
     drop(out);
 
     if stopped(&mut r) {
         return r;
     }
+    crate::xlsx::recalc::mark("gate model after");
     match (model_o, model_a) {
         (Ok(o), Ok(a)) => {
             let ex = expected_model(o, &a, scope, &mut r.changed_cells);
@@ -426,6 +431,7 @@ fn verify_inner(
         (Err(e), _) => r.problems.push(format!("original workbook model: {e}")),
         (_, Err(e)) => r.problems.push(format!("edited workbook model: {e}")),
     }
+    crate::xlsx::recalc::mark("gate compare");
     if r.problems.len() > MAX_PROBLEMS {
         let n = r.problems.len() - MAX_PROBLEMS;
         r.problems.truncate(MAX_PROBLEMS);
