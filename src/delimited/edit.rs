@@ -262,6 +262,12 @@ impl DelimitedDoc {
             last = Some(rec);
             n += 1;
         }
+        // A file that is only a line `sep=;` has its line end there.
+        let line_ending = line_ending.or_else(|| {
+            let sep = &raw[..first];
+            let text = sep.iter().rposition(|b| !matches!(b, b'\r' | b'\n'))?;
+            LineEnding::of(&sep[text + 1..])
+        });
         let trailing_eol = last.is_none_or(|r| r.next > r.end);
         let unclosed = last.is_some_and(|r| {
             let mut at = r.start;
@@ -622,8 +628,10 @@ impl DelimitedDoc {
     fn splice(&self, w: &mut Writer) -> Result<(), EditError> {
         let eol = self.line_ending.as_str();
         let mut row = 0u32;
-        // The last thing written was a record without a line end.
-        let mut open = false;
+        // The last thing written was a record, or the `sep=` line, without a line end.
+        let sep = self.raw[..self.first].last();
+        let mut open = sep.is_some_and(|b| !matches!(b, b'\n' | b'\r'));
+        w.cr = sep == Some(&b'\r');
         // The last record written is a new row, its line end not written yet.
         let mut new_pending = false;
         let rewrite_all = !self.col_ops.is_empty();

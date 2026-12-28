@@ -408,7 +408,7 @@ pub fn delimited(data: &[u8]) {
 
 /// Files for [`delimited`], with its two bytes in front.
 pub fn delimited_seeds() -> Vec<Vec<u8>> {
-    let files: [(u8, u8, &[u8]); 10] = [
+    let files: [(u8, u8, &[u8]); 11] = [
         (0xF0, 0x11, b"a,b\r\n\"1,5\",\"x \"\"y\"\"\"\r\n"),
         (0xF2, 0x21, b"\xEF\xBB\xBFa;b\n007;1,5\n\n;\n"),
         (0xF1, 0x00, b"a\t\"two\nlines\"\tc\rd\re"),
@@ -419,6 +419,7 @@ pub fn delimited_seeds() -> Vec<Vec<u8>> {
         (0xF0, 0x01, b"\xFF\xFEa\0;\0b\0\n\0\xAC\x20\n\0"),
         (0xF0, 0x7F, b"\"never closed,1\n2,3\n"),
         (0x70, 0x02, b"\x81\x30\x81\x30,\xC4\xE3\n"),
+        (0xF0, 0x12, b"sep=;"),
     ];
     files
         .iter()

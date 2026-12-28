@@ -277,3 +277,24 @@ fn an_empty_row_after_a_lone_cr_is_not_lost() {
         (4, Some("d"))
     );
 }
+
+/// A file of that line alone: a row written behind it is not part of it.
+#[test]
+fn a_sep_line_without_an_end_gets_one() {
+    for (file, saved) in [
+        ("sep=;", "sep=;\r\n\r\n;x\r\n"),
+        ("sep=;\n", "sep=;\n\n;x\n"),
+    ] {
+        let opts = ViewOptions::named("a.csv");
+        let mut doc = DelimitedDoc::open(file.as_bytes().to_vec(), &opts);
+        assert_eq!(doc.save().unwrap(), file.as_bytes(), "no change");
+        doc.set_cell(1, 1, "x").unwrap();
+        let bytes = doc.save().unwrap();
+        assert_eq!(
+            bytes.escape_ascii().to_string(),
+            saved.escape_default().to_string()
+        );
+        let read = DelimitedDoc::open(bytes, &opts);
+        assert_eq!(read.cell(1, 1).as_deref(), Some("x"));
+    }
+}
