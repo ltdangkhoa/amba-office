@@ -70,6 +70,13 @@ impl Choices {
         }
     }
 
+    /// The file is read with `delimiter` until it is closed.
+    pub(crate) fn keep_delimiter(&self, path: &Path, delimiter: char) {
+        let mut chosen = self.chosen();
+        let c = chosen.files.entry(path.to_path_buf()).or_default();
+        c.read_as.delimiter = Some(delimiter);
+    }
+
     pub(crate) fn forget(&self, path: &Path) {
         self.chosen().files.remove(path);
     }

@@ -423,6 +423,8 @@ impl Session {
                 "the file would be larger than {max} bytes"
             )));
         }
+        // Without its first columns or rows a file can suggest another delimiter.
+        let split_as = CsvView::head(&bytes, &o, 1).delimiter();
         let report = EditReport {
             applied: done.lines,
             ..EditReport::default()
@@ -434,6 +436,10 @@ impl Session {
             made.report = report;
             w.finish(made, |_, _, _, _| {})?
         };
+        if split_as != doc.delimiter() {
+            choices.keep_delimiter(&t.path, doc.delimiter());
+            self.views().invalidate(&t.path);
+        }
         write.version = write.version.map(|v| self.shown_version(&t.path, v));
         Ok(TextEditOutcome {
             write,

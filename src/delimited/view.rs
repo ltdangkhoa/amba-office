@@ -98,11 +98,20 @@ impl ViewOptions {
         let named = sep_line(b);
         let first = named.map_or(0, |(_, len)| len);
         let delim = self.delimiter.or(named.map(|(d, _)| d));
-        let by_name = || match ext_of(self.name.as_deref().unwrap_or("")).as_str() {
-            "tsv" | "tab" => '\t',
-            _ => detect(b),
-        };
+        let by_name = || if self.named_tab() { '\t' } else { detect(b) };
         (delim.unwrap_or_else(by_name), first)
+    }
+
+    fn named_tab(&self) -> bool {
+        matches!(
+            ext_of(self.name.as_deref().unwrap_or("")).as_str(),
+            "tsv" | "tab"
+        )
+    }
+
+    /// Neither the options nor the name say the delimiter: the text does.
+    pub(super) fn finds_delimiter(&self) -> bool {
+        self.delimiter.is_none() && !self.named_tab()
     }
 }
 

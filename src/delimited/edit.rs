@@ -13,7 +13,7 @@ use std::fmt;
 use super::encoding::sniff;
 use super::scan::{field, value, After, Rec, Scan, Span, Split};
 use super::view::{ViewOptions, INDEX_STRIDE, MAX_FIELD_BYTES};
-use super::{delim_byte, TextEncoding};
+use super::{delim_byte, detect, sep_line, TextEncoding};
 
 /// The line end of a record.
 #[non_exhaustive]
@@ -46,6 +46,9 @@ impl LineEnding {
         }
     }
 }
+
+/// The start of a saved file that is looked at for the delimiter it suggests.
+const HEAD_BYTES: usize = 64 * 1024;
 
 /// Why an edit or a save failed.
 #[non_exhaustive]
@@ -226,6 +229,8 @@ pub struct DelimitedDoc {
     edited: HashMap<u32, Vec<Field>>,
     col_ops: Vec<ColOp>,
     modified: bool,
+    /// The delimiter is the one the first lines suggest, not one that was named.
+    found: bool,
 }
 
 impl DelimitedDoc {
@@ -242,6 +247,7 @@ impl DelimitedDoc {
             (bytes, encoding)
         };
         let (delim, first) = opts.begin(&raw_in.ascii_view(&raw));
+        let found = opts.finds_delimiter() && first == 0;
         let by = Split {
             delim: delim_byte(delim),
             pair: raw_in.pair(),
@@ -300,6 +306,7 @@ impl DelimitedDoc {
             edited: HashMap::new(),
             col_ops: Vec::new(),
             modified: false,
+            found,
         }
     }
 
@@ -601,7 +608,41 @@ impl DelimitedDoc {
 
     /// [`DelimitedDoc::save`] in another encoding or BOM choice. Untouched records are
     /// copied as they are when the encoding stays, transcoded otherwise.
+    ///
+    /// An edited document keeps its delimiter when it is read again. Where a typed field would
+    /// suggest another one, the fields typed with a comma, a semicolon or a tab get quotes. Where
+    /// the first row has become `sep=;`, a line that names the real delimiter goes before it.
     pub fn save_with(&self, opts: &SaveOptions) -> Result<Vec<u8>, EditError> {
+        let (mut out, start) = self.write(opts, false)?;
+        if !self.modified || self.first > 0 {
+            return Ok(out);
+        }
+        let target = opts.encoding.unwrap_or(self.encoding);
+        let begins = |out: &[u8]| {
+            let body = &out[start..];
+            target.decode(&body[..body.len().min(HEAD_BYTES)]).0
+        };
+        if self.found && detect(begins(&out).as_bytes()) != self.delim {
+            out = self.write(opts, true)?.0;
+        }
+        if sep_line(begins(&out).as_bytes()).is_some() {
+            let mut line = Writer {
+                out: Vec::new(),
+                target,
+                raw_in: self.raw_in,
+                cr: false,
+                quote: false,
+            };
+            let eol = self.line_ending.as_str();
+            line.text(&format!("sep={}{eol}", self.delim), None)?;
+            out.splice(start..start, line.out);
+        }
+        Ok(out)
+    }
+
+    /// The file and where its text starts, after the BOM. `quote`: typed fields with any character
+    /// that could be a delimiter are in quotes.
+    fn write(&self, opts: &SaveOptions, quote: bool) -> Result<(Vec<u8>, usize), EditError> {
         let target = opts.encoding.unwrap_or(self.encoding);
         let bom = opts.bom.unwrap_or(self.bom);
         let mut w = Writer {
@@ -609,6 +650,7 @@ impl DelimitedDoc {
             target,
             raw_in: self.raw_in,
             cr: false,
+            quote,
         };
         if bom {
             match target {
@@ -618,9 +660,10 @@ impl DelimitedDoc {
                 _ => {}
             }
         }
+        let start = w.out.len();
         w.raw(&self.raw[..self.first])?;
         self.splice(&mut w)?;
-        Ok(w.out)
+        Ok((w.out, start))
     }
 
     /// The records with the edits into `w`: untouched stretches as their original bytes,
@@ -738,7 +781,10 @@ impl DelimitedDoc {
                 }
                 Some(raw) if w.target == w.raw_in => w.out.extend_from_slice(raw),
                 Some(raw) => w.text(&w.raw_in.decode(raw).0, at)?,
-                None if f.quoted || needs_quotes(&f.value, self.delim) => {
+                None if f.quoted
+                    || needs_quotes(&f.value, self.delim)
+                    || (w.quote && f.value.contains([',', ';', '\t'])) =>
+                {
                     text.clear();
                     quote_into(&mut text, &f.value);
                     w.text(&text, at)?;
@@ -782,6 +828,8 @@ struct Writer {
     target: TextEncoding,
     /// What the document's own bytes are in.
     raw_in: TextEncoding,
+    /// See [`DelimitedDoc::write`].
+    quote: bool,
     /// The record before ends with a lone `\r`.
     cr: bool,
 }

@@ -298,3 +298,48 @@ fn a_sep_line_without_an_end_gets_one() {
         assert_eq!(read.cell(1, 1).as_deref(), Some("x"));
     }
 }
+
+/// What the document at `file` is saved as after `edit`, and that it reads back the same.
+fn saved_and_read(file: &str, edit: impl Fn(&mut DelimitedDoc)) -> String {
+    let opts = ViewOptions::named("a.csv");
+    let mut doc = DelimitedDoc::open(file.as_bytes().to_vec(), &opts);
+    edit(&mut doc);
+    let saved = doc.save().unwrap();
+    let read = DelimitedDoc::open(saved.clone(), &opts);
+    assert_eq!(read.delimiter(), doc.delimiter(), "the delimiter");
+    for row in 0..doc.row_count().max(read.row_count()) {
+        for col in 0..4 {
+            assert_eq!(read.cell(row, col), doc.cell(row, col), "{row}, {col}");
+        }
+    }
+    String::from_utf8(saved).unwrap()
+}
+
+/// The first line tells the delimiter to whoever opens the file next.
+#[test]
+fn a_typed_title_does_not_change_the_delimiter() {
+    let typed =
+        |text: &'static str| move |doc: &mut DelimitedDoc| doc.set_cell(0, 0, text).unwrap();
+    assert_eq!(
+        saved_and_read("Total;Date\n1,5;2\n", typed("Total, VND, 2026")),
+        "\"Total, VND, 2026\";Date\n1,5;2\n"
+    );
+    assert_eq!(
+        saved_and_read("a,b\n1,2\n", typed("x;y;z")),
+        "\"x;y;z\",b\n1,2\n"
+    );
+    // Nothing to mistake: no quotes.
+    assert_eq!(
+        saved_and_read("a;b;c\n1;2;3\n", typed("1,5")),
+        "1,5;b;c\n1;2;3\n"
+    );
+}
+
+#[test]
+fn a_first_row_that_reads_as_a_sep_line_stays_a_row() {
+    let typed = |doc: &mut DelimitedDoc| doc.set_cell(0, 0, "sep=;").unwrap();
+    assert_eq!(saved_and_read("a\nb\n", typed), "sep=,\nsep=;\nb\n");
+    // The quote is closed when a row follows.
+    let below = |doc: &mut DelimitedDoc| doc.set_cell(1, 0, "b").unwrap();
+    assert_eq!(saved_and_read("\"sep=;", below), "sep=,\r\n\"sep=;\"\r\nb");
+}

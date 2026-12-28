@@ -30,6 +30,9 @@ CSV and TSV files are edited in place. What a host changes is in [Moving to 0.13
 - CSV: a row or a field added after a quote that is never closed became part of that field.
 - CSV: in a file with both `\r` and `\n` line ends, an emptied row after a `\r` was gone.
 - CSV: in Shift_JIS, EUC-KR and GB18030, a delimiter after half a character is a delimiter.
+- CSV: a typed title such as `Total, VND, 2026` in a file with semicolons made the next reading split it at commas. It is
+  written in quotes then. A first row that reads as `sep=;` after an edit is no longer taken for the line that names the
+  delimiter.
 - CSV: a row added to a file that is only a line `sep=;` without a line end was written into that line.
 
 ## [0.12.1] - 2026-12-28
