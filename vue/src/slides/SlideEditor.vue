@@ -309,6 +309,7 @@ const strip = useSlideStrip({
   layout: () => layout.value,
   current: () => current.value,
   go,
+  asked: () => asked,
   reload: deck.reload,
   extraMenu: (slide, single) => objects.layoutItem(slide, single),
   t,

@@ -65,6 +65,8 @@ export interface SlideEditsOptions {
   reload: () => Promise<void>;
   /** Selects these 0-based slides (the first becomes the current one). */
   select: (slides: number[]) => void;
+  /** Counts the slides the person has gone to. */
+  chosen: () => number;
 }
 
 const UNDO_LIMIT = 100;
@@ -422,11 +424,17 @@ export function useSlideEdits(o: SlideEditsOptions) {
     return true;
   }
 
-  async function inStep(edit: () => Promise<boolean>): Promise<boolean> {
+  /** `edit` shows the slides of its step, unless the person has gone to a slide since the undo or redo was asked for. */
+  async function inStep(edit: (show: (step: SlideEditStep, slides: number[]) => void) => Promise<boolean>): Promise<boolean> {
+    const chosen = o.chosen();
+    // Where the slides themselves move, the places of before are no longer theirs.
+    const show = (step: SlideEditStep, slides: number[]) => {
+      if (step.moved || o.chosen() === chosen) o.select(slides);
+    };
     steps.value++;
     try {
       first();
-      return await asChange(undoStack.value[undoStack.value.length - 1]?.before ?? [], () => inTurn(edit));
+      return await asChange(undoStack.value[undoStack.value.length - 1]?.before ?? [], () => inTurn(() => edit(show)));
     } finally {
       steps.value--;
     }
@@ -434,19 +442,19 @@ export function useSlideEdits(o: SlideEditsOptions) {
   const undo = () => inStep(takeBack);
   const redo = () => inStep(doAgain);
 
-  async function takeBack(): Promise<boolean> {
+  async function takeBack(show: (step: SlideEditStep, slides: number[]) => void): Promise<boolean> {
     const step = undoStack.value[undoStack.value.length - 1];
     if (!step || readOnly.value) return false;
     const res = await write((host, base) => host.revert(step.revisionId, base), undefined, step.moved?.back);
     if (!res) return refuse(step.before);
     undoStack.value.pop();
     redoStack.value.push(step);
-    o.select(step.before);
+    show(step, step.before);
     notify("canvas_edit_undone");
     return true;
   }
 
-  async function doAgain(): Promise<boolean> {
+  async function doAgain(show: (step: SlideEditStep, slides: number[]) => void): Promise<boolean> {
     const step = redoStack.value[redoStack.value.length - 1];
     if (!step || readOnly.value) return false;
     const t = step.text;
@@ -458,7 +466,7 @@ export function useSlideEdits(o: SlideEditsOptions) {
     if (!res) return refuse(step.before);
     redoStack.value.pop();
     undoStack.value.push({ ...step, revisionId: res.revisionId ?? step.revisionId });
-    o.select("selected" in res && Array.isArray(res.selected) ? (res.selected as number[]).map((s) => s - 1) : step.before);
+    show(step, "selected" in res && Array.isArray(res.selected) ? (res.selected as number[]).map((s) => s - 1) : step.before);
     notify("canvas_edit_redone");
     return true;
   }

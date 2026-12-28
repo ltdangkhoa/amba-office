@@ -18,6 +18,8 @@ export interface SlideStripOptions {
   layout: () => PptxSlideLayout | null;
   current: () => number;
   go: (slide: number) => void;
+  /** Counts the slides that `go` was called for. */
+  asked: () => number;
   reload: () => Promise<void>;
   /** More items of a thumbnail's menu (the layout submenu); `single`: one slide selected. */
   extraMenu?: (slide: number, single: boolean) => DocumentMenuItem[];
@@ -30,6 +32,8 @@ export function useSlideStrip(o: SlideStripOptions) {
   let anchor = o.current();
   /** Slides to select once the deck read again after a write has them. */
   let pending: number[] | null = null;
+  /** The calls of `go` for an edit that has ended; the others are the person's. */
+  let shown = 0;
 
   function setSelection(s: number[], focus: number) {
     selected.value = s;
@@ -44,7 +48,9 @@ export function useSlideStrip(o: SlideStripOptions) {
     pending = null;
     if (!s.length) return;
     anchor = s[0];
+    const before = o.asked();
     setSelection(s, s[0]);
+    shown += o.asked() - before;
   }
 
   const edits = useSlideEdits({
@@ -56,6 +62,7 @@ export function useSlideStrip(o: SlideStripOptions) {
       pending = s;
       flush();
     },
+    chosen: () => o.asked() - shown,
   });
 
   watch(o.current, (c) => {

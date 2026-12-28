@@ -25,6 +25,11 @@ Needs `amba-office-tauri` 0.2 for the editors of `amba-office-vue/tauri`: update
 
 - Sheets: `fill`, `previewFill` and `putCells` of the port may be left out; the editor then has no fill handle.
 
+### Fixed
+
+- Slides: a slide gone to while an undo or a redo is written stays the one shown. The view went back to the slide of the
+  undone text.
+
 ## [0.5.1] - 2026-12-28
 
 ### Fixed

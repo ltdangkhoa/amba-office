@@ -8,6 +8,7 @@ import type { ToolbarSetup } from "../tool-tabs";
 vi.mock("amba-office-render", async (orig) => ({ ...(await orig<typeof import("amba-office-render")>()), decodeDisplayList: () => ({ version: 2, width: 960, height: 540, fonts: [], images: [], items: [], regions: [] }) as DisplayList }));
 
 import { fakeContext } from "../word/word.testkit";
+import { SlideEditor } from "./index";
 import { openDeck, type OpenDeck } from "./editor.testkit";
 
 let deck: Awaited<ReturnType<typeof openDeck>>;
@@ -132,6 +133,29 @@ describe("undo and redo", () => {
     expect(lit()).toEqual([false, true]);
     await deck.press("fb-redo");
     expect([deck.calls[2][0], lit()]).toEqual(["formatText", [true, false]]);
+  });
+
+  it("show the slide of the step, unless another one is gone to meanwhile", async () => {
+    let version = 1;
+    let written = () => {};
+    const revert = () => new Promise((done) => (written = () => done({ fileVersion: `${++version}0:100`, revisionId: null })));
+    await open({ host: { revert } });
+    const at = () => (deck.w.findComponent(SlideEditor).vm as unknown as { current: number }).current;
+    for (let i = 0; i < 2; i++) {
+      await deck.edit(...TITLE);
+      await deck.press("fb-bold");
+    }
+    await deck.press("slides-next");
+    await deck.press("fb-undo");
+    written();
+    await deck.settle();
+    expect(at()).toBe(0);
+    await deck.press("fb-undo");
+    await deck.press("slides-next");
+    await deck.press("slides-next");
+    written();
+    await deck.settle();
+    expect(at()).toBe(2);
   });
 
   it("take back an arrow key's move that is not written yet, as the key does", async () => {
