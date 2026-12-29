@@ -1,5 +1,4 @@
 const STAYS_OPEN = "the studio keeps a document open while a text of it is not saved";
-const NO_BIG_XLS = "the big .xls file of this scenario is not written here yet";
 /**
  * What the studio cannot do of the shared scenarios: the step, and why. The report shows each as
  * skipped with this reason. A line goes away when the studio has the tool.
@@ -12,8 +11,6 @@ export const DIFFERENCES: Readonly<Record<string, string>> = {
   "wk-6": STAYS_OPEN,
   "xk-5": STAYS_OPEN,
   "xn-5": STAYS_OPEN,
-  "big-big-xls": NO_BIG_XLS,
-  "mem-big-xls": NO_BIG_XLS,
   "mem-pdf": "the studio does not show PDF files",
   "fc-4": STAYS_OPEN,
   "wcm-5": "the studio's menu of a comment names no place for an assistant; w-comment-delete deletes one",

@@ -7,6 +7,9 @@ use rust_xlsxwriter::XlsxError;
 // Moved from the app, line breaks included.
 #[rustfmt::skip]
 pub mod big;
+// Moved from the app, line breaks included.
+#[rustfmt::skip]
+pub mod big_books;
 pub mod binary;
 #[rustfmt::skip]
 pub mod bloated;
@@ -152,6 +155,7 @@ pub fn write(kind: &str, path: &Path) -> Option<Result<(), String>> {
         _ => {
             return documents::write(kind, path)
                 .or_else(|| decks::write(kind, path))
+                .or_else(|| big_books::write(kind, path))
                 .or_else(|| pictures::write(kind, path))
         }
     })
