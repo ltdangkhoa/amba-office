@@ -400,8 +400,9 @@ fn verify_inner(
     }
     // The reader's pass, then the two workbook models, one after the other: run at once, their
     // memory added up. Each package is dropped once its model is built.
-    let skip = cells_unchanged(&orig, &out, scope);
+    let skip = cells_alike(&orig, &out, scope);
     if reader {
+        let skip = cells_unchanged(&orig, &out, scope);
         let sheets = model_xlsx::sheet_parts(&out).unwrap_or_default();
         let same = sheets.into_iter().filter(|(_, part)| skip.contains(part));
         opens_in_calamine(
@@ -481,6 +482,29 @@ fn packed(mut m: Model) -> Model {
 /// construction. Everything else about the sheet (merges, formats, objects, …) is still read
 /// and compared, and any doubt keeps the cells in.
 fn cells_unchanged(orig: &Parts, out: &Parts, scope: &EditScope) -> BTreeSet<String> {
+    sheets_where(orig, out, scope, |a, b| a == b)
+}
+
+/// [`cells_unchanged`], and the parts where only results saved with formulas changed: no model holds
+/// those results. The reader's pass still reads these sheets, since what it reads did change.
+fn cells_alike(orig: &Parts, out: &Parts, scope: &EditScope) -> BTreeSet<String> {
+    sheets_where(orig, out, scope, |a, b| {
+        a == b
+            || match (std::str::from_utf8(a), std::str::from_utf8(b)) {
+                (Ok(a), Ok(b)) => results::only_results_differ(a, b),
+                _ => false,
+            }
+    })
+}
+
+/// The worksheet parts for which the first four conditions of [`cells_unchanged`] hold and `alike` says
+/// yes to both versions.
+fn sheets_where(
+    orig: &Parts,
+    out: &Parts,
+    scope: &EditScope,
+    alike: impl Fn(&[u8], &[u8]) -> bool,
+) -> BTreeSet<String> {
     let mut skip = BTreeSet::new();
     if scope.steps.iter().any(|s| matches!(s, Step::Edit(_))) {
         return skip;
@@ -508,7 +532,7 @@ fn cells_unchanged(orig: &Parts, out: &Parts, scope: &EditScope) -> BTreeSet<Str
         let same = !part.is_empty()
             && here == names(&sa, part)
             && !here.iter().any(declared)
-            && orig.get(part).is_some_and(|b| out.get(part) == Some(b));
+            && matches!((orig.get(part), out.get(part)), (Some(a), Some(b)) if alike(a, b));
         if same {
             skip.insert(part.clone());
         }
@@ -557,6 +581,9 @@ fn check_formulas(a: &Model, scope: &EditScope, problems: &mut Vec<String>) {
         }
     }
 }
+
+#[path = "gate_results.rs"]
+mod results;
 
 #[cfg(test)]
 #[path = "gate_tests.rs"]

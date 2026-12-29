@@ -25,6 +25,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   changed: the cell has the value of the file. It kept its old value before.
 - `verify_xlsx_edit` passes over the cells of sheets that did not change also when the edit added a text to the shared ones,
   and its second reader does not read them either.
+  Sheets where only results saved with formulas changed are passed over by the comparison, which never looked at those results.
 - `evaluator::SheetGrid::external` holds each sheet in an `Arc`, so a workbook of many sheets is no longer copied for each of
   them.
 

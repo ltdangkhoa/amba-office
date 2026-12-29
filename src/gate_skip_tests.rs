@@ -6,7 +6,7 @@
 use rust_xlsxwriter::{DocProperties, ExcelDateTime, Format, Workbook};
 use serde_json::json;
 
-use super::{cells_unchanged, verify_xlsx_edit};
+use super::{cells_alike, cells_unchanged, verify_xlsx_edit};
 use crate::edit::{edit_xlsx_bytes, Edited};
 use crate::verifier::package::{read_all, Package};
 use crate::xlsx::ops::parse_ops;
@@ -82,9 +82,25 @@ fn a_plain_edit_skips_the_untouched_sheets_only() {
         &read_all(&e.bytes).unwrap(),
         &e.scope,
     );
-    // C's formulas read A, so recalculation rewrote their cached values: its part changed and
-    // its cells are compared.
+    // C's formulas read A, so recalculation rewrote their cached values: its part changed.
     assert_eq!(skip.into_iter().collect::<Vec<_>>(), vec![B]);
+    // Nothing else changed there, and results are not compared.
+    let alike = cells_alike(
+        &read_all(&input).unwrap(),
+        &read_all(&e.bytes).unwrap(),
+        &e.scope,
+    );
+    assert_eq!(alike.into_iter().collect::<Vec<_>>(), vec![B, C]);
+}
+
+#[test]
+fn a_change_beside_new_results_is_refused() {
+    let input = book();
+    let e = edit(&input);
+    let formula = tamper(&e.bytes, C, "<f>A!A7*3</f>", "<f>A!A7*4</f>");
+    refused(&input, &e, &formula, "C!A7");
+    let number = tamper(&e.bytes, C, "<f>A!A7*3</f>", "");
+    refused(&input, &e, &number, "C!A7");
 }
 
 #[test]
