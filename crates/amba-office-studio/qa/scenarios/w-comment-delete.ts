@@ -17,7 +17,8 @@ const scenario: Scenario = {
       await openFromTree(FILE);
       await wordReady();
       await waitFor(() => cards().length === 2, "two cards", 10_000);
-      const card = cards().find((c) => c.dataset.comment === "2")!;
+      // The menu has these items once the file can be written; the card shows its button to resolve then.
+      const card = await waitFor(() => cards().find((c) => c.dataset.comment === "2" && c.querySelector("[data-testid='word-comment-resolve']")), "a card that can be changed", 10_000);
       click(card.querySelector("[data-testid='word-comment-menu']")!);
       const item = await waitFor(() => document.querySelector<HTMLElement>("[data-item-id='comment-delete']"), "the menu item that deletes", 5000);
       // A click that comes with the menu's first frames is lost on it.
