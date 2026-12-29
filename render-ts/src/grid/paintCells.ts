@@ -86,6 +86,8 @@ export interface PaintOptions {
   showFormulas?: boolean;
   /** Mark the cells whose value the crate computed. */
   computedMarks?: boolean;
+  /** The cell being typed in: its text is not painted. */
+  editing?: { row: number; col: number } | null;
   /** The context's current font (set only when it changes; reset by `save`/`restore`). */
   state: { font: string };
 }
@@ -177,17 +179,19 @@ export function paintRegion(ctx: Ctx2D, reg: Region, o: PaintOptions, stats: Pai
   }
 
   // Text. Cells left and right of the region are scanned too: their text may overflow in.
+  const { editing } = o;
+  const typedIn = (r: number, c: number) => !!editing && editing.row === r && editing.col === c;
   const scan0 = Math.max(0, reg.c0 - OVERFLOW_LIMIT);
   const scan1 = Math.min(geo.cols.count - 1, reg.c1 + OVERFLOW_LIMIT);
   for (const r of rows) {
     source.forRow(r, scan0, scan1, (ref) => {
-      if (!hasValue(ref) || inMerge(r, ref.cell.col)) return;
+      if (!hasValue(ref) || inMerge(r, ref.cell.col) || typedIn(r, ref.cell.col)) return;
       paintText(ctx, ref, { row: r, col: ref.cell.col, lastRow: r, lastCol: ref.cell.col }, X, Y, o, inMerge, reg, stats);
     });
   }
   for (const m of merges) {
     const ref = source.cellAt(m.firstRow, m.firstCol);
-    if (hasValue(ref)) paintText(ctx, ref!, { row: m.firstRow, col: m.firstCol, lastRow: m.lastRow, lastCol: m.lastCol }, X, Y, o, inMerge, reg, stats);
+    if (hasValue(ref) && !typedIn(m.firstRow, m.firstCol)) paintText(ctx, ref!, { row: m.firstRow, col: m.firstCol, lastRow: m.lastRow, lastCol: m.lastCol }, X, Y, o, inMerge, reg, stats);
   }
 
   // Borders, skipping the edges inside a merge.

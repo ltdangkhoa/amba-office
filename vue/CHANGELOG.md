@@ -22,6 +22,10 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
 - `amba-office-vue/tauri`: after a save repaired a damaged `.doc` or `.ppt` file, a notice says so, as for an `.xls`.
 - `amba-office-vue/tauri`: a file of Word 95, Excel 95, PowerPoint 95 or older says so and what to do, in place of "damaged".
 
+### Fixed
+
+- While a cell was typed over, its old text still showed beside and under the editor where it ran over the cells next to it.
+
 ## [0.6.0] - 2026-12-28
 
 What a host changes is in [Moving to 0.13](https://github.com/ltdangkhoa/amba-office/blob/main/docs/INTEGRATING.md#moving-to-013).

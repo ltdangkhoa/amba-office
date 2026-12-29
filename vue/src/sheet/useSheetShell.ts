@@ -190,6 +190,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     locale: () => host.locale(),
     showFormulas: () => showFormulas.value,
     computedMarks: o.computedMarks,
+    editing: () => editor.editing.value,
     fileVersion: () => host.fileVersion(),
     selection: () => selectionRect.value,
     find: () => findMarks.value,
@@ -332,6 +333,8 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     },
     validate: (sheet, row, col, value) => tools.validate?.(sheet, row, col, value) ?? true,
   });
+  // The text of the cell being typed in is not painted.
+  watch(editor.editing, () => grid.schedule());
   const editorView = useSheetEditorView({ editor, geometry, view, cellAt: grid.cellAt, scroller, active: () => sel.active.value, refused: () => void guard.block(), reveal: (r, c) => reveal(r, c), testContext: o.context });
   const point = useSheetFormulaPoint({
     editor,

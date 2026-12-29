@@ -9,6 +9,10 @@ may break the API. Changes up to 0.3.0 are in the
 
 ## [Unreleased]
 
+### Added
+
+- `FrameInput.editing`: the cell being typed in, whose text `paintFrame` leaves out.
+
 ## [0.6.1] - 2026-12-28
 
 ### Fixed

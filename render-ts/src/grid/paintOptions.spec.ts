@@ -57,6 +57,36 @@ describe("formula view", () => {
   });
 });
 
+describe("the cell being typed in", () => {
+  const long = "a text that is much longer than its cell";
+  const sheet: FakeSheet = {
+    name: "S",
+    cells: [
+      { row: 0, col: 0, value: long, text: long },
+      { row: 1, col: 0, value: "below", text: "below" },
+      { row: 3, col: 1, value: "merged", text: "merged" },
+    ],
+  };
+  const merges = [{ firstRow: 3, lastRow: 4, firstCol: 1, lastCol: 2 }];
+
+  it("does not paint its old text, which would show beside the editor", () => {
+    expect(texts(frame(sheet).calls)).toEqual(expect.arrayContaining([long, "below", "merged"]));
+    expect(texts(frame(sheet, { editing: { row: 0, col: 0 } }).calls)).not.toContain(long);
+    expect(texts(frame(sheet, { editing: { row: 0, col: 0 } }).calls)).toContain("below");
+    expect(texts(frame(sheet, { editing: { row: 3, col: 1 } }).calls)).not.toContain("merged");
+  });
+
+  it("nor that of a merged cell", () => {
+    const geo = SheetGeometry.fromLayout({ ...fakeWorkbook([sheet]).layout("S"), merges });
+    expect(texts(frame(sheet, { geo }).calls)).toContain("merged");
+    expect(texts(frame(sheet, { geo, editing: { row: 3, col: 1 } }).calls)).not.toContain("merged");
+  });
+
+  it("none is typed in: as before", () => {
+    expect(frame(sheet, { editing: null }).calls).toEqual(frame(sheet).calls);
+  });
+});
+
 describe("computed-value mark", () => {
   const cells = (marked: boolean) => [
     { row: 0, col: 0, value: 4, text: "4", formula: "2+2", ...(marked ? { amba: "" } : {}) },

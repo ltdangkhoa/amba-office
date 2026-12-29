@@ -31,6 +31,8 @@ export interface SheetGridOptions {
   drawing?: () => GridChart | null;
   /** Mark the cells whose value the crate computed because the file stored none; absent: off. */
   computedMarks?: () => boolean;
+  /** The cell being typed in: its text is not painted under the editor. A change repaints. */
+  editing?: () => { row: number; col: number } | null;
   /** The file is only shown: fewer cells are kept (`VIEW_CELL_BYTES`). */
   viewing?: boolean;
   /** Cells in use beside those on screen: they stay loaded. */
@@ -564,12 +566,13 @@ export function useSheetGrid(o: SheetGridOptions) {
     const find = o.find?.() ?? null;
     const drawing = o.drawing?.() ?? null;
     const computedMarks = o.computedMarks?.() ?? false;
-    const frame = [geo, source, v.width, v.height, v.scrollLeft, v.scrollTop, dpr, dataVersion.value, charts.value, JSON.stringify(palette), showFormulas, JSON.stringify(selection), find, measureGen, drawing, imagesGen, computedMarks];
+    const editing = o.editing?.() ?? null;
+    const frame = [geo, source, v.width, v.height, v.scrollLeft, v.scrollTop, dpr, dataVersion.value, charts.value, JSON.stringify(palette), showFormulas, JSON.stringify(selection), find, measureGen, drawing, imagesGen, computedMarks, editing?.row, editing?.col];
     if (!force && !resized && painted?.every((x, i) => x === frame[i])) return;
     painted = frame;
     measure.setDpr(dpr);
     const t0 = performance.now();
-    paintFrame(c, { geo, view: v, dpr, source, measure, palette, showFormulas, computedMarks, selection, find, charts: charts.value, drawing });
+    paintFrame(c, { geo, view: v, dpr, source, measure, palette, showFormulas, computedMarks, editing, selection, find, charts: charts.value, drawing });
     const paintMs = performance.now() - t0;
     // Development probe: a 1-pixel read waits for the canvas to be rasterized, so the
     // recorder sees the drawing cost WebKit otherwise pays outside this script.
