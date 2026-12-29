@@ -2,9 +2,10 @@
 //! rows and columns, and its name, unless something reads the name as a text.
 
 use super::scope::saved_values_hold;
-use super::{EResult, Workbook, WORKBOOK};
+use super::{EResult, Workbook};
 use crate::xlsx::ops::Op;
 use crate::xlsx::sheets::clean_sheet_name;
+use crate::xlsx::WORKBOOK;
 
 /// What a formula calls to read the name of a sheet, or a cell by it.
 const BY_NAME: [&str; 4] = ["indirect", "cell(", "sheet(", "formulatext"];
