@@ -136,7 +136,7 @@ const NOT_CALCULATED: &str = "124519";
 
 /// Whether the values that the file has for its formulas are the ones of its cells. Not in a file that
 /// was written without calculating it, or saved with a calculation outstanding.
-fn saved_values_hold(wb: &mut Workbook) -> EResult<bool> {
+pub(super) fn saved_values_hold(wb: &mut Workbook) -> EResult<bool> {
     let rewritten = wb.pkg.modified_parts();
     if rewritten.iter().any(|p| p == super::super::WORKBOOK) {
         return Ok(false);
