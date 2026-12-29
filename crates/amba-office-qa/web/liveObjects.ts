@@ -16,15 +16,22 @@ function memStats(): Record<string, number> {
 /** Holder counts that must be 0 once every Office file is closed. */
 export const HOLDER_KEYS = /^(live\.|previewEntries$|previewBytes$|tilesBytes$|slidesBitmaps$|pdfViewers$|(WordViewers|CanvasGrids|SlideViewers)Live$)/;
 
-/** Allocates and drops ~`mb` MB of small objects, `rounds` times, yielding between rounds. */
+/**
+ * Makes ~`mb` MB of small objects `rounds` times, yielding between rounds, and drops them all at the end.
+ * What is dropped at once is found by a collection of the new objects alone, which leaves a closed viewer
+ * where it is; a heap that grows makes the engine look at all of it.
+ */
 export async function collect(rounds = 6, mb = 48): Promise<void> {
+  const held: Array<Array<{ i: number; s: string }>> = [];
   for (let r = 0; r < rounds; r++) {
-    let junk: Array<{ i: number; s: string }> | null = [];
+    const junk: Array<{ i: number; s: string }> = [];
     const n = (mb * 1024 * 1024) / 64;
     for (let i = 0; i < n; i++) junk.push({ i, s: `x${i}` });
-    junk = null;
+    held.push(junk);
     await sleep(120);
   }
+  held.length = 0;
+  await sleep(120);
 }
 
 /** The holder counts above 0 (none: an empty object). */
