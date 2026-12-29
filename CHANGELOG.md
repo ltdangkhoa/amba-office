@@ -8,6 +8,32 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ## [Unreleased]
 
+### Added
+
+- `delimited::to_xlsx_named` converts a delimited file to a workbook whose sheet has the name given.
+- `stop::Stop` also ends an edit (`edit_xlsx_bytes`) and its check (`verify_xlsx_edit`): the parts being read, the formulas
+  being calculated and the check stop soon after it says so, and nothing of the result is given.
+
+### Changed
+
+- An edit calculates the formulas that read what it changed, on every sheet, and then those that read a formula with another
+  result, instead of every formula of the changed sheets and of those that name them. A lookup in a list of thousands of
+  rows no longer brings with it all that reads the lookups. `RecalcStats::evaluated` counts fewer formulas. Calculated as
+  before are a workbook whose saved values cannot be relied on (one that a library wrote without calculating it, or that was
+  saved with a calculation outstanding), one with dynamic arrays on the changed sheet, and an edit that changes a table.
+- A formula over a cell that cannot be calculated here follows its other inputs now, as long as nothing that cell reads has
+  changed: the cell has the value of the file. It kept its old value before.
+- `verify_xlsx_edit` passes over the cells of sheets that did not change also when the edit added a text to the shared ones,
+  and its second reader does not read them either.
+- `evaluator::SheetGrid::external` holds each sheet in an `Arc`, so a workbook of many sheets is no longer copied for each of
+  them.
+
+### Fixed
+
+- An edit through `edit_cells_fast` left the old value of a formula that reads more than its text names:
+  `SUMIF(A1:A9,1,B1)` when `B5` changed, and `SUM(A1:INDEX(B1:B9,5))`. One over several sheets (`Jan:Mar!A1`) was not marked
+  as out of date.
+
 ## [0.13.1] - 2026-12-29
 
 ### Fixed

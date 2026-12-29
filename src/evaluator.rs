@@ -31,6 +31,7 @@
 //! ```
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::a1::{
@@ -163,7 +164,7 @@ pub struct SheetGrid {
     pub name: Option<String>,
     /// Other sheets of the workbook keyed by [`sheet_key`]; refs to sheets not listed
     /// here evaluate to no value (the formula is left for Excel to compute).
-    pub external: HashMap<String, ExternalSheet>,
+    pub external: HashMap<String, Arc<ExternalSheet>>,
     /// Formulas whose value is a text (`="Q"&B2`), by cell.
     pub text_results: HashMap<(usize, usize), String>,
     /// Formulas whose value is a logical (`=A1>2`, `=AND(…)`), by cell.
@@ -281,9 +282,13 @@ pub fn evaluate_workbook(sheets: &mut [SheetGrid]) {
 pub(crate) fn evaluate_workbook_until(sheets: &mut [SheetGrid], deadline: Instant) {
     for pass in 0..=sheets.len() {
         if pass > 0 {
-            let snapshots: HashMap<String, ExternalSheet> = sheets
+            let snapshots: HashMap<String, Arc<ExternalSheet>> = sheets
                 .iter()
-                .filter_map(|g| g.name.as_deref().map(|n| (sheet_key(n), g.snapshot())))
+                .filter_map(|g| {
+                    g.name
+                        .as_deref()
+                        .map(|n| (sheet_key(n), Arc::new(g.snapshot())))
+                })
                 .collect();
             let open: HashMap<String, Vec<(usize, usize)>> = sheets
                 .iter()
@@ -629,6 +634,9 @@ mod grid;
 
 #[path = "evaluator_index.rs"]
 mod index;
+
+#[path = "evaluator_rounds.rs"]
+pub(crate) mod rounds;
 
 #[path = "evaluator_miss.rs"]
 mod miss;

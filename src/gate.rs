@@ -82,12 +82,20 @@ pub fn is_newer_error(message: &str) -> bool {
 }
 
 /// What calamine cannot read per sheet: `(sheet, problem)`; `Err` when the package does not open.
-fn calamine_failures(bytes: &[u8]) -> Result<Vec<(String, String)>, String> {
+///
+/// Sheets in `same` are not read: with the same cells, texts and styles as before, they read as before.
+fn calamine_failures(
+    bytes: &[u8],
+    same: &BTreeSet<String>,
+) -> Result<Vec<(String, String)>, String> {
     let mut wb = open_workbook_from_rs::<Xlsx<_>, _>(Cursor::new(bytes.to_vec()))
         .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     let newer = |e: &calamine::XlsxError| is_newer_error(&e.to_string());
     for name in wb.sheet_names().to_vec() {
+        if same.contains(&name) {
+            continue;
+        }
         if let Err(e) = wb.worksheet_range(&name) {
             if !newer(&e) {
                 out.push((name.clone(), format!("sheet '{name}' cannot be read: {e}")));
@@ -126,7 +134,7 @@ fn opens_in_calamine(
     if after.is_empty() {
         return;
     }
-    let before = calamine_failures(orig_bytes).unwrap_or_default();
+    let before = calamine_failures(orig_bytes, &BTreeSet::new()).unwrap_or_default();
     for (sheet, msg) in after {
         if before.iter().any(|(s, m)| *s == sheet && *m == msg) {
             warnings.push(format!("{msg} (already so before this change)"));
@@ -392,20 +400,28 @@ fn verify_inner(
     }
     // The reader's pass, then the two workbook models, one after the other: run at once, their
     // memory added up. Each package is dropped once its model is built.
+    let skip = cells_unchanged(&orig, &out, scope);
     if reader {
+        let sheets = model_xlsx::sheet_parts(&out).unwrap_or_default();
+        let same = sheets.into_iter().filter(|(_, part)| skip.contains(part));
         opens_in_calamine(
             orig_bytes,
-            calamine_failures(out_bytes),
+            calamine_failures(out_bytes, &same.map(|s| s.0).collect()),
             &mut r.problems,
             &mut r.warnings,
         );
     }
-    let skip = cells_unchanged(&orig, &out, scope);
+    if stopped(&mut r) {
+        return r;
+    }
     let model_o = model_xlsx::load_skipping(&orig, &skip).map(packed);
     drop(orig);
     let model_a = model_xlsx::load_skipping(&out, &skip);
     drop(out);
 
+    if stopped(&mut r) {
+        return r;
+    }
     match (model_o, model_a) {
         (Ok(o), Ok(a)) => {
             let ex = expected_model(o, &a, scope, &mut r.changed_cells);
@@ -429,6 +445,13 @@ fn verify_inner(
     r
 }
 
+/// Whether the check runs in a [`Stop`](crate::stop::Stop) that says to stop: it says no then.
+fn stopped(r: &mut GateReport) -> bool {
+    let why = crate::stop::stopped().err();
+    r.problems.extend(why.map(|w| w.to_string()));
+    why.is_some()
+}
+
 /// `m` with each cell map rebuilt from its entries: the same contents in full tree nodes.
 /// Cells arrive in order, which leaves the nodes about half full; the original model is held
 /// while the output's is read, so packing it lowers the gate's peak (by about a quarter of
@@ -447,7 +470,8 @@ fn packed(mut m: Model) -> Model {
 /// shared strings (`xl/sharedStrings.xml`) and the styles (`xl/styles.xml`). A part is left
 /// out when all of these hold:
 /// - the batch made no structural edit, since one may rewrite formulas on any sheet;
-/// - the shared strings and the styles are byte-identical in both packages;
+/// - the styles are byte-identical in both packages;
+/// - each shared string of the original has the same text at the same place, new ones behind them;
 /// - the same sheet names point to the part in both packages;
 /// - none of those sheets is declared by the batch (cells, rewritten formulas, new sheet);
 /// - the part itself is byte-identical.
@@ -461,9 +485,7 @@ fn cells_unchanged(orig: &Parts, out: &Parts, scope: &EditScope) -> BTreeSet<Str
     if scope.steps.iter().any(|s| matches!(s, Step::Edit(_))) {
         return skip;
     }
-    if ["xl/sharedStrings.xml", "xl/styles.xml"]
-        .iter()
-        .any(|p| orig.get(*p) != out.get(*p))
+    if orig.get("xl/styles.xml") != out.get("xl/styles.xml") || !model_xlsx::keeps_texts(orig, out)
     {
         return skip;
     }
