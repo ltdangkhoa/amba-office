@@ -173,6 +173,10 @@ fn a_try_stops_when_it_is_cancelled() {
         let started = Instant::now();
         let e = std::thread::scope(|other| {
             let running = other.spawn(|| unlock_file(s, &id, &QA_PASSWORD.into(), attempt));
+            // A file closed before the try begins is not open, which is another answer.
+            while !s.tries.has(&id) && !running.is_finished() {
+                std::thread::yield_now();
+            }
             std::thread::sleep(Duration::from_millis(30));
             stop();
             running.join().unwrap().unwrap_err()

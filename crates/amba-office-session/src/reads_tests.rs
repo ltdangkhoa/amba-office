@@ -253,7 +253,11 @@ fn cancelled<T: Send>(
 ) -> Option<SessionError> {
     std::thread::scope(|s| {
         let reader = s.spawn(read);
-        wait("the read begins", || !d.session.reads().list().is_empty());
+        // Looked at without a pause: a read that is over before it was seen cannot be cancelled.
+        while d.session.reads().list().is_empty() {
+            assert!(!reader.is_finished(), "the read ended before it was seen");
+            std::thread::yield_now();
+        }
         d.session.cancel_reads(&d.target);
         d.session.close(&d.target);
         reader.join().unwrap().err()

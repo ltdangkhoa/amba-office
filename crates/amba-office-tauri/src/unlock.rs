@@ -208,6 +208,12 @@ impl Tries {
         });
     }
 
+    /// Whether there is a try for the file `id`.
+    #[cfg(test)]
+    pub fn has(&self, id: &str) -> bool {
+        self.lock().keys().any(|(file, _)| file == id)
+    }
+
     /// Stops every try for the file `id`, which is closed.
     pub fn close(&self, id: &str) {
         self.stop(|file, _| file == id);
