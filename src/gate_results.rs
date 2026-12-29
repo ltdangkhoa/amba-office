@@ -12,6 +12,7 @@ pub(super) fn only_results_differ(a: &str, b: &str) -> bool {
     if a.contains("<!") || b.contains("<!") {
         return false;
     }
+    let (a, b) = (content(a), content(b));
     let mut masters = HashSet::new();
     let (mut a, mut b) = (a.split("<c "), b.split("<c "));
     // What stands before the first cell.
@@ -37,6 +38,14 @@ pub(super) fn only_results_differ(a: &str, b: &str) -> bool {
             }
             _ => return false,
         }
+    }
+}
+
+/// The part without its XML declaration, which is written in several ways.
+fn content(part: &str) -> &str {
+    match part.strip_prefix("<?xml ").and_then(|p| p.split_once("?>")) {
+        Some((_, rest)) => rest.trim_start(),
+        None => part,
     }
 }
 
@@ -106,6 +115,18 @@ mod tests {
             assert!(same(number, other), "{other}");
             assert!(same(other, number), "{other}");
         }
+    }
+
+    #[test]
+    fn the_declaration_is_no_difference() {
+        let cell = "<c r=\"A1\"><f>B1</f><v>1</v></c>";
+        let a = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{}",
+            sheet(cell)
+        );
+        let b = a.replace("?>\n", " standalone=\"yes\"?>\r\n");
+        assert!(only_results_differ(&a, &b));
+        assert!(!only_results_differ(&a, &b.replace("B1", "B2")));
     }
 
     #[test]
