@@ -30,6 +30,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   whose formulas have structured references (`Sales[Qty]`). In a workbook of ten sheets and 130,000 formulas such an edit
   takes 0.2 s in place of 1.6 s. A workbook with more than 100 formulas that wait for a calculation (`ca="1"`) is calculated
   by the engine once.
+- An edit of a workbook of many sheets reads up to four of them at a time: a sixth faster with ten sheets.
 - `verify_xlsx_edit` passes over the cells of sheets that did not change also when the edit added a text to the shared ones,
   and its second reader does not read them either.
   Sheets where only results saved with formulas changed are passed over by the comparison, which never looked at those results.

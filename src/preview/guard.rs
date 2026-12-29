@@ -211,6 +211,13 @@ pub(crate) fn current() -> Option<(Option<Instant>, Option<Arc<AtomicBool>>, usi
     Some((st.deadline, cancel, depth))
 }
 
+/// The deadline and cancel flag of the current scope, to open the same one on a worker thread with
+/// [`Scope::stoppable`].
+pub(crate) fn stopping() -> (Option<Instant>, Option<Arc<AtomicBool>>) {
+    let deadline = STATE.with(|s| s.get().deadline);
+    (deadline, CANCEL.with(|c| c.borrow().clone()))
+}
+
 /// Whether a preview scope is open on this thread.
 pub(crate) fn in_scope() -> bool {
     max_xml_depth().is_some()

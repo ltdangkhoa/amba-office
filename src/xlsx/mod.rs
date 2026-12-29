@@ -180,6 +180,9 @@ pub fn fmt_num(n: f64) -> String {
 /// Key for loose sheet-name matching: NFC, trimmed, lower case.
 pub fn sheet_key(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
+    if name.is_ascii() {
+        return name.trim().to_ascii_lowercase();
+    }
     name.nfc().collect::<String>().trim().to_lowercase()
 }
 

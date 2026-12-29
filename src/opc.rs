@@ -188,6 +188,55 @@ impl Parts {
         Ok(self.docs.get_mut(part).expect("cached part"))
     }
 
+    /// Parses those of `parts` that are not yet, several at a time. One that cannot be read is left
+    /// to [`Parts::doc`], which says why.
+    pub(crate) fn parse_all(&mut self, parts: &[&str]) {
+        const AT_ONCE: usize = 4;
+        let missing = |p: &&&str| !self.docs.contains_key(**p);
+        let left: Vec<&str> = parts.iter().filter(missing).copied().collect();
+        // A preview has limits of its own for what it reads.
+        if left.len() < 2 || crate::preview::guard::in_scope() {
+            return;
+        }
+        for some in left.chunks(AT_ONCE) {
+            let mut raws = Vec::with_capacity(some.len());
+            for part in some {
+                let Ok(raw) = self.pkg.read_uncached(part) else {
+                    return;
+                };
+                match self.hot.and_then(|h| h.get(&raw)) {
+                    Some(d) => self.put_parsed(part, d),
+                    None => raws.push((*part, raw)),
+                }
+            }
+            let docs: Vec<Option<Doc>> = std::thread::scope(|s| {
+                let hs: Vec<_> = raws
+                    .iter()
+                    .map(|(_, raw)| {
+                        let (deadline, cancel) = crate::preview::guard::stopping();
+                        s.spawn(move || {
+                            let _stop = crate::preview::guard::Scope::stoppable(deadline, cancel);
+                            xml::parse(raw).ok()
+                        })
+                    })
+                    .collect();
+                hs.into_iter().map(|h| h.join().ok().flatten()).collect()
+            });
+            for ((part, raw), doc) in raws.iter().zip(docs) {
+                let Some(d) = doc else { return };
+                if let Some(h) = self.hot {
+                    h.keep(raw, &d);
+                }
+                self.put_parsed(part, d);
+            }
+        }
+    }
+
+    /// The part, when it is parsed.
+    pub(crate) fn parsed(&self, part: &str) -> Option<&Doc> {
+        self.docs.get(part)
+    }
+
     /// Marks a part as changed so it is written on save.
     pub fn touch(&mut self, part: &str) {
         self.dirty.insert(part.to_string());

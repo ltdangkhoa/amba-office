@@ -179,6 +179,24 @@ fn read_sheet(wb: &mut Workbook, part: &str, sst: &[String]) -> EResult<SheetCel
     Ok(out)
 }
 
+/// The cells of the sheets that are parsed, read at the same time.
+fn read_parsed(wb: &Workbook, parts: &[&str], sst: &[String]) -> Vec<Option<(SheetCells, Dates)>> {
+    const AT_ONCE: usize = 4;
+    let mut out = Vec::with_capacity(parts.len());
+    for some in parts.chunks(AT_ONCE) {
+        std::thread::scope(|s| {
+            let one = |part: &&str| {
+                let doc = wb.parsed(part)?;
+                Some(s.spawn(move || read_cells(&doc.root, sst)))
+            };
+            let hs: Vec<_> = some.iter().map(one).collect();
+            let join = |h: std::thread::ScopedJoinHandle<_>| h.join().ok();
+            out.extend(hs.into_iter().map(|h| h.and_then(join)));
+        });
+    }
+    out
+}
+
 /// Cells stored as dates (`t="d"`), with their text.
 type Dates = Vec<((u32, u32), Option<String>)>;
 
@@ -333,14 +351,26 @@ pub(super) fn date_value(wb: &mut Workbook, v: Option<&str>) -> EResult<Option<f
 }
 
 /// The sheets that a formula names. One that names several at once (`Jan:Mar!A1`) may read any.
-fn read_sheets(f: &str, keys: &[String]) -> Vec<usize> {
+/// `seen`: the names found before, with their place in `keys`.
+fn read_sheets(f: &str, keys: &[String], seen: &mut HashMap<String, Option<usize>>) -> Vec<usize> {
+    if !f.contains('!') {
+        return vec![];
+    }
     let named = refs::referenced_sheets(f);
     let several = |n: &String| n.contains(':') || f.contains(&format!(":{n}!"));
     if named.iter().any(several) {
         return (0..keys.len()).collect();
     }
-    let place = |n: &String| keys.iter().position(|k| *k == sheet_key(n));
-    named.iter().filter_map(place).collect()
+    let place = |n: String| match seen.get(&n) {
+        Some(at) => *at,
+        None => {
+            let key = sheet_key(&n);
+            let at = keys.iter().position(|k| *k == key);
+            seen.insert(n, at);
+            at
+        }
+    };
+    named.into_iter().filter_map(place).collect()
 }
 
 /// Indices of the sheets that may have to be calculated: the dirty ones and, transitively, every sheet
@@ -350,9 +380,10 @@ fn affected(names: &[String], dirty: &[bool], cells: &[SheetCells]) -> Vec<bool>
     let refs_of: Vec<HashSet<usize>> = cells
         .iter()
         .map(|s| {
+            let mut seen = HashMap::new();
             s.formulas
                 .iter()
-                .flat_map(|(_, f, ..)| read_sheets(f, &keys))
+                .flat_map(|(_, f, ..)| read_sheets(f, &keys, &mut seen))
                 .collect()
         })
         .collect();
@@ -424,8 +455,17 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     }
     let sst = sst_texts(wb)?;
     let mut cells = Vec::with_capacity(sheets.len());
-    for s in &sheets {
-        let mut c = read_sheet(wb, &s.part, &sst)?;
+    let parts: Vec<&str> = sheets.iter().map(|s| s.part.as_str()).collect();
+    wb.parse_all(&parts);
+    let mut read = read_parsed(wb, &parts, &sst);
+    for (i, s) in sheets.iter().enumerate() {
+        let mut c = match read[i].take() {
+            Some((mut c, dates)) => {
+                read_dates(wb, dates, &mut c)?;
+                c
+            }
+            None => read_sheet(wb, &s.part, &sst)?,
+        };
         if !c.hidden.is_empty() {
             c.filtered = filter_spans(wb, &s.part)?;
         }
