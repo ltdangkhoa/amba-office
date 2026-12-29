@@ -54,7 +54,7 @@ mod tests_view;
 use crate::numfmt::AlignHint;
 use scan::{field, value, After, Split};
 
-pub use convert::{sheet_to_csv, to_xlsx, CsvExport};
+pub use convert::{sheet_to_csv, to_xlsx, to_xlsx_named, CsvExport};
 pub use edit::{DelimitedDoc, EditError, LineEnding, SaveOptions};
 pub use encoding::TextEncoding;
 pub use typed::{DateOrder, TypedValue, Typing};
