@@ -11,6 +11,7 @@ use crate::verifier::checks;
 use crate::verifier::model_xlsx::{self, Cell, Workbook as Model};
 use crate::verifier::refs;
 use crate::verifier::wellformed;
+use crate::xlsx::thin;
 use crate::zip_limits::{read_all_limited, LimitError, Limits};
 use calamine::{open_workbook_from_rs, Reader, Xlsx};
 use serde::Serialize;
@@ -260,7 +261,9 @@ fn expected_model(o: Model, a: &Model, scope: &EditScope, changed: &mut Vec<Chan
 /// A worksheet part too large to read whole that the edit copied raw (untouched) is not
 /// inflated: it is left out when nothing compared could read it differently (no structural
 /// step, same styles, shared strings the same or only appended, nothing declared on its
-/// sheet, related parts unchanged); otherwise the edit is refused (`package_too_large`).
+/// sheet, related parts unchanged). Otherwise both packages are compared without the cells of
+/// that sheet that are only a format, and these cells byte by byte on their own; a sheet too
+/// large even so is refused (`package_too_large`).
 pub fn verify_xlsx_edit(orig_bytes: &[u8], out_bytes: &[u8], scope: &EditScope) -> GateReport {
     verify_xlsx_edit_with(orig_bytes, out_bytes, scope, &Limits::default())
 }
@@ -295,16 +298,52 @@ fn verify_by(
     reader: bool,
 ) -> GateReport {
     let held = gate_held::held_out(orig_bytes, out_bytes, limits).unwrap_or_default();
-    if held.is_empty() {
+    let large = thin::large_parts(out_bytes, limits);
+    if large.is_empty() && held.is_empty() {
         return verify_inner(
             orig_bytes, out_bytes, orig_bytes, scope, limits, &held, reader,
         );
     }
+    // Copied raw, a large sheet need not be read for most edits.
+    if large.iter().all(|p| held.contains(p)) {
+        let r = verify_held(orig_bytes, out_bytes, scope, limits, &held, reader);
+        let unread = |p: &String| p.starts_with(LimitError::TOO_LARGE);
+        if !r.problems.iter().any(unread) {
+            return r;
+        }
+    }
+    match thin::checked_pair(orig_bytes, out_bytes, scope, limits) {
+        Ok(Some((_, _, problems))) if !problems.is_empty() => GateReport {
+            problems: problems.into_iter().take(MAX_PROBLEMS).collect(),
+            ..Default::default()
+        },
+        Ok(Some((o, a, _))) => {
+            verify_inner(&o, &a, orig_bytes, scope, limits, &BTreeSet::new(), reader)
+        }
+        // Too large even without its blank cells.
+        _ => verify_held(orig_bytes, out_bytes, scope, limits, &held, reader),
+    }
+}
+
+/// The gate with the parts in `held` left out whole.
+fn verify_held(
+    orig_bytes: &[u8],
+    out_bytes: &[u8],
+    scope: &EditScope,
+    limits: &Limits,
+    held: &BTreeSet<String>,
+    reader: bool,
+) -> GateReport {
+    if held.is_empty() {
+        return verify_inner(
+            orig_bytes, out_bytes, orig_bytes, scope, limits, held, reader,
+        );
+    }
     match (
-        gate_held::slim(orig_bytes, &held),
-        gate_held::slim(out_bytes, &held),
+        gate_held::slim(orig_bytes, held),
+        gate_held::slim(out_bytes, held),
     ) {
-        (Ok(o), Ok(a)) => verify_inner(&o, &a, orig_bytes, scope, limits, &held, reader),
+        (Ok(o), Ok(a)) => verify_inner(&o, &a, orig_bytes, scope, limits, held, reader),
         (Err(e), _) | (_, Err(e)) => GateReport {
             problems: vec![format!("package: {e}")],
             ..Default::default()

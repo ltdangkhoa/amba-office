@@ -37,6 +37,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - An edit through `edit_cells_fast` left the old value of a formula that reads more than its text names:
   `SUMIF(A1:A9,1,B1)` when `B5` changed, and `SUM(A1:INDEX(B1:B9,5))`. One over several sheets (`Jan:Mar!A1`) was not marked
   as out of date.
+- A sheet whose XML is past 256 MB because whole rows are formatted could be opened but not edited. Values, formats, merges,
+  links, comments, sizes and the freeze are written now: its empty formatted cells are copied as they are, and
+  `verify_xlsx_edit` checks that they were. Inserting rows, sorting and copying such a sheet are still refused.
 
 ## [0.13.1] - 2026-12-29
 

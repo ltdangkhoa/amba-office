@@ -103,6 +103,7 @@ mod table_rows;
 mod table_sort;
 pub mod table_style;
 pub mod tables;
+pub(crate) mod thin;
 pub mod threads;
 pub mod tidy;
 pub mod tile_codec;

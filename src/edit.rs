@@ -12,7 +12,9 @@ use super::xlsx::ops::{apply_ops, Op};
 use super::xlsx::recalc::{keep_all_values, recalc, RecalcStats};
 use super::xlsx::scope::EditScope;
 use super::xlsx::style_patch::{edit_styles_fast_at, FastStyled, Why};
+use super::xlsx::thin::Thin;
 use super::xlsx::{EResult, Workbook};
+use super::zip_limits::Limits;
 
 /// The result of an in-memory edit, ready for [`crate::gate::verify_xlsx_edit`].
 pub struct Edited {
@@ -52,9 +54,31 @@ pub fn edit_at(
     clock: Option<LocalTime>,
     hook: impl FnOnce(&mut Workbook) -> EResult<()>,
 ) -> EResult<Edited> {
-    let mut wb = Workbook::open(input.to_vec())?;
-    wb.set_clock(clock);
-    edit_in(wb, ops, autofit, hook)
+    edit_limited(input, ops, autofit, clock, hook, &Limits::default())
+}
+
+/// [`edit_at`] within `limits`. A worksheet past the per-part cap is edited without the blank
+/// cells of its format, which are put back after ([`Thin`]).
+fn edit_limited(
+    input: &[u8],
+    ops: &[Op],
+    autofit: bool,
+    clock: Option<LocalTime>,
+    hook: impl FnOnce(&mut Workbook) -> EResult<()>,
+    limits: &Limits,
+) -> EResult<Edited> {
+    let open = |bytes: Vec<u8>| -> EResult<Workbook> {
+        let mut wb = Workbook::open_with_limits(bytes, limits)?;
+        wb.set_clock(clock);
+        Ok(wb)
+    };
+    let Some(mut thin) = Thin::of_edit(input, ops, limits)? else {
+        return edit_in(open(input.to_vec())?, ops, autofit, hook);
+    };
+    let wb = open(std::mem::take(&mut thin.bytes))?;
+    let mut edited = edit_in(wb, ops, autofit, hook)?;
+    edited.bytes = thin.fill(input, edited.bytes, limits)?;
+    Ok(edited)
 }
 
 /// Whether `op` works with the values the cells have, so they are to be those of the moment before
@@ -72,13 +96,8 @@ fn reads_values(op: &Op) -> bool {
 
 /// [`edit_xlsx_bytes`] within `limits` (tests lower the per-part cap).
 #[cfg(test)]
-pub(crate) fn edit_xlsx_bytes_with(
-    input: &[u8],
-    ops: &[Op],
-    limits: &crate::zip_limits::Limits,
-) -> EResult<Edited> {
-    let wb = Workbook::open_with_limits(input.to_vec(), limits)?;
-    edit_in(wb, ops, false, |_| Ok(()))
+pub(crate) fn edit_xlsx_bytes_with(input: &[u8], ops: &[Op], limits: &Limits) -> EResult<Edited> {
+    edit_limited(input, ops, false, None, |_| Ok(()), limits)
 }
 
 fn edit_in(

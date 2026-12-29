@@ -251,7 +251,7 @@ pub(crate) struct CellLoc {
 }
 
 /// The `<c>` element starting at `start` (end of `hay` bounds the search).
-fn cell_at(hay: &[u8], start: usize) -> Option<CellLoc> {
+pub(crate) fn cell_at(hay: &[u8], start: usize) -> Option<CellLoc> {
     let oe = tag_end(hay, start)?;
     let end = if hay[oe - 2] == b'/' {
         oe
