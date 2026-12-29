@@ -21,6 +21,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   rows no longer brings with it all that reads the lookups. `RecalcStats::evaluated` counts fewer formulas. Calculated as
   before are a workbook whose saved values cannot be relied on (one that a library wrote without calculating it, or that was
   saved with a calculation outstanding), one with dynamic arrays on the changed sheet, and an edit that changes a table.
+- Hiding rows, by hand or with a filter of the sheet or a table, calculates `SUBTOTAL`, `AGGREGATE` and what reads them.
+- Freezing rows and columns, and renaming a sheet whose name no formula reads as a text (`INDIRECT`, `CELL`), calculate
+  nothing.
 - A formula over a cell that cannot be calculated here follows its other inputs now, as long as nothing that cell reads has
   changed: the cell has the value of the file. It kept its old value before.
 - `verify_xlsx_edit` passes over the cells of sheets that did not change also when the edit added a text to the shared ones,

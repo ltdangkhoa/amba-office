@@ -1135,6 +1135,9 @@ use blocks::Block;
 
 #[path = "recalc_diff.rs"]
 mod diff;
+#[path = "recalc_kept_ops.rs"]
+mod kept_ops;
+pub(crate) use kept_ops::keep_all_values;
 #[path = "recalc_scope.rs"]
 mod scope;
 

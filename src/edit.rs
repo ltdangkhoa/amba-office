@@ -9,7 +9,7 @@
 use super::clock::LocalTime;
 use super::xlsx::cell_patch::CellPatch;
 use super::xlsx::ops::{apply_ops, Op};
-use super::xlsx::recalc::{recalc, RecalcStats};
+use super::xlsx::recalc::{keep_all_values, recalc, RecalcStats};
 use super::xlsx::scope::EditScope;
 use super::xlsx::style_patch::{edit_styles_fast_at, FastStyled, Why};
 use super::xlsx::{EResult, Workbook};
@@ -92,9 +92,13 @@ fn edit_in(
         true => recalc(&mut wb)?.spilled,
         false => Vec::new(),
     };
+    let kept = keep_all_values(&mut wb, ops)?;
     let (mut scope, applied) = apply_ops(&mut wb, ops)?;
     hook(&mut wb)?;
-    let recalc = recalc(&mut wb)?;
+    let recalc = match kept {
+        true => RecalcStats::default(),
+        false => recalc(&mut wb)?,
+    };
     for (sheet, row, col) in spilled.iter().chain(&recalc.spilled) {
         scope.cell(sheet, *row, *col);
     }

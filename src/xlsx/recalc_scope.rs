@@ -17,7 +17,7 @@ use super::{diff, read_cells, read_dates, SheetCells, Span};
 use crate::clock::is_asked;
 use crate::evaluator::rounds::{At, Rounds};
 use crate::evaluator::{stored_form, SheetGrid, StoredForm, EVAL_TIME_BUDGET};
-use crate::verifier::xml;
+use crate::verifier::xml::{self, El, Node};
 
 type Cell = (u32, u32);
 
@@ -72,8 +72,11 @@ pub(super) fn changed(
         return Ok(None);
     }
     // A table that grew or was renamed is read by references that do not name its cells.
-    if wb.dirty.iter().any(|p| p.starts_with("xl/tables/")) {
-        return Ok(None);
+    let tables = wb.dirty.iter().filter(|p| p.starts_with("xl/tables/"));
+    for table in tables.cloned().collect::<Vec<_>>() {
+        if !only_filtered(wb, &table)? {
+            return Ok(None);
+        }
     }
     let rewritten = wb.pkg.modified_parts();
     let texts = "xl/sharedStrings.xml";
@@ -111,9 +114,6 @@ pub(super) fn changed(
                 let (mut before, dates) = read_cells(&doc.root, sst);
                 read_dates(wb, dates, &mut before)?;
                 differing(&before, &now[i], &mut out[i]);
-                if before.hidden != now[i].hidden {
-                    return Ok(None);
-                }
             }
         }
         total += out[i].len();
@@ -136,7 +136,7 @@ const NOT_CALCULATED: &str = "124519";
 
 /// Whether the values that the file has for its formulas are the ones of its cells. Not in a file that
 /// was written without calculating it, or saved with a calculation outstanding.
-fn saved_values_hold(wb: &mut Workbook) -> EResult<bool> {
+pub(super) fn saved_values_hold(wb: &mut Workbook) -> EResult<bool> {
     let rewritten = wb.pkg.modified_parts();
     if rewritten.iter().any(|p| p == super::super::WORKBOOK) {
         return Ok(false);
@@ -155,6 +155,23 @@ fn saved_values_hold(wb: &mut Workbook) -> EResult<bool> {
         None | Some("0") => !is("fullCalcOnLoad", ["1", "true"]),
         Some(_) => true,
     })
+}
+
+/// Whether nothing but its filter changed in the table: that hides rows, which only `SUBTOTAL` and
+/// `AGGREGATE` read.
+fn only_filtered(wb: &mut Workbook, table: &str) -> EResult<bool> {
+    if !wb.pkg.has(table) || wb.pkg.modified_parts().iter().any(|p| p == table) {
+        return Ok(false);
+    }
+    fn rest(mut root: El) -> String {
+        let filter = |n: &Node| matches!(n, Node::El(e) if e.local() == "autoFilter");
+        root.children.retain(|n| !filter(n));
+        let mut out = String::new();
+        xml::write_el(&root, &mut out);
+        out
+    }
+    let before = rest(original(wb, table)?.root);
+    Ok(before == rest(wb.doc(table)?.root.clone()))
 }
 
 /// The part as the file has it.
