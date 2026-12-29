@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use rust_xlsxwriter::{Workbook as Writer, Worksheet};
+use rust_xlsxwriter::{Table, Workbook as Writer, Worksheet};
 use serde_json::{json, Value};
 
 use super::recalc_package;
@@ -250,6 +250,44 @@ fn a_formula_whose_inputs_came_to_the_same_value_is_not_calculated() {
     let out = edit(&one_sheet(&long), set("Own", "A1", json!(100)));
     assert_eq!(out.recalc.evaluated, 200);
     assert_current(&out.bytes, "a chain of more than the rounds");
+}
+
+/// Hidden rows are read by `SUBTOTAL` alone, whether the filter is of the sheet or of a table.
+#[test]
+fn a_filter_calculates_the_subtotals_alone() {
+    for table in [false, true] {
+        let mut wb = Writer::new();
+        let ws = wb.add_worksheet().set_name("Own").unwrap();
+        ws.write_string(0, 0, "Amount").unwrap();
+        for r in 1..=20u32 {
+            ws.write_number(r, 0, f64::from(r)).unwrap();
+            ws.write_formula(r, 2, format!("=A{}*2", r + 1).as_str())
+                .unwrap();
+        }
+        ws.write_formula(0, 4, "=SUBTOTAL(9,A2:A21)").unwrap();
+        ws.write_formula(1, 4, "=E1+1").unwrap();
+        ws.write_formula(2, 4, "=SUM(A2:A21)").unwrap();
+        if table {
+            let t = Table::new().set_name("Sales");
+            ws.add_table(0, 0, 20, 0, &t).unwrap();
+        }
+        let book = calculated(wb);
+        let mut op = json!({ "op": "set_auto_filter", "sheet": "Own", "range": "A1:A21",
+            "set": [{ "col": 0, "values": ["1", "2"], "blank": false }], "hide": (4..=21).collect::<Vec<u32>>() });
+        if table {
+            op["table"] = json!("Sales");
+        }
+        let out = edit(&book, json!([op]));
+        assert_eq!(out.recalc.evaluated, 2, "table: {table}");
+        assert_eq!(out.recalc.updated, 2, "table: {table}");
+        let xml = part_text(&out.bytes, "xl/worksheets/sheet1.xml");
+        let cell = &xml[xml.find("<c r=\"E1\"").unwrap()..];
+        assert!(
+            cell[..cell.find("</c>").unwrap()].contains("<v>3</v>"),
+            "{cell}"
+        );
+        assert_current(&out.bytes, "a filter");
+    }
 }
 
 /// The file has a value for a function that is not known here. It holds until an input of it changes.

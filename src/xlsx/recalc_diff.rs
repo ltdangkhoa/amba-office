@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::super::cell_scan::{attr, row_cells, scan_rows, CellLoc, RowLoc};
+use super::super::cell_scan::{row_cells, scan_rows, CellLoc, RowLoc};
 use super::super::size_patch::find;
 use crate::verifier::refs;
 use crate::verifier::xml::{self, El};
@@ -11,8 +11,10 @@ use crate::verifier::xml::{self, El};
 type Cell = (u32, u32);
 
 /// The cells of `now` with another content than in `file`, the bytes of the same part; `None` when this
-/// way does not tell: a row was hidden or shown, a shared formula was changed, or the part is written in
-/// another way than expected.
+/// way does not tell: a shared formula was changed, or the part is written in another way than expected.
+///
+/// A row that was hidden or shown is no change: only `SUBTOTAL` and `AGGREGATE` read that, and they are
+/// calculated at every edit.
 pub(super) fn changed_cells(file: &[u8], now: &El) -> Option<HashSet<Cell>> {
     // A comment or a CDATA section may hold what looks like a cell.
     if now.name.contains(':') || find(file, b"<!", 0).is_some() {
@@ -52,12 +54,6 @@ struct Look<'a> {
 
 impl Look<'_> {
     fn row(&mut self, old: Option<&RowLoc>, new: Option<&El>) -> Option<()> {
-        let hides = |v: Option<&[u8]>| matches!(v, Some(b"1" | b"true"));
-        let tag = old.and_then(|o| attr(&self.file[o.start..o.open_end], b"hidden"));
-        let hidden = new.and_then(|r| r.get("hidden")).map(str::as_bytes);
-        if hides(tag) != hides(hidden) {
-            return None;
-        }
         let cells = match old {
             Some(row) => row_cells(self.file, row)?,
             None => vec![],
@@ -161,6 +157,10 @@ mod tests {
         let other = FILE.replace("<c r=\"A1\" s=\"1\">", "<c s=\"4\"  r='A1'>");
         assert_eq!(found(&other, FILE), Some(vec![]));
         assert_eq!(found(FILE, &other), Some(vec![]));
+        assert_eq!(
+            found(FILE, &FILE.replace(" hidden=\"1\"", "")),
+            Some(vec![])
+        );
         // A cell with a look alone holds nothing.
         let styled = FILE.replace("<c r=\"C1\">", "<c r=\"B1\" s=\"3\"/><c r=\"C1\">");
         assert_eq!(found(FILE, &styled), Some(vec![]));
@@ -191,7 +191,6 @@ mod tests {
 
     #[test]
     fn what_this_way_does_not_tell_is_said() {
-        assert_eq!(found(FILE, &FILE.replace(" hidden=\"1\"", "")), None);
         let shared =
             "<row r=\"1\"><c r=\"A1\"><f t=\"shared\" ref=\"A1:A2\" si=\"0\">B1</f></c></row>";
         assert_eq!(found(shared, shared), Some(vec![]));
