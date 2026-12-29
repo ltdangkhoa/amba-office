@@ -4,7 +4,7 @@
 //!
 //! Scope: the formulas that read a cell the batch changed, directly or through other formulas and on
 //! any sheet, are re-evaluated in dependency order, so a summary on an untouched sheet follows its
-//! detail sheet ([`scope`]). Where that cannot be followed (dynamic arrays, a changed table), it is
+//! detail sheet. Where that cannot be followed (dynamic arrays, a changed table), it is
 //! every formula of the changed sheets and of those that reference one of them. Formulas without any
 //! cached value are computed wherever they are. A value is written only when the evaluator
 //! produces one (number or text), so unsupported functions keep their previous cache;
@@ -436,7 +436,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     // What the edit changed; `None`: every formula of the sheets it may reach is calculated.
     let changed = match whole {
         true => None,
-        false => scope::changed(wb, &sheets, &dirty, &cells)?,
+        false => scope::changed(wb, &sheets, &dirty, &cells, &sst)?,
     };
     mark("compare with the file");
     let renamed = scope::reading_names(&cells, &changed_names);
@@ -1140,6 +1140,8 @@ pub fn recalc_package(bytes: Vec<u8>) -> EResult<(Vec<u8>, RecalcStats)> {
 mod blocks;
 use blocks::Block;
 
+#[path = "recalc_diff.rs"]
+mod diff;
 #[path = "recalc_scope.rs"]
 mod scope;
 

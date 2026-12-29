@@ -25,6 +25,8 @@ jobs:
           - { name: clippy, run: "cargo clippy --locked --lib --tests -- -D warnings" }
           - { name: tests, run: "cargo test --locked --lib" }
           - { name: times, run: "cargo test --locked --release --lib times_of_a_linked -- --ignored --nocapture" }
+          - { name: alloc, run: "cargo test --locked --test perf_alloc -- --nocapture" }
+          - { name: docs, run: "RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --lib" }
           - { name: session, run: "cargo test --locked -p amba-office-session --lib reads" }
           - { name: qa, run: "cargo test --locked --manifest-path crates/amba-office-studio/src-tauri/Cargo.toml -p amba-office-qa -p amba-office-tauri --lib -- big_books locked_tests" }
     steps:
