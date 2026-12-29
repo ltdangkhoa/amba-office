@@ -118,6 +118,33 @@ fn a_shared_string_change_on_an_untouched_sheet_is_refused() {
 }
 
 #[test]
+fn a_new_text_leaves_the_untouched_sheets_out() {
+    let input = book();
+    let e = edit(&input);
+    let skipped = |out: &[u8]| {
+        let (orig, out) = (read_all(&input).unwrap(), read_all(out).unwrap());
+        cells_unchanged(&orig, &out, &e.scope).len()
+    };
+    let more = tamper(
+        &e.bytes,
+        "xl/sharedStrings.xml",
+        "</sst>",
+        "<si><t>One more</t></si></sst>",
+    );
+    assert_eq!(skipped(&more), 1);
+    let another = tamper(&more, "xl/sharedStrings.xml", ">Bee 7<", ">Bee 8<");
+    assert_eq!(skipped(&another), 0);
+    // One in front moves all others.
+    let moved = tamper(
+        &e.bytes,
+        "xl/sharedStrings.xml",
+        "<si>",
+        "<si><t>First</t></si><si>",
+    );
+    assert_eq!(skipped(&moved), 0);
+}
+
+#[test]
 fn a_style_change_on_an_untouched_sheet_is_refused() {
     let input = book();
     let e = edit(&input);

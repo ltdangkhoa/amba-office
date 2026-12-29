@@ -33,7 +33,27 @@ fn shared_strings(parts: &Parts) -> Vec<String> {
     let Some(b) = parts.get("xl/sharedStrings.xml") else {
         return vec![];
     };
-    let d = xml::parse(b).expect("sharedStrings");
+    texts_of(&xml::parse(b).expect("sharedStrings"))
+}
+
+/// Whether every shared string of `orig` has the same text at the same place in `out`, which may have
+/// more behind them. A cell that is the same in both has the same text then.
+pub(crate) fn keeps_texts(orig: &Parts, out: &Parts) -> bool {
+    let texts = |parts: &Parts| parts.get("xl/sharedStrings.xml").map(|b| xml::parse(b));
+    match (
+        orig.get("xl/sharedStrings.xml"),
+        out.get("xl/sharedStrings.xml"),
+    ) {
+        (a, b) if a == b => true,
+        (None, _) => true,
+        _ => match (texts(orig), texts(out)) {
+            (Some(Ok(a)), Some(Ok(b))) => texts_of(&b).starts_with(&texts_of(&a)),
+            _ => false,
+        },
+    }
+}
+
+fn texts_of(d: &xml::Doc) -> Vec<String> {
     d.root
         .els()
         .map(|si| {

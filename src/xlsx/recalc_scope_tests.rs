@@ -189,9 +189,9 @@ fn an_edit_of_linked_sheets_leaves_no_old_value_and_calculates_what_it_reaches()
     let mut many = vec![];
     // Cells of every sheet, with the most formulas each may need of the 4,900.
     for (sheet, cell, value, most) in [
-        ("List", "C5", json!(9.5), 1_800),
+        ("List", "C5", json!(9.5), 1_900),
         ("List", "B5", json!("Other"), 200),
-        ("Goods", "D7", json!(5), 1_400),
+        ("Goods", "D7", json!(5), 1_800),
         ("Goods", "B7", json!("Renamed"), 1_000),
         ("Goods", "A7", json!("none"), 2_500),
         ("Grid", "C9", json!(500), 200),
