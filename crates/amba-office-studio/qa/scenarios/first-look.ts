@@ -31,13 +31,13 @@ const scenario: Scenario = {
       await s.shot();
     });
 
-    await h.step("first-2", "A file of another type", "Choose a .txt and a .doc with a document: both are refused by name with the reason, the document opens.", async (s) => {
+    await h.step("first-2", "A file of another type", "Choose a .txt and a .pages with a document: both are refused by name with the reason, the document opens.", async (s) => {
       await outside("copy", p.abs("desk/letter.docx"), p.abs("desk/notes.txt"));
-      await outside("copy", p.abs("desk/letter.docx"), p.abs("desk/old.doc"));
-      await answer("studio-open", ["desk/notes.txt", "desk/old.doc", "desk/letter.docx"]);
+      await outside("copy", p.abs("desk/letter.docx"), p.abs("desk/old.pages"));
+      await answer("studio-open", ["desk/notes.txt", "desk/old.pages", "desk/letter.docx"]);
       await waitFor(() => tabOf("desk/letter.docx")?.classList.contains("active"), "the document in front", 30_000);
       s.check(files.length === 1, `${files.length} file is open`);
-      for (const name of ["notes.txt", "old.doc"]) s.check(says("error_unsupported_format", name), `the line names ${name} with the reason: ${line()}`);
+      for (const name of ["notes.txt", "old.pages"]) s.check(says("error_unsupported_format", name), `the line names ${name} with the reason: ${line()}`);
       await s.shot();
     });
 
