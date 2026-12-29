@@ -13,7 +13,7 @@ use std::time::Instant;
 use super::super::deps::{self, Area};
 use super::super::names::uses_any;
 use super::super::{sheet_key, EResult, SheetInfo, Workbook};
-use super::{read_cells, read_dates, SheetCells, Span};
+use super::{diff, read_cells, read_dates, SheetCells, Span};
 use crate::clock::is_asked;
 use crate::evaluator::rounds::{At, Rounds};
 use crate::evaluator::{stored_form, SheetGrid, StoredForm, EVAL_TIME_BUDGET};
@@ -61,6 +61,7 @@ pub(super) fn changed(
     sheets: &[SheetInfo],
     dirty: &[bool],
     now: &[SheetCells],
+    texts_now: &[String],
 ) -> EResult<Option<Vec<HashSet<Cell>>>> {
     let mut out = vec![HashSet::new(); sheets.len()];
     #[cfg(test)]
@@ -79,21 +80,44 @@ pub(super) fn changed(
     if rewritten.iter().any(|p| p == texts) {
         return Ok(None);
     }
-    let sst: Vec<String> = match wb.pkg.has(texts) {
-        true => super::texts_of(&original(wb, texts)?),
-        false => vec![],
+    // Texts are added behind the others. Were one changed, all cells with it would be.
+    let mut added = vec![];
+    let sst: &[String] = match (wb.pkg.has(texts), wb.is_dirty(texts)) {
+        (true, false) => texts_now,
+        (true, true) => {
+            added = super::texts_of(&original(wb, texts)?);
+            &added
+        }
+        _ => &added,
     };
+    let same_texts = texts_now.starts_with(sst);
     let mut total = 0;
     for (i, s) in sheets.iter().enumerate().filter(|(i, _)| dirty[*i]) {
         if !wb.pkg.has(&s.part) || rewritten.contains(&s.part) {
             return Ok(None);
         }
-        let doc = original(wb, &s.part)?;
-        let (mut before, dates) = read_cells(&doc.root, &sst);
-        read_dates(wb, dates, &mut before)?;
-        differing(&before, &now[i], &mut out[i]);
+        let found = match same_texts {
+            true => {
+                let file = wb.pkg.read_uncached(&s.part)?;
+                diff::changed_cells(&file, &wb.doc(&s.part)?.root)
+            }
+            false => None,
+        };
+        match found {
+            Some(cells) => out[i] = cells,
+            // Both are read, which takes the memory of a second tree.
+            None => {
+                let doc = original(wb, &s.part)?;
+                let (mut before, dates) = read_cells(&doc.root, sst);
+                read_dates(wb, dates, &mut before)?;
+                differing(&before, &now[i], &mut out[i]);
+                if before.hidden != now[i].hidden {
+                    return Ok(None);
+                }
+            }
+        }
         total += out[i].len();
-        if total > MAX_CHANGED || before.hidden != now[i].hidden {
+        if total > MAX_CHANGED {
             return Ok(None);
         }
     }
