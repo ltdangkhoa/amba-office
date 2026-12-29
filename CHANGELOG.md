@@ -26,6 +26,10 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   nothing.
 - A formula over a cell that cannot be calculated here follows its other inputs now, as long as nothing that cell reads has
   changed: the cell has the value of the file. It kept its old value before.
+- `edit_cells_fast` takes edits of a sheet that others read, as long as they read none of the cells that change, and sheets
+  whose formulas have structured references (`Sales[Qty]`). In a workbook of ten sheets and 130,000 formulas such an edit
+  takes 0.2 s in place of 1.6 s. A workbook with more than 100 formulas that wait for a calculation (`ca="1"`) is calculated
+  by the engine once.
 - `verify_xlsx_edit` passes over the cells of sheets that did not change also when the edit added a text to the shared ones,
   and its second reader does not read them either.
   Sheets where only results saved with formulas changed are passed over by the comparison, which never looked at those results.
@@ -37,6 +41,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - An edit through `edit_cells_fast` left the old value of a formula that reads more than its text names:
   `SUMIF(A1:A9,1,B1)` when `B5` changed, and `SUM(A1:INDEX(B1:B9,5))`. One over several sheets (`Jan:Mar!A1`) was not marked
   as out of date.
+- A formula with a deleted reference that names its sheet (`Data!#REF!`) was taken for one that reads unknown cells, and
+  calculated at every edit.
 - A sheet whose XML is past 256 MB because whole rows are formatted could be opened but not edited. Values, formats, merges,
   links, comments, sizes and the freeze are written now: its empty formatted cells are copied as they are, and
   `verify_xlsx_edit` checks that they were. Inserting rows, sorting and copying such a sheet are still refused.

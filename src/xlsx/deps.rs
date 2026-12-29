@@ -17,7 +17,7 @@ pub(crate) const LAST_ROW: u32 = 1_048_575;
 pub(crate) const LAST_COL: u32 = 16_383;
 
 /// A rectangle of cells, 0-based and inclusive, with the `$` of each bound.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Area {
     pub r0: u32,
     pub c0: u32,
@@ -316,7 +316,8 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
         if !sheet.contains(':') && key == own {
             match parse_area(tok) {
                 Some(a) => out.areas.push(a),
-                None => out.names = true,
+                // Nothing is read of `Own!#REF!`.
+                None => out.names |= !tok.is_empty(),
             }
         } else {
             // `Inputs!Rate`: a name of that sheet may stand for cells of any sheet. Nothing is
@@ -408,7 +409,8 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
                     i += 1;
                     let tok = take_ref(&mut i);
                     qualified(&mut out, &name, &tok);
-                    if chars.get(i) == Some(&'#') {
+                    // `Data!#REF!` is no `Data!A1#`.
+                    if chars.get(i) == Some(&'#') && !tok.is_empty() {
                         out.spill_ref = true;
                     }
                 } else {
@@ -446,7 +448,8 @@ pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
                     i += 1;
                     let r = take_ref(&mut i);
                     qualified(&mut out, &tok, &r);
-                    if chars.get(i) == Some(&'#') {
+                    // `Data!#REF!` is no `Data!A1#`.
+                    if chars.get(i) == Some(&'#') && !r.is_empty() {
                         out.spill_ref = true;
                     }
                     continue;
@@ -595,6 +598,16 @@ impl DepIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_deleted_reference_reads_nothing_whatever_its_sheet() {
+        for f in ["S!#REF!+S!B2", "'S'!#REF!*B2", "Data!#REF!+B2", "#REF!+B2"] {
+            let info = analyze(f, "S");
+            assert!(info.known(), "{f}");
+            assert_eq!(info.areas.len(), 1, "{f}");
+        }
+        assert!(!analyze("S!Rate", "S").known());
+    }
 
     #[test]
     fn a_volatile_function_is_found_outside_texts_and_sheet_names() {

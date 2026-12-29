@@ -20,9 +20,11 @@
 //!   master of a shared formula, or a written cell's row is an empty `<row/>`;
 //! - text is written and the workbook has no shared string table;
 //! - a formula of the sheet has precedents its text does not show (defined names, `LET`,
-//!   structured references, `INDIRECT`, `OFFSET`, spill references) or a volatile function;
-//! - a formula of another sheet reads this sheet, has no cached value or has unknown
+//!   `INDIRECT`, `OFFSET`, spill references, a structured reference that is no range of cells) or a
+//!   volatile function;
+//! - a formula of another sheet reads a cell that may change, has no cached value or has unknown
 //!   precedents;
+//! - more than [`MAX_MARKED`] formulas wait for a calculation (`ca="1"`): the engine does it once;
 //! - a formula to evaluate reads another sheet or uses `SUBTOTAL`/`AGGREGATE`, more than
 //!   [`MAX_DEPENDENTS`] formulas depend on the written cells, the grid would pass
 //!   [`MAX_GRID_CELLS`], or a result spills;
@@ -45,6 +47,7 @@ use super::ops::Op;
 use super::recalc::{self, RecalcStats, REF_ERROR};
 use super::scope::EditScope;
 use super::size_patch::{find, find_tag, sheet_head, tag_end};
+use super::structured_eval::{resolve, TableRefs};
 use super::{apply::apply_ops, cell_name, resolve_sheet, EResult, Workbook};
 use crate::clock::{is_asked, LocalTime};
 use crate::evaluator::{evaluate_workbook, is_other_as_array, SheetGrid, Val};
@@ -58,6 +61,15 @@ pub const MAX_CELLS: usize = 1_000;
 pub const MAX_DEPENDENTS: usize = 50_000;
 /// Most cells the evaluation grid of one fast edit holds.
 pub const MAX_GRID_CELLS: usize = 2_000_000;
+
+/// Most formulas that wait for a calculation. The few that cannot be calculated keep the mark.
+const MAX_MARKED: usize = 100;
+#[cfg(test)]
+thread_local! {
+    static MAX_MARKED_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(MAX_MARKED) };
+}
+/// Most comparisons of a formula to evaluate with an area that another sheet reads.
+const MAX_CHECKS: usize = 20_000_000;
 
 const SST: &str = "xl/sharedStrings.xml";
 const STYLES: &str = "xl/styles.xml";
@@ -223,15 +235,22 @@ struct Formulas {
     master_cells: HashSet<(u32, u32)>,
     /// Formulas without a cached value (no `<v>` or an error), as the engine reads them.
     uncached: Vec<(u32, u32)>,
+    /// How many wait for a calculation.
+    marked: usize,
 }
 
 /// `None` when a formula has unknown precedents, a volatile function, or a shared member
 /// has no master.
-/// What one thread of [`read_formulas`] reads: the formulas, the uncached ones and the
-/// shared-formula masters.
-type FormulaRun = (Vec<FRec>, Vec<(u32, u32)>, Vec<(u32, u32)>);
+/// What one thread of [`read_formulas`] reads: the formulas, the uncached ones, the
+/// shared-formula masters and how many wait for a calculation.
+type FormulaRun = (Vec<FRec>, Vec<(u32, u32)>, Vec<(u32, u32)>, usize);
 
-fn read_formulas(xml: &[u8], cells: &[CellLoc], own: &str) -> Option<Formulas> {
+fn read_formulas(
+    xml: &[u8],
+    cells: &[CellLoc],
+    own: &str,
+    tables: &[TableRefs],
+) -> Option<Formulas> {
     let mut masters = HashMap::new();
     let mut master_info: HashMap<Vec<u8>, FormulaInfo> = HashMap::new();
     for c in cells {
@@ -240,6 +259,10 @@ fn read_formulas(xml: &[u8], cells: &[CellLoc], own: &str) -> Option<Formulas> {
         if cell_scan::attr(tag, b"t") == Some(b"shared") && !text.is_empty() {
             let si = cell_scan::attr(tag, b"si")?.to_vec();
             let t = cell_scan::unescape(text)?;
+            // Its members would read the row of the first one.
+            if t.contains('[') {
+                return None;
+            }
             master_info.insert(si.clone(), deps::analyze(&t, own));
             masters.insert(si, ((c.row, c.col), t));
         }
@@ -249,6 +272,7 @@ fn read_formulas(xml: &[u8], cells: &[CellLoc], own: &str) -> Option<Formulas> {
         let mut recs = Vec::with_capacity(part.len());
         let mut uncached = Vec::new();
         let mut masters_here = Vec::new();
+        let mut marked = 0;
         for c in part {
             let at = (c.row, c.col);
             let raw = cell_scan::read_cell(xml, c);
@@ -265,7 +289,7 @@ fn read_formulas(xml: &[u8], cells: &[CellLoc], own: &str) -> Option<Formulas> {
                 if shared {
                     masters_here.push(at);
                 }
-                deps::analyze(&cell_scan::unescape(text)?, own)
+                deps::analyze(&in_cells(cell_scan::unescape(text)?, own, at, tables), own)
             } else if shared {
                 let si = cell_scan::attr(tag, b"si")?;
                 let ((mr, mc), _) = masters.get(si)?;
@@ -281,12 +305,13 @@ fn read_formulas(xml: &[u8], cells: &[CellLoc], own: &str) -> Option<Formulas> {
             if !info.known() || info.volatile {
                 return None;
             }
+            marked += usize::from(is_marked(tag));
             if raw.v.is_none() || matches!(raw.t, Some(b"e" | b"d")) {
                 uncached.push(at);
             }
             recs.push(FRec { at, info });
         }
-        Some((recs, uncached, masters_here))
+        Some((recs, uncached, masters_here, marked))
     };
     let threads = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -302,8 +327,10 @@ fn read_formulas(xml: &[u8], cells: &[CellLoc], own: &str) -> Option<Formulas> {
     let mut recs = Vec::with_capacity(cells.len());
     let mut uncached = Vec::new();
     let mut master_cells = HashSet::new();
+    let mut marked = 0;
     for p in parts {
-        let (r, u, m) = p?;
+        let (r, u, m, n) = p?;
+        marked += n;
         recs.extend(r);
         uncached.extend(u);
         master_cells.extend(m);
@@ -313,55 +340,106 @@ fn read_formulas(xml: &[u8], cells: &[CellLoc], own: &str) -> Option<Formulas> {
         masters,
         master_cells,
         uncached,
+        marked,
     })
 }
 
-/// Whether the other sheets' formulas let the splice recalculate only sheet `own`: none
-/// reads it, all have a cached value and known precedents, and with a clock none asks for the time.
-fn others_allow(wb: &mut Workbook, own: &str, own_part: &str) -> EResult<bool> {
+/// Whether the formula waits for a calculation.
+fn is_marked(tag: &[u8]) -> bool {
+    matches!(cell_scan::attr(tag, b"ca"), Some(b"1" | b"true"))
+}
+
+/// The formula of the cell `at` with its structured references as cells, where they are some.
+fn in_cells(text: String, sheet: &str, at: (u32, u32), tables: &[TableRefs]) -> String {
+    match text.contains('[') {
+        true => resolve(&text, sheet, at.0, at.1, tables),
+        false => text,
+    }
+}
+
+/// What the formulas of the other sheets read of sheet `own`, and how many of them wait for a
+/// calculation. `None` when one has no cached value, or precedents that are not known, or with a
+/// clock asks for the time.
+fn read_by_others(
+    wb: &mut Workbook,
+    own: &str,
+    own_part: &str,
+    tables: &[TableRefs],
+) -> EResult<Option<(HashSet<Area>, usize)>> {
     let own_key = super::sheet_key(own);
     let timed = wb.clock.is_some();
+    let one = |x: &[u8], cells: &[CellLoc], sheet: &str| -> Option<(HashSet<Area>, usize)> {
+        let (mut read, mut marked) = (HashSet::new(), 0);
+        for c in cells {
+            let raw = cell_scan::read_cell(x, c);
+            let (tag, text) = raw.f?;
+            raw.v?;
+            marked += usize::from(is_marked(tag));
+            if text.is_empty() {
+                continue;
+            }
+            let shared = cell_scan::attr(tag, b"t") == Some(b"shared");
+            let t = cell_scan::unescape(text)?;
+            if shared && t.contains('[') {
+                return None;
+            }
+            let info = deps::analyze(&in_cells(t, sheet, (c.row, c.col), tables), sheet);
+            if !info.known() {
+                return None;
+            }
+            if timed && info.volatile && is_asked(&cell_scan::unescape(text)?) {
+                return None;
+            }
+            let Some(k) = info.other_sheets.iter().position(|s| *s == own_key) else {
+                continue;
+            };
+            // The other formulas that share this one read other cells.
+            if shared {
+                return None;
+            }
+            read.extend(info.outside.iter().filter(|(s, _)| *s == k).map(|x| x.1));
+        }
+        Some((read, marked))
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, 8);
+    let (mut read, mut marked) = (HashSet::new(), 0);
     for s in wb.sheets()? {
         if s.part.is_empty() || s.part == own_part || !wb.has_part(&s.part) {
             continue;
         }
         if wb.over_part_cap(&s.part) {
-            return Ok(false);
+            return Ok(None);
         }
         let x = wb.read_raw(&s.part)?;
         if find(&x, b"<f", 0).is_none() {
             continue;
         }
         let Some(rows) = cell_scan::scan_rows(&x) else {
-            return Ok(false);
+            return Ok(None);
         };
-        let Some(cells) = cell_scan::formula_cells(&x, rows.body) else {
-            return Ok(false);
+        let Some(cells) = cell_scan::formula_cells_par(&x, rows.body) else {
+            return Ok(None);
         };
-        for c in &cells {
-            let raw = cell_scan::read_cell(&x, c);
-            let Some((_, text)) = raw.f else {
-                return Ok(false);
+        let size = cells.len().div_ceil(threads).max(4_096);
+        let parts: Vec<_> = std::thread::scope(|scope| {
+            let (x, name, one) = (&x, &s.name, &one);
+            let hs: Vec<_> = cells
+                .chunks(size)
+                .map(|p| scope.spawn(move || one(x, p, name)))
+                .collect();
+            hs.into_iter().map(|h| h.join().ok().flatten()).collect()
+        });
+        for p in parts {
+            let Some((r, n)) = p else {
+                return Ok(None);
             };
-            if raw.v.is_none() {
-                return Ok(false);
-            }
-            if text.is_empty() {
-                continue;
-            }
-            let Some(t) = cell_scan::unescape(text) else {
-                return Ok(false);
-            };
-            let info = deps::analyze(&t, &s.name);
-            if !info.known() || info.other_sheets.contains(&own_key) {
-                return Ok(false);
-            }
-            if timed && info.volatile && is_asked(&t) {
-                return Ok(false);
-            }
+            read.extend(r);
+            marked += n;
         }
     }
-    Ok(true)
+    Ok(Some((read, marked)))
 }
 
 pub(super) fn serialize(e: &El) -> Vec<u8> {
@@ -455,7 +533,8 @@ pub fn edit_cells_fast_at(
     let Some(fcells) = cell_scan::formula_cells_par(&xml, rows.body.clone()) else {
         return Ok(None);
     };
-    let Some(formulas) = read_formulas(&xml, &fcells, &name) else {
+    let tables = recalc::table_refs(&mut wb, &sheets)?;
+    let Some(formulas) = read_formulas(&xml, &fcells, &name, &tables) else {
         return Ok(None);
     };
     drop(fcells);
@@ -471,7 +550,18 @@ pub fn edit_cells_fast_at(
     }
     ix.finish();
     lap("index", &mut timings);
-    if !others_allow(&mut wb, &name, &part)? {
+    let Some((read, marked)) = read_by_others(&mut wb, &name, &part, &tables)? else {
+        return Ok(None);
+    };
+    #[cfg(not(test))]
+    let most = MAX_MARKED;
+    #[cfg(test)]
+    let most = MAX_MARKED_HERE.get();
+    if marked + formulas.marked > most {
+        return Ok(None);
+    }
+    let elsewhere = |p: &(u32, u32)| read.iter().any(|a| a.contains(p.0, p.1));
+    if edits.iter().any(elsewhere) {
         return Ok(None);
     }
     lap("other sheets", &mut timings);
@@ -514,6 +604,11 @@ pub fn edit_cells_fast_at(
             return Ok(None);
         }
         evals.insert(*p, info.areas);
+    }
+
+    // Another sheet reads one of these.
+    if evals.len().saturating_mul(read.len()) > MAX_CHECKS || evals.keys().any(elsewhere) {
+        return Ok(None);
     }
 
     // A formula outside the row it is written in is a damaged sheet: the engine's.
@@ -572,7 +667,7 @@ pub fn edit_cells_fast_at(
         }
     }
     let Some(mut grid) = build_grid(
-        &mut wb, &name, &xml, &rows, &overlay, &evals, &formulas, &typed,
+        &mut wb, &name, &xml, &rows, &overlay, &evals, &formulas, &tables, &typed,
     )?
     else {
         return Ok(None);
@@ -681,6 +776,7 @@ fn build_grid(
     overlay: &HashMap<u32, (Vec<u8>, RowLoc)>,
     evals: &BTreeMap<(u32, u32), Vec<Area>>,
     formulas: &Formulas,
+    tables: &[TableRefs],
     typed: &HashSet<(u32, u32)>,
 ) -> EResult<Option<SheetGrid>> {
     let last_row = rows
@@ -727,7 +823,7 @@ fn build_grid(
             if let Some((tag, ftext)) = raw.f {
                 // An empty plain `<f/>` reads as no formula.
                 if let Some(text) = formula_text(tag, ftext, at, &formulas.masters) {
-                    let f = format!("={text}");
+                    let f = format!("={}", in_cells(text, name, at, tables));
                     // No sheet with an array formula comes here: all are plain but the typed ones.
                     if evals.contains_key(&at) && !typed.contains(&at) {
                         g.set_plain_formula(r1, c1, f);

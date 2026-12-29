@@ -189,6 +189,11 @@ fn same_as_engine(input: &[u8], ops: &[Op]) -> super::FastEdited {
     for p in ["xl/sharedStrings.xml", "xl/styles.xml", "xl/workbook.xml"] {
         assert_eq!(part_text(&full.bytes, p), part_text(&fast.bytes, p), "{p}");
     }
+    // No formula of another sheet has a value that is older than the edit.
+    let other = "xl/worksheets/sheet2.xml";
+    if parts(&full.bytes).contains_key(other) {
+        assert_eq!(part_text(&full.bytes, other), part_text(&fast.bytes, other));
+    }
     let names = |b: &[u8]| parts(b).keys().cloned().collect::<Vec<_>>();
     assert_eq!(names(&full.bytes), names(&fast.bytes));
     assert_eq!(full.recalc.updated, fast.recalc.updated, "updated");
@@ -510,4 +515,116 @@ fn bench_one_cell_of_200k_rows() {
         sheet_data(&part_text(&full.bytes, sheet)),
         sheet_data(&part_text(&fast.bytes, sheet))
     );
+}
+
+/// `Data` with a table over B1:G41 and formulas that read it, and `Other`, whose formulas read some of
+/// the cells of `Data`: C, D, H20 and, through the table, F.
+fn linked_book(marked: usize) -> Vec<u8> {
+    let other: String = [
+        "VLOOKUP(5,Data!$C$2:$D$41,2)",
+        "SUMIF(Data!C:C,Data!C5,Data!D2)",
+        "Data!H20+1",
+        "SUM(Sales[Fee])",
+        "A1+1",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, f)| {
+        let r = i + 1;
+        format!(r#"<row r="{r}"><c r="A{r}"><f>{f}</f><v>0</v></c></row>"#)
+    })
+    .collect();
+    let extra = Extra {
+        other: Some(other),
+        ..Default::default()
+    };
+    let headers: Vec<Value> = ["Code", "Qty", "Price", "Rate", "Fee", "Sum"]
+        .iter()
+        .zip(["B1", "C1", "D1", "E1", "F1", "G1"])
+        .map(|(name, at)| json!({ "ref": at, "value": name }))
+        .collect();
+    let mut formulas: Vec<Value> = (2..=41)
+        .map(|r| json!({ "ref": format!("J{r}"), "formula": "=Sales[[#This Row],[Rate]]*2+$E$3" }))
+        .collect();
+    formulas[0] = json!({ "ref": "J2", "formula": "=SUM(Sales[Sum])" });
+    let set = |cells: Vec<Value>| json!({ "op": "set_cells", "sheet": "Data", "cells": cells });
+    let table = json!({ "op": "add_table", "sheet": "Data", "range": "B1:G41", "name": "Sales" });
+    let o = ops(json!([set(headers), table, set(formulas)]));
+    let book = edit_xlsx_bytes(&long_book(40, &extra), &o).unwrap().bytes;
+    let (book, _) = crate::xlsx::recalc::recalc_package(book).unwrap();
+    if marked == 0 {
+        return book;
+    }
+    let mut p = crate::verifier::package::Package::open(book).unwrap();
+    let part = "xl/worksheets/sheet1.xml";
+    let xml = p
+        .read_str(part)
+        .unwrap()
+        .replacen("<f>", r#"<f ca="1">"#, marked);
+    p.write(part, xml.into_bytes());
+    p.save().unwrap()
+}
+
+#[test]
+fn an_edit_no_other_sheet_reads_is_spliced_and_leaves_no_old_value() {
+    let input = linked_book(0);
+    let set = |at: &str, v: Value| {
+        ops(json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": at, "value": v }] }]))
+    };
+    // Beside the table, in a column nobody else reads, and one a formula of the row reads through it.
+    for (at, formulas) in [("L7", 0), ("A9", 0), ("E9", 2), ("G9", 2)] {
+        let fast = same_as_engine(&input, &set(at, json!(12.5)));
+        let found = fast.patch.recalculated.len();
+        assert!(found >= formulas, "{at}: {found}");
+    }
+    // Read by `Other`: the cell, a whole column, a column of the table, and a formula over the cell.
+    for at in ["D9", "C9", "C60", "F9", "E20"] {
+        let o = set(at, json!(12.5));
+        assert!(edit_cells_fast(&input, &o).unwrap().is_none(), "{at}");
+    }
+}
+
+#[test]
+fn random_edits_of_linked_sheets_match_the_engine() {
+    let input = linked_book(0);
+    let mut rng = Rng(7);
+    let (mut spliced, mut left) = (0, 0);
+    for _ in 0..40 {
+        let cells: Vec<Value> = (0..1 + rng.next() % 2)
+            .map(|_| {
+                let r = 2 + rng.next() % 40;
+                let c = ["A", "C", "E", "G", "I", "L"][(rng.next() % 6) as usize];
+                match rng.next() % 3 {
+                    0 => json!({ "ref": format!("{c}{r}"), "value": null }),
+                    1 => json!({ "ref": format!("{c}{r}"), "value": "t" }),
+                    _ => json!({ "ref": format!("{c}{r}"), "value": (rng.next() % 1000) as f64 }),
+                }
+            })
+            .collect();
+        let o = ops(json!([{ "op": "set_cells", "sheet": "Data", "cells": cells }]));
+        match edit_cells_fast(&input, &o).unwrap() {
+            None => left += 1,
+            Some(_) => {
+                same_as_engine(&input, &o);
+                spliced += 1;
+            }
+        }
+    }
+    assert!(spliced >= 10 && left >= 5, "{spliced} spliced, {left} left");
+}
+
+#[test]
+fn a_book_with_many_formulas_to_calculate_goes_to_the_engine_once() {
+    let o = ops(
+        json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "L7", "value": 1 }] }]),
+    );
+    let few = edit_cells_fast(&linked_book(3), &o).unwrap();
+    assert!(few.is_some());
+    // The limit is for a whole workbook; this one is small.
+    super::MAX_MARKED_HERE.set(10);
+    let input = linked_book(40);
+    assert!(edit_cells_fast(&input, &o).unwrap().is_none());
+    let once = edit_xlsx_bytes(&input, &o).unwrap().bytes;
+    assert!(edit_cells_fast(&once, &o).unwrap().is_some());
+    super::MAX_MARKED_HERE.set(super::MAX_MARKED);
 }
