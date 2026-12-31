@@ -45,6 +45,8 @@ export const sheet: SheetMessages = {
   canvas_edit_tip_paste: "⌘V dán từ Excel hoặc Google Sheets kèm định dạng; ⌘⇧V chỉ dán giá trị.",
   canvas_edit_too_large: "Chưa lưu: trang tính này quá lớn để sửa tại đây. Các trang tính khác trong file vẫn sửa được.",
   canvas_on_sheet: "trên sheet {name}",
+  canvas_table_grown: "Bảng đã nhận thêm cột {col}",
+  canvas_table_grown_undo: "Bỏ cột này khỏi bảng",
   canvas_edit_undone: "Đã hoàn tác",
   canvas_kept_open: "Chưa lưu nội dung bạn gõ ở {at}. Enter để thử lại, Esc để bỏ.",
   canvas_kept_changed: "{at} vừa bị thay đổi, hiện là “{text}”. Enter để thay bằng nội dung của bạn, Esc để giữ nguyên.",

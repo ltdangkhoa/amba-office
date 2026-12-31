@@ -45,6 +45,8 @@ export const sheet: SheetMessages = {
   canvas_edit_tip_paste: "⌘V는 Excel이나 Google 스프레드시트에서 서식과 함께 붙여넣고, ⌘⇧V는 값만 붙여넣습니다.",
   canvas_edit_too_large: "저장하지 못했습니다: 이 시트는 너무 커서 여기서 편집할 수 없습니다. 파일의 다른 시트는 편집할 수 있습니다.",
   canvas_on_sheet: "시트 {name}",
+  canvas_table_grown: "표에 {col} 열이 추가되었습니다",
+  canvas_table_grown_undo: "표에서 이 열 빼기",
   canvas_edit_undone: "실행 취소했습니다",
   canvas_kept_open: "{at}에 입력한 내용이 저장되지 않았습니다. Enter로 다시 시도하고 Esc로 버립니다.",
   canvas_kept_changed: "{at}이(가) 변경되어 현재 “{text}”입니다. Enter로 내 입력으로 바꾸고 Esc로 그대로 둡니다.",

@@ -22,6 +22,9 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
 - `amba-office-vue/tauri`: after a save repaired a damaged `.doc` or `.ppt` file, a notice says so, as for an `.xls`.
 - `amba-office-vue/tauri`: a file of Word 95, Excel 95, PowerPoint 95 or older says so and what to do, in place of "damaged".
 
+- Sheets: when a table takes the column beside it for a value typed or pasted there, a notice says which column, with a button
+  that leaves it out again and keeps the value. New texts: `canvas_table_grown` and `canvas_table_grown_undo`.
+
 ### Fixed
 
 - While a cell was typed over, its old text still showed beside and under the editor where it ran over the cells next to it.

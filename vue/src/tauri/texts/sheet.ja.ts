@@ -45,6 +45,8 @@ export const sheet: SheetMessages = {
   canvas_edit_tip_paste: "⌘V で Excel や Google スプレッドシートから書式ごと貼り付け、⌘⇧V で値のみ貼り付けます。",
   canvas_edit_too_large: "保存できませんでした: このシートは大きすぎるため、ここでは編集できません。ほかのシートは編集できます。",
   canvas_on_sheet: "シート「{name}」",
+  canvas_table_grown: "テーブルに列 {col} が追加されました",
+  canvas_table_grown_undo: "この列をテーブルから外す",
   canvas_edit_undone: "元に戻しました",
   canvas_kept_open: "{at} の入力は保存されていません。Enter で再試行、Esc で破棄します。",
   canvas_kept_changed: "{at} は変更され、現在は「{text}」です。Enter で自分の入力に置き換え、Esc でそのまま残します。",

@@ -274,7 +274,7 @@ const scenario: Scenario = {
       await undoAll(s, 1, before);
     });
 
-    await h.step("p10-expand-col", "Gõ bên phải bảng", "Gõ Ghi chú vào E2 cạnh tiêu đề Sales: bảng thành B2:E6 với cột Ghi chú và nút ▾ của nó. Gõ 5 vào M4 cạnh bảng Khac: cột mới tên Column1.", async (s) => {
+    await h.step("p10-expand-col", "Gõ bên phải bảng", "Gõ Ghi chú vào E2 cạnh tiêu đề Sales: bảng thành B2:E6 với cột Ghi chú và nút ▾ của nó. Gõ 5 vào M4 cạnh bảng Khac: cột mới tên Column1, có dòng báo; nút trên dòng báo bỏ cột khỏi bảng mà giữ số 5, ⇧⌘Z đưa cột trở lại.", async (s) => {
       const before = await fileBytes(CTX.abs);
       await toTop();
       await typeCell(1, 4, "Ghi chú");
@@ -292,6 +292,21 @@ const scenario: Scenario = {
       s.check(!!k && sameRect(k, rect(1, 10, 4, 12)), `Khac grows to K2:M5 (${show(k)})`);
       const kc = (await table("Khac"))?.columns ?? [];
       s.check(kc[2] === "Column1", `the new column is named "${kc[2]}"`);
+      const said = await testId("canvas-table-grown", document, 5000);
+      s.check(/\bM\b/.test(said.textContent ?? ""), `a notice names the column the table took: "${said.textContent?.trim()}"`);
+      await s.shot("grown-notice");
+      let prev = version();
+      click(byTestId("canvas-table-grown-undo")!);
+      await settle(prev, "the column to leave the table");
+      const left = await tableIs("Khac", rect(1, 10, 4, 11));
+      s.check(!!left && sameRect(left, rect(1, 10, 4, 11)), `its button takes the column out again (${show(left)})`);
+      s.check((await text(3, 12)) === "5", "M4 keeps the 5");
+      s.check(!byTestId("canvas-table-grown"), "the notice is gone");
+      prev = version();
+      await gridKey("z", { meta: true, shift: true });
+      await settle(prev, "⇧⌘Z");
+      const again = await tableIs("Khac", rect(1, 10, 4, 12));
+      s.check(!!again && sameRect(again, rect(1, 10, 4, 12)), "⇧⌘Z puts it back");
       await undoAll(s, 4, before);
     });
 

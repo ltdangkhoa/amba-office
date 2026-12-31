@@ -110,6 +110,8 @@ export function useSheetTableEdit(o: {
   /** Selects a cell and reveals it. */
   select: (row: number, col: number) => void;
   notify: (key: SheetTextKey) => void;
+  /** A table took the column `col`, right of it, for a value typed or a block pasted there. */
+  onGrown?: (col: number) => void;
 }): SheetTableEdit {
   /** Set while a table menu write runs: reads an `invalid` refusal first (true: handled). */
   let refusal: ((message: string) => boolean) | null = null;
@@ -148,7 +150,15 @@ export function useSheetTableEdit(o: {
   function expandAt(row: number, col: number): (() => unknown) | null {
     const t = canExpand() ? tableExpandAt(o.tables(), row, col) : null;
     const at = core.here();
-    return t ? () => core.expand(t, row, col, at) : null;
+    return t ? () => told(t, col, () => core.expand(t, row, col, at)) : null;
+  }
+
+  /** Runs the growth of `table` by what is at `col`, and says so when that is a new column. */
+  async function told(table: string, col: number, grow: () => Promise<boolean>): Promise<boolean> {
+    const beside = o.tables()?.some((t) => t.name === table && col > t.range.lastCol);
+    const ok = await grow();
+    if (ok && beside) o.onGrown?.(col);
+    return ok;
   }
 
   function fillAt(row: number, col: number): (() => unknown) | null {
@@ -160,7 +170,7 @@ export function useSheetTableEdit(o: {
   function expandFor(area: CellRect): (() => unknown) | null {
     const t = canExpand() ? tableExpandForBlock(o.tables(), area) : null;
     const at = core.here();
-    return t ? () => core.expandBlock(t, area, at) : null;
+    return t ? () => told(t, area.firstCol, () => core.expandBlock(t, area, at)) : null;
   }
 
   /** Delete table columns; a refusal naming `#REF!` asks, then deletes with the `#REF!`s. */

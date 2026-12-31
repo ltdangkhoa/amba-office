@@ -13,7 +13,7 @@
  * the host has the shell. A viewer (`viewer` of the port) has no `bar`, `chips`, `find-extra` and `footer-end`. Overlay content is placed in view pixels (`boxStyle`).
  */
 import { computed } from "vue";
-import { gridCellText } from "amba-office-render";
+import { colLetters, gridCellText } from "amba-office-render";
 import { CellFindBar } from "../find";
 import { FormulaHintPopup } from "../formula-bar";
 import { SheetTabBar, type SheetTabMenuRequest } from "../sheet-tabs";
@@ -93,6 +93,10 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
       <div v-if="shell.notice.value" class="canvas-notice" :class="{ warn: shell.noticeTone.value === 'warn', 'one-line': shell.noticeSheet.value }" role="status" data-testid="canvas-notice">
         {{ shell.notice.value }}
         <slot name="notice-action"></slot>
+      </div>
+      <div v-else-if="editor.grown.value" class="canvas-notice" role="status" data-testid="canvas-table-grown">
+        {{ text("canvas_table_grown", { col: colLetters(editor.grown.value.col + 1) }) }}
+        <button type="button" class="notice-button" data-testid="canvas-table-grown-undo" @mousedown.prevent @click="editor.dropGrown">{{ text("canvas_table_grown_undo") }}</button>
       </div>
 
       <p v-if="shell.viewing" class="ao:sr-only" role="status" data-testid="canvas-cell-spoken">{{ spokenCell }}</p>
@@ -324,6 +328,14 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.notice-button {
+  pointer-events: auto;
+  cursor: pointer;
+  margin-inline-start: 8px;
+  text-decoration: underline;
+  color: var(--ao-color-primary);
 }
 
 .canvas-notice.warn {

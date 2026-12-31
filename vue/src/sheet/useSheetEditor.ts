@@ -15,12 +15,15 @@
  * modes, keys, commit) in its `createCellEditor`; this composable mirrors their state into Vue
  * refs and hands them the host's writes and the side effects.
  */
-import { computed, shallowRef, watch } from "vue";
+import { computed, onScopeDispose, shallowRef, watch } from "vue";
 import type { CellRect, CellRef, OfficeLocale } from "amba-office-render";
 import type { EditPreview as OverlayBatch, PendingCell as PendingInput } from "amba-office-render";
-import { type CellEditorVerdict, createCellEditor, createEditHistory, isBinarySaveRefusal, type EditingCell, type EditorMode, type GridCell, type ResizeStep } from "amba-office-render";
+import { type CellEditorVerdict, createCellEditor, createEditHistory, type EditStep, isBinarySaveRefusal, type EditingCell, type EditorMode, type GridCell, type ResizeStep } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo, SheetTableCall, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import { useSheetTableEdit, type SheetGridTable } from "./useSheetTableEdit";
+
+/** How long the notice of a column a table took stands. */
+const GROWN_MS = 12_000;
 
 export interface SheetEditorOptions {
   /** The host's writes of the shown file. */
@@ -138,7 +141,25 @@ export function useSheetEditor(o: SheetEditorOptions) {
     tables: () => o.tables?.(),
     select: (row, col) => o.selectCells?.([{ row, col }]),
     notify: o.notify,
+    onGrown: (col) => {
+      const step = undoStack.value.at(-1);
+      if (!step) return;
+      clearTimeout(grownTimer);
+      grownStep.value = { step, col };
+      grownTimer = setTimeout(() => (grownStep.value = null), GROWN_MS);
+    },
   });
+  const grownStep = shallowRef<{ step: EditStep; col: number } | null>(null);
+  let grownTimer: ReturnType<typeof setTimeout> | undefined;
+  onScopeDispose(() => clearTimeout(grownTimer));
+  /** The column a table just took by itself: said until something else is done, so it can be given back. */
+  const grown = computed(() => (grownStep.value && undoStack.value.at(-1) === grownStep.value.step ? grownStep.value : null));
+  /** Takes the table back from that column; what was typed or pasted there stays. */
+  function dropGrown(): void {
+    if (!grown.value) return;
+    grownStep.value = null;
+    void undo();
+  }
 
   /**
    * The cell editor session: open/commit/cancel, Excel's enter and edit modes, the keys,
@@ -228,6 +249,8 @@ export function useSheetEditor(o: SheetEditorOptions) {
     readOnly,
     undoStack,
     redoStack,
+    grown,
+    dropGrown,
     open,
     cancel,
     commit,

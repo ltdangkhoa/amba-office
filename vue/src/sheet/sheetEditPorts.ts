@@ -107,6 +107,8 @@ export type SheetTextKey =
   | "canvas_reading_whole_tip"
   | "canvas_sheet_cleared"
   | "canvas_spill_part_locked"
+  | "canvas_table_grown"
+  | "canvas_table_grown_undo"
   | "canvas_xls_note"
   | "canvas_xls_save_copy"
   | "canvas_xls_tip"

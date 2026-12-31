@@ -51,6 +51,8 @@ export const sheetMessages: SheetMessages = {
   canvas_edit_tip_paste: "⌘V pastes from Excel or Google Sheets with formats; ⌘⇧V pastes values only.",
   canvas_edit_too_large: "Not saved: this sheet is too large to edit here. Other sheets of the file can still be edited.",
   canvas_on_sheet: "on sheet {name}",
+  canvas_table_grown: "The table now has column {col}",
+  canvas_table_grown_undo: "Leave this column out",
   canvas_edit_undone: "Undone",
   canvas_kept_open: "Not saved: your text for {at}. Enter tries again, Esc discards it.",
   canvas_kept_changed: "{at} was changed meanwhile, it now holds “{text}”. Enter replaces it with yours, Esc keeps it.",
