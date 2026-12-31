@@ -34,6 +34,7 @@ use crate::verifier::model_xlsx::norm_formula;
 use crate::verifier::refs::{self, RefEdit};
 use crate::verifier::wellformed::no_new_characters;
 use crate::verifier::xml::{self, El, Node};
+use crate::xlsx::cell_patch::CellPatch;
 use crate::xlsx::cell_scan::{self, CellLoc, RowLoc};
 use crate::xlsx::ops::Op;
 use crate::xlsx::size_patch::{find, find_tag, tag_end};
@@ -119,14 +120,57 @@ pub fn verify_cell_patch(
     ops: &[Op],
     recalculated: &[(u32, u32)],
 ) -> GateReport {
+    let sheet = (part, orig_xml, out_xml, recalculated);
+    verify(orig_zip, out_zip, sheet, ops, &[])
+}
+
+/// [`verify_cell_patch`] for an edit that reached other sheets
+/// ([`edit_linked_cells_fast`](crate::xlsx::cell_patch::edit_linked_cells_fast)): of those only
+/// values of formulas that `patch` declares may have changed.
+pub fn verify_linked_patch(
+    orig_zip: &[u8],
+    out_zip: &[u8],
+    patch: &CellPatch,
+    ops: &[Op],
+) -> GateReport {
+    fn of(p: &CellPatch) -> Changed<'_> {
+        (&p.part, &p.orig_xml, &p.xml, &p.recalculated)
+    }
+    let others: Vec<Changed<'_>> = patch.others.iter().map(of).collect();
+    verify(orig_zip, out_zip, of(patch), ops, &others)
+}
+
+/// A sheet that changed: its part, its text before and after, the formulas that were recalculated.
+type Changed<'a> = (&'a str, &'a [u8], &'a [u8], &'a [(u32, u32)]);
+
+fn verify(
+    orig_zip: &[u8],
+    out_zip: &[u8],
+    (part, orig_xml, out_xml, recalculated): Changed<'_>,
+    ops: &[Op],
+    others: &[Changed<'_>],
+) -> GateReport {
     let mut r = GateReport::default();
     let mut ctx = Ctx::default();
     match expected(orig_zip, ops) {
         Ok((sheet, want)) => {
             let held = std::thread::scope(|s| {
                 let held = s.spawn(|| holds_sheet(out_zip, part, out_xml));
-                if let Err(e) = check_package(orig_zip, out_zip, part, &mut r, &mut ctx) {
+                let far: Vec<_> = (others.iter())
+                    .map(|o| s.spawn(move || check_other(out_zip, o)))
+                    .collect();
+                let mut parts = vec![part];
+                parts.extend(others.iter().map(|o| o.0));
+                if let Err(e) = check_parts(orig_zip, out_zip, &parts, &mut r, &mut ctx) {
                     r.problems.push(format!("package: {e}"));
+                }
+                for (h, o) in far.into_iter().zip(others) {
+                    let found = h
+                        .join()
+                        .unwrap_or_else(|_| Err("the check panicked".into()));
+                    if let Err(e) = found {
+                        r.problems.push(format!("{}: {e}", o.0));
+                    }
                 }
                 held.join()
                     .unwrap_or_else(|_| Err("the sheet check panicked".into()))
@@ -438,6 +482,40 @@ pub(crate) fn check_package(
     r: &mut GateReport,
     ctx: &mut Ctx,
 ) -> Result<(), String> {
+    check_parts(orig, out, &[part], r, ctx)
+}
+
+/// A sheet the ops do not write: it holds what it is said to, and only the values of its
+/// recalculated formulas changed.
+fn check_other(out_zip: &[u8], o: &Changed<'_>) -> Result<(), String> {
+    let (part, orig_xml, out_xml, recalculated) = *o;
+    holds_sheet(out_zip, part, out_xml)?;
+    no_new_characters(out_xml, Some(orig_xml))?;
+    let recalc: HashSet<(u32, u32)> = recalculated.iter().copied().collect();
+    let mut sc = SheetCheck {
+        sheet: String::new(),
+        want: &Wanted::new(),
+        recalc: &recalc,
+        ctx: &mut Ctx::default(),
+        problems: Vec::new(),
+        changed: Vec::new(),
+        seen: HashSet::new(),
+    };
+    sc.check(orig_xml, out_xml, false)?;
+    match sc.problems.first() {
+        Some(p) => Err(p.clone()),
+        None => Ok(()),
+    }
+}
+
+/// [`check_package`] with the `sheets` that may have changed.
+fn check_parts(
+    orig: &[u8],
+    out: &[u8],
+    sheets: &[&str],
+    r: &mut GateReport,
+    ctx: &mut Ctx,
+) -> Result<(), String> {
     let mut a = ZipArchive::new(Cursor::new(orig))
         .map_err(|e| format!("original is not a zip package: {e}"))?;
     let mut b = ZipArchive::new(Cursor::new(out))
@@ -479,7 +557,7 @@ pub(crate) fn check_package(
         let (_, xa, ca) = raw_entry(&mut a, i)?;
         let (_, xb, cb) = raw_entry(&mut b, j)?;
         let same = ca == cb && xa == xb;
-        if name == part {
+        if sheets.contains(&name.as_str()) {
             // Its content is checked by `holds_sheet`, on another thread.
             r.parts_changed.push(name.clone());
             continue;

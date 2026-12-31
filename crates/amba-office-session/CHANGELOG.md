@@ -12,6 +12,10 @@ may break the API.
 
 - `Session::document_pdf` makes a PDF of a document, page for page as its viewer shows it.
 
+### Changed
+
+- Typing in a workbook whose sheets read each other, or that asks for the time, no longer calculates and writes all of it.
+
 ## [0.4.0] - 2026-12-28
 
 ### Breaking

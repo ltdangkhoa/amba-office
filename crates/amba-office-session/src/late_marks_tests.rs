@@ -17,7 +17,8 @@ fn formula(ws: &mut Worksheet, row: u32, col: u16, text: &str) {
 }
 
 /// `Data`: A1 reads the last cell of `Other`, B1 a number, `rows` numbers in D. `Other`: `far`
-/// formulas in B that all read B1, which is `first`; with `table`, one that names a table.
+/// formulas in B that all read B1, which is `first`; with `table`, one that names a table, and one
+/// whose text does not say what it reads.
 fn book(rows: u32, far: u32, first: &str, table: bool) -> Vec<u8> {
     let mut wb = Workbook::new();
     let ws = wb.add_worksheet().set_name("Data").unwrap();
@@ -37,6 +38,7 @@ fn book(rows: u32, far: u32, first: &str, table: bool) -> Vec<u8> {
         ws.write_number(1, 5, 2.0).unwrap();
         ws.add_table(0, 5, 2, 5, &table).unwrap();
         formula(ws, 0, 7, "SUM(Sales[Qty])");
+        formula(ws, 1, 7, "INDIRECT(\"F2\")");
     }
     let ws = wb.add_worksheet().set_name("Small").unwrap();
     formula(ws, 0, 0, "Other!B1");

@@ -604,7 +604,7 @@ impl ViewWorkbook {
             ),
             compute_lock: Mutex::new(()),
             outdated: self.outdated.again(),
-            times: self.times.after(None),
+            times: self.times.after(&[]),
             validations: Mutex::new(Vec::new()),
             list_sets: Mutex::new(Vec::new()),
             max_cells: self.max_cells,
@@ -620,19 +620,18 @@ impl ViewWorkbook {
     /// list validations) start over. When the sheet list changed, the whole view is read
     /// again.
     pub fn with_sheet_cells_at(&self, path: impl AsRef<Path>, index: usize) -> EResult<Self> {
-        Ok(self.reopened(path.as_ref(), index)?.0)
+        Ok(self.reopened(path.as_ref(), &[index])?.0)
     }
 
     /// [`ViewWorkbook::with_sheet_cells_at`], and whether the other parsed sheets were kept
     /// (false: the sheet list changed and the view was read again whole).
-    fn reopened(&self, path: &Path, index: usize) -> EResult<(Self, bool)> {
-        if index >= self.sheets.len() {
+    fn reopened(&self, path: &Path, edited: &[usize]) -> EResult<(Self, bool)> {
+        if let Some(index) = edited.iter().find(|i| **i >= self.sheets.len()) {
             return Err(format!("no sheet at index {index}"));
         }
         let mut fresh = Self::open(path)?;
         fresh.max_cells = self.max_cells;
         fresh.outdated.late_as(&self.outdated);
-        let edited = Some(index);
         let same_sheets = fresh.sheets.len() == self.sheets.len()
             && fresh
                 .sheets
@@ -644,8 +643,10 @@ impl ViewWorkbook {
         }
         fresh.times = self.times.after(edited);
         let loaded = self.loaded.snapshot();
-        if let Some(mut slot) = loaded.slot(index) {
-            *slot = None;
+        for index in edited {
+            if let Some(mut slot) = loaded.slot(*index) {
+                *slot = None;
+            }
         }
         fresh.loaded = loaded;
         // A name for a part of a table may stand for other cells now.

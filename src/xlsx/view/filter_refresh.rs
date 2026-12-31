@@ -30,7 +30,7 @@ impl ViewWorkbook {
         patch: &FilterPatch,
         held: Option<&Arc<ViewSheet>>,
     ) -> EResult<(Self, SheetRefresh)> {
-        let (fresh, kept) = self.reopened(path.as_ref(), patch.index)?;
+        let (fresh, kept) = self.reopened(path.as_ref(), &[patch.index])?;
         if !kept {
             return Ok((fresh, SheetRefresh::Reread("the sheet list changed")));
         }

@@ -52,9 +52,20 @@ impl ViewWorkbook {
         patch: &CellPatch,
         held: Option<&Arc<ViewSheet>>,
     ) -> EResult<(Self, SheetRefresh)> {
-        let (fresh, kept) = self.reopened(path.as_ref(), patch.index)?;
+        let mut edited = vec![patch.index];
+        edited.extend(patch.others.iter().map(|p| p.index));
+        let (fresh, kept) = self.reopened(path.as_ref(), &edited)?;
         if !kept {
             return Ok((fresh, SheetRefresh::Reread("the sheet list changed")));
+        }
+        // One that is not open, or cannot be patched, is read on its next use.
+        for p in &patch.others {
+            if let Ok(sheet) = self.patched_sheet(&fresh, p, None) {
+                if let Some(mut slot) = fresh.loaded.slot(p.index) {
+                    *slot = Some(Arc::new(sheet));
+                }
+                fresh.loaded.filled(p.index);
+            }
         }
         match self.patched_sheet(&fresh, patch, held) {
             Ok(sheet) => {

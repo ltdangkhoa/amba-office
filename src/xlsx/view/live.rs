@@ -100,10 +100,10 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Times {
     /// For the view after a write that changed the formulas of no sheet but `edited`: the same
     /// moment, until the caller says another.
-    pub(super) fn after(&self, edited: Option<usize>) -> Self {
+    pub(super) fn after(&self, edited: &[usize]) -> Self {
         let mut seen = lock(&self.seen).clone();
-        if let Some(i) = edited {
-            seen.remove(&i);
+        for i in edited {
+            seen.remove(i);
         }
         Self {
             clock: self.clock,

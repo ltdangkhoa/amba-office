@@ -5,10 +5,11 @@ use serde_json::{json, Value};
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
-use super::edit_cells_fast;
-use crate::edit::edit_xlsx_bytes;
+use super::{edit_cells_fast, edit_linked_cells_fast};
+use crate::clock::LocalTime;
+use crate::edit::{edit_at, edit_xlsx_bytes};
 use crate::gate::verify_xlsx_edit;
-use crate::gate_cells::verify_cell_patch;
+use crate::gate_cells::{verify_cell_patch, verify_linked_patch};
 use crate::xlsx::ops::{parse_ops, Op};
 use crate::xlsx::test_support::{part_text, parts, saved_value};
 
@@ -173,7 +174,29 @@ fn same_as_engine(input: &[u8], ops: &[Op]) -> super::FastEdited {
     let fast = edit_cells_fast(input, ops)
         .unwrap()
         .expect("the splice takes this batch");
-    let full = edit_xlsx_bytes(input, ops).unwrap();
+    assert!(fast.patch.others.is_empty());
+    compared(input, ops, None, fast)
+}
+
+/// [`same_as_engine`] for the edit that may reach other sheets.
+fn linked_as_engine(input: &[u8], ops: &[Op]) -> super::FastEdited {
+    linked_at(input, ops, None)
+}
+
+fn linked_at(input: &[u8], ops: &[Op], clock: Option<LocalTime>) -> super::FastEdited {
+    let fast = edit_linked_cells_fast(input, ops, clock)
+        .unwrap()
+        .expect("the splice takes this batch");
+    compared(input, ops, clock, fast)
+}
+
+fn compared(
+    input: &[u8],
+    ops: &[Op],
+    clock: Option<LocalTime>,
+    fast: super::FastEdited,
+) -> super::FastEdited {
+    let full = edit_at(input, ops, false, clock, |_| Ok(())).unwrap();
     let sheet = "xl/worksheets/sheet1.xml";
     let (a, b) = (part_text(&full.bytes, sheet), part_text(&fast.bytes, sheet));
     let (x, y) = (sheet_data(&a), sheet_data(&b));
@@ -198,15 +221,7 @@ fn same_as_engine(input: &[u8], ops: &[Op]) -> super::FastEdited {
     assert_eq!(names(&full.bytes), names(&fast.bytes));
     assert_eq!(full.recalc.updated, fast.recalc.updated, "updated");
     assert_eq!(full.recalc.unresolved, fast.recalc.unresolved);
-    let gate = verify_cell_patch(
-        input,
-        &fast.bytes,
-        &fast.patch.part,
-        &fast.patch.orig_xml,
-        &fast.patch.xml,
-        ops,
-        &fast.patch.recalculated,
-    );
+    let gate = verify_linked_patch(input, &fast.bytes, &fast.patch, ops);
     assert!(gate.ok, "scoped gate: {:?}", gate.problems);
     let full_gate = verify_xlsx_edit(input, &fast.bytes, &fast.scope);
     assert!(
@@ -611,6 +626,242 @@ fn random_edits_of_linked_sheets_match_the_engine() {
         }
     }
     assert!(spliced >= 10 && left >= 5, "{spliced} spliced, {left} left");
+}
+
+/// `Data` reads `Other` back: a formula there reads a cell, one here reads that formula.
+fn two_way_book() -> Vec<u8> {
+    let first = linked_book(0);
+    let set = |sheet: &str, at: &str, f: &str| json!({ "op": "set_cells", "sheet": sheet, "cells": [{ "ref": at, "formula": f }] });
+    let o = ops(json!([
+        set("Other", "C1", "=Data!E5*2"),
+        set("Other", "C2", "=C1+Data!L3"),
+        set(
+            "Other",
+            "C3",
+            "=IFERROR(VLOOKUP(-1,Data!$C$2:$D$41,2,FALSE),0)&C4"
+        ),
+        set("Other", "C4", "=Data!L4&\"-\"&Data!L5"),
+        set("Other", "C5", "=VLOOKUP(-1,Data!$C$2:$D$41,2,FALSE)"),
+        set("Data", "N5", "=Other!C2+1"),
+        set("Data", "N6", "=N5+Other!A3"),
+        set("Data", "N7", "=IF(ISERROR(Other!C5),E7,Other!C5)"),
+    ]));
+    let book = edit_xlsx_bytes(&first, &o).unwrap().bytes;
+    crate::xlsx::recalc::recalc_package(book).unwrap().0
+}
+
+#[test]
+fn an_edit_that_other_sheets_read_is_spliced_into_each_of_them() {
+    let input = two_way_book();
+    let set = |at: &str, v: Value| {
+        ops(json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": at, "value": v }] }]))
+    };
+    let mut reached = 0;
+    for (at, far) in [
+        ("D6", true),
+        ("C5", true),
+        ("C60", true),
+        ("F9", true),
+        ("E20", true),
+        // There and back: `Other!C1`, `C2`, then `N5` and `N6` here.
+        ("E5", true),
+        ("L3", true),
+        ("L4", true),
+        ("A9", false),
+        ("E7", false),
+    ] {
+        assert!(
+            !far || edit_cells_fast(&input, &set(at, json!(3)))
+                .unwrap()
+                .is_none()
+        );
+        for v in [json!(12.5), json!("t"), json!(null)] {
+            let fast = linked_as_engine(&input, &set(at, v.clone()));
+            assert!(far || fast.patch.others.is_empty(), "{at}");
+            reached += usize::from(!fast.patch.others.is_empty());
+        }
+    }
+    assert!(reached >= 12, "{reached}");
+    let fast = linked_as_engine(&input, &set("E5", json!(100)));
+    assert_eq!(fast.patch.others[0].sheet, "Other");
+    assert!(fast.patch.recalculated.contains(&(4, 13)), "N5");
+    // A formula typed here that reads there; one that would read itself through the other sheet.
+    let f = |at: &str, f: &str| {
+        ops(json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": at, "formula": f }] }]))
+    };
+    linked_as_engine(&input, &f("L9", "=SUM(Other!A1:C2)"));
+    let circle = edit_linked_cells_fast(&input, &f("E5", "=Other!C2"), None).unwrap();
+    assert!(circle.is_none());
+}
+
+#[test]
+fn random_edits_that_reach_other_sheets_match_the_engine() {
+    let input = two_way_book();
+    let mut rng = Rng(11);
+    let mut reached = 0;
+    for _ in 0..60 {
+        let cells: Vec<Value> = (0..1 + rng.next() % 3)
+            .map(|_| {
+                let r = 2 + rng.next() % 40;
+                let c = ["C", "D", "E", "F", "G", "L"][(rng.next() % 6) as usize];
+                match rng.next() % 4 {
+                    0 => json!({ "ref": format!("{c}{r}"), "value": null }),
+                    1 => json!({ "ref": format!("{c}{r}"), "value": "t" }),
+                    _ => json!({ "ref": format!("{c}{r}"), "value": (rng.next() % 1000) as f64 }),
+                }
+            })
+            .collect();
+        let o = ops(json!([{ "op": "set_cells", "sheet": "Data", "cells": cells }]));
+        reached += usize::from(!linked_as_engine(&input, &o).patch.others.is_empty());
+    }
+    assert!(reached >= 20, "{reached}");
+}
+
+#[test]
+fn a_book_that_asks_for_the_time_is_spliced_with_the_time_of_the_edit() {
+    let day = |d: u32| LocalTime::new(2026, 3, d, 9, 30, 0);
+    let set = |sheet: &str, at: &str, f: &str| json!({ "op": "set_cells", "sheet": sheet, "cells": [{ "ref": at, "formula": f }] });
+    let o = ops(json!([
+        set("Other", "D1", "=TODAY()"),
+        set("Other", "D2", "=D1-Data!E6"),
+        set("Data", "N9", "=Other!D2*2"),
+        set("Data", "N10", "=IF(NOW()>1,E7,0)"),
+    ]));
+    let made = |book: Vec<u8>, d| edit_at(&book, &o, false, day(d), |_| Ok(())).unwrap().bytes;
+    let input = made(two_way_book(), 1);
+    let edit = |at: &str| {
+        ops(json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": at, "value": 5 }] }]))
+    };
+    // One nobody reads, one of the row of `NOW`, one that the day is counted from.
+    for at in ["L7", "E7", "E6", "C5"] {
+        let same_day = linked_at(&input, &edit(at), day(1));
+        let next_day = linked_at(&input, &edit(at), day(2));
+        assert!(next_day.recalc.updated > 2, "{at}: the day before is shown");
+        assert!(at != "L7" || same_day.patch.others.is_empty());
+        // No time is known: a formula over the day cannot be calculated.
+        let _ = edit_linked_cells_fast(&input, &edit(at), None).unwrap();
+        assert!(edit_cells_fast(&input, &edit(at)).unwrap().is_none());
+    }
+}
+
+#[test]
+fn an_edit_beside_an_array_formula_is_spliced_and_one_it_reads_or_fills_is_not() {
+    let input = two_way_book();
+    let mut p = crate::verifier::package::Package::open(input).unwrap();
+    let part = "xl/worksheets/sheet1.xml";
+    let xml = p.read_str(part).unwrap();
+    let row = r#"<row r="60"><c r="A60"><f t="array" ref="A60:B60">C5:D5*2</f><v>1</v></c><c r="B60"><v>2</v></c></row></sheetData>"#;
+    p.write(part, xml.replace("</sheetData>", row).into_bytes());
+    let input = p.save().unwrap();
+    let (input, _) = crate::xlsx::recalc::recalc_package(input).unwrap();
+    let taken = |at: &str| {
+        let o = ops(
+            json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": at, "value": 5 }] }]),
+        );
+        edit_linked_cells_fast(&input, &o, None).unwrap().is_some()
+    };
+    assert!(taken("E9") && taken("L7") && taken("C60"));
+    assert!(!taken("C5") && !taken("B60") && !taken("A60"));
+    let o = ops(
+        json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "E9", "value": 5 }] }]),
+    );
+    linked_as_engine(&input, &o);
+}
+
+/// A value that may be old is no input: what reads it keeps its own, with a mark.
+#[test]
+fn nothing_is_calculated_from_a_value_that_waits_for_a_calculation() {
+    let first = two_way_book();
+    let mut p = crate::verifier::package::Package::open(first).unwrap();
+    for (part, f) in [
+        ("xl/worksheets/sheet1.xml", "FORECAST(1,C5:C6)"),
+        ("xl/worksheets/sheet2.xml", "FORECAST(1,Data!C5:C6)"),
+    ] {
+        let row = format!(
+            r#"<row r="60"><c r="A60"><f ca="1">{f}</f><v>7</v></c><c r="B60"><f>A60*2</f><v>14</v></c></row></sheetData>"#
+        );
+        let xml = p.read_str(part).unwrap().replace("</sheetData>", &row);
+        p.write(part, xml.into_bytes());
+    }
+    let input = p.save().unwrap();
+    let f = |at: &str, f: &str| {
+        ops(json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": at, "formula": f }] }]))
+    };
+    for text in [
+        "=A60+1",
+        "=B60+E7",
+        "=Other!A60+1",
+        "=Other!B60+E7",
+        "=E7*2",
+    ] {
+        linked_as_engine(&input, &f("L9", text));
+    }
+    for at in ["C5", "E7", "L7"] {
+        let o = ops(
+            json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": at, "value": 5 }] }]),
+        );
+        linked_as_engine(&input, &o);
+    }
+}
+
+#[test]
+fn the_check_of_a_linked_edit_refuses_what_is_not_declared() {
+    let input = two_way_book();
+    let o = ops(
+        json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "E5", "value": 100 }] }]),
+    );
+    let fast = edit_linked_cells_fast(&input, &o, None).unwrap().unwrap();
+    let ok = |p: &super::CellPatch, bytes: &[u8]| verify_linked_patch(&input, bytes, p, &o).ok;
+    assert!(ok(&fast.patch, &fast.bytes));
+    let mut p = fast.patch.clone();
+    p.others[0].recalculated.pop();
+    assert!(!ok(&p, &fast.bytes), "a cell that is not declared");
+    let mut p = fast.patch.clone();
+    p.others.clear();
+    assert!(!ok(&p, &fast.bytes), "a sheet that is not declared");
+    // The formula itself changed, in the file and in what the patch says.
+    let other = "xl/worksheets/sheet2.xml";
+    let xml = part_text(&fast.bytes, other).replace("Data!E5*2", "Data!E5*3");
+    let mut pkg = crate::verifier::package::Package::open(fast.bytes.clone()).unwrap();
+    pkg.write(other, xml.clone().into_bytes());
+    let mut p = fast.patch.clone();
+    p.others[0].xml = xml.into_bytes();
+    assert!(!ok(&p, &pkg.save().unwrap()), "another formula");
+}
+
+#[test]
+fn a_view_shows_the_new_values_of_every_sheet_after_a_linked_edit() {
+    use crate::xlsx::view::ViewWorkbook;
+    let input = two_way_book();
+    let path = std::env::temp_dir().join(format!("amba-linked-view-{}.xlsx", std::process::id()));
+    let o = ops(
+        json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "E5", "value": 100 }] }]),
+    );
+    let fast = edit_linked_cells_fast(&input, &o, None).unwrap().unwrap();
+    std::fs::write(&path, &fast.bytes).unwrap();
+    let fresh = ViewWorkbook::from_bytes(fast.bytes.clone()).unwrap();
+    // With the other sheet open, and not.
+    for open in [true, false] {
+        let old = ViewWorkbook::from_bytes(input.clone()).unwrap();
+        let held = old.sheet_at(0).unwrap();
+        if open {
+            old.sheet_at(1).unwrap();
+        }
+        let (next, how) = old
+            .with_sheet_cells_patched(&path, &fast.patch, Some(&held))
+            .unwrap();
+        assert_eq!(how, crate::xlsx::view::SheetRefresh::Patched);
+        for i in 0..2 {
+            let (a, b) = (next.sheet_at(i).unwrap(), fresh.sheet_at(i).unwrap());
+            for r in 0..45 {
+                for c in 0..15 {
+                    let show = |s: &crate::xlsx::view::ViewSheet| format!("{:?}", s.cell(r, c));
+                    assert_eq!(show(&a), show(&b), "sheet {i} row {r} column {c}");
+                }
+            }
+        }
+    }
+    std::fs::remove_file(&path).ok();
 }
 
 #[test]

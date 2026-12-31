@@ -140,10 +140,12 @@ impl Outdated {
 
     /// For the view after a write that changed no defined name, and the formulas of no sheet but
     /// `edited`.
-    pub(super) fn after(self, before: &Self, edited: Option<usize>) -> Self {
+    pub(super) fn after(self, before: &Self, edited: &[usize]) -> Self {
         let mut read = before.kept().clone();
-        if let Some(i) = edited {
-            read.remove(&i);
+        for i in edited {
+            read.remove(i);
+        }
+        if !edited.is_empty() {
             read.retain(|_, f| !f.in_tables);
         }
         *self.kept() = read;
@@ -154,7 +156,7 @@ impl Outdated {
     pub(super) fn again(&self) -> Self {
         let again = Self::new(self.recalculates);
         again.late_as(self);
-        again.after(self, None)
+        again.after(self, &[])
     }
 
     /// The same workbook in a view that can calculate other functions: all formulas are read again.

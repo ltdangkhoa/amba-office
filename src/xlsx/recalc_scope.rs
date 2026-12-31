@@ -10,7 +10,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 
-use super::super::deps::{self, Area};
+use super::super::deps::{self, Area, FormulaInfo};
 use super::super::names::uses_any;
 use super::super::{sheet_key, EResult, SheetInfo, Workbook};
 use super::{diff, read_cells, read_dates, SheetCells, Span};
@@ -363,8 +363,60 @@ pub(super) fn formulas(edit: Edit, cells: &[SheetCells]) -> Again {
     follow(&edit, cells).unwrap_or_else(|| Again::sheets(edit.sheets))
 }
 
+/// The formulas of a workbook with what they read, for a [`Graph`].
+pub(in crate::xlsx) struct Links {
+    all: Vec<Formula>,
+    readers: Vec<Readers>,
+}
+
+impl Links {
+    pub(in crate::xlsx) fn new(sheets: usize) -> Links {
+        Links {
+            all: vec![],
+            readers: (0..sheets).map(|_| Readers::default()).collect(),
+        }
+    }
+
+    /// Adds the formula in cell `at` of `sheet` and gives its number. `place` is where a sheet that it
+    /// names is.
+    pub(in crate::xlsx) fn add(
+        &mut self,
+        sheet: usize,
+        at: Cell,
+        info: &FormulaInfo,
+        place: impl Fn(&String) -> Option<usize>,
+    ) -> usize {
+        let id = self.all.len();
+        for a in &info.areas {
+            self.readers[sheet].add(a, id);
+        }
+        let places: Vec<Option<usize>> = info.other_sheets.iter().map(place).collect();
+        for (k, a) in &info.outside {
+            if let Some(sheet) = places[*k] {
+                self.readers[sheet].add(a, id);
+            }
+        }
+        self.all.push(Formula {
+            sheet,
+            at,
+            fills: None,
+            spills: false,
+        });
+        id
+    }
+
+    pub(in crate::xlsx) fn graph(self) -> Graph {
+        Graph {
+            open: self.readers.iter().map(|r| Open::new(&r.areas)).collect(),
+            all: self.all,
+            readers: self.readers,
+            steps: 0,
+        }
+    }
+}
+
 /// Which formula reads which cells, on the sheets that may have changed.
-struct Graph {
+pub(in crate::xlsx) struct Graph {
     all: Vec<Formula>,
     readers: Vec<Readers>,
     open: Vec<Open>,
@@ -383,7 +435,10 @@ impl Graph {
     }
 
     /// The formulas that read one of `cells`, each once.
-    fn reading(&mut self, cells: impl Iterator<Item = (usize, Cell)>) -> Vec<usize> {
+    pub(in crate::xlsx) fn reading(
+        &mut self,
+        cells: impl Iterator<Item = (usize, Cell)>,
+    ) -> Vec<usize> {
         self.open.iter_mut().for_each(Open::again);
         let mut out = vec![];
         for (sheet, at) in cells {
@@ -405,7 +460,7 @@ impl Graph {
 
     /// The formulas `from` and all that read them, directly or through others. `None` when it takes too
     /// long, or when one of them may fill other cells than before, which only an evaluation tells.
-    fn reach(&mut self, from: &[usize]) -> Option<Vec<bool>> {
+    pub(in crate::xlsx) fn reach(&mut self, from: &[usize]) -> Option<Vec<bool>> {
         self.open.iter_mut().for_each(Open::again);
         let mut seen = vec![false; self.all.len()];
         let mut found = from.to_vec();
@@ -433,9 +488,10 @@ impl Graph {
 /// The calculation of an edit in rounds: the formulas that read what changed, then those that read one
 /// of these that came to another value, and so on. A lookup depends on two whole columns, and has
 /// the same value as before for nearly every edit in them.
-pub(super) struct Plan {
-    graph: Graph,
-    first: Vec<usize>,
+pub(in crate::xlsx) struct Plan {
+    pub(in crate::xlsx) graph: Graph,
+    /// The formulas of the first round.
+    pub(in crate::xlsx) first: Vec<usize>,
 }
 
 /// After so many rounds all that is left is calculated at once.
@@ -447,7 +503,7 @@ const MAX_TIMES: u8 = 4;
 impl Plan {
     /// The formulas that were calculated, per sheet. In `sheets` every formula has the value of the file.
     /// `None` when all are to be calculated at once.
-    pub(super) fn run(mut self, sheets: &mut [SheetGrid]) -> Option<Vec<HashSet<Cell>>> {
+    pub(in crate::xlsx) fn run(mut self, sheets: &mut [SheetGrid]) -> Option<Vec<HashSet<Cell>>> {
         let count = sheets.len();
         let mut rounds = Rounds::new(sheets, Instant::now() + EVAL_TIME_BUDGET);
         let graph = &mut self.graph;
@@ -494,8 +550,7 @@ impl Plan {
 /// `None` when every formula of the sheets is to be calculated.
 fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Again> {
     let keys: Vec<String> = edit.names.iter().map(|n| sheet_key(n)).collect();
-    let mut all: Vec<Formula> = vec![];
-    let mut readers: Vec<Readers> = cells.iter().map(|_| Readers::default()).collect();
+    let mut links = Links::new(cells.len());
     let mut first: Vec<usize> = vec![];
     // Those with an error or nothing for a value, which are calculated at every edit, and those of
     // this edit.
@@ -519,20 +574,10 @@ fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Again> {
                 continue;
             }
             let info = deps::analyze(f, &edit.names[i]);
-            let id = all.len();
-            for a in &info.areas {
-                readers[i].add(a, id);
-            }
-            let places: Vec<Option<usize>> = info
-                .other_sheets
-                .iter()
-                .map(|k| keys.iter().position(|own| own == k))
-                .collect();
-            for (sheet, a) in &info.outside {
-                if let Some(sheet) = places[*sheet] {
-                    readers[sheet].add(a, id);
-                }
-            }
+            let place = |k: &String| keys.iter().position(|own| own == k);
+            let id = links.add(i, *at, &info, place);
+            links.all[id].fills = range.or_else(|| blocks.get(at).copied());
+            links.all[id].spills = range.is_some();
             if changed.contains(at) {
                 // One typed now may fill cells that nothing filled before.
                 if stored_form(f) != StoredForm::Plain {
@@ -554,21 +599,10 @@ fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Again> {
             {
                 first.push(id);
             }
-            all.push(Formula {
-                sheet: i,
-                at: *at,
-                fills: range.or_else(|| blocks.get(at).copied()),
-                spills: range.is_some(),
-            });
         }
     }
 
-    let mut graph = Graph {
-        all,
-        open: readers.iter().map(|r| Open::new(&r.areas)).collect(),
-        readers,
-        steps: 0,
-    };
+    let mut graph = links.graph();
     let sheets = edit.changed.iter().enumerate();
     let changed = sheets.flat_map(|(i, changed)| changed.iter().map(move |at| (i, *at)));
     first.extend(graph.reading(changed));

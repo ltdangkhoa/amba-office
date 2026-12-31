@@ -30,6 +30,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   whose formulas have structured references (`Sales[Qty]`). In a workbook of ten sheets and 130,000 formulas such an edit
   takes 0.2 s in place of 1.6 s. A workbook with more than 100 formulas that wait for a calculation (`ca="1"`) is calculated
   by the engine once.
+- `edit_linked_cells_fast` takes edits of cells that other sheets read, and formulas that read other sheets: only what comes to
+  another value is calculated on, and each sheet that changed is spliced (`CellPatch::others`), with
+  `gate_cells::verify_linked_patch` for the check. It also takes workbooks with `TODAY` or `NOW` and, unless the edit reaches
+  them, array formulas. In a workbook of ten sheets and 150,000 formulas a cell that nobody reads takes 0.3 s and one that
+  thousands of formulas read 0.5 to 0.9 s, in place of 1.7 to 2 s.
 - An edit of a workbook of many sheets reads up to four of them at a time: a sixth faster with ten sheets.
 - `verify_xlsx_edit` passes over the cells of sheets that did not change also when the edit added a text to the shared ones,
   and its second reader does not read them either.

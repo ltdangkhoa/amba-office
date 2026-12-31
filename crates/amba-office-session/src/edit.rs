@@ -7,7 +7,7 @@ use amba_office::activity::intent_xlsx;
 use amba_office::clock::LocalTime;
 use amba_office::edit::{edit_at, edit_styles_at, Edited};
 use amba_office::gate::verify_xlsx_edit;
-use amba_office::xlsx::cell_patch::edit_cells_fast_at;
+use amba_office::xlsx::cell_patch::edit_linked_cells_fast;
 use amba_office::xlsx::ops::Op;
 use amba_office::xlsx::view::ViewWorkbook;
 use amba_office::xlsx::{EResult, Workbook};
@@ -174,19 +174,10 @@ pub(crate) fn splice(
     ops: &[Op],
     clock: Option<LocalTime>,
 ) -> Result<Option<Made>, SessionError> {
-    let Some(out) = edit_cells_fast_at(input, ops, clock).map_err(refused)? else {
+    let Some(out) = edit_linked_cells_fast(input, ops, clock).map_err(refused)? else {
         return Ok(None);
     };
-    let p = &out.patch;
-    let gate = amba_office::gate_cells::verify_cell_patch(
-        input,
-        &out.bytes,
-        &p.part,
-        &p.orig_xml,
-        &p.xml,
-        ops,
-        &p.recalculated,
-    );
+    let gate = amba_office::gate_cells::verify_linked_patch(input, &out.bytes, &out.patch, ops);
     if !gate.ok {
         return Ok(None);
     }

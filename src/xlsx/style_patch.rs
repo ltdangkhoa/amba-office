@@ -478,6 +478,7 @@ pub fn edit_styles_fast_at(
         scope,
         applied,
         patch: CellPatch {
+            others: Vec::new(),
             sheet: name,
             index,
             part,

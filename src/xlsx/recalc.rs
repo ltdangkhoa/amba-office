@@ -1179,7 +1179,7 @@ mod diff;
 mod kept_ops;
 pub(crate) use kept_ops::keep_all_values;
 #[path = "recalc_scope.rs"]
-mod scope;
+pub(super) mod scope;
 
 #[cfg(test)]
 #[path = "recalc_scope_tests.rs"]
