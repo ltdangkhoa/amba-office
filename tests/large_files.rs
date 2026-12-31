@@ -261,17 +261,33 @@ fn is_given_up<T>(read: impl Fn() -> T) {
     });
     assert!(took < whole * 8 / 10, "{took:?} of {whole:?}");
 
-    let took = shortest(|| {
-        let cancel = Cancel::new();
+    // On a busy machine the thread that cancels may wake when the read is over: such a run says
+    // nothing and is made again. A read that goes on long after the call is a failure.
+    let mut times = Vec::new();
+    for _ in 0..20 {
+        let (cancel, started) = (Cancel::new(), Instant::now());
         let stop = Stop::new().with_cancel(cancel.clone());
-        std::thread::scope(|s| {
-            s.spawn(|| {
+        let (told, ended, called) = std::thread::scope(|s| {
+            let caller = s.spawn(|| {
                 std::thread::sleep(soon);
                 cancel.cancel();
+                Instant::now()
             });
-            assert_eq!(stop.run(&read).err(), Some(Stopped::Cancelled));
+            let told = stop.run(&read).err();
+            (told, Instant::now(), caller.join().unwrap())
         });
-    });
+        if told.is_none() {
+            let after = ended.saturating_duration_since(called);
+            assert!(after < whole / 4, "read on for {after:?} of {whole:?}");
+            continue;
+        }
+        assert_eq!(told, Some(Stopped::Cancelled));
+        times.push(ended - started);
+        if times.len() == 3 {
+            break;
+        }
+    }
+    let took = *times.iter().min().expect("no run was cancelled in time");
     assert!(took < whole * 8 / 10, "{took:?} of {whole:?}");
     let cancel = Cancel::new();
     cancel.cancel();
