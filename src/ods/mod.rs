@@ -38,7 +38,7 @@ mod xtree;
 pub(crate) use gate::verify_save_twin;
 pub use gate::{verify_save, SaveCheck};
 pub use save::{check_ops, save, SaveError, SaveReport, Saved};
-pub(crate) use save::{prepare, save_prepared, Recache};
+pub(crate) use save::{date_text, prepare, save_prepared, Recache};
 pub(crate) use twin::TwinView;
 
 /// Synthetic `.ods` packages for tests and the debug app's QA fixtures. Release builds do not

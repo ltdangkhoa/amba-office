@@ -138,3 +138,42 @@ fn lost_macros_and_a_lost_password_are_said() {
     assert_sound(&d.dir.path().join("b.xlsx"));
     assert!(d.bytes() == d.original, "the original keeps its password");
 }
+
+#[test]
+fn a_delimited_file_is_saved_as_a_new_ods_and_nothing_is_replaced() {
+    let d = Desk::new("a.csv", "Mã,Ngày,Tiền\n007,31/12/2026,\"1.234,5\"\n".into());
+    let numbers = CopyOptions::default().with_numbers(Some(NumberLocale::new(
+        ',',
+        Some('.'),
+        DateOrder::Dmy,
+        '/',
+    )));
+    let copy = |to: &str| {
+        let meta = WriteMeta::new(&Actor::Owner, "copy");
+        d.session
+            .copy_as_ods(&d.target, &target(&d, to), numbers, &meta)
+    };
+    assert_eq!(copy("b.ods").unwrap().recorded, Recorded::NewFile);
+    assert!(d.bytes() == d.original);
+    let made = std::fs::read(d.dir.path().join("b.ods")).unwrap();
+    let book =
+        amba_office::xlsx::view::ViewWorkbook::from_bytes(ods::to_xlsx(&made).unwrap()).unwrap();
+    let sheet = book.sheet_at(0).unwrap();
+    let cells: Vec<String> = sheet
+        .cells_in(1..2, 0..3)
+        .map(|c| format!("{:?}", c.value))
+        .collect();
+    assert_eq!(
+        cells,
+        ["Text(\"007\")", "Number(46387.0)", "Number(1234.5)"]
+    );
+    assert!(matches!(copy("b.ods"), Err(SessionError::Conflict { .. })));
+    assert_eq!(std::fs::read(d.dir.path().join("b.ods")).unwrap(), made);
+    assert_eq!(refusal(copy("b.xlsx").map(|_| ())).0, "unsupported_type");
+    let older = Desk::new("a.xls", xls::test_writer::sample_book());
+    let meta = WriteMeta::new(&Actor::Owner, "copy");
+    let made = older
+        .session
+        .copy_as_ods(&older.target, &target(&older, "b.ods"), numbers, &meta);
+    assert_eq!(refusal(made.map(|_| ())).0, "unsupported_type");
+}

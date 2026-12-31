@@ -33,6 +33,7 @@
 //! The output is then checked by [`super::verify_save`].
 
 mod cells;
+pub(crate) use cells::date_text;
 pub(in crate::ods) mod charts;
 mod grid;
 mod layout;

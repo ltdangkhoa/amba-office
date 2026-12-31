@@ -11,6 +11,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 ### Added
 
 - `delimited::to_xlsx_named` converts a delimited file to a workbook whose sheet has the name given.
+- `delimited::to_ods` makes a new `.ods` file of a delimited file: values, percentages, dates, texts and column widths.
 - `stop::Stop` also ends an edit (`edit_xlsx_bytes`) and its check (`verify_xlsx_edit`): the parts being read, the formulas
   being calculated and the check stop soon after it says so, and nothing of the result is given.
 

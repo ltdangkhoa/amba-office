@@ -196,3 +196,96 @@ fn a_delimited_file_converts_to_an_xlsx_the_readers_open() {
         "\u{feff}".as_bytes()
     );
 }
+
+/// The new `.ods`, read back, against the xlsx of the same view: the same values at the same cells.
+#[test]
+fn a_delimited_file_converts_to_an_ods_with_the_same_values() {
+    let text = "Tên;Số;Tỉ lệ;Ngày;Có\nAn;1.234,5;15%;31/12/2026;TRUE\n\n\n;;\"Bình; <Chi> & \"\"Dũng\"\"\";007;12,5%\n  hai  cách ;a\tb;\" \n dòng 2\";-0,5;15/01/1900\n1234567890123456;x;01/03/1900;;FALSE\n";
+    let values = |xlsx: Vec<u8>| {
+        let wb = ViewWorkbook::from_bytes(xlsx).unwrap();
+        let sheet = wb.sheet_at(0).unwrap();
+        let table = wb.style_table(Locale::ViVn).unwrap();
+        let cells: Vec<String> = sheet
+            .cells_in(0..100, 0..100)
+            .map(|c| format!("{},{} {:?}", c.row, c.col, c.value))
+            .collect();
+        let shown = sheet_to_csv(&sheet, &table, &CsvExport::default());
+        (cells, String::from_utf8(shown).unwrap(), wb.sheet_names())
+    };
+    for typing in [None, Some(Typing::vi())] {
+        let o = ViewOptions {
+            typing,
+            ..ViewOptions::default()
+        };
+        let view = DelimitedView::open(text.as_bytes().to_vec(), &o);
+        let ods = to_ods(&view, Some("Chi & thu")).unwrap();
+        let report = crate::ods::convert(&ods).unwrap();
+        assert!(report.report.unsupported.is_empty());
+        let (cells, shown, names) = values(report.xlsx.clone());
+        let (want, want_shown, _) = values(to_xlsx(&view).unwrap());
+        assert_eq!(cells, want);
+        assert_eq!(names, ["Chi & thu"]);
+        if typing.is_some() {
+            assert_eq!(shown, want_shown);
+            assert!(shown.contains("31/12/2026"), "{shown}");
+        }
+        // The widths of its columns, to a hundredth of a point.
+        let wb = ViewWorkbook::from_bytes(report.xlsx).unwrap();
+        let cols = crate::xlsx::view::sheet_layout(&wb.sheet_at(0).unwrap()).cols;
+        for run in &view.layout().cols {
+            let have = cols
+                .iter()
+                .find(|c| (c.first..=c.last).contains(&run.first));
+            let have = have.unwrap_or_else(|| panic!("no width at {}", run.first));
+            assert!((have.size - run.size).abs() < 0.02, "{have:?} {run:?}");
+        }
+    }
+    for bad in ["a/b", "x".repeat(32).as_str()] {
+        let view = DelimitedView::open(b"a".to_vec(), &ViewOptions::default());
+        assert!(to_ods(&view, Some(bad)).is_err());
+    }
+}
+
+#[test]
+fn a_new_ods_starts_with_its_type_and_can_be_edited() {
+    let view = DelimitedView::open(
+        b"a,1\nb,2\n".to_vec(),
+        &ViewOptions::default().with_typing(Typing::plain()),
+    );
+    let ods = to_ods(&view, None).unwrap();
+    assert_eq!(&ods[30..38], b"mimetype");
+    assert_eq!(
+        &ods[38..84],
+        b"application/vnd.oasis.opendocument.spreadsheet"
+    );
+    let ops: Vec<crate::xlsx::ops::Op> = serde_json::from_value(serde_json::json!([
+        { "op": "set_cells", "sheet": SHEET_NAME, "cells": [{ "ref": "B3", "formula": "=SUM(B1:B2)" }] }
+    ]))
+    .unwrap();
+    let edited = crate::edit::edit_ods_bytes(&ods, &ops).unwrap();
+    let wb = ViewWorkbook::from_bytes(crate::ods::to_xlsx(&edited.bytes).unwrap()).unwrap();
+    let table = wb.style_table(Locale::EnUs).unwrap();
+    let csv = sheet_to_csv(&wb.sheet_at(0).unwrap(), &table, &CsvExport::default());
+    assert_eq!(
+        String::from_utf8(csv).unwrap(),
+        "\u{feff}a,1\r\nb,2\r\n,3\r\n"
+    );
+    // Another reader of such files finds the same.
+    use calamine::{Data, Reader};
+    let mut other: calamine::Ods<_> =
+        calamine::open_workbook_from_rs(std::io::Cursor::new(ods)).unwrap();
+    let range = other.worksheet_range(SHEET_NAME).unwrap();
+    let found: Vec<_> = range.used_cells().map(|(_, _, v)| v.clone()).collect();
+    let text = |t: &str| Data::String(t.into());
+    assert_eq!(
+        found,
+        [text("a"), Data::Float(1.0), text("b"), Data::Float(2.0)]
+    );
+    // An empty file is a sheet with nothing in it.
+    let empty = to_ods(
+        &DelimitedView::open(Vec::new(), &ViewOptions::default()),
+        None,
+    )
+    .unwrap();
+    assert!(crate::ods::to_xlsx(&empty).is_ok());
+}

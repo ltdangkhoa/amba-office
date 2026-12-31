@@ -1,4 +1,5 @@
-//! A copy of an older spreadsheet or a delimited file as `.xlsx`: [`Session::copy_as_xlsx`].
+//! A copy of an older spreadsheet or a delimited file as `.xlsx` ([`Session::copy_as_xlsx`]), and of a
+//! delimited file as `.ods` ([`Session::copy_as_ods`]).
 
 use amba_office::delimited::{self, Typing};
 use amba_office::numfmt::{DateOrder, NumberLocale};
@@ -112,7 +113,10 @@ impl Session {
         let sources = ["xls", "xlsb", "ods", "csv", "tsv"];
         let (source, bytes) = source_of(from, to, &sources, "xlsx", o)?;
         let (xlsx, macros_dropped) = match source.as_str() {
-            "csv" | "tsv" => (self.typed_copy(from, bytes, o.numbers)?, false),
+            "csv" | "tsv" => {
+                let view = self.typed_view(from, bytes, o.numbers)?;
+                (delimited::to_xlsx(&view).map_err(not_read)?, false)
+            }
             _ => legacy_sheet::convert(&source, &bytes)?,
         };
         let written = self.replace(to, xlsx, &Precondition::MustNotExist, m)?;
@@ -122,13 +126,31 @@ impl Session {
         })
     }
 
-    /// The delimited `bytes` of `from` as a workbook.
-    fn typed_copy(
+    /// Saves `from`, a `.csv` or `.tsv` file, as the new `.ods` file `to`, with values, dates and column
+    /// widths as [`copy_as_xlsx`](Session::copy_as_xlsx) makes them.
+    ///
+    /// `to` must not exist yet: a file that is there is a [`Conflict`](SessionError::Conflict) and
+    /// stays as it is. `from` is only read. After an error there is no new file.
+    pub fn copy_as_ods(
+        &self,
+        from: &Target,
+        to: &Target,
+        o: CopyOptions,
+        m: &WriteMeta<'_>,
+    ) -> Result<WriteOutcome, SessionError> {
+        let (_, bytes) = source_of(from, to, &["csv", "tsv"], "ods", o)?;
+        let view = self.typed_view(from, bytes, o.numbers)?;
+        let ods = delimited::to_ods(&view, None).map_err(not_read)?;
+        self.replace(to, ods, &Precondition::MustNotExist, m)
+    }
+
+    /// The delimited `bytes` of `from` with the values that a workbook made of it has.
+    fn typed_view(
         &self,
         from: &Target,
         bytes: Vec<u8>,
         numbers: Option<NumberLocale>,
-    ) -> Result<Vec<u8>, SessionError> {
+    ) -> Result<csv_view::CsvView, SessionError> {
         csv_view::check_size(&from.path, self.limits().csv_bytes)?;
         let mut typing = Typing::plain();
         if let Some(n) = numbers {
@@ -148,8 +170,12 @@ impl Session {
                 "a sheet has 1,048,576 rows and 16,384 columns, the file has more",
             ));
         }
-        delimited::to_xlsx(&view).map_err(|e| SessionError::failed(Stage::Read, e.to_string()))
+        Ok(view)
     }
+}
+
+fn not_read(e: impl ToString) -> SessionError {
+    SessionError::failed(Stage::Read, e.to_string())
 }
 
 #[cfg(test)]

@@ -19,7 +19,8 @@
 //! tiles as a worksheet; [`crate::preview::ViewFinder::delimited_find_page`] and
 //! [`DelimitedView::stats`] search and sum it. [`DelimitedDoc`] edits cells, rows and columns
 //! and saves by splicing the untouched bytes. [`Typing`] (opt-in) reads numbers, percentages,
-//! booleans and dates as typed values. [`to_xlsx`] and [`sheet_to_csv`] convert both ways.
+//! booleans and dates as typed values. [`to_xlsx`] and [`sheet_to_csv`] convert both ways, and
+//! [`to_ods`] makes a new OpenDocument file.
 //!
 //! ```
 //! use amba_office::delimited::{DelimitedView, ViewOptions};
@@ -37,6 +38,7 @@ mod convert;
 mod edit;
 mod encoding;
 mod scan;
+mod to_ods;
 mod typed;
 mod view;
 
@@ -57,6 +59,7 @@ use scan::{field, value, After, Split};
 pub use convert::{sheet_to_csv, to_xlsx, to_xlsx_named, CsvExport};
 pub use edit::{DelimitedDoc, EditError, LineEnding, SaveOptions};
 pub use encoding::TextEncoding;
+pub use to_ods::to_ods;
 pub use typed::{DateOrder, TypedValue, Typing};
 pub use view::{
     DelimitedView, ViewOptions, AUTO_WIDTH_ROWS, INDEX_STRIDE, MAX_COLS, MAX_FIELD_BYTES,

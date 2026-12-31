@@ -252,7 +252,7 @@ fn number(n: f64) -> String {
 }
 
 /// An ODF date or date-time for a serial, when it reads back to exactly that serial.
-fn date_text(serial: f64, date1904: bool) -> Option<String> {
+pub(crate) fn date_text(serial: f64, date1904: bool) -> Option<String> {
     if !(1.0..2_958_466.0).contains(&serial) {
         return None;
     }
