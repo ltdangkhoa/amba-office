@@ -19,6 +19,7 @@ export const SCENARIOS: ScenarioTable = {
   "x-dropdown": () => import("amba-office-qa/scenarios/x-dropdown"),
   "x-dv-x14": () => import("amba-office-qa/scenarios/x-dv-x14"),
   "x-edit-core": () => import("amba-office-qa/scenarios/x-edit-core"),
+  "x-edit-linked": () => import("amba-office-qa/scenarios/x-edit-linked"),
   "x-edit-sweep": () => import("amba-office-qa/scenarios/x-edit-sweep"),
   "x-edit-wide": () => import("amba-office-qa/scenarios/x-edit-wide"),
   "x-filter-wide": () => import("amba-office-qa/scenarios/x-filter-wide"),
