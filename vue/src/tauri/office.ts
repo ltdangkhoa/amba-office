@@ -84,6 +84,8 @@ export interface Office extends Words, Pick<OfficeOptions, "locale" | "dark" | "
   saveCopy(): Promise<string | null>;
   /** Saves an older file as `.xlsx`. The copy opens at the cell `at`. */
   copyAsXlsx(at?: CellPlace): Promise<void>;
+  /** Saves a `.csv` or `.tsv` as `.ods` and opens the copy. */
+  copyAsOds(): Promise<void>;
   /** Saves a `.doc` as `.docx`, a `.ppt` as `.pptx`, and opens the copy. */
   copyAsNewer(): Promise<void>;
   /** Asks whether the file has a password now. */
@@ -196,15 +198,18 @@ export function createOffice(o: OfficeOptions): Office {
     });
   }
 
-  const copyAsNewer: Office["copyAsNewer"] = async () => {
+  /** Saves the file as another type. What `make` gives opens. */
+  async function copyAs(make: () => Promise<OfficeFile | null>): Promise<void> {
     await copied(async () => {
       if (!(await finished(undefined, true))) return;
-      const copy = await agreed((unprotected) => commands.copyAsNewer(file.id, unprotected));
+      const copy = await make();
       if (!copy) return;
       openCopy(copy);
       say("copy_saved", { name: copy.name });
     });
-  };
+  }
+  const copyAsNewer: Office["copyAsNewer"] = () => copyAs(() => agreed((unprotected) => commands.copyAsNewer(file.id, unprotected)));
+  const copyAsOds: Office["copyAsOds"] = () => copyAs(() => commands.copyAsOds(file.id, o.locale.value));
 
   const copyAsXlsx: Office["copyAsXlsx"] = async (at) => {
     await copied(async () => {
@@ -257,6 +262,7 @@ export function createOffice(o: OfficeOptions): Office {
     saveCopy,
     copyAsXlsx,
     copyAsNewer,
+    copyAsOds,
     markPassword,
     unreadable(why, locked = false) {
       file.unread = why !== null;

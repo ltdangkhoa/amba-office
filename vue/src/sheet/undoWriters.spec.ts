@@ -9,7 +9,7 @@ import { CHART, objectTools, PICTURE, SHAPE, type ObjectTools } from "./sheetObj
 
 afterEach(() => void (document.body.innerHTML = ""));
 
-const CALLS = ["deleteDrawing", "moveDrawing", "setDrawingLink", "editChart", "editNote", "clearContents", "refreshPivot", "createPivot", "editPivot"];
+const CALLS = ["deleteDrawing", "moveDrawing", "setDrawingLink", "editChart", "editNote", "clearContents", "refreshPivot", "createPivot", "editPivot", "calculate"];
 const choice = { rows: ["Name"], group: "" as const, cols: [], value: ["Qty"], agg: "sum" as const, filters: [], at: null };
 const COMMANDS: Record<string, (t: ObjectTools) => unknown> = {
   "a deleted picture": (t) => (t.pick(PICTURE), t.drawings.remove()),
@@ -24,6 +24,7 @@ const COMMANDS: Record<string, (t: ObjectTools) => unknown> = {
     return t.drawings.objectMenu(t.at(CHART))!.flatMap((i) => [i, ...(i.children ?? [])]).find((i) => i.id === "chart-title-edit")!.run();
   },
   "a drawing's link": (t) => t.drawings.link.remove(SHAPE),
+  "a calculation": (t) => t.calculation.calculate(),
   "a comment": (t) => (t.cells.openComment(), t.cells.saveComment("New")),
   "cleared cells": (t) => t.cells.clearContents(),
   "a refreshed pivot": (t) => t.pivot.refresh("PT"),
@@ -34,7 +35,7 @@ const COMMANDS: Record<string, (t: ObjectTools) => unknown> = {
   },
 };
 /** The files that record a step themselves: how many calls each has. */
-const RECORDS = { useSheetDrawingLinkEdit: 1, useSheetPdfExport: 1, useSheetTabs: 1 };
+const RECORDS = { useSheetCalculate: 1, useSheetDrawingLinkEdit: 1, useSheetPdfExport: 1, useSheetTabs: 1 };
 
 describe("an undo pressed while a write saves", () => {
   it.each(Object.entries(COMMANDS))("takes the step of %s, not the one before", async (_name, run) => {

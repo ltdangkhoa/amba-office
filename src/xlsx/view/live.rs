@@ -292,6 +292,8 @@ impl ViewWorkbook {
     /// that depend on them have then, whatever the file holds (see [`ViewSheet::is_outdated`] for
     /// those that cannot be calculated). `None`, as for a view just opened: the values of the file.
     ///
+    /// A workbook that is calculated by hand (`calcMode="manual"`) keeps its saved values.
+    ///
     /// The crate asks no clock itself. Take the time once, when the file is opened, and again for
     /// the view after an edit, which has the moment of the view before until it is told another.
     ///
@@ -379,8 +381,13 @@ impl ViewWorkbook {
 
     /// Gives `sheet`, at `index`, the values of the moment of this view.
     pub(super) fn calculate_time(&self, index: usize, sheet: &Arc<ViewSheet>) {
-        // A preview reads only a part of the sheet, and has no clock.
-        if self.clock().is_none() || sheet.live.get().is_some() || self.max_cells.is_some() {
+        // A preview reads only a part of the sheet, and has no clock. In a workbook that is calculated
+        // by hand `TODAY()` keeps its day like every other value.
+        if self.by_hand
+            || self.clock().is_none()
+            || sheet.live.get().is_some()
+            || self.max_cells.is_some()
+        {
             return;
         }
         let _one_at_a_time = lock(&self.compute_lock);

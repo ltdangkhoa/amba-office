@@ -718,6 +718,10 @@ impl Workbook {
                     show.len(),
                 ))
             }
+            Op::Calculate {} => {
+                self.calculate = true;
+                Ok("calculated every formula".into())
+            }
             Op::SetFreeze { sheet, rows, cols } => {
                 let name = self.sheet(sheet)?.name;
                 let part = self.sheet_part(&name)?;

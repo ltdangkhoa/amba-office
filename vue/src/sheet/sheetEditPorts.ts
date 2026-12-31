@@ -109,6 +109,9 @@ export type SheetTextKey =
   | "canvas_spill_part_locked"
   | "canvas_table_grown"
   | "canvas_table_grown_undo"
+  | "canvas_calculate"
+  | "canvas_calculate_tip"
+  | "canvas_values_wait"
   | "canvas_xls_note"
   | "canvas_xls_save_copy"
   | "canvas_xls_tip"
@@ -390,6 +393,8 @@ export type SheetEditTransport = Required<
   Partial<SheetPdfCalls> & {
     /** The stats of `areas` (0-based, inclusive) over the whole sheet, in the sheet's formats (reads only). */
     readSelectionStats?(sheet: string, areas: SpreadsheetArea[], locale: OfficeLocale): Promise<SpreadsheetSelectionStats>;
+    /** Calculates every formula of a workbook that is calculated by hand (F9). Without it there is no button. */
+    calculate?(baseVersion: string): Promise<{ fileVersion: string; revisionId: string | null }>;
     /** Saves a delimited file in another encoding. */
     convertText?(encoding: string, baseVersion: string): Promise<{ fileVersion: string; revisionId: string | null }>;
   };

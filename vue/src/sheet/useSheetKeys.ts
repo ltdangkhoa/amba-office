@@ -22,6 +22,8 @@ export function useSheetKeys(o: {
   sheetTabs?: Handles;
   ports: { handleMenuKey: (e: KeyboardEvent) => boolean; copy: (values: boolean) => unknown; cutSelection: () => unknown };
   sortFilter: Handles;
+  /** F9 (`useSheetCalculate`). */
+  calculate?: Handles;
   zoom: Handles;
   editOps: Handles;
   /** Delete on cells a formula spilled into is refused. */
@@ -54,6 +56,7 @@ export function useSheetKeys(o: {
     }
     if (o.ports.handleMenuKey(e)) return;
     if (o.sortFilter.handleKey(e)) return;
+    if (o.calculate?.handleKey(e)) return;
     if (o.legacy?.handleKey(e)) return;
     if (o.drawings?.handleKey(e)) {
       e.preventDefault();

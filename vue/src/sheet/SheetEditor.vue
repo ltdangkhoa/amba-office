@@ -28,7 +28,7 @@ import type { SheetShell } from "./useSheetShell";
 
 // The shell is one object for the component's life; its parts are refs and calls.
 const props = defineProps<{ shell: SheetShell; hasChips?: boolean }>();
-const { host, text, grid, sel, editor, editorView, point, hints, fill, find, ports, pointer, guard } = props.shell;
+const { host, text, grid, sel, editor, editorView, point, hints, fill, find, ports, pointer, guard, calculation } = props.shell;
 const { geometry, view, zoom } = grid;
 // What a screen reader says for the active cell: its address, and the note on its value.
 const note = useSheetComputedNote(props.shell);
@@ -182,10 +182,14 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
     <!-- The function list / argument hint: `useSheetFormulaHints` is its port. -->
     <FormulaHintPopup :hints="hints" />
 
-    <div v-if="tabsShown || $slots['footer-file']" class="canvas-footer ao:flex ao:items-stretch ao:min-w-0 ao:shrink-0">
+    <div v-if="tabsShown || calculation.waits.value || $slots['footer-file']" class="canvas-footer ao:flex ao:items-stretch ao:min-w-0 ao:shrink-0">
       <SheetTabBar v-if="tabsShown" class="ao:grow ao:shrink ao:basis-0 ao:min-w-0" :model="shell.tabBar" :busy-tip="text('canvas_edit_busy_tip')" hold-focus
         @request-context-menu="openTabMenu"
         @focus-grid="!editor.editing.value && shell.focusGrid()" />
+      <div v-if="calculation.waits.value" class="canvas-calculate" role="status" :title="text('canvas_calculate_tip')" data-testid="canvas-values-wait">
+        <span>{{ text("canvas_values_wait") }}</span>
+        <button v-if="calculation.offered.value && !shell.viewing" type="button" :disabled="calculation.running.value" data-testid="canvas-calculate" @mousedown.prevent @click="calculation.calculate">{{ text("canvas_calculate") }}</button>
+      </div>
       <slot v-if="!shell.viewing" name="footer-end"></slot>
       <slot name="footer-file"></slot>
     </div>
@@ -209,6 +213,43 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
 
 .canvas-topbar {
   overflow: clip;
+}
+
+.canvas-calculate {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-top: 1px solid var(--ao-color-border);
+  background: var(--ao-color-muted);
+  font-size: 12px;
+  color: var(--ao-color-warning-strong);
+  white-space: nowrap;
+}
+
+.canvas-calculate button {
+  padding: 2px 8px;
+  border: 1px solid var(--ao-color-border);
+  border-radius: 4px;
+  background: none;
+  color: var(--ao-color-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.canvas-calculate button:hover:enabled {
+  background: var(--ao-color-accent);
+}
+
+.canvas-calculate button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.canvas-calculate button:focus-visible {
+  outline: 2px solid var(--ao-color-ring);
+  outline-offset: 1px;
 }
 
 .canvas-body {

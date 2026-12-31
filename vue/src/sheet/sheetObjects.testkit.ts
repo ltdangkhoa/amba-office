@@ -3,6 +3,7 @@
  * host in memory and the editor's own model, on a sheet `Data` with a picture (row 1), a chart (row
  * 5), a linked shape (row 9) and a pivot table at A1:C5.
  */
+import { useSheetCalculate } from "./useSheetCalculate";
 import { flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, h, ref, shallowRef } from "vue";
 import { SheetGeometry, type CellRect, type GridChart, type PivotPanel, type SpreadsheetSheetNotes } from "amba-office-render";
@@ -107,6 +108,7 @@ export async function objectTools(over: Partial<Record<keyof SheetEditTransport,
       text: sheetText,
       notify,
     };
+    const calculation = useSheetCalculate({ ...base, valuesWait: () => true });
     const drawings = useSheetDrawings({
       ...base,
       charts: charts as never,
@@ -134,7 +136,7 @@ export async function objectTools(over: Partial<Record<keyof SheetEditTransport,
     const pivot = useSheetPivot(base);
     const fields = useSheetPivotFields({ ...base, pivotAt: pivot.atActive, debounceMs: 5 });
     const create = useSheetPivotCreate({ ...base, showSheet: async () => {} });
-    return { editor, drawings, links, cells, pivot, fields, create };
+    return { editor, calculation, drawings, links, cells, pivot, fields, create };
   }
   let made!: ReturnType<typeof tools>;
   mount(defineComponent({ setup: () => ((made = tools()), () => h("div", { ref: scroller })) }), { attachTo: document.body });

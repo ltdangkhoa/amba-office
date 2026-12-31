@@ -133,6 +133,7 @@ pub fn write(kind: &str, path: &Path) -> Option<Result<(), String>> {
         "bctc-roundtrip-xlsx" => x(statements::bctc_roundtrip_xlsx(path)),
         "uncached-xlsx" => uncached::uncached_xlsx(path),
         "linked-xlsx" => linked::linked_xlsx(path),
+        "linked-manual-xlsx" => linked::linked_manual_xlsx(path),
         "bloated-xlsx" => {
             let book = bloated::bloated_workbook(bloated::Bloat::FULL);
             std::fs::write(path, book).map_err(|e| e.to_string())
@@ -309,6 +310,7 @@ mod tests {
             ("bctc-roundtrip-xlsx", vec!["CĐKT", "KQKD", "LCTT", "Data"]),
             ("uncached-xlsx", vec![uncached::SHEET, "Hoá đơn", "Tờ khai"]),
             ("linked-xlsx", vec!["Nhập", "Tồn", "Giá"]),
+            ("linked-manual-xlsx", vec!["Nhập", "Tồn", "Giá"]),
         ] {
             let path = dir.join(kind);
             write(kind, &path).unwrap().unwrap();

@@ -31,6 +31,7 @@ export { sheetTabsPort, useSheetTabs, type SheetTabsModel } from "./useSheetTabs
 export type { SheetGridTable, SheetTableEdit, TableDesignWrites, TableMenuEntry } from "./useSheetTableEdit";
 export { sheetFormatControls } from "./sheetFormatControls";
 export { useSheetFormat, type SheetFormat, type SheetFormatOptions } from "./useSheetFormat";
+export { useSheetCalculate } from "./useSheetCalculate";
 export { useSheetFreeze, useSheetFrozenView, type SheetFreeze, type SheetFreezeOptions, type SheetFrozenView } from "./useSheetFreeze";
 export { useSheetResize, type SheetResize, type SheetResizeOptions } from "./useSheetResize";
 export { STATS_DELAY_MS, useSheetStats, type SheetStats, type SheetStatsOptions } from "./useSheetStats";

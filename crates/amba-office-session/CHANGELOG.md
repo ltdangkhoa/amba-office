@@ -11,6 +11,7 @@ may break the API.
 ### Added
 
 - `Session::document_pdf` makes a PDF of a document, page for page as its viewer shows it.
+- `SheetInfo::values_wait`: the workbook is calculated by hand and formulas may show an old value until `Op::Calculate`.
 - `Session::copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file.
 
 ### Changed

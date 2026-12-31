@@ -520,6 +520,9 @@ pub enum Op {
         #[serde(default)]
         show: Vec<u32>,
     },
+    /// Calculates every formula of the workbook (the owner's F9 in a workbook that is calculated by hand;
+    /// not in the agents' op table).
+    Calculate {},
     /// Freezes the first `rows` rows and `cols` columns of a sheet, or unfreezes with `0, 0`
     /// (the owner's freeze in the viewer, not in the agents' op table).
     SetFreeze {

@@ -465,7 +465,7 @@ fn intent_one(run: &mut Run, op: &Op) {
             let sheet = run.name(sheet);
             row_heights(run, &sheet, hide.iter().chain(show).copied().collect());
         }
-        Op::SetFreeze { .. } => {}
+        Op::SetFreeze { .. } | Op::Calculate {} => {}
         Op::SetComment { .. }
         | Op::DeleteComment { .. }
         | Op::ReplyComment(_)

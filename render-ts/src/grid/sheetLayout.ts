@@ -64,6 +64,8 @@ export interface SheetLayoutJson {
   cols: SheetAxisRun[];
   frozen: { rows: number; cols: number; topLeft?: [number, number] | null } | null;
   showGridLines: boolean;
+  /** The workbook is calculated by hand and formulas may show an old value; absent: no. */
+  valuesWait?: boolean;
   /** The zoom the sheet was saved with, percent; null or absent: 100 %. */
   zoom?: number | null;
   merges: SheetMerge[];

@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use amba_office::verifier::package::Package;
 use amba_office::xlsx::recalc::recalc_package;
 use rust_xlsxwriter::{Formula, Workbook};
 
@@ -52,4 +53,20 @@ pub fn linked_xlsx(path: &Path) -> Result<(), String> {
     let bytes = book.save_to_buffer().map_err(e)?;
     let (bytes, _) = recalc_package(bytes).map_err(|e| e.to_string())?;
     std::fs::write(path, bytes).map_err(|e| e.to_string())
+}
+
+/// The same book, set to manual calculation (`x-calc-manual`).
+pub fn linked_manual_xlsx(path: &Path) -> Result<(), String> {
+    linked_xlsx(path)?;
+    let e = |e: std::io::Error| e.to_string();
+    let mut book = Package::open(std::fs::read(path).map_err(e)?)?;
+    let part = "xl/workbook.xml";
+    let xml = book.read_str(part)?;
+    let (from, to) = (xml.find("<calcPr"), xml.find("</workbook>"));
+    let (Some(from), Some(to)) = (from, to) else {
+        return Err("no calcPr".into());
+    };
+    let hand = r#"<calcPr calcId="191029" calcMode="manual"/>"#;
+    book.write(part, format!("{}{hand}{}", &xml[..from], &xml[to..]).into_bytes());
+    std::fs::write(path, book.save()?).map_err(e)
 }

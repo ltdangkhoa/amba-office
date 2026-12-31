@@ -4,11 +4,13 @@
  * file is read writes nothing, and undo gives the same bytes back (`fixture csv-old`, four short lines).
  */
 import { byTestId, click, frames, press, testId, waitFor } from "../dom";
-import { closeFile, fileBytes, openFromTree, projectWith, sameBytes } from "../files";
-import { clickCell, grid, gridKey, settle, version, viewerRoot } from "../grid";
+import { closeFile, fileBytes, fileExists, openFromTree, projectWith, sameBytes } from "../files";
+import { clickCell, displayed, grid, gridKey, settle, version, viewerRoot } from "../grid";
 import { menuItem } from "../cellMenu";
 import type { Harness } from "../harness";
+import { host } from "../host";
 import type { Scenario } from "../scenario";
+import { onTop } from "../xls";
 
 const CSV = "desk/BangMaCu.csv";
 
@@ -110,6 +112,20 @@ const scenario: Scenario = {
         await settle(prev, `the undo of ${what}`);
       }
       s.check(sameBytes(before, await bytes()), "both are undone to the same bytes");
+    });
+
+    await h.step("csv-edit-5", "Lưu bản sao .ods", "Chọn Lưu bản sao .ods: file BangMaCu.ods mở ra với cùng các ô, 007 vẫn là chữ; file CSV không đổi một byte.", async (s) => {
+      const copy = CSV.replace(/csv$/, "ods");
+      await host().willSave(copy);
+      await choose("text-copy-ods");
+      await waitFor(async () => (await fileExists(p.abs(copy))) || null, "the .ods file", 20_000);
+      await waitFor(() => onTop("[data-testid='canvas-legacy-banner']").length === 1 || null, "the copy to open", 20_000);
+      const cells = await displayed({ projectId: p.project.id, path: copy, sheet: "Sheet 1" }, 0, 0, 4, 3);
+      s.check(cells.get("A2")?.text === "007" && cells.get("B2")?.text === "Hà Nội", `A2 = ${cells.get("A2")?.text}, B2 = ${cells.get("B2")?.text}`);
+      s.check(/^1[.,]5$/.test(cells.get("C2")?.text ?? ""), `C2 = ${cells.get("C2")?.text}`);
+      s.check(sameBytes(before, await bytes()), "the .csv is unchanged");
+      await s.shot("ods");
+      await closeFile(copy);
       await closeFile(CSV);
     });
   },

@@ -69,6 +69,7 @@ export const editorMessages = {
   text_save_in: "Save in another encoding",
   text_saved_in: "The file is now in {encoding}.",
   text_copy_xlsx: "Save a copy as .xlsx",
+  text_copy_ods: "Save a copy as .ods",
   text_busy: "A change is still being saved, or a cell is open. Finish it first.",
   error_delimited_out_of_range: "The change would run past the end of the sheet. Nothing was written.",
   error_delimited_too_long: "This cell holds more text than is shown here, so it is not changed. Nothing was written.",

@@ -258,6 +258,8 @@ export const commands = {
   saveCopy: (id: string) => office<OfficeFile | null>("save_copy", { id }),
   /** The `.xlsx` copy of an older file; null when the person cancelled. `unprotected`: they agreed that it has no password. */
   copyAsXlsx: (id: string, unprotected: boolean, locale: OfficeLocale) => office<{ file: OfficeFile; macrosDropped: boolean } | null>("copy_as_xlsx", { id, unprotected, locale }),
+  /** The `.ods` copy of a `.csv` or `.tsv`; null when the person cancelled. */
+  copyAsOds: (id: string, locale: OfficeLocale) => office<OfficeFile | null>("copy_as_ods", { id, locale }),
   /** The `.docx` copy of a `.doc`, the `.pptx` copy of a `.ppt`; the rest as `copyAsXlsx`. */
   copyAsNewer: (id: string, unprotected: boolean) => office<OfficeFile | null>("copy_as_newer", { id, unprotected }),
   /** The picture the person chose in the system's dialog; null when they cancelled. */
@@ -312,6 +314,8 @@ export const commands = {
   resize: (id: string, sheet: string, sizes: { cols: SpreadsheetColSize[]; rows: SpreadsheetRowSize[] }, base: string) =>
     office<SpreadsheetResizeResult>("resize", { id, sheet, sizes, base }),
   defaultSize: (id: string, sheet: string, size: SpreadsheetDefaultSize, base: string) => office<SpreadsheetDefaultSizeResult>("default_size", { id, sheet, size, base }),
+  /** Every formula of a workbook that is calculated by hand. */
+  calculate: (id: string, base: string) => office<SpreadsheetStructureResult>("calculate", { id, base }),
   freeze: (id: string, sheet: string, rows: number, cols: number, base: string) => office<SpreadsheetStructureResult>("freeze", { id, sheet, rows, cols, base }),
   /** What a sort works on: the selection, or the cells around `at`; null when there is nothing to sort. */
   sortPlan: (id: string, sheet: string, selection: SheetRange, at: { row: number; col: number }, locale: OfficeLocale) =>

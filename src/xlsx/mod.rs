@@ -50,6 +50,7 @@ pub mod kept_runs;
 mod legacy_pivots;
 #[cfg(not(feature = "legacy"))]
 mod legacy_pivots_off;
+pub(crate) mod manual;
 mod move_objects;
 pub mod move_refs;
 pub mod names;
@@ -161,6 +162,8 @@ pub struct Workbook {
     /// Defined names that got another text or are gone ([`names::name_key`]): what reads them is
     /// calculated again.
     pub(crate) names_changed: BTreeSet<String>,
+    /// Every formula is to be calculated: [`ops::Op::Calculate`].
+    pub(crate) calculate: bool,
     /// What column edits through Excel tables changed, for the edit's scope.
     pub(crate) table_effects: table_cols::TableEffects,
     /// See [`Workbook::set_clock`].
@@ -275,6 +278,7 @@ impl Workbook {
             typed: BTreeSet::new(),
             spill_cleared: BTreeSet::new(),
             names_changed: BTreeSet::new(),
+            calculate: false,
             table_effects: Default::default(),
             clock: None,
         })

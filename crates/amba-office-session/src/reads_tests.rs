@@ -246,22 +246,32 @@ fn a_read_that_takes_too_long_ends_with_its_code_and_keeps_nothing() {
 }
 
 /// Starts `read` on a thread, cancels the reads of the file once it is on its way and gives its
-/// answer.
+/// answer. On a busy machine a read can be over before this thread looks: then it is done again.
 fn cancelled<T: Send>(
     d: &Desk,
-    read: impl FnOnce() -> Result<T, SessionError> + Send,
+    read: impl Fn() -> Result<T, SessionError> + Sync,
 ) -> Option<SessionError> {
-    std::thread::scope(|s| {
-        let reader = s.spawn(read);
-        // Looked at without a pause: a read that is over before it was seen cannot be cancelled.
-        while d.session.reads().list().is_empty() {
-            assert!(!reader.is_finished(), "the read ended before it was seen");
-            std::thread::yield_now();
+    for _ in 0..50 {
+        let seen = std::thread::scope(|s| {
+            let reader = s.spawn(&read);
+            // Looked at without a pause: a read that is over cannot be cancelled.
+            while d.session.reads().list().is_empty() {
+                if reader.is_finished() {
+                    assert!(reader.join().unwrap().is_ok());
+                    d.session.close(&d.target);
+                    return None;
+                }
+                std::thread::yield_now();
+            }
+            d.session.cancel_reads(&d.target);
+            d.session.close(&d.target);
+            Some(reader.join().unwrap().err())
+        });
+        if let Some(ended) = seen {
+            return ended;
         }
-        d.session.cancel_reads(&d.target);
-        d.session.close(&d.target);
-        reader.join().unwrap().err()
-    })
+    }
+    panic!("every read ended before it was seen");
 }
 
 #[test]

@@ -11,6 +11,7 @@ may break the API. Changes up to 0.3.0 are in the
 
 ### Added
 
+- `SheetLayoutJson.valuesWait`: the workbook is calculated by hand and formulas may show an old value.
 - `FrameInput.editing`: the cell being typed in, whose text `paintFrame` leaves out.
 
 ## [0.6.1] - 2026-12-28

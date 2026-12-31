@@ -74,6 +74,8 @@ pub struct SheetInfo {
     pub complete: bool,
     /// Rows read (exclusive end) when not complete.
     pub rows_read: Option<u32>,
+    /// The workbook is calculated by hand and was changed since: formulas may show an old value.
+    pub values_wait: bool,
     /// Row heights, column widths, extent, frozen panes and merges.
     #[serde(flatten)]
     pub layout: SheetLayout,
@@ -89,6 +91,7 @@ impl SheetInfo {
             tables: Vec::new(),
             complete: true,
             rows_read: None,
+            values_wait: false,
             layout: view.layout(),
         }
     }
@@ -109,6 +112,7 @@ impl SheetInfo {
             tables: sheet.tables().to_vec(),
             complete: rows_read.is_none(),
             rows_read,
+            values_wait: wb.values_wait(),
             layout: sheet_layout(sheet),
         }
     }

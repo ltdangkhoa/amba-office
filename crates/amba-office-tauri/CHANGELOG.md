@@ -18,6 +18,9 @@ It goes with the next `amba-office-vue`: update both together.
 - The command `pick_picture`: the system's dialog for a PNG, JPEG or GIF picture of up to 20 MB. The page gets its bytes, not
   its path. An app that lists the permissions of the plugin one by one adds `allow-pick-picture`.
 - The command `word_export_pdf` saves a document as a PDF, with the feature `pdf`. Its permission is `allow-word-export-pdf`.
+- The command `calculate` calculates every formula of a workbook that is set to manual calculation. Its permission is
+  `allow-calculate`.
+- The command `copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file. Its permission is `allow-copy-as-ods`.
 
 ### Changed
 

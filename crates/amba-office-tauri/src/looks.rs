@@ -278,6 +278,18 @@ pub async fn default_size_command(
     blocking(app, move |s| default_size(s, &id, &sheet, size, &base)).await
 }
 
+// ─── Calculation ───
+
+/// Calculates every formula of a workbook that is calculated by hand.
+pub fn calculate(s: &Office, id: &str, base: &str) -> Result<Saved> {
+    Ok(change(s, id, base, |_| Ok((vec![Op::Calculate {}], ())))?.0)
+}
+
+#[tauri::command(async, rename = "calculate")]
+pub async fn calculate_command(app: App<'_>, id: String, base: String) -> Result<Saved> {
+    blocking(app, move |s| calculate(s, &id, &base)).await
+}
+
 // ─── Frozen panes ───
 
 /// Keeps the first `rows` rows and `cols` columns in view; 0 and 0 lets them scroll again.

@@ -12,11 +12,16 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 - `delimited::to_xlsx_named` converts a delimited file to a workbook whose sheet has the name given.
 - `delimited::to_ods` makes a new `.ods` file of a delimited file: values, percentages, dates, texts and column widths.
+- `Op::Calculate` (`{"op": "calculate"}`) calculates every formula of a workbook. `ViewWorkbook::values_wait` and
+  `RecalcStats::values_wait` say that a workbook is calculated by hand and that formulas may have an old value.
 - `stop::Stop` also ends an edit (`edit_xlsx_bytes`) and its check (`verify_xlsx_edit`): the parts being read, the formulas
   being calculated and the check stop soon after it says so, and nothing of the result is given.
 
 ### Changed
 
+- A workbook that is set to manual calculation (`calcMode="manual"`) is treated as such: an edit calculates only the formulas
+  it writes and those without a value. The others keep theirs until `Op::Calculate`. Every edit calculated them before.
+- `RecalcStats` has the new field `values_wait`; code that builds one by its fields needs it.
 - An edit calculates the formulas that read what it changed, on every sheet, and then those that read a formula with another
   result, instead of every formula of the changed sheets and of those that name them. A lookup in a list of thousands of
   rows no longer brings with it all that reads the lookups. `RecalcStats::evaluated` counts fewer formulas. Calculated as

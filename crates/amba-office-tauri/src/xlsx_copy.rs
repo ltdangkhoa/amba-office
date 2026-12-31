@@ -1,4 +1,5 @@
-//! "Save a copy as .xlsx" of an `.xls`, `.xlsb` or `.ods` file, and what a save repaired.
+//! "Save a copy as .xlsx" of an `.xls`, `.xlsb`, `.ods` or delimited file, "Save a copy as .ods" of a
+//! delimited one, and what a save repaired.
 
 use std::path::{Path, PathBuf};
 
@@ -101,6 +102,38 @@ pub fn copy_as_xlsx(
         file: s.files.add(&to.path)?,
         macros_dropped: done.macros_dropped,
     })
+}
+
+/// Saves the delimited file `id` as the `.ods` file `to` and opens it; the rest as [`copy_as_xlsx`].
+pub fn copy_as_ods(s: &Office, id: &str, to: &Path, locale: Locale) -> Result<FileInfo> {
+    let from = s.files.target(id)?;
+    let to = place(to, "ods")?;
+    let _running = s.writes.begin();
+    let before = Version::of_file(&from.path).ok();
+    let meta = WriteMeta::new(&Actor::Owner, TOOL);
+    let options = CopyOptions::default().with_numbers(Some(locale.numbers()));
+    let done = s.session.copy_as_ods(&from, &to, options, &meta);
+    done.map_err(not_made)?;
+    unchanged_since(&from.path, before)?;
+    s.files.add(&to.path)
+}
+
+/// `None` when the person cancelled.
+#[tauri::command(async, rename = "copy_as_ods")]
+pub async fn copy_as_ods_command<R: Runtime>(
+    app: App<'_>,
+    window: WebviewWindow<R>,
+    page: Page,
+    id: String,
+    locale: Option<Locale>,
+) -> Result<Option<FileInfo>> {
+    blocking(app, move |s| {
+        let source = s.files.target(&id)?;
+        let to = dialogs::save_as(&window, &source.path, "ods")?;
+        let copy = |to: PathBuf| s.hold(&page, copy_as_ods(s, &id, &to, s.locale(locale))?);
+        to.map(copy).transpose()
+    })
+    .await
 }
 
 /// `None` when the person cancelled. `unprotected`: they agreed to a copy without the password.

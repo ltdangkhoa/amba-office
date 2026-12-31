@@ -640,6 +640,7 @@ const format = useSheetFormat({
 |---|---|---|
 | `useSheetFormat` | `readCellFormat` and `format`; `previewNumberFormat` for the sample in the code dialog | `OfficeFormatBar` (`controls`, `run`), `NumberFormatDialog` while `customCode` is not null (`previewCode`, `applyCustom`, `closeCustom`) |
 | `useSheetFreeze` | `freeze` | `menuItems()` in the cell menu |
+| `useSheetCalculate`, part of the shell | `calculate`, and `valuesWait` in the layout | Nothing: `SheetEditor` has the sentence and the button in its footer, and F9 |
 | `useSheetResize` | `resize`; `resizeDefault` for a drag with the whole sheet selected | `ResizeGuide` (`guide`) |
 | `useSheetStats` | `readSelectionStats` | `SelectionStatsBar` while `visible` (`stats`, `shown`, `toggle`, and `copied` for its `@copied`) |
 

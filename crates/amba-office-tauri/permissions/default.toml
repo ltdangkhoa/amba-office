@@ -8,6 +8,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 """
 permissions = [
   "allow-accept-numbers",
+  "allow-calculate",
   "allow-cell-format",
   "allow-change-lines",
   "allow-change-object",
@@ -19,6 +20,7 @@ permissions = [
   "allow-close",
   "allow-convert-text",
   "allow-copy-as-newer",
+  "allow-copy-as-ods",
   "allow-copy-as-xlsx",
   "allow-create-pivot",
   "allow-deck-chart",

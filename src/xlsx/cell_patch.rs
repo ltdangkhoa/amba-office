@@ -265,7 +265,11 @@ enum Of {
     /// The edited sheet, for [`edit_cells_fast`]: an array or a volatile function hands over the edit.
     Edited,
     /// The edited sheet, for [`edit_linked_cells_fast`]; whether the calculation has a clock.
-    Linked { timed: bool },
+    Linked {
+        timed: bool,
+        /// The workbook is calculated by hand: only formulas without a value are wanted.
+        by_hand: bool,
+    },
     /// Another sheet.
     Other { timed: bool },
 }
@@ -360,7 +364,7 @@ fn read_formulas(
             if info.volatile {
                 let timed = match of {
                     Of::Edited => return None,
-                    Of::Linked { timed } | Of::Other { timed } => timed,
+                    Of::Linked { timed, .. } | Of::Other { timed } => timed,
                 };
                 asks = timed && is_asked(&formula_text(tag, text, at, &masters)?);
                 special |= !asks;
@@ -370,7 +374,8 @@ fn read_formulas(
             }
             let waits = is_marked(tag);
             marked += usize::from(waits);
-            if waits || raw.v.is_none() || matches!(raw.t, Some(b"e" | b"d")) {
+            let old = waits || matches!(raw.t, Some(b"e" | b"d"));
+            if raw.v.is_none() || (old && !matches!(of, Of::Linked { by_hand: true, .. })) {
                 uncached.push(at);
             }
             recs.push(FRec {
@@ -623,13 +628,20 @@ fn edit(
     }
     lap("scan", &mut timings);
 
+    let by_hand = wb.calculates_by_hand()?;
+    if by_hand && !linked {
+        return Ok(None);
+    }
+    // Other formulas may have another value after this, and keep the one they have.
+    let mut wait = by_hand && wb.values_wait()?;
     let Some(fcells) = cell_scan::formula_cells_par(&xml, rows.body.clone()) else {
         return Ok(None);
     };
     let tables = recalc::table_refs(&mut wb, &sheets)?;
     let of = match linked {
         true => Of::Linked {
-            timed: clock.is_some(),
+            timed: clock.is_some() && !by_hand,
+            by_hand,
         },
         false => Of::Edited,
     };
@@ -652,10 +664,35 @@ fn edit(
         }
     }
     ix.finish();
+    let typed_infos: Vec<((u32, u32), FormulaInfo)> = (new_formulas.iter())
+        .map(|(p, f)| (*p, deps::analyze(f, &name)))
+        .collect();
+    // The formulas to evaluate, with their precedents.
+    let mut dependents = ix.dependents(&edits, MAX_DEPENDENTS);
+    let mut alone = false;
+    if by_hand {
+        let open: HashSet<(u32, u32)> = formulas.uncached.iter().copied().collect();
+        if !open.is_empty() {
+            let from: Vec<_> = edits.iter().chain(&open).copied().collect();
+            dependents = ix.dependents(&from, MAX_DEPENDENTS);
+        }
+        wait |= dependents.as_ref().is_none_or(|d| {
+            let mut read = d.iter().map(|&i| ix.cells[i as usize]);
+            read.any(|p| !open.contains(&p))
+        });
+        dependents = Some(Vec::new());
+        // The other sheets are looked at to see whether they read the cells, and for what is typed.
+        let open = formulas.recs.iter().filter(|f| open.contains(&f.at));
+        let mut infos = open
+            .map(|f| &f.info)
+            .chain(typed_infos.iter().map(|t| &t.1));
+        alone = wait && infos.all(|i| i.other_sheets.is_empty());
+    }
     lap("index", &mut timings);
     let mut sides = Vec::new();
     let found = match linked {
         false => read_by_others(&mut wb, &name, &part, &tables)?,
+        true if alone => Some((HashSet::new(), 0)),
         true => match read_sides(&mut wb, &part, &tables)? {
             None => None,
             Some(all) => {
@@ -671,7 +708,7 @@ fn edit(
     let most = MAX_MARKED;
     #[cfg(test)]
     let most = MAX_MARKED_HERE.get();
-    if marked + formulas.marked > most {
+    if !by_hand && marked + formulas.marked > most {
         return Ok(None);
     }
     let elsewhere = |p: &(u32, u32)| read.iter().any(|a| a.contains(p.0, p.1));
@@ -680,14 +717,10 @@ fn edit(
     }
     lap("other sheets", &mut timings);
 
-    // The formulas to evaluate, with their precedents.
-    let Some(dependents) = ix.dependents(&edits, MAX_DEPENDENTS) else {
+    let Some(dependents) = dependents else {
         return Ok(None);
     };
     let mut dep_cells: Vec<(u32, u32)> = dependents.iter().map(|&i| ix.cells[i as usize]).collect();
-    let typed_infos: Vec<((u32, u32), FormulaInfo)> = (new_formulas.iter())
-        .map(|(p, f)| (*p, deps::analyze(f, &name)))
-        .collect();
     let mut wants = Wants::new(&name, &sides);
     // Those of the other sheets: the cell and its place among the sheet's formulas.
     let mut far: Vec<BTreeMap<(u32, u32), usize>> = vec![BTreeMap::new(); sides.len()];
@@ -697,7 +730,9 @@ fn edit(
     let old = |s: &Side| s.formulas.marked > 0 || asking(&s.formulas);
     let always = linked && (asking(&formulas) || sides.iter().any(old));
     let reaches = || checks > MAX_CHECKS || edits.iter().chain(&dep_cells).any(elsewhere);
-    if linked && (always || reaches()) {
+    if by_hand {
+        wait |= reaches();
+    } else if linked && (always || reaches()) {
         let keys = &wants.keys;
         let Some(all) = follow(keys, &formulas, &written, &typed_infos, &sides, &edits) else {
             return Ok(None);
@@ -778,6 +813,9 @@ fn edit(
     }
     let mut must_stay = not_followed;
     must_stay.retain(elsewhere);
+    if by_hand {
+        must_stay.clear();
+    }
     if !linked && !must_stay.is_empty() {
         return Ok(None);
     }
@@ -990,6 +1028,10 @@ fn edit(
         wb.put_raw_fast(&p.part, p.xml.clone());
     }
     lap("splice others", &mut timings);
+    if by_hand {
+        stats.values_wait = wait;
+        wb.set_values_wait(wait)?;
+    }
     let bytes = wb.save_spliced(&part, out_xml.clone())?;
     lap("save", &mut timings);
     Ok(Some(FastEdited {

@@ -9,6 +9,8 @@ import { error, file, files, notice, officeOf, rust, t, tauri, wait } from "./sh
 const { default: SheetPane } = await import("./SheetPane.vue");
 
 let w: VueWrapper | null = null;
+/** What saving as .ods gives: null when the dialog is cancelled. */
+let odsCopy: object | null = null;
 const by = (id: string) => w!.find(`[data-testid='${id}']`);
 const menu = () => (w!.findComponent(SheetPane).vm.$ as unknown as { setupState: any }).setupState;
 const sent = (command: string) => tauri.invoke.mock.calls.filter(([c]) => c === `plugin:amba-office-tauri|${command}`).map(([, args]) => args);
@@ -34,6 +36,7 @@ async function open(over: Parameters<typeof file>[0] = {}) {
       Object.assign(how, name === "undo" ? { encoding: "windows-1258", bom: false } : { encoding: a.encoding, bom: true });
       return Promise.resolve({ fileVersion: version(), revisionId: `r${state.version}`, recalculated: 0, ...how });
     }
+    if (name === "copy_as_ods") return Promise.resolve(odsCopy);
     return undefined;
   });
   files.push(file({ name: "a.csv", format: "csv", ...over }));
@@ -131,6 +134,19 @@ describe("a delimited file in the editor", () => {
 
   it("offers no way to save it where it is read-only", async () => {
     await open({ readOnly: "disk" });
-    expect(menu().textFormat.menu().map((i: any) => i.id)).toEqual(["text-encoding", "text-delimiter", "text-copy-xlsx"]);
+    expect(menu().textFormat.menu().map((i: any) => i.id)).toEqual(["text-encoding", "text-delimiter", "text-copy-xlsx", "text-copy-ods"]);
+  });
+
+  it("saves an .ods copy with the numbers of the person's language, and opens it", async () => {
+    await open();
+    odsCopy = { id: "f2", name: "a.ods", folder: "Work", format: "ods", readOnly: "format" };
+    await pick("text-copy-ods");
+    expect(tauri.invoke.mock.calls.filter(([c]) => c === "plugin:amba-office-tauri|copy_as_ods").map(([, a]) => a)).toMatchObject([{ id: "f1", locale: { language: expect.any(String) } }]);
+    expect(files.map((f) => f.name)).toEqual(["a.csv", "a.ods"]);
+    expect(notice.value).toMatchObject({ text: t("copy_saved", { name: "a.ods" }), warn: false });
+    // Nothing more once the person cancels the dialog.
+    odsCopy = null;
+    await pick("text-copy-ods");
+    expect(files).toHaveLength(2);
   });
 });

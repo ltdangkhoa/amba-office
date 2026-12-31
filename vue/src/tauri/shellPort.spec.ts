@@ -48,7 +48,7 @@ const WRITES: [string, (e: Editor) => unknown][] = [
 
 /** The calls that change the file. A new call goes here or into `READS`: whoever adds it says which it is. */
 const CHANGES = [
-  "writeCells", "revertOwnerEdit", "paste", "fill", "putCells", "changeStructure", "clearContents", "format", "resize", "resizeDefault", "freeze", "changeSheets", "shiftCells", "sort", "filter",
+  "writeCells", "revertOwnerEdit", "paste", "fill", "putCells", "changeStructure", "clearContents", "format", "resize", "resizeDefault", "freeze", "calculate", "changeSheets", "shiftCells", "sort", "filter",
   "replace", "acceptRecalculated", "addTableRow", "expandTable", "expandTableRange", "fillTableColumn", "insertTableRows", "deleteTableRows", "insertTableColumns", "deleteTableColumns", "setTableOptions", "createTable", "convertTableToRange", "resizeTable",
   "tidy", "savePageSetup", "exportPdf", "moveDrawing", "deleteDrawing", "setDrawingLink", "editChart", "editNote", "createPivot", "editPivot", "refreshPivot",
 ];

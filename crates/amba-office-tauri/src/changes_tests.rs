@@ -19,7 +19,7 @@ use crate::edits::{edit_cells, undo};
 use crate::edits_tests::Desk;
 use crate::error::Kind;
 use crate::looks::{
-    cell_format, default_size, format, freeze, number_preview, resize, Resized, Sizes,
+    calculate, cell_format, default_size, format, freeze, number_preview, resize, Resized, Sizes,
 };
 use crate::views::{region, stats, Cell};
 use crate::Result;
@@ -205,6 +205,7 @@ const KINDS: &[(&str, Change)] = &[
         let to = serde_json::from_value(json!({ "colWidth": 12.0 })).unwrap();
         default_size(&d.office, id, "Data", to, base)
     }),
+    ("calculate", |d, id, base| calculate(&d.office, id, base)),
     ("freeze", |d, id, base| {
         freeze(&d.office, id, "Data", 1, 2, base)
     }),

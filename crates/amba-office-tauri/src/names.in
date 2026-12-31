@@ -1,5 +1,6 @@
 [
     "accept_numbers",
+    "calculate",
     "cell_format",
     "change_lines",
     "change_object",
@@ -11,6 +12,7 @@
     "close",
     "convert_text",
     "copy_as_newer",
+    "copy_as_ods",
     "copy_as_xlsx",
     "create_pivot",
     "deck_chart",

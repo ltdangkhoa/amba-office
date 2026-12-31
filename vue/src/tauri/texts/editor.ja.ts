@@ -68,6 +68,7 @@ export const editor: EditorMessages = {
   text_save_in: "別の文字コードで保存",
   text_saved_in: "ファイルを {encoding} に変換しました。",
   text_copy_xlsx: ".xlsx としてコピーを保存",
+  text_copy_ods: ".ods としてコピーを保存",
   text_busy: "変更を保存中か、セルを編集中です。先に完了してください。",
   error_delimited_out_of_range: "変更がシートの端を超えます。何も書き込まれていません。",
   error_delimited_too_long: "このセルには表示しきれない長さの文字があるため、変更できません。何も書き込まれていません。",

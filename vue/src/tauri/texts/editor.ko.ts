@@ -68,6 +68,7 @@ export const editor: EditorMessages = {
   text_save_in: "다른 인코딩으로 저장",
   text_saved_in: "파일을 {encoding}(으)로 바꿨습니다.",
   text_copy_xlsx: ".xlsx로 복사본 저장",
+  text_copy_ods: ".ods로 복사본 저장",
   text_busy: "변경 내용을 저장하는 중이거나 셀을 편집하는 중입니다. 먼저 마쳐 주세요.",
   error_delimited_out_of_range: "변경 내용이 시트 끝을 벗어납니다. 아무것도 저장되지 않았습니다.",
   error_delimited_too_long: "이 셀에는 여기에 표시되는 것보다 긴 텍스트가 있어 바꿀 수 없습니다. 아무것도 저장되지 않았습니다.",

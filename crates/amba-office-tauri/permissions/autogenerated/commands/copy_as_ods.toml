@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-copy-as-ods"
+description = "Enables the copy_as_ods command without any pre-configured scope."
+commands.allow = ["copy_as_ods"]
+
+[[permission]]
+identifier = "deny-copy-as-ods"
+description = "Denies the copy_as_ods command without any pre-configured scope."
+commands.deny = ["copy_as_ods"]

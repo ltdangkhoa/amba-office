@@ -9,7 +9,7 @@ use crate::edits_tests::Desk;
 use crate::files::ReadOnly;
 use crate::unlock::unlock_file;
 use crate::views;
-use crate::xlsx_copy::copy_as_xlsx;
+use crate::xlsx_copy::{copy_as_ods, copy_as_xlsx};
 
 fn read(path: &Path) -> Vec<u8> {
     std::fs::read(path).unwrap()
@@ -116,4 +116,23 @@ fn an_ods_file_opens_read_only() {
         .files
         .add(&d.put("a.ods", &ods::test_writer::sample_book()));
     assert_eq!(info.unwrap().read_only, Some(ReadOnly::Format));
+}
+
+#[test]
+fn a_delimited_file_is_copied_as_ods_and_nothing_is_replaced() {
+    let d = Desk::new();
+    let (id, _) = d.show("a.csv", "Mã;Tiền\n007;1,5\n".as_bytes());
+    let to = |name: &str| d.dir.path().join(name);
+    let made = copy_as_ods(&d.office, &id, &to("b"), Locale::ViVn).unwrap();
+    assert_eq!((made.name.as_str(), made.format.as_str()), ("b.ods", "ods"));
+    let book = ods::to_xlsx(&read(&to("b.ods"))).unwrap();
+    let book = amba_office::xlsx::view::ViewWorkbook::from_bytes(book).unwrap();
+    let sheet = book.sheet_at(0).unwrap();
+    let cells = sheet.cells_in(1..2, 0..2).map(|c| format!("{:?}", c.value));
+    assert_eq!(cells.collect::<Vec<_>>(), ["Text(\"007\")", "Number(1.5)"]);
+    let e = copy_as_ods(&d.office, &id, &to("b.ods"), Locale::ViVn).unwrap_err();
+    assert_eq!(e.code, "exists");
+    let (book, _) = d.show("c.xlsx", &crate::edits_tests::book(1, "x"));
+    let e = copy_as_ods(&d.office, &book, &to("d.ods"), Locale::ViVn).unwrap_err();
+    assert_eq!(e.code, "unsupported_type");
 }

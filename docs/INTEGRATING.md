@@ -158,6 +158,28 @@ fn main() -> Result<(), String> {
 A cell whose new value is not certain keeps the saved one, and `ViewSheet::is_outdated` says so. With
 `amba-office-session`, `Ports::with_clock` does all of this.
 
+### Workbooks that are calculated by hand
+
+A workbook can be set to manual calculation (Formulas → Calculation Options → Manual in Excel). An edit then calculates
+only the formulas it writes and those without a value, and every other formula keeps the value it has. The result says so
+(`RecalcStats::values_wait`), and so do the file (`calcCompleted="0"`) and a view of it (`ViewWorkbook::values_wait`).
+`Op::Calculate` calculates the whole workbook, as F9 does:
+
+```rust
+# fn f(bytes: Vec<u8>) -> Result<(), String> {
+use amba_office::edit::edit_xlsx_bytes;
+use amba_office::xlsx::{ops::Op, view::ViewWorkbook};
+
+if ViewWorkbook::from_bytes(bytes.clone())?.values_wait() {
+    let done = edit_xlsx_bytes(&bytes, &[Op::Calculate {}])?;
+    assert!(!done.recalc.values_wait);
+}
+# Ok(()) }
+```
+
+Look at it before you use values for something else: a total of such a workbook may be an old one. Excel calculates such
+a workbook when it saves it, unless that is switched off; here each edit is a save, so that is left to the person.
+
 ### Format a number the way Excel shows it
 
 ```rust
@@ -1039,13 +1061,17 @@ gate side saves nothing: link-time optimisation already drops what a preview doe
 
 ## Moving to 0.14
 
-The engine alone needs no change.
+The engine alone needs no change, but for workbooks that are set to manual calculation (below).
 
 | Where | What to do |
 |---|---|
 | An app on Tauri 2 | Take the next `amba-office-tauri` and `amba-office-vue` together: the editors of one do not go with the other's older version. |
 | `.doc` and `.ppt` files your app opens another way | The editors of the plugin open and edit them now, with its feature `legacy`. Open them with `viewer` to show them only. |
 | Permissions of the plugin listed one by one | Add `allow-pick-picture`, or the editors cannot insert a picture from a file, and `allow-word-export-pdf` and `allow-deck-export-pdf` for the PDF of documents and decks. |
+
+Workbooks that are set to manual calculation keep the values of their formulas after an edit: see
+[Workbooks that are calculated by hand](#workbooks-that-are-calculated-by-hand). A host that reads values after its edits
+applies `Op::Calculate` first where `RecalcStats::values_wait` is true.
 
 ## Moving to 0.13
 

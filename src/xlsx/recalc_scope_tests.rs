@@ -346,7 +346,6 @@ fn all_is_calculated_where_the_saved_values_do_not_hold() {
         "",
         r#"<calcPr calcId="191029"/>"#,
         r#"<calcPr calcId="191029" fullCalcOnLoad="1"/>"#,
-        r#"<calcPr calcId="191029" calcMode="manual"/>"#,
     ] {
         assert_eq!(with(trusted), 1, "{trusted}");
     }
@@ -354,10 +353,16 @@ fn all_is_calculated_where_the_saved_values_do_not_hold() {
         r#"<calcPr calcId="124519"/>"#,
         r#"<calcPr fullCalcOnLoad="1"/>"#,
         r#"<calcPr calcId="0" fullCalcOnLoad="true"/>"#,
-        r#"<calcPr calcId="191029" calcMode="manual" calcOnSave="0"/>"#,
         r#"<calcPr calcId="191029" calcCompleted="0"/>"#,
     ] {
         assert_eq!(with(not), 2, "{not}");
+    }
+    // Calculated by hand: nothing but what is typed, whatever the values are.
+    for hand in [
+        r#"<calcPr calcId="191029" calcMode="manual"/>"#,
+        r#"<calcPr calcId="124519" calcMode="manual" calcOnSave="0"/>"#,
+    ] {
+        assert_eq!(with(hand), 0, "{hand}");
     }
 }
 

@@ -68,6 +68,7 @@ export const editor: EditorMessages = {
   text_save_in: "Lưu bằng bảng mã khác",
   text_saved_in: "File đã chuyển sang {encoding}.",
   text_copy_xlsx: "Lưu bản sao .xlsx",
+  text_copy_ods: "Lưu bản sao .ods",
   text_busy: "Đang lưu một thay đổi hoặc đang mở một ô. Hãy làm xong trước.",
   error_delimited_out_of_range: "Thay đổi sẽ vượt quá cuối sheet. Chưa ghi gì vào file.",
   error_delimited_too_long: "Ô này chứa nhiều chữ hơn phần hiện ở đây nên không sửa được. Chưa ghi gì vào file.",

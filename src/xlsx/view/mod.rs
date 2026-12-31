@@ -207,6 +207,9 @@ pub struct ViewWorkbook {
     compute_lock: Mutex<()>,
     /// For the marks of saved values that may be out of date (`outdated.rs`).
     outdated: outdated::Outdated,
+    /// `calcMode="manual"`: a value with a formula stays until the workbook is calculated.
+    by_hand: bool,
+    values_wait: bool,
     /// The moment of the view, and the values that depend on it (`live.rs`).
     times: live::Times,
     /// List validation rules by sheet index, parsed on first use (`validation.rs`).
@@ -304,6 +307,8 @@ impl ViewWorkbook {
             style_tables: Mutex::new(Vec::new()),
             compute_lock: Mutex::new(()),
             outdated: outdated::Outdated::new(book.recalculates),
+            by_hand: book.by_hand,
+            values_wait: book.values_wait,
             times: live::Times::default(),
             validations: Mutex::new(Vec::new()),
             list_sets: Mutex::new(Vec::new()),
@@ -380,6 +385,12 @@ impl ViewWorkbook {
     /// The workbook uses the 1904 date system (`workbookPr date1904`): serial 0 is 1904-01-01.
     pub fn date1904(&self) -> bool {
         self.date1904
+    }
+
+    /// The workbook is calculated by hand (`calcMode="manual"`) and was changed since: formulas may show
+    /// an old value until [`Op::Calculate`](crate::xlsx::ops::Op::Calculate).
+    pub fn values_wait(&self) -> bool {
+        self.values_wait
     }
 
     /// The shared string table.
@@ -604,6 +615,8 @@ impl ViewWorkbook {
             ),
             compute_lock: Mutex::new(()),
             outdated: self.outdated.again(),
+            by_hand: self.by_hand,
+            values_wait: self.values_wait,
             times: self.times.after(&[]),
             validations: Mutex::new(Vec::new()),
             list_sets: Mutex::new(Vec::new()),
@@ -830,6 +843,10 @@ struct BookInfo {
     defined_names: Vec<DefinedName>,
     /// `calcPr fullCalcOnLoad`: the workbook is to be calculated when it is opened.
     recalculates: bool,
+    /// `calcMode="manual"`.
+    by_hand: bool,
+    /// `calcMode="manual"` and `calcCompleted="0"`: see [`ViewWorkbook::values_wait`].
+    values_wait: bool,
 }
 
 fn parse_workbook(bytes: &[u8], rels: &[Rel]) -> EResult<BookInfo> {
@@ -841,6 +858,8 @@ fn parse_workbook(bytes: &[u8], rels: &[Rel]) -> EResult<BookInfo> {
         active_tab: 0,
         defined_names: Vec::new(),
         recalculates: false,
+        by_hand: false,
+        values_wait: false,
     };
     // The defined name whose formula text is being read.
     let mut name: Option<DefinedName> = None;
@@ -869,7 +888,13 @@ fn parse_workbook(bytes: &[u8], rels: &[Rel]) -> EResult<BookInfo> {
                 }
             }
             Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref().as_bytes() {
-                b"calcPr" => info.recalculates = bool_attr(&e, b"fullCalcOnLoad"),
+                b"calcPr" => {
+                    info.recalculates = bool_attr(&e, b"fullCalcOnLoad");
+                    let completed = attr(&e, b"calcCompleted");
+                    info.by_hand = attr(&e, b"calcMode").as_deref() == Some("manual");
+                    info.values_wait =
+                        info.by_hand && matches!(completed.as_deref(), Some("0" | "false"));
+                }
                 b"workbookPr" => info.date1904 = bool_attr(&e, b"date1904"),
                 b"workbookView" => {
                     info.active_tab = attr(&e, b"activeTab")

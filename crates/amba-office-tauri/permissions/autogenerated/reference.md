@@ -7,6 +7,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 #### This default permission set includes the following:
 
 - `allow-accept-numbers`
+- `allow-calculate`
 - `allow-cell-format`
 - `allow-change-lines`
 - `allow-change-object`
@@ -18,6 +19,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-close`
 - `allow-convert-text`
 - `allow-copy-as-newer`
+- `allow-copy-as-ods`
 - `allow-copy-as-xlsx`
 - `allow-create-pivot`
 - `allow-deck-chart`
@@ -133,6 +135,32 @@ Enables the accept_numbers command without any pre-configured scope.
 <td>
 
 Denies the accept_numbers command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-calculate`
+
+</td>
+<td>
+
+Enables the calculate command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-calculate`
+
+</td>
+<td>
+
+Denies the calculate command without any pre-configured scope.
 
 </td>
 </tr>
@@ -419,6 +447,32 @@ Enables the copy_as_newer command without any pre-configured scope.
 <td>
 
 Denies the copy_as_newer command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-copy-as-ods`
+
+</td>
+<td>
+
+Enables the copy_as_ods command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-copy-as-ods`
+
+</td>
+<td>
+
+Denies the copy_as_ods command without any pre-configured scope.
 
 </td>
 </tr>

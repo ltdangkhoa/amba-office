@@ -48,6 +48,10 @@ pub struct RecalcStats {
     /// `true` when the workbook was too large (over 2,000,000 cells), or its evaluation ran out of time
     /// over an array that has no value here, and nothing was written; Excel still recalculates on open.
     pub skipped: bool,
+    /// The workbook is calculated by hand, and formulas keep a value that may not be the one of their
+    /// cells now: [`Op::Calculate`](super::ops::Op::Calculate) calculates them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub values_wait: bool,
     /// Formulas the batch wrote that got no local value, with why (`Sheet!B5 (unsupported
     /// function FORECAST)`, at most 5).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -405,13 +409,27 @@ fn affected(names: &[String], dirty: &[bool], cells: &[SheetCells]) -> Vec<bool>
 /// Recomputes cached formula values of the sheets the edit changed and the sheets that
 /// depend on them (see the module docs). Does nothing when no worksheet part is dirty, no
 /// defined name was changed, and no formula calls `TODAY` or `NOW` or no clock was set.
+///
+/// In a workbook that is calculated by hand (`calcMode="manual"`) only formulas without a value are
+/// calculated, those that the edit wrote among them, until [`Op::Calculate`](super::ops::Op::Calculate).
+/// [`RecalcStats::values_wait`] says that others may have another value.
 pub fn recalc(wb: &mut Workbook) -> EResult<RecalcStats> {
-    recalc_with(wb, false)
+    let by_hand = !wb.calculate && wb.calculates_by_hand()?;
+    let all = wb.calculate;
+    let stats = recalc_with(wb, false, by_hand)?;
+    if by_hand || all {
+        wb.set_values_wait(stats.values_wait)?;
+    }
+    wb.calculate = false;
+    Ok(stats)
 }
 
 /// `whole`: every sheet counts as changed, and every formula left without a value is
 /// reported (not only those the batch wrote).
-fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
+fn recalc_with(wb: &mut Workbook, whole: bool, by_hand: bool) -> EResult<RecalcStats> {
+    // Every formula, for one reason or the other.
+    let all = whole || wb.calculate;
+    let mut wait = by_hand && wb.values_wait()?;
     // Only these may become arrays. Any other formula is what the file says, moved or filled as well.
     let mut typed_of = wb.take_typed()?;
     let sheets: Vec<_> = wb
@@ -419,10 +437,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         .into_iter()
         .filter(|s| !s.part.is_empty() && wb.has_part(&s.part))
         .collect();
-    let mut dirty: Vec<bool> = sheets
-        .iter()
-        .map(|s| whole || wb.is_dirty(&s.part))
-        .collect();
+    let mut dirty: Vec<bool> = sheets.iter().map(|s| all || wb.is_dirty(&s.part)).collect();
     let cleared: Vec<(String, u32, u32)> = std::mem::take(&mut wb.spill_cleared)
         .into_iter()
         .filter_map(|(p, r, c)| {
@@ -436,9 +451,10 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         wb.set_full_calc_on_load()?;
     }
     let clock = wb.clock;
-    let timed = clock.is_some() && wb.may_ask_for_time()?;
+    let timed = !by_hand && clock.is_some() && wb.may_ask_for_time()?;
     if changed_names.is_empty() && !timed && !dirty.iter().any(|d| *d) {
         return Ok(RecalcStats {
+            values_wait: wait,
             spilled: cleared,
             ..Default::default()
         });
@@ -449,6 +465,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     if sheets.iter().any(|s| wb.over_part_cap(&s.part)) {
         return Ok(RecalcStats {
             skipped: true,
+            values_wait: by_hand || wb.calculate,
             spilled: cleared,
             ..Default::default()
         });
@@ -472,7 +489,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         cells.push(c);
     }
     // What the edit changed; `None`: every formula of the sheets it may reach is calculated.
-    let changed = match whole {
+    let changed = match all || wait {
         true => None,
         false => scope::changed(wb, &sheets, &dirty, &cells, &sst)?,
     };
@@ -487,6 +504,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     }
     if !timed && !dirty.iter().any(|d| *d) {
         return Ok(RecalcStats {
+            values_wait: wait,
             spilled: cleared,
             ..Default::default()
         });
@@ -494,6 +512,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
     if total > MAX_CELLS {
         return Ok(RecalcStats {
             skipped: true,
+            values_wait: by_hand || wb.calculate,
             spilled: cleared,
             ..Default::default()
         });
@@ -544,12 +563,14 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         }
         if !dirty.iter().any(|d| *d) {
             return Ok(RecalcStats {
+                values_wait: wait,
                 spilled: cleared,
                 ..Default::default()
             });
         }
     }
     let reached = affected(&names, &dirty, &cells);
+    let of_changed = changed.is_some();
     let mut again = match changed {
         None => scope::Again::sheets(reached),
         Some(changed) => scope::formulas(
@@ -563,6 +584,19 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             &cells,
         ),
     };
+    // The formulas without a value. One with an error has it as a value, but where a calculation
+    // follows every edit: this engine may have more to say about it than the file has.
+    let open = |s: &SheetCells, (at, _, n, t, ..): &FormulaCell| {
+        n.is_none() && t.is_none() && !(by_hand && s.formula_errors.contains_key(at))
+    };
+    if by_hand {
+        // Where it is not known what the edit reaches, any formula may be.
+        wait |= cells.iter().enumerate().any(|(i, s)| {
+            let mut kept = s.formulas.iter().filter(|f| !open(s, f));
+            kept.any(|f| !of_changed || again.has(i, f.0))
+        });
+        again = scope::Again::sheets(vec![false; sheets.len()]);
+    }
 
     // Per sheet: the cells the owner wrote in this batch, and the dynamic-array anchors
     // evaluated again with the range they filled before.
@@ -584,9 +618,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         let anchors: Vec<((u32, u32), Span)> = s
             .formulas
             .iter()
-            .filter(|(at, _, n, t, _, range)| {
-                range.is_some() && (again.has(i, *at) || (n.is_none() && t.is_none()))
-            })
+            .filter(|f| f.5.is_some() && (again.has(i, f.0) || open(s, f)))
             .filter_map(|(at, .., range)| range.map(|r| (*at, r)))
             .collect();
         let keeps = s.formulas.iter().filter(|(_, f, n, t, _, range)| {
@@ -596,7 +628,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         });
         valued.push(keeps.map(|(at, ..)| *at).collect());
         // Arrays of the older kind whose inputs may be others now, or that have no value.
-        let none = s.formulas.iter().filter(|f| f.2.is_none() && f.3.is_none());
+        let none = s.formulas.iter().filter(|f| open(s, f));
         let uncached: HashSet<(u32, u32)> = none.map(|f| f.0).collect();
         let doubtful: Vec<&Block> = s
             .blocks
@@ -670,9 +702,10 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
             for &(r, c) in &stale[i] {
                 g.set_unsure_error(r as usize + 1, c as usize + 1, "#VALUE!");
             }
-            for ((r, c), f, number, text, array, range) in &s.formulas {
+            for formula in &s.formulas {
+                let ((r, c), f, number, text, array, range) = formula;
                 let (r1, c1) = (*r as usize + 1, *c as usize + 1);
-                let wanted = number.is_none() && text.is_none() || again.has(i, (*r, *c));
+                let wanted = open(s, formula) || again.has(i, (*r, *c));
                 if stale[i].contains(&(*r, *c)) {
                     continue;
                 }
@@ -713,6 +746,10 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
                             g.hold_error(r1, c1, e);
                         }
                     }
+                } else if let (true, false, Some(e)) =
+                    (by_hand, wanted, s.formula_errors.get(&(*r, *c)))
+                {
+                    g.set_error(r1, c1, e);
                 } else if let Some(text) = text {
                     g.set_formula_text(r1, c1, format!("={f}"), text.clone());
                 } else if let (Some(n), true) = (number, s.formula_bools.contains(&(*r, *c))) {
@@ -763,6 +800,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         if grids.iter().any(SheetGrid::out_of_time) {
             return Ok(RecalcStats {
                 skipped: true,
+                values_wait: by_hand || wb.calculate,
                 spilled: cleared,
                 ..Default::default()
             });
@@ -947,6 +985,8 @@ fn recalc_with(wb: &mut Workbook, whole: bool) -> EResult<RecalcStats> {
         stats.unsupported = unsupported.into_iter().collect();
     }
     stats.spilled.extend(cleared);
+    // What was not calculated in time still waits.
+    stats.values_wait = wait || (wb.calculate && late);
     Ok(stats)
 }
 
@@ -1165,7 +1205,10 @@ pub(super) fn mark_kept(
 /// `stats.unresolved_cells` report every formula left without a value.
 pub fn recalc_package(bytes: Vec<u8>) -> EResult<(Vec<u8>, RecalcStats)> {
     let mut wb = Workbook::open(bytes)?;
-    let stats = recalc_with(&mut wb, true)?;
+    let stats = recalc_with(&mut wb, true, false)?;
+    if !stats.skipped {
+        wb.set_values_wait(false)?;
+    }
     Ok((wb.save()?, stats))
 }
 

@@ -10,7 +10,8 @@
 //!   its relationship and content type); every other entry is byte-identical except the
 //!   sheet (it inflates to the declared XML), the shared strings and the styles (only
 //!   added to: every original item keeps its place and content), and the workbook part
-//!   (only `calcPr` may change, to `fullCalcOnLoad="1"`);
+//!   (only `calcPr` may change, to `fullCalcOnLoad="1"`, and in a workbook
+//!   calculated by hand, to whether values wait);
 //! - **sheet**: the head is unchanged but for the `<dimension>` grown to cover the written
 //!   cells, the tail is unchanged; rows keep their start tags, no row or cell goes away;
 //!   a cell that changed is a written cell or a declared recalculated formula, a new cell
@@ -599,14 +600,7 @@ fn check_parts(
                     && ser(&without(&old, |e| e.local() == "calcPr"))
                         == ser(&without(&new, |e| e.local() == "calcPr"))
                     && match (old.child("calcPr"), calc) {
-                        (Some(o), Some(n)) => {
-                            let rest = |e: &El| {
-                                let mut e = e.clone();
-                                e.attrs.retain(|(k, _)| k != "fullCalcOnLoad");
-                                ser(&e)
-                            };
-                            rest(o) == rest(n)
-                        }
+                        (Some(o), Some(n)) => crate::xlsx::manual::same_settings(o, n),
                         _ => true,
                     }
             }

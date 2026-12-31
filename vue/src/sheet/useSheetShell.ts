@@ -26,6 +26,7 @@ import { useSheetGrid } from "./useSheetGrid";
 import { useSheetHostPorts } from "./useSheetHostPorts";
 import { useSheetKept } from "./useSheetKept";
 import type { SheetSpill } from "./useSheetSpill";
+import { useSheetCalculate } from "./useSheetCalculate";
 import { useSheetKeys } from "./useSheetKeys";
 import { useSheetNotice } from "./useSheetNotice";
 import { useSheetOverlayBoxes } from "./useSheetOverlayBoxes";
@@ -333,6 +334,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     },
     validate: (sheet, row, col, value) => tools.validate?.(sheet, row, col, value) ?? true,
   });
+  const calculation = useSheetCalculate({ edit, editor, sheetName, fileVersion: () => grid.layout.value?.fileVersion, valuesWait: () => !!grid.layout.value?.valuesWait });
   // The text of the cell being typed in is not painted.
   watch(editor.editing, () => grid.schedule());
   const editorView = useSheetEditorView({ editor, geometry, view, cellAt: grid.cellAt, scroller, active: () => sel.active.value, refused: () => void guard.block(), reveal: (r, c) => reveal(r, c), testContext: o.context });
@@ -480,6 +482,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
       validation: k.validation ?? NO_KEYS,
       ports,
       sortFilter: k.sortFilter ?? NO_KEYS,
+      calculate: calculation,
       zoom,
       editOps: k.editOps ?? paste,
       spill: k.spill,
@@ -611,6 +614,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     text,
     editHelp,
     helpInToolbar,
+    calculation,
     kept,
     root,
     scroller,

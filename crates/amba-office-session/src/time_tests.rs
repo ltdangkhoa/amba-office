@@ -240,3 +240,35 @@ fn a_sort_of_rows_in_order_writes_nothing() {
     assert_eq!(saved(&d), [5.0, 6.0, 11.0]);
     undo(&d, &out);
 }
+
+/// Calculated by hand: an edit leaves the values that were there, says that they wait, and a
+/// calculation asked for ends it.
+#[test]
+fn a_workbook_calculated_by_hand_waits() {
+    use amba_office::verifier::package::Package;
+    let mut p = Package::open(bills()).unwrap();
+    let xml = p.read_str("xl/workbook.xml").unwrap();
+    let from = xml.find("<calcPr").unwrap();
+    let to = from + xml[from..].find("/>").unwrap() + 2;
+    let hand = r#"<calcPr calcId="191029" calcMode="manual"/>"#;
+    p.write(
+        "xl/workbook.xml",
+        format!("{}{hand}{}", &xml[..from], &xml[to..]).into_bytes(),
+    );
+    let d = desk(p.save().unwrap(), &Wall::at(15));
+    let waits = |d: &Desk| {
+        d.session
+            .layout(&d.target, Some("Sum").into())
+            .unwrap()
+            .values_wait
+    };
+    assert_eq!(days(&d.view()), [1.0, 0.0, 1.0]);
+    assert!(!waits(&d));
+    type_in(&d, "Bills", 0, 0, "46000");
+    assert_eq!(days(&d.view()), [1.0, 0.0, 1.0]);
+    assert!(waits(&d));
+    apply(&d, json!([{"op": "calculate"}]));
+    assert_eq!(days(&d.view()), [96.0, 5.0, 101.0]);
+    assert_eq!(saved(&d), [96.0, 5.0, 101.0]);
+    assert!(!waits(&d));
+}

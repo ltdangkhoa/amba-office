@@ -67,6 +67,7 @@ export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "er
     },
     resize: (sheet, cols, rows, base) => worded(commands.resize(id, sheet, { cols, rows }, base)),
     resizeDefault: (sheet, size, base) => worded(commands.defaultSize(id, sheet, size, base)),
+    calculate: (base) => worded(commands.calculate(id, base)),
     freeze: (sheet, rows, cols, base) => worded(commands.freeze(id, sheet, rows, cols, base)),
     readCellFormat: (sheet, row, col, locale) => worded(commands.cellFormat(id, sheet, { row, col }, locale ?? usual())),
     previewNumberFormat: (sheet, row, col, code, locale) => worded(commands.numberPreview(id, sheet, { row, col }, code, locale ?? usual())),

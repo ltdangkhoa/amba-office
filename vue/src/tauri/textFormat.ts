@@ -127,7 +127,11 @@ export function useTextFormat(office: Office, shell: SheetShell<SheetTab>) {
         run: none,
       });
     }
-    if (!file.viewOnly) items.push({ id: "text-copy-xlsx", label: t("text_copy_xlsx"), icon: "mdi:table-arrow-right", separatorBefore: isReadOnly(file), run: () => shell.saveCopy() });
+    if (!file.viewOnly)
+      items.push(
+        { id: "text-copy-xlsx", label: t("text_copy_xlsx"), icon: "mdi:table-arrow-right", separatorBefore: isReadOnly(file), run: () => shell.saveCopy() },
+        { id: "text-copy-ods", label: t("text_copy_ods"), icon: "mdi:table-arrow-right", run: () => void office.copyAsOds() },
+      );
     return items;
   }
 
