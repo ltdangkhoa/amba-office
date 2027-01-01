@@ -19,9 +19,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `tile_codec::CELL_NUMBER_TEXT` of a text cell, which older renderers do not look at. Cells that the file ignores
   (`<ignoredErrors>`) are left out, and `Op::IgnoreNumberText` (`{"op": "ignore_number_text", "sheet": "Data", "range": "B2:B40"}`)
   adds to them. `EditScope` names them `Obj::IgnoredErrors`.
-- 57 more functions are calculated. Arrays: `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`, `VSTACK`, `HSTACK`, `TOCOL`, `TOROW`,
+- 91 more functions are calculated. Statistics: `GEOMEAN`, `HARMEAN`, `MODE`, `MODE.SNGL`, `AVEDEV`, `DEVSQ`, `SKEW`, `SKEW.P`,
+  `STDEVP`, `VARP`, `AVERAGEA`, `MINA`, `MAXA`, `STDEVA`, `STDEVPA`, `VARA`, `VARPA`, `FORECAST`, `FORECAST.LINEAR`, `SLOPE`,
+  `INTERCEPT`, `CORREL`, `PEARSON`, `RSQ`, `STEYX`, `COVAR`, `COVARIANCE.P`, `COVARIANCE.S`, `SUMXMY2`, `SUMX2MY2`, `SUMX2PY2`. Arrays: `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`, `VSTACK`, `HSTACK`, `TOCOL`, `TOROW`,
   `WRAPROWS`, `WRAPCOLS`, `EXPAND`, `TEXTSPLIT`. Texts: `TEXTBEFORE`, `TEXTAFTER`, `FIXED`, `T`, `NUMBERVALUE`, `ADDRESS`,
-  `DATEVALUE`, `TIMEVALUE`. Money: `RATE`, `EFFECT`, `NOMINAL`, `RRI`, `PDURATION`, `CUMIPMT`, `CUMPRINC`, `SYD`, `DB`, `DDB`.
+  `DATEVALUE`, `TIMEVALUE`. Money: `RATE`, `EFFECT`, `NOMINAL`, `RRI`, `PDURATION`, `XNPV`, `XIRR`, `MIRR`, `CUMIPMT`, `CUMPRINC`, `SYD`, `DB`, `DDB`.
   Numbers: `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATAN`, `ATAN2`, `SINH`, `COSH`, `TANH`, `DEGREES`, `RADIANS`, `FACT`, `COMBIN`,
   `PERMUT`, `GCD`, `LCM`, `BASE`, `DECIMAL`, `DEC2BIN`, `DEC2OCT`, `DEC2HEX`, `BIN2DEC`, `OCT2DEC`, `HEX2DEC`, `ROMAN`, `ARABIC`.
   As with the others, what depends on the region or is not certain gives no value, and the file keeps the one it has.

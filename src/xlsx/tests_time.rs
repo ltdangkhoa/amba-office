@@ -52,7 +52,7 @@ fn invoices() -> Vec<u8> {
                     r#"><f t="shared" ref="A2:A3" si="0">TODAY()-A1</f><v>1</v>"#,
                 ),
                 ("B2", "><f>Now_-46000</f><v>1</v>"),
-                ("C2", "><f>FORECAST(B1,D1:D2,E1:E2)</f><v>3</v>"),
+                ("C2", "><f>PROB(B1,D1:D2,E1:E2)</f><v>3</v>"),
                 ("A3", r#"><f t="shared" si="0"/><v>1</v>"#),
             ]),
             page(&[("A1", "><f>SUM(S!B1:B2)</f><v>2</v>")]),

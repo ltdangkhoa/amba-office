@@ -774,8 +774,8 @@ fn nothing_is_calculated_from_a_value_that_waits_for_a_calculation() {
     let first = two_way_book();
     let mut p = crate::verifier::package::Package::open(first).unwrap();
     for (part, f) in [
-        ("xl/worksheets/sheet1.xml", "FORECAST(1,C5:C6)"),
-        ("xl/worksheets/sheet2.xml", "FORECAST(1,Data!C5:C6)"),
+        ("xl/worksheets/sheet1.xml", "PROB(1,C5:C6)"),
+        ("xl/worksheets/sheet2.xml", "PROB(1,Data!C5:C6)"),
     ] {
         let row = format!(
             r#"<row r="60"><c r="A60"><f ca="1">{f}</f><v>7</v></c><c r="B60"><f>A60*2</f><v>14</v></c></row></sheetData>"#

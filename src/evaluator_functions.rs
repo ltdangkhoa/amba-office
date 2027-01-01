@@ -453,8 +453,8 @@ mod tests {
     #[test]
     fn unknown_functions_are_named() {
         let mut g = SheetGrid::new();
-        assert_eq!(evaluate_formula("=FORECAST(1,A1:A3,B1:B3)", &mut g), None);
-        assert!(g.unsupported.contains("FORECAST"), "{:?}", g.unsupported);
+        assert_eq!(evaluate_formula("=PROB(1,A1:A3,B1:B3)", &mut g), None);
+        assert!(g.unsupported.contains("PROB"), "{:?}", g.unsupported);
     }
 
     #[test]

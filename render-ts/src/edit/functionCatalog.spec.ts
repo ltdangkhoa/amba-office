@@ -25,6 +25,12 @@ function evaluatorFunctions(): Set<string> {
   const lift = readFileSync(resolve(DIR, "evaluator_spill_lift.rs"), "utf8");
   const list = lift.match(/IS_FNS: &\[&str\] = &\[([^\]]*)\]/);
   for (const n of list?.[1].matchAll(/"([A-Z0-9]+)"/g) ?? []) names.add(n[1]);
+  // So are the statistics of `evaluator_series.rs`; the functions beside them stand in a condition.
+  const series = readFileSync(resolve(DIR, "evaluator_series.rs"), "utf8").split("#[cfg(test)]")[0];
+  for (const l of series.matchAll(/const OF_\w+: &\[&str\] = &\[([^\]]*)\]/g)) {
+    for (const n of l[1].matchAll(/"([A-Z0-9.]+)"/g)) names.add(n[1]);
+  }
+  for (const m of series.matchAll(/^ *"(XNPV|FORECAST)"[^=]*=>/gm)) for (const n of m[0].matchAll(/"([A-Z.]+)"/g)) names.add(n[1]);
   return names;
 }
 

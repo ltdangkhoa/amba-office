@@ -254,20 +254,20 @@ fn a_value_that_is_not_sure_stays_and_is_marked() {
     let bytes = book(&[page(&[
         ("A1", "><f>TODAY()</f><v>46000</v>"),
         // A function the evaluator does not have.
-        ("B1", "><f>FORECAST(A1,C5:C7,D5:D7)</f><v>3</v>"),
+        ("B1", "><f>PROB(A1,C5:C7,D5:D7)</f><v>3</v>"),
         ("C1", "><f>B1+1</f><v>4</v>"),
         ("D1", "><f>IFERROR(B1,0)+A1</f><v>46003</v>"),
         ("E1", "><f>SUM(A1:B1)</f><v>46003</v>"),
         // No saved value: from the one that is kept, as in a view without a clock.
         ("A2", "><f>B1*2</f><v/>"),
         ("B2", "><f>A1*2</f><v/>"),
-        ("C2", "><f>FORECAST(A1,1,1)</f><v/>"),
+        ("C2", "><f>PROB(A1,1,1)</f><v/>"),
         // Surely an error now, and perhaps one.
         ("D2", "><f>1/(A1-46096)</f><v>2</v>"),
         ("E2", "><f>MATCH(A1,C5:C7,0)</f><v>1</v>"),
         // Not calculated here, and may read the cell.
         ("A3", r#"><f>INDIRECT("A1")</f><v>46000</v>"#),
-        ("B3", "><f>FORECAST(1,C5:C7,D5:D7)</f><v>3</v>"),
+        ("B3", "><f>PROB(1,C5:C7,D5:D7)</f><v>3</v>"),
         // Reads itself.
         ("C3", "><f>D3+A1</f><v>1</v>"),
         ("D3", "><f>C3</f><v>1</v>"),
@@ -348,7 +348,7 @@ fn marks_of_a_workbook_that_was_edited() {
     let body = page(&[
         ("A1", "><f>TODAY()</f><v>46000</v>"),
         ("B1", "><f>A1+1</f><v>46001</v>"),
-        ("C1", "><f>FORECAST(1,A2:A3,A2:A3)</f><v>1</v>"),
+        ("C1", "><f>PROB(1,A2:A3,A2:A3)</f><v>1</v>"),
         ("D1", "><f>C1+A1</f><v>46001</v>"),
     ]);
     let bytes = raw_book(&["S"], &[&body], |x| x);

@@ -12,7 +12,7 @@ pub(super) fn is_statistic(name: &str) -> bool {
 }
 
 /// The sum of the squares of the differences to the mean.
-fn squares(v: &[f64]) -> f64 {
+pub(super) fn squares(v: &[f64]) -> f64 {
     // The mean of equal numbers may differ from them in the last digit.
     if v.iter().all(|x| *x == v[0]) {
         return 0.0;

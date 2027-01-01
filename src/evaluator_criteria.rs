@@ -24,6 +24,9 @@ mod nested;
 #[path = "evaluator_spill_fns.rs"]
 mod spill_fns;
 
+#[path = "evaluator_series.rs"]
+mod series;
+
 #[path = "evaluator_spill_shape.rs"]
 mod spill_shape;
 
@@ -338,6 +341,8 @@ fn wildcard(pattern: &str, text: &str) -> bool {
     go(&p, &t)
 }
 
+use series::is_series;
+
 impl Parser<'_> {
     /// The value of a function this module handles, after its name and `(`; `None` when
     /// `name` is not one of them (the caller evaluates it as before).
@@ -407,6 +412,15 @@ impl Parser<'_> {
                     "IRR" => self.irr(&args),
                     _ => self.workdays(name, &args),
                 })
+            }
+            n if is_series(n)
+                || matches!(n, "FORECAST" | "FORECAST.LINEAR" | "XNPV" | "XIRR" | "MIRR") =>
+            {
+                let Some(args) = self.criteria_args() else {
+                    self.note(format!("{name}: arguments not understood"));
+                    return Some(None);
+                };
+                Some(self.series(name, &args))
             }
             "LOOKUP" => {
                 let Some(args) = self.criteria_args() else {

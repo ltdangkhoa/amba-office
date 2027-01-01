@@ -52,8 +52,8 @@ fn marked(wb: &ViewWorkbook, name: &str) -> Vec<String> {
     out
 }
 
-/// FORECAST stands for a function the evaluator does not have.
-const UNKNOWN: &str = "FORECAST(1,A1:A2)";
+/// PROB stands for a function the evaluator does not have.
+const UNKNOWN: &str = "PROB(1,A1:A2)";
 
 #[test]
 fn a_formula_that_cannot_be_calculated_and_all_that_read_it_are_marked() {

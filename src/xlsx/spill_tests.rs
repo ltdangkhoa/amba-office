@@ -441,7 +441,7 @@ fn a_typed_array_formula_in_merged_cells_is_refused() {
 #[test]
 fn a_typed_array_formula_that_is_not_calculated_is_stored_as_one() {
     let formulas = [
-        "GEOMEAN(IF(D1:D4>2,D1:D4))",
+        "KURT(IF(D1:D4>2,D1:D4))",
         "TRIMMEAN(D1:D4*2,1)",
         "UNIQUE(MAP(D1:D4,2))",
         // `#N/A`, but not for certain: no error is saved.
@@ -451,8 +451,8 @@ fn a_typed_array_formula_that_is_not_calculated_is_stored_as_one() {
         .zip(formulas)
         .map(|(r, f)| json!({ "ref": format!("F{r}"), "formula": format!("={f}") }))
         .chain([
-            json!({ "ref": "F5", "formula": "=GEOMEAN(D1:D4)" }),
-            json!({ "ref": "F6", "formula": "=FORECAST(SUM(D1:D4*2),D1:D4)" }),
+            json!({ "ref": "F5", "formula": "=KURT(D1:D4)" }),
+            json!({ "ref": "F6", "formula": "=PROB(SUM(D1:D4*2),D1:D4)" }),
         ])
         .collect();
     let ops = json!([{ "op": "set_cells", "sheet": "S", "cells": cells }]);
@@ -489,7 +489,7 @@ fn a_typed_array_formula_that_is_not_calculated_is_stored_as_one() {
     // In merged cells it is refused like any other.
     let ops = json!([
         { "op": "merge_cells", "sheet": "S", "range": "F1:G1" },
-        { "op": "set_cells", "sheet": "S", "cells": [{ "ref": "F1", "formula": "=GEOMEAN(IF(D1:D4>2,D1:D4))" }] },
+        { "op": "set_cells", "sheet": "S", "cells": [{ "ref": "F1", "formula": "=KURT(IF(D1:D4>2,D1:D4))" }] },
     ]);
     let e = try_run(&blank(), ops).err().expect("refused");
     assert!(e.starts_with("S!F1: "), "{e}");

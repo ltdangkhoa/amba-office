@@ -13,6 +13,7 @@
 use super::super::{
     col_idx_to_letters, parse_cell_ref, parse_col_ref, split_sheet_prefix, StoredForm, Token,
 };
+use super::series::is_series;
 use super::spill::{base_name, is_array_formula, ARRAY_FNS};
 use super::spill_lift::{ELEMENTWISE, IS_FNS};
 
@@ -33,7 +34,7 @@ enum Takes {
 enum Kept {
     /// None: the place is one of a function that is known.
     No,
-    /// Those with a range that is all there is in the place: `GEOMEAN(A1:A3)`.
+    /// Those with a range that is all there is in the place: `KURT(A1:A3)`.
     Alone,
     /// All: a function that is not known, among arrays (`SUMPRODUCT(N(A1:A3>2))`).
     All,
@@ -82,7 +83,8 @@ const AGGREGATES: &[&str] = &[
     "MEDIAN", "STDEV", "STDEV.S", "STDEV.P", "VAR", "VAR.S", "VAR.P", "SUMSQ",
 ];
 
-/// Functions that are not calculated here and make one value of all they are given.
+/// Statistics (`super::series`, and `KURT`, which is not calculated here) that make one value of all they
+/// are given.
 const ONE_VALUE: &[&str] = &[
     "MODE",
     "MODE.SNGL",
@@ -110,6 +112,10 @@ const ONE_VALUE: &[&str] = &[
     "SUMXMY2",
     "SUMX2MY2",
     "SUMX2PY2",
+    "STEYX",
+    "COVAR",
+    "COVARIANCE.P",
+    "COVARIANCE.S",
 ];
 
 /// Functions that make one value of their first argument when the last is one: `LARGE(A1:A9,2)`.
@@ -125,14 +131,9 @@ const ONE_OF_FIRST: &[&str] = &[
     "TRIMMEAN",
 ];
 
-/// Functions of payments that are not calculated here, and make one value of them.
-const OF_PAYMENTS: &[&str] = &["MIRR", "XNPV", "XIRR"];
-
 /// Whether a function is known here, but not calculated.
 pub(crate) fn is_not_calculated(name: &str) -> bool {
-    ONE_VALUE.contains(&name)
-        || OF_PAYMENTS.contains(&name)
-        || matches!(name, "TRIMMEAN" | "AGGREGATE")
+    matches!(name, "KURT" | "TRIMMEAN" | "AGGREGATE")
 }
 
 /// Functions that give one value whatever ranges they are given, beside [`AGGREGATES`] and those of
@@ -224,6 +225,7 @@ impl Frame<'_> {
                     | ("IRR" | "MIRR", 0)
                     | ("XNPV", 1 | 2)
                     | ("XIRR", 0 | 1)
+                    | ("FORECAST" | "FORECAST.LINEAR", 1 | 2)
             )
     }
 
@@ -251,7 +253,10 @@ impl Frame<'_> {
         match (name, self.arg) {
             ("SUMPRODUCT", _) | ("INDEX", 0) | ("LOOKUP", 1 | 2) => WHOLE,
             (n, _) if ARRAY_FNS.contains(&n) => WHOLE,
-            (n, _) if AGGREGATES.contains(&n) => lookup,
+            (n, _) if AGGREGATES.contains(&n) || is_series(n) => lookup,
+            ("FORECAST" | "FORECAST.LINEAR", 1 | 2) => lookup,
+            ("XNPV", 1 | 2) | ("XIRR", 0 | 1) | ("MIRR", 0) => lookup,
+            ("FORECAST" | "FORECAST.LINEAR" | "XNPV" | "XIRR" | "MIRR", _) => value,
             // `AGGREGATE(14,6,B2:B9/(A2:A9="x"),1)` calculates with arrays, as `SUMPRODUCT` does.
             ("AGGREGATE", 2) if self.single_last => WHOLE,
             ("SUBTOTAL", 1..) => lookup,
