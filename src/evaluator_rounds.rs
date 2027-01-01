@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::{sheet_key, ExternalSheet, SheetGrid};
+use super::{share_left_out, sheet_key, ExternalSheet, SheetGrid};
 
 /// A formula: the index of its sheet, and its row and column from 1.
 pub(crate) type At = (usize, (usize, usize));
@@ -19,6 +19,7 @@ pub(crate) struct Rounds<'a> {
 
 impl<'a> Rounds<'a> {
     pub(crate) fn new(sheets: &'a mut [SheetGrid], deadline: Instant) -> Rounds<'a> {
+        share_left_out(sheets);
         let seen = sheets.iter().map(|g| Arc::new(g.snapshot())).collect();
         Rounds {
             sheets,

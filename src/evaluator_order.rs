@@ -48,11 +48,16 @@ impl Parser<'_> {
             self.sure = false;
             return None;
         };
-        let mut v = match list {
+        let v = match list {
             Arg::Range(rect) => self.block_numbers(rect)?,
             Arg::Scalar(Val::Num(n)) => vec![*n],
             _ => return self.unknown(&format!("{name}: no range of numbers")),
         };
+        self.placed(name, v, k)
+    }
+
+    /// The number at a place of the order of `v`, as `name` counts places.
+    pub(super) fn placed(&mut self, name: &str, mut v: Vec<f64>, k: f64) -> Option<Val> {
         let n = v.len();
         if n == 0 {
             return self.sure_error("#NUM!", &format!("{name} of no numbers"));

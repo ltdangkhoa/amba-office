@@ -19,7 +19,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `tile_codec::CELL_NUMBER_TEXT` of a text cell, which older renderers do not look at. Cells that the file ignores
   (`<ignoredErrors>`) are left out, and `Op::IgnoreNumberText` (`{"op": "ignore_number_text", "sheet": "Data", "range": "B2:B40"}`)
   adds to them. `EditScope` names them `Obj::IgnoredErrors`.
-- 91 more functions are calculated. Statistics: `GEOMEAN`, `HARMEAN`, `MODE`, `MODE.SNGL`, `AVEDEV`, `DEVSQ`, `SKEW`, `SKEW.P`,
+- 93 more functions are calculated. `LET`, whose variables are put in place of their values. `AGGREGATE`, which leaves errors and hidden rows out.
+  Statistics: `GEOMEAN`, `HARMEAN`, `MODE`, `MODE.SNGL`, `AVEDEV`, `DEVSQ`, `SKEW`, `SKEW.P`,
   `STDEVP`, `VARP`, `AVERAGEA`, `MINA`, `MAXA`, `STDEVA`, `STDEVPA`, `VARA`, `VARPA`, `FORECAST`, `FORECAST.LINEAR`, `SLOPE`,
   `INTERCEPT`, `CORREL`, `PEARSON`, `RSQ`, `STEYX`, `COVAR`, `COVARIANCE.P`, `COVARIANCE.S`, `SUMXMY2`, `SUMX2MY2`, `SUMX2PY2`. Arrays: `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`, `VSTACK`, `HSTACK`, `TOCOL`, `TOROW`,
   `WRAPROWS`, `WRAPCOLS`, `EXPAND`, `TEXTSPLIT`. Texts: `TEXTBEFORE`, `TEXTAFTER`, `FIXED`, `T`, `NUMBERVALUE`, `ADDRESS`,
@@ -69,6 +70,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- The variables of a `LET` or `LAMBDA` that is written by an edit have the prefix `_xlpm.` in the file; a spreadsheet showed
+  `#NAME?` without it. They are shown without it.
+- `SUBTOTAL` over cells of another sheet counted the subtotals there a second time, and the rows that are hidden:
+  `SUBTOTAL(9,Data!A1:A4)` with a subtotal in A3 was too large. A view told the time (`ViewWorkbook::with_clock`) counted
+  subtotals twice on the same sheet too. Such cells in files saved before are right again once they are calculated.
 - In a sheet whose rows are hidden by default (`zeroHeight`), a row that is listed without a size was shown by Excel and hidden
   by the view.
 - An edit through `edit_cells_fast` left the old value of a formula that reads more than its text names:

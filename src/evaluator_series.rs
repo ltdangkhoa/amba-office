@@ -53,6 +53,18 @@ pub(super) fn is_series(name: &str) -> bool {
     OF_LISTS.contains(&name) || OF_PAIRS.contains(&name)
 }
 
+/// The number that is there most often, the first of several; `None` when none is there twice.
+pub(super) fn most_often(v: &[f64]) -> Option<f64> {
+    let mut count: HashMap<u64, usize> = HashMap::new();
+    for x in v {
+        *count.entry((x + 0.0).to_bits()).or_default() += 1;
+    }
+    let most = count.values().copied().max().filter(|n| *n > 1)?;
+    v.iter()
+        .copied()
+        .find(|x| count.get(&(x + 0.0).to_bits()) == Some(&most))
+}
+
 /// What two lists have in common: their means and the sums of squares and products around them.
 struct Pairs {
     n: f64,
@@ -209,19 +221,10 @@ impl Parser<'_> {
                 }
             }
             "MODE" | "MODE.SNGL" => {
-                let mut count: HashMap<u64, usize> = HashMap::new();
-                for x in &v {
-                    *count.entry((x + 0.0).to_bits()).or_default() += 1;
-                }
-                let most = count.values().copied().max().unwrap_or(0);
-                // The first of those that are there most often.
-                let first = v
-                    .iter()
-                    .find(|x| count.get(&(**x + 0.0).to_bits()) == Some(&most));
-                match first {
-                    Some(x) if most > 1 => *x,
-                    _ => return few(self, "#N/A"),
-                }
+                let Some(x) = most_often(&v) else {
+                    return few(self, "#N/A");
+                };
+                x
             }
             _ => {
                 let sum = squares(&v);

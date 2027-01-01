@@ -133,7 +133,7 @@ const ONE_OF_FIRST: &[&str] = &[
 
 /// Whether a function is known here, but not calculated.
 pub(crate) fn is_not_calculated(name: &str) -> bool {
-    matches!(name, "KURT" | "TRIMMEAN" | "AGGREGATE")
+    matches!(name, "KURT" | "TRIMMEAN")
 }
 
 /// Functions that give one value whatever ranges they are given, beside [`AGGREGATES`] and those of
@@ -181,6 +181,9 @@ struct Frame<'a> {
     /// One of [`ONE_OF_FIRST`], or `AGGREGATE` with a function that takes arrays, whose last argument
     /// is one value for certain.
     single_last: bool,
+    /// For `AGGREGATE`: whether ranges come after its options, and not one array and a place. `None` when it
+    /// is not certain which function it is.
+    ranges: Option<bool>,
     /// An `IF` whose test is certainly one value: its answer is one of the others as it is.
     one_test: bool,
 }
@@ -259,6 +262,13 @@ impl Frame<'_> {
             ("FORECAST" | "FORECAST.LINEAR" | "XNPV" | "XIRR" | "MIRR", _) => value,
             // `AGGREGATE(14,6,B2:B9/(A2:A9="x"),1)` calculates with arrays, as `SUMPRODUCT` does.
             ("AGGREGATE", 2) if self.single_last => WHOLE,
+            ("AGGREGATE", 2) => lookup,
+            ("AGGREGATE", 3..) => match self.ranges {
+                Some(true) => lookup,
+                Some(false) => value,
+                None => unknown,
+            },
+            ("AGGREGATE", _) => value,
             ("SUBTOTAL", 1..) => lookup,
             ("COUNTBLANK" | "ROWS" | "COLUMNS" | "CONCAT", _) => lookup,
             ("SUMIF" | "AVERAGEIF", 0 | 2) | ("COUNTIF", 0) => lookup,
@@ -483,6 +493,12 @@ fn single_places(tokens: &[Token]) -> Vec<Single> {
                     single_last: (ONE_OF_FIRST.contains(&name)
                         || (name == "AGGREGATE" && takes_arrays(&tokens[i + 2..end])))
                         && ends_with_one(&tokens[i + 2..end]),
+                    ranges: match &tokens[i + 2..end] {
+                        [Token::Number(n), Token::Comma, ..] if name == "AGGREGATE" => {
+                            Some((1.0..14.0).contains(n))
+                        }
+                        _ => None,
+                    },
                     one_test: name == "IF"
                         && whole
                         && place.alone == Takes::Whole
@@ -507,6 +523,7 @@ fn single_places(tokens: &[Token]) -> Vec<Single> {
                     alone: whole,
                     arg: 0,
                     single_last: false,
+                    ranges: None,
                     one_test: false,
                 });
             }

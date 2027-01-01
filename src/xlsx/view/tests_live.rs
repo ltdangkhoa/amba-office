@@ -566,3 +566,30 @@ fn cost_of_a_clock() {
         }
     }
 }
+
+/// A subtotal leaves the subtotals in its range out and the rows that are hidden, on its own sheet and on
+/// another one.
+#[test]
+fn subtotals_are_not_counted_twice() {
+    let of = |f: &str| format!("><f>{f}</f><v>1</v>");
+    let none = |f: &str| format!("><f>{f}</f>");
+    let data = page(&[
+        ("A1", "><f>TODAY()-46000</f><v>3</v>"),
+        ("A2", "><f>SUBTOTAL(9,A3:A4)</f><v>5</v>"),
+        ("A3", "><v>2</v>"),
+        ("A4", "><v>3</v>"),
+        ("B1", &of("SUBTOTAL(9,A1:A4)")),
+        ("B2", &none("SUBTOTAL(9,A1:A4)")),
+    ]);
+    let data = data.replace(r#"<row r="4">"#, r#"<row r="4" hidden="1">"#);
+    let sums = page(&[
+        ("A1", &of("SUBTOTAL(9,S!A1:A4)")),
+        ("A2", &none("SUBTOTAL(9,S!A1:A4)")),
+        ("A3", &of("SUBTOTAL(109,S!A1:A4)")),
+        ("A4", &none("SUBTOTAL(109,S!A2:A4)")),
+    ]);
+    let wb = open(&book(&[data, sums]), noon());
+    assert_eq!(shown(&wb, "S", &["A1", "B1", "B2"]), ["96", "101", "101"]);
+    let all = shown(&wb, "T", &["A1", "A2", "A3", "A4"]);
+    assert_eq!(all, ["101", "101", "98", "2"]);
+}

@@ -274,6 +274,9 @@ fn the_form_a_new_formula_is_stored_in() {
                 "=IFERROR(AGGREGATE(15,6,B2:B10/(A2:A10=E1),ROWS(A$1:A1)),\"\")",
                 "=INDEX(B:B,AGGREGATE(15,6,ROW(A2:A10)/(A2:A10=\"x\"),ROWS($1:1)))",
                 "=AGGREGATE(9,6,B2:B10)",
+                "=AGGREGATE(9,6,B2:B10,C2:C10)",
+                "=AGGREGATE(14,6,B2:B10,2)",
+                "=A2/AGGREGATE(9,5,$A$2:$A$10)",
                 // The usual ways without an array.
                 "=INDEX(C2:C9,MATCH(1,INDEX((A2:A9=\"x\")*(B2:B9=\"y\"),0),0))",
                 "=LOOKUP(2,1/((A1:A5=E1)*(B1:B5=F1)),C1:C5)",
@@ -345,6 +348,7 @@ fn the_form_a_new_formula_is_stored_in() {
                 "=LARGE(A1:A5*B1:B5,ROW(A1:A2))",
                 "=AGGREGATE(14,6,A1:A5*B1:B5,E1:E3)",
                 "=AGGREGATE(14,6,A1:A5*B1:B5,{1,2})",
+                "=AGGREGATE(14,6,A1:A5,E1:E3)",
                 "=NPV(E1:E3*2,B1:B5)",
             ][..],
         ),

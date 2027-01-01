@@ -445,6 +445,13 @@ impl Parser<'_> {
                     return Some(None);
                 }
             },
+            "AGGREGATE" => {
+                let Some(args) = self.criteria_args() else {
+                    self.note("AGGREGATE: arguments not understood");
+                    return Some(None);
+                };
+                Some(self.aggregate(&args))
+            }
             _ => return None,
         };
         // A malformed argument list leaves the formula without a value.

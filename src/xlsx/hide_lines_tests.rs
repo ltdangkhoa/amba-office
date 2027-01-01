@@ -198,13 +198,13 @@ fn a_total_of_the_rows_shown_is_calculated_again() {
     assert!(sheet(&back).contains("<v>7</v>"), "{}", sheet(&back));
     // Columns hide nothing from it.
     assert_eq!(edited(&hid, op(None, Some("A"), true)).1, 0);
-    // One that is not calculated here is left for the program that opens the file.
+    // So is an `AGGREGATE` that leaves hidden rows out.
     let (hid, _) = edited(
         &book(&BODY.replace("FN", "AGGREGATE(9,5,A1:A4)")),
         op(Some("2"), None, true),
     );
     assert!(
-        sheet(&hid).contains("<f ca=\"1\">AGGREGATE"),
+        sheet(&hid).contains("<f>AGGREGATE(9,5,A1:A4)</f><v>5</v>"),
         "{}",
         sheet(&hid)
     );

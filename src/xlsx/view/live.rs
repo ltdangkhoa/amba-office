@@ -40,7 +40,7 @@ use super::compute::{result_of, AllTables, ComputedCell, ComputedValue, MAX_COMP
 use super::outdated::{follow, Formula, Formulas, Functions, Known};
 use super::{open_entry, CellRange, CellValue, SheetKind, ViewSheet, ViewWorkbook, NOT_COMPUTED};
 use crate::clock::{may_be_asked, LocalTime};
-use crate::evaluator::{evaluate_workbook, sheet_key, CellEntry, SheetGrid, Val};
+use crate::evaluator::{evaluate_workbook, is_subtotal, sheet_key, CellEntry, SheetGrid, Val};
 use crate::xlsx::names::{name_key, used_names, Names};
 
 /// Most formulas looked at while references are followed.
@@ -120,6 +120,8 @@ pub(super) struct Calls {
     pub time: bool,
     /// It may read cells beside those it names: `SUMIF` with a short sum range, `A1#`.
     beside: bool,
+    /// It may leave subtotals out: `SUBTOTAL` and `AGGREGATE`, or a defined name.
+    subtotal: bool,
 }
 
 /// The cells a formula reads without naming them.
@@ -162,6 +164,7 @@ impl OpenNames {
                 let Some((time, read)) = self.names.get(&name) else {
                     continue;
                 };
+                calls.subtotal = true;
                 calls.time |= time;
                 open = Some(match (open, read.clone()) {
                     (None, read) => read,
@@ -182,6 +185,8 @@ fn calls_of(calls: &mut Calls, open: &mut Option<OpenRead>, is: impl Fn(&str) ->
         calls.time = true;
     } else if is("SUMIF") || is("AVERAGEIF") {
         calls.beside = true;
+    } else if is("SUBTOTAL") || is("AGGREGATE") {
+        calls.subtotal = true;
     } else if is("INDIRECT") {
         *open = Some(OpenRead::Anywhere);
     } else if is("OFFSET") && open.is_none() {
@@ -285,6 +290,8 @@ struct Targets {
     /// The rows they need, first and last; all of them when `all`.
     rows: Vec<(u32, u32)>,
     all: bool,
+    /// One of them leaves subtotals out, on whichever sheet.
+    subtotals: bool,
 }
 
 impl ViewWorkbook {
@@ -741,6 +748,7 @@ impl ViewWorkbook {
         let mut targets: Vec<Targets> = members.iter().map(|_| Targets::default()).collect();
         // An array may be blocked by any cell, and only the evaluator knows how far one goes.
         let mut all = false;
+        let mut subtotals = false;
         for (s, m) in members.iter().enumerate() {
             for c in &m.formulas.cells {
                 let at = (c.row, c.col);
@@ -750,6 +758,7 @@ impl ViewWorkbook {
                 targets[s].cells.insert(at);
                 targets[s].rows.push((c.row, c.row));
                 all |= c.calls.beside;
+                subtotals |= c.calls.subtotal;
                 if let Some(filled) = m.sheet.arrays().get(&at) {
                     all = true;
                     if filled.kept && !uncached[s].contains(&at) {
@@ -770,6 +779,7 @@ impl ViewWorkbook {
         for (s, m) in members.iter().enumerate() {
             let t = &mut targets[s];
             t.all = all;
+            t.subtotals = subtotals;
             if t.rows.is_empty() && !all {
                 continue;
             }
@@ -849,17 +859,21 @@ impl ViewWorkbook {
                 }
                 let new = live.value(at, cell.has_formula());
                 let value = new.map_or(cell.value, ComputedCell::value);
+                // What it is matters only where it is left out.
+                let text = || match t.subtotals {
+                    true => sheet.scan_formula(&cell).filter(|f| is_subtotal(f)),
+                    false => None,
+                };
+                let text = || text().unwrap_or_default().into_owned();
                 match value {
                     CellValue::Error(e) if e == NOT_COMPUTED => g.set_unsure_error(r, c, "#VALUE!"),
                     CellValue::Error(e) => g.set_error(r, c, e),
                     CellValue::Number(n) if cell.has_formula() => {
-                        g.set_formula(r, c, String::new(), Some(n))
+                        g.set_formula(r, c, text(), Some(n))
                     }
-                    CellValue::Bool(b) if cell.has_formula() => {
-                        g.set_formula_bool(r, c, String::new(), b)
-                    }
+                    CellValue::Bool(b) if cell.has_formula() => g.set_formula_bool(r, c, text(), b),
                     CellValue::Text(t) if cell.has_formula() => {
-                        g.set_formula_text(r, c, String::new(), t.to_string())
+                        g.set_formula_text(r, c, text(), t.to_string())
                     }
                     CellValue::Number(n) => g.set_number(r, c, n),
                     CellValue::Bool(b) => g.set_bool(r, c, b),

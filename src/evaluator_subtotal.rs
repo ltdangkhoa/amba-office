@@ -1,18 +1,27 @@
 //! `SUBTOTAL(function_num, ref1, …)`, the function of a table's totals row
 //! (`SUBTOTAL(109,[Amount])`). Function numbers 1–11 are AVERAGE, COUNT, COUNTA, MAX, MIN,
 //! PRODUCT, STDEV, STDEVP, SUM, VAR and VARP; 101–111 are the same but also skip the rows of
-//! this sheet that are hidden by hand ([`super::super::SheetGrid::hidden_rows`]). Both skip
+//! the sheet that are hidden by hand ([`super::super::SheetGrid::hidden_rows`]). Both skip
 //! the rows a filter hides ([`super::super::SheetGrid::filtered_rows`]). As in Excel, cells
 //! of the ranges that hold a `SUBTOTAL` or `AGGREGATE` formula are skipped (no double
 //! counting), and texts and logicals of a range are not numbers (COUNTA counts them).
+//!
+//! `AGGREGATE` is the same with more functions, and with options for what is left out.
 
-use super::super::{CellEntry, Parser, Val, MAX_RANGE_CELLS};
-use super::Arg;
+use super::super::{is_subtotal, CellEntry, Parser, Val, MAX_RANGE_CELLS};
+use super::series::most_often;
+use super::{Arg, Rect};
 
-/// A formula whose own value a SUBTOTAL leaves out.
-fn is_subtotal(raw: &str) -> bool {
-    let up = raw.to_ascii_uppercase();
-    up.contains("SUBTOTAL(") || up.contains("AGGREGATE(")
+/// What is left out of the cells of a range.
+#[derive(Clone, Copy, Default)]
+struct Skip {
+    /// Rows that are hidden, by hand or by a filter.
+    hidden: bool,
+    /// Rows that a filter hides.
+    filtered: bool,
+    /// `SUBTOTAL` and `AGGREGATE` formulas.
+    nested: bool,
+    errors: bool,
 }
 
 impl Parser<'_> {
@@ -26,56 +35,176 @@ impl Parser<'_> {
             _ => return self.excel_error("SUBTOTAL needs a function number"),
         }
         .trunc() as i64;
-        let skip_hidden = code > 100;
-        let f = if skip_hidden { code - 100 } else { code };
+        let hidden = code > 100;
+        let f = if hidden { code - 100 } else { code };
         if !(1..=11).contains(&f) || args.len() < 2 {
             return self.excel_error("SUBTOTAL function number out of range");
         }
-        let mut numbers: Vec<f64> = vec![];
-        let mut filled = 0usize;
+        let skip = Skip {
+            hidden,
+            filtered: true,
+            nested: true,
+            errors: false,
+        };
+        let (mut numbers, mut filled) = (vec![], 0);
         for a in &args[1..] {
             let Arg::Range(rect) = a else {
                 // Excel takes references only after the function number.
                 return self.excel_error("SUBTOTAL of a value that is not a reference");
             };
-            let rows = self.live_rows(rect);
-            if rows.saturating_mul(rect.cols) > MAX_RANGE_CELLS {
-                return None;
+            filled += self.visible(rect, skip, &mut numbers)?;
+        }
+        self.of_visible("SUBTOTAL", f, numbers, filled)
+    }
+
+    /// `AGGREGATE(function_num, options, ref1, …)`, and `AGGREGATE(function_num, options, array, k)` for
+    /// the functions 14 to 19. Without a value where a range has rows that a filter hides and the options
+    /// do not say to leave hidden rows out.
+    pub(super) fn aggregate(&mut self, args: &[Arg]) -> Option<Val> {
+        let [code, options, lists @ ..] = args else {
+            return self.unknown("AGGREGATE: wrong number of arguments");
+        };
+        let code = self.arg_value(code).and_then(|v| self.num(v))?.trunc();
+        let options = match options {
+            Arg::Omitted => 0.0,
+            a => self.arg_value(a).and_then(|v| self.num(v))?.trunc(),
+        };
+        if !(1.0..=19.0).contains(&code) || !(0.0..=7.0).contains(&options) || lists.is_empty() {
+            return self.unknown("AGGREGATE: a function or an option that there is not");
+        }
+        let (code, options) = (code as i64, options as i64);
+        let skip = Skip {
+            hidden: matches!(options, 1 | 3 | 5 | 7),
+            filtered: false,
+            nested: options < 4,
+            errors: matches!(options, 2 | 3 | 6 | 7),
+        };
+        let (lists, place) = match (code, lists) {
+            (..=13, _) => (lists, None),
+            (_, [list, place]) if !matches!(place, Arg::Omitted) => {
+                let place = self.arg_value(place).and_then(|v| self.num(v));
+                // The numbers may have an error too, that comes first.
+                self.sure &= place.is_some();
+                (std::slice::from_ref(list), Some(place?))
             }
-            for dr in 0..rows {
-                let r = rect.r1 + dr;
-                if rect.target.is_none()
-                    && (self.grid.filtered_rows.contains(&r)
-                        || (skip_hidden && self.grid.hidden_rows.contains(&r)))
-                {
+            _ => return self.unknown("AGGREGATE: wrong number of arguments"),
+        };
+        let (mut numbers, mut filled) = (vec![], 0);
+        for a in lists {
+            let Arg::Range(rect) = a else {
+                return self.unknown("AGGREGATE of a value that is not a reference");
+            };
+            let made = Self::is_scratch(rect);
+            if made && place.is_none() {
+                return self.unknown("AGGREGATE of an array where it takes references");
+            }
+            let mut rows = rect.r1..rect.r1 + self.live_rows(rect);
+            if !skip.hidden && rows.any(|r| self.hides(rect, r).is_some_and(|(_, f)| f)) {
+                return self.unknown("AGGREGATE: whether rows that a filter hides count");
+            }
+            filled += self.visible(rect, skip, &mut numbers)?;
+        }
+        let name = match code {
+            12 | 13 if numbers.is_empty() => {
+                return self.unknown("AGGREGATE of no numbers");
+            }
+            12 => {
+                numbers.sort_by(f64::total_cmp);
+                let n = numbers.len();
+                return Some(Val::Num((numbers[(n - 1) / 2] + numbers[n / 2]) / 2.0));
+            }
+            13 => {
+                return match most_often(&numbers) {
+                    Some(n) => Some(Val::Num(n)),
+                    None => self.excel_error_as("#N/A", "AGGREGATE: no number is there twice"),
+                }
+            }
+            14 => "LARGE",
+            15 => "SMALL",
+            16 => "PERCENTILE.INC",
+            17 => "QUARTILE.INC",
+            18 => "PERCENTILE.EXC",
+            19 => "QUARTILE.EXC",
+            _ => return self.of_visible("AGGREGATE", code, numbers, filled),
+        };
+        self.placed(name, numbers, place?)
+    }
+
+    /// Whether a row of the sheet of `rect` is hidden, and whether a filter hides it. `None` where nothing is
+    /// known of that sheet.
+    fn hides(&self, rect: &Rect, row: usize) -> Option<(bool, bool)> {
+        let (hidden, filtered) = match &rect.target {
+            None => (&self.grid.hidden_rows, &self.grid.filtered_rows),
+            Some(_) if Self::is_scratch(rect) => return Some((false, false)),
+            Some(key) => {
+                let sheet = self.grid.left_outside.get(key)?;
+                (&sheet.hidden_rows, &sheet.filtered_rows)
+            }
+        };
+        Some((hidden.contains(&row), filtered.contains(&row)))
+    }
+
+    /// Whether the cell is a subtotal itself.
+    fn holds_subtotal(&self, rect: &Rect, at: (usize, usize)) -> bool {
+        match &rect.target {
+            None => {
+                matches!(self.grid.get(at.0, at.1), Some(CellEntry::Formula { raw, .. }) if is_subtotal(raw))
+            }
+            Some(key) => {
+                let sheet = self.grid.left_outside.get(key);
+                sheet.is_some_and(|s| s.subtotals.contains(&at))
+            }
+        }
+    }
+
+    /// Adds the numbers of a range that count to `numbers`; gives how many cells that count are not empty.
+    fn visible(&mut self, rect: &Rect, skip: Skip, numbers: &mut Vec<f64>) -> Option<usize> {
+        let rows = self.live_rows(rect);
+        if rows.saturating_mul(rect.cols) > MAX_RANGE_CELLS {
+            return self.unknown("range too large");
+        }
+        let mut filled = 0;
+        for dr in 0..rows {
+            let r = rect.r1 + dr;
+            let Some((hidden, filtered)) = self.hides(rect, r) else {
+                return self.unknown("a subtotal of a sheet that is not known well enough");
+            };
+            if (skip.filtered && filtered) || (skip.hidden && hidden) {
+                continue;
+            }
+            for dc in 0..rect.cols {
+                if skip.nested && self.holds_subtotal(rect, (r, rect.c1 + dc)) {
                     continue;
                 }
-                for dc in 0..rect.cols {
-                    if rect.target.is_none() {
-                        if let Some(CellEntry::Formula { raw, .. }) = self.grid.get(r, rect.c1 + dc)
-                        {
-                            if is_subtotal(raw) {
-                                continue;
-                            }
-                        }
+                let issue = self.issue.clone();
+                match self.cell_in(rect, dr, dc) {
+                    Some(Val::Empty) => {}
+                    Some(Val::Num(n)) => {
+                        numbers.push(n);
+                        filled += 1;
                     }
-                    match self.cell_at(rect, dr, dc).ok()? {
-                        Val::Empty => {}
-                        Val::Num(n) => {
-                            numbers.push(n);
-                            filled += 1;
-                        }
-                        Val::Text(_) | Val::Bool(_) => filled += 1,
+                    Some(Val::Text(_) | Val::Bool(_)) => filled += 1,
+                    // An error for certain, which does not count.
+                    None if skip.errors && self.error_value && !self.gap => {
+                        self.error_value = false;
+                        self.error_kind = None;
+                        self.issue = issue;
                     }
+                    None => return None,
                 }
             }
         }
+        Some(filled)
+    }
+
+    /// One of the functions 1 to 11.
+    fn of_visible(&mut self, name: &str, f: i64, numbers: Vec<f64>, filled: usize) -> Option<Val> {
         let n = numbers.len() as f64;
         let sum: f64 = numbers.iter().sum::<f64>() + 0.0;
         let squares = |mean: f64| numbers.iter().map(|x| (x - mean).powi(2)).sum::<f64>();
         let value = match f {
             1 if numbers.is_empty() => {
-                return self.excel_error_as("#DIV/0!", "SUBTOTAL average of no numbers")
+                return self.excel_error_as("#DIV/0!", &format!("{name} average of no numbers"))
             }
             1 => sum / n,
             2 => n,
@@ -85,10 +214,11 @@ impl Parser<'_> {
             6 => numbers.iter().product(),
             9 => sum,
             7 | 10 if numbers.len() < 2 => {
-                return self.excel_error_as("#DIV/0!", "SUBTOTAL variance of under 2 numbers")
+                return self
+                    .excel_error_as("#DIV/0!", &format!("{name} variance of under 2 numbers"))
             }
             8 | 11 if numbers.is_empty() => {
-                return self.excel_error_as("#DIV/0!", "SUBTOTAL variance of no numbers")
+                return self.excel_error_as("#DIV/0!", &format!("{name} variance of no numbers"))
             }
             7 => (squares(sum / n) / (n - 1.0)).sqrt(),
             8 => (squares(sum / n) / n).sqrt(),
@@ -185,3 +315,7 @@ mod tests {
         assert_eq!(eval("SUBTOTAL(1,A5)"), Err("#DIV/0!".into()));
     }
 }
+
+#[cfg(test)]
+#[path = "evaluator_aggregate_tests.rs"]
+mod aggregate_tests;

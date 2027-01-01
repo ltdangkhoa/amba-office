@@ -137,11 +137,11 @@ const scenario: Scenario = {
     await h.step(
       "xf-4",
       "Tách chuỗi, lấy và ghép vùng, lãi suất, dự báo",
-      'M1 =TEXTAFTER("HD-2027-015","-",-1) hiện 015, M2 =ROUND(RATE(48,-200,8000),4) 0.0077, M3 =COMBIN(8,2) 28, M4 =FORECAST(60,F1:F5,F1:F5) 60, M5 =ROUND(GEOMEAN(F1:F2),2) 14.14. O1 =TEXTSPLIT("a,b,c",",") tràn O1:Q1; O3 =TAKE(F1:F5,-2) tràn 40, 50; O6 =VSTACK(F1:F2,7) tràn 10, 20, 7. File lưu tên hàm có _xlfn. và Office verifier không báo lỗi.',
+      'M1 =TEXTAFTER("HD-2027-015","-",-1) hiện 015, M2 =ROUND(RATE(48,-200,8000),4) 0.0077, M3 =COMBIN(8,2) 28, M4 =FORECAST(60,F1:F5,F1:F5) 60, M5 =ROUND(GEOMEAN(F1:F2),2) 14.14, M6 =AGGREGATE(14,6,F1:F5/(F1:F5<50),1) 40, M7 =LET(x,SUM(F1:F5),x/COUNT(F1:F5)+x) 180. O1 =TEXTSPLIT("a,b,c",",") tràn O1:Q1; O3 =TAKE(F1:F5,-2) tràn 40, 50; O6 =VSTACK(F1:F2,7) tràn 10, 20, 7. File lưu tên hàm có _xlfn. và Office verifier không báo lỗi.',
       async (s) => {
-        await typeColumn(COL_LAST, ['=TEXTAFTER("HD-2027-015","-",-1)', "=ROUND(RATE(48,-200,8000),4)", "=COMBIN(8,2)", "=FORECAST(60,F1:F5,F1:F5)", "=ROUND(GEOMEAN(F1:F2),2)"]);
-        const m = await columnShows(COL_LAST, ["015", "0.0077", "28", "60", "14.14"]);
-        s.check(m.join(",") === "015,0.0077,28,60,14.14", `M1:M5 show ${JSON.stringify(m)}`);
+        await typeColumn(COL_LAST, ['=TEXTAFTER("HD-2027-015","-",-1)', "=ROUND(RATE(48,-200,8000),4)", "=COMBIN(8,2)", "=FORECAST(60,F1:F5,F1:F5)", "=ROUND(GEOMEAN(F1:F2),2)", "=AGGREGATE(14,6,F1:F5/(F1:F5<50),1)", "=LET(x,SUM(F1:F5),x/COUNT(F1:F5)+x)"]);
+        const m = await columnShows(COL_LAST, ["015", "0.0077", "28", "60", "14.14", "40", "180"]);
+        s.check(m.join(",") === "015,0.0077,28,60,14.14,40,180", `M1:M7 show ${JSON.stringify(m)}`);
         await typeColumn(COL_O, ['=TEXTSPLIT("a,b,c",",")', "", "=TAKE(F1:F5,-2)", "", "", "=VSTACK(F1:F2,7)"]);
         const row = [await shows(0, COL_O, "a"), await shows(0, COL_O + 1, "b"), await shows(0, COL_O + 2, "c")];
         s.check(row.join(",") === "a,b,c", `O1:Q1 show ${JSON.stringify(row)}`);
