@@ -29,6 +29,7 @@ import {
   type CellRect,
   type EditTable,
   type EditWriter,
+  type GridCell,
   type SheetTable,
   type TableEditOptions,
   type TableStyleOptions,
@@ -48,6 +49,19 @@ export interface TableMenuEntry {
   /** Why it is off on a binary file (`binary_off_table_menu` with the extension). */
   binary: string | null;
   run: () => unknown;
+}
+
+/** A table that took columns by itself, for a value typed or a block pasted beside it. */
+export interface GrownTable {
+  sheet: string;
+  table: string;
+  /** The first column it took. */
+  col: number;
+  lastCol: number;
+  /** Its columns before. */
+  was: { firstCol: number; lastCol: number };
+  /** The header cells that were empty: they now hold the names the columns were given. */
+  names: GridCell[];
 }
 
 /** What the table edits use of the cell editor (`useSheetEditor`, which builds them). */
@@ -73,6 +87,10 @@ export interface SheetTableEdit {
   fillAt(row: number, col: number): (() => unknown) | null;
   /** The paste flow's `tableExpandFor`: a block was pasted at `area`. */
   expandFor(area: CellRect): (() => unknown) | null;
+  /** The table of a growth, while it is shown and stands; null otherwise. */
+  standing(grown: GrownTable): SheetGridTable | null;
+  /** Undoes a growth after other edits: the table gives the columns back, their cells stay. */
+  takeBack(grown: GrownTable): Promise<boolean>;
   /** The cell menu's table entries for `sel` (empty outside a table); `confirmRef` asks before
    * a column delete writes `#REF!`. */
   menu(sel: CellRect, confirmRef: () => Promise<boolean>): TableMenuEntry[];
@@ -101,7 +119,7 @@ export interface TableDesignWrites {
 
 export function useSheetTableEdit(o: {
   /** The host's writes; the table ones are undefined when the format has no table writer. */
-  edit: Pick<SheetEditTransport, "revertOwnerEdit" | SheetTableCall>;
+  edit: Pick<SheetEditTransport, "writeCells" | "revertOwnerEdit" | SheetTableCall>;
   file: Pick<SheetFileInfo, "binaryExt"> & Partial<Pick<SheetFileInfo, "key">>;
   editor: TableEditHost;
   sheetName: () => string | undefined;
@@ -110,8 +128,9 @@ export function useSheetTableEdit(o: {
   /** Selects a cell and reveals it. */
   select: (row: number, col: number) => void;
   notify: (key: SheetTextKey) => void;
-  /** A table took the column `col`, right of it, for a value typed or a block pasted there. */
-  onGrown?: (col: number) => void;
+  /** Whether a cell is surely empty (false when it is not read yet). */
+  isEmpty?: (row: number, col: number) => boolean;
+  onGrown?: (grown: GrownTable) => void;
 }): SheetTableEdit {
   /** Set while a table menu write runs: reads an `invalid` refusal first (true: handled). */
   let refusal: ((message: string) => boolean) | null = null;
@@ -150,15 +169,31 @@ export function useSheetTableEdit(o: {
   function expandAt(row: number, col: number): (() => unknown) | null {
     const t = canExpand() ? tableExpandAt(o.tables(), row, col) : null;
     const at = core.here();
-    return t ? () => told(t, col, () => core.expand(t, row, col, at)) : null;
+    return t ? () => told(t, { firstRow: row, lastRow: row, firstCol: col, lastCol: col }, () => core.expand(t, row, col, at)) : null;
   }
 
-  /** Runs the growth of `table` by what is at `col`, and says so when that is a new column. */
-  async function told(table: string, col: number, grow: () => Promise<boolean>): Promise<boolean> {
-    const beside = o.tables()?.some((t) => t.name === table && col > t.range.lastCol);
+  /** Runs the growth of `table` by what is at `area`, and says so when that is a new column. */
+  async function told(table: string, area: CellRect, grow: () => Promise<boolean>): Promise<boolean> {
+    const sheet = o.sheetName();
+    const was = o.tables()?.find((t) => t.name === table && area.firstCol > t.range.lastCol);
+    if (!was || !sheet) return grow();
+    const { firstRow, firstCol, lastCol } = was.range;
+    const names: GridCell[] = [];
+    if (was.headerRows && area.firstRow > firstRow) {
+      for (let col = lastCol + 1; col <= area.lastCol; col++) if (o.isEmpty?.(firstRow, col)) names.push({ row: firstRow, col });
+    }
     const ok = await grow();
-    if (ok && beside) o.onGrown?.(col);
+    if (ok) o.onGrown?.({ sheet, table, col: area.firstCol, lastCol: area.lastCol, was: { firstCol, lastCol }, names });
     return ok;
+  }
+
+  /** The table of `g` when it is on the sheet shown and still ends at the column it took. */
+  const standing = (g: GrownTable) => (o.sheetName() === g.sheet ? (o.tables()?.find((t) => t.name === g.table && t.range.firstCol === g.was.firstCol && t.range.lastCol === g.lastCol) ?? null) : null);
+
+  /** Takes the columns of `g` out of its table again; what was typed or pasted there stays. */
+  async function takeBack(g: GrownTable): Promise<boolean> {
+    const t = standing(g);
+    return !!t && core.takeBack(g.table, { ...rect(t.range), lastCol: g.was.lastCol }, g.names, core.here());
   }
 
   function fillAt(row: number, col: number): (() => unknown) | null {
@@ -170,7 +205,7 @@ export function useSheetTableEdit(o: {
   function expandFor(area: CellRect): (() => unknown) | null {
     const t = canExpand() ? tableExpandForBlock(o.tables(), area) : null;
     const at = core.here();
-    return t ? () => told(t, area.firstCol, () => core.expandBlock(t, area, at)) : null;
+    return t ? () => told(t, area, () => core.expandBlock(t, area, at)) : null;
   }
 
   /** Delete table columns; a refusal naming `#REF!` asks, then deletes with the `#REF!`s. */
@@ -225,5 +260,5 @@ export function useSheetTableEdit(o: {
     },
   };
 
-  return { addRow, rowAtTab, expandAt, fillAt, expandFor, menu, design };
+  return { addRow, rowAtTab, expandAt, fillAt, expandFor, standing, takeBack, menu, design };
 }

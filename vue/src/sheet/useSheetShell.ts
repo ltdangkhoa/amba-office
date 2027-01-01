@@ -328,6 +328,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     tables: () => (closed ? closed.tables : grid.layout.value?.tables),
     mayReplace: () => kept.mayReplace(),
     grounded: grid.grounded,
+    cellRead: (row, col) => grid.grounded(row, col) && grid.isLoaded(row, col),
     spillAnchor: (row, col) => {
       const at = spillAt(tools.keys?.spill?.ranges?.value ?? [], row, col);
       return at && (at.firstRow !== row || at.firstCol !== col) ? { row: at.firstRow, col: at.firstCol } : null;

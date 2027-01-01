@@ -13,6 +13,7 @@ may break the API. Changes up to 0.3.0 are in the
 
 - `SheetLayoutJson.valuesWait`: the workbook is calculated by hand and formulas may show an old value.
 - `FrameInput.editing`: the cell being typed in, whose text `paintFrame` leaves out.
+- `TableEdit.takeBack`: a table gives back the columns it took by itself, with the names they were given.
 
 ## [0.6.1] - 2026-12-28
 

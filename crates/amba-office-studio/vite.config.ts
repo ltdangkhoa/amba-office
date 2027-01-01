@@ -1,9 +1,10 @@
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, type UserConfig } from "vite";
 import { testRun } from "./qa/vite.mjs";
+import { freshPackages } from "./scripts/fresh-packages.mjs";
 
 const config: UserConfig = {
-  plugins: [vue()],
+  plugins: [vue(), freshPackages()],
   clearScreen: false,
   server: { port: 1450, strictPort: true },
   build: { target: "es2022" },

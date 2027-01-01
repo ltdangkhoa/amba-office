@@ -26,7 +26,8 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
   button calculates them, as an undo step of its own. A host of its own gives `edit.calculate` and `valuesWait` in the layout. New texts:
   `canvas_calculate`, `canvas_calculate_tip`, `canvas_values_wait`.
 - Sheets: when a table takes the column beside it for a value typed or pasted there, a notice says which column, with a button
-  that leaves it out again and keeps the value. New texts: `canvas_table_grown` and `canvas_table_grown_undo`.
+  that leaves it out again and keeps the value, also after more was typed. New texts: `canvas_table_grown` and
+  `canvas_table_grown_undo`.
 
 ### Fixed
 

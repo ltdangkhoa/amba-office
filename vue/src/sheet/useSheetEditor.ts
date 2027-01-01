@@ -20,7 +20,7 @@ import type { CellRect, CellRef, OfficeLocale } from "amba-office-render";
 import type { EditPreview as OverlayBatch, PendingCell as PendingInput } from "amba-office-render";
 import { type CellEditorVerdict, createCellEditor, createEditHistory, type EditStep, isBinarySaveRefusal, type EditingCell, type EditorMode, type GridCell, type ResizeStep } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo, SheetTableCall, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
-import { useSheetTableEdit, type SheetGridTable } from "./useSheetTableEdit";
+import { useSheetTableEdit, type GrownTable, type SheetGridTable } from "./useSheetTableEdit";
 
 /** How long the notice of a column a table took stands. */
 const GROWN_MS = 12_000;
@@ -71,6 +71,8 @@ export interface SheetEditorOptions {
   mayReplace?: () => boolean;
   /** Whether the cell shown at a place is surely the one of the layout shown (`useSheetGrid`). Absent: always. */
   grounded?: (row: number, col: number) => boolean;
+  /** Whether the cell at a place was read, so that none there means it is empty. */
+  cellRead?: (row: number, col: number) => boolean;
   /** The anchor of the spill the sheet had at a cell. */
   spillAnchor?: (row: number, col: number) => { row: number; col: number } | null;
   /** Point mode of a formula: a key in the editors it used first (true). */
@@ -141,24 +143,32 @@ export function useSheetEditor(o: SheetEditorOptions) {
     tables: () => o.tables?.(),
     select: (row, col) => o.selectCells?.([{ row, col }]),
     notify: o.notify,
-    onGrown: (col) => {
+    isEmpty: (row, col) => !!o.cellRead?.(row, col) && !o.cellAt(row, col)?.cell.text,
+    onGrown: (table) => {
       const step = undoStack.value.at(-1);
       if (!step) return;
       clearTimeout(grownTimer);
-      grownStep.value = { step, col };
+      grownStep.value = { ...table, step };
       grownTimer = setTimeout(() => (grownStep.value = null), GROWN_MS);
     },
   });
-  const grownStep = shallowRef<{ step: EditStep; col: number } | null>(null);
+  const grownStep = shallowRef<(GrownTable & { step: EditStep }) | null>(null);
   let grownTimer: ReturnType<typeof setTimeout> | undefined;
   onScopeDispose(() => clearTimeout(grownTimer));
-  /** The column a table just took by itself: said until something else is done, so it can be given back. */
-  const grown = computed(() => (grownStep.value && undoStack.value.at(-1) === grownStep.value.step ? grownStep.value : null));
+  /** Nothing was done since the table grew. */
+  const justGrown = () => !!grownStep.value && undoStack.value.at(-1) === grownStep.value.step;
+  /**
+   * The column a table just took by itself, so that it can be given back. Who types on sees it too:
+   * it stands until its time is over or the table no longer has the column.
+   */
+  const grown = computed(() => (grownStep.value && (justGrown() || (undoStack.value.includes(grownStep.value.step) && tables.standing(grownStep.value))) ? grownStep.value : null));
   /** Takes the table back from that column; what was typed or pasted there stays. */
   function dropGrown(): void {
-    if (!grown.value) return;
+    const g = grown.value;
+    if (!g) return;
+    const last = justGrown();
     grownStep.value = null;
-    void undo();
+    void (last ? undo() : tables.takeBack(g));
   }
 
   /**

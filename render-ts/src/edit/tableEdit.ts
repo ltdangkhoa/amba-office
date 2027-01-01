@@ -144,7 +144,7 @@ export type TableEditNoticeKey = "canvas_edit_busy_notice" | "canvas_edit_confli
 
 export interface TableEditOptions {
   transport: Pick<EditTransport, "addTableRow" | "expandTable" | "revertOwnerEdit"> &
-    Partial<Pick<EditTransport, "expandTableRange" | "fillTableColumn" | "insertTableRows" | "deleteTableRows" | "insertTableColumns" | "deleteTableColumns" | "setTableOptions" | "createTable" | "convertTableToRange" | "resizeTable">>;
+    Partial<Pick<EditTransport, "expandTableRange" | "fillTableColumn" | "insertTableRows" | "deleteTableRows" | "insertTableColumns" | "deleteTableColumns" | "setTableOptions" | "createTable" | "convertTableToRange" | "resizeTable" | "writeCells">>;
   writer: EditWriter;
   /** The sheet shown. */
   sheetName: () => string | undefined;
@@ -205,6 +205,11 @@ export interface TableEdit {
   canResize(): boolean;
   /** Excel's Resize Table: `table` becomes `range` (same header row): one undo step. */
   resize(table: string, range: CellRect, at?: WritePlace): Promise<boolean>;
+  /**
+   * Takes `table` back to `range`, without the columns it took by itself, and empties `names`: the header
+   * cells that only hold the names those columns were given. An undo step for each of the two writes.
+   */
+  takeBack(table: string, range: CellRect, names: readonly { row: number; col: number }[], at?: WritePlace): Promise<boolean>;
 }
 
 /** What a table write did to cells: moved those of the sheet, changed what some hold, or neither. */
@@ -253,6 +258,11 @@ export function createTableEdit(o: TableEditOptions): TableEdit {
     o.notify?.("canvas_edit_conflict");
     return undefined;
   }
+
+  const resize: TableEdit["resize"] = (table, range, at) => {
+    const call = o.transport.resizeTable;
+    return menu(!!call, (sheet, base) => call!(sheet, table, range, base), at, (sheet) => [tableCells(sheet, table), { ...range }]);
+  };
 
   return {
     here: () => writePlace(o),
@@ -329,9 +339,14 @@ export function createTableEdit(o: TableEditOptions): TableEdit {
       return menu(!!call, (sheet, base) => call!(sheet, table, base), at, (sheet) => [tableCells(sheet, table)]);
     },
     canResize: () => !!o.transport.resizeTable,
-    resize: (table, range, at) => {
-      const call = o.transport.resizeTable;
-      return menu(!!call, (sheet, base) => call!(sheet, table, range, base), at, (sheet) => [tableCells(sheet, table), { ...range }]);
+    resize,
+    async takeBack(table, range, names, at) {
+      const sheet = sheetOf(at);
+      if (!sheet || !(await resize(table, range, at))) return false;
+      const call = o.transport.writeCells;
+      if (!names.length || !call) return true;
+      const cells = names.map(({ row, col }) => ({ row, col, value: "" }));
+      return write(sheet, () => o.writer.send((base) => call(sheet, cells, base)), names.map(({ row, col }) => ({ firstRow: row, lastRow: row, firstCol: col, lastCol: col })));
     },
   };
 

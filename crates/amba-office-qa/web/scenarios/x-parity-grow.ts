@@ -310,6 +310,31 @@ const scenario: Scenario = {
       await undoAll(s, 4, before);
     });
 
+    await h.step("p10-expand-typing-on", "Báo nới bảng khi gõ tiếp", "Gõ liền hai ô cạnh bảng Khac: thông báo còn đó, khung chọn theo ô được bấm, nút của nó bỏ cột và giữ cả hai giá trị.", async (s) => {
+      const before = await fileBytes(CTX.abs);
+      await toTop();
+      revealCell(3, 12);
+      await sleep(300);
+      await typeCell(3, 12, "5");
+      await tableIs("Khac", rect(1, 10, 4, 12));
+      await typeCell(4, 12, "6");
+      const said = await testId("canvas-table-grown", document, 5000);
+      s.check(/\bM\b/.test(said.textContent ?? ""), `the notice stands after the next cell: "${said.textContent?.trim()}"`);
+      await clickCell(2, 11);
+      const frame = await waitFor(() => grid().el.querySelector<HTMLElement>('.sel-active[data-row="2"][data-col="11"]'), "the frame on L3", 3000).catch(() => null);
+      s.check(!!frame, "the frame goes to the pressed cell");
+      const prev = version();
+      click(byTestId("canvas-table-grown-undo")!);
+      await settle(prev, "the column to leave the table");
+      const left = await tableIs("Khac", rect(1, 10, 4, 11));
+      s.check(!!left && sameRect(left, rect(1, 10, 4, 11)), `the table is K2:L5 again (${show(left)})`);
+      const bare = await waitFor(async () => ((await text(1, 12)) ? null : true), "M2 to be empty", 6000).catch(() => null);
+      s.check(!!bare, "the name given to the column is gone from M2");
+      s.check((await text(3, 12)) === "5" && (await text(4, 12)) === "6", "M4 and M5 keep their values");
+      await s.shot("typed-on");
+      await undoAll(s, 5, before);
+    });
+
     await h.step("p10-expand-totals", "Không mở rộng dưới hàng tổng", "Gõ một giá trị ngay dưới bảng Totals (có hàng tổng): giá trị được ghi, bảng không lớn thêm.", async (s) => {
       const before = await fileBytes(CTX.abs);
       await toTop();

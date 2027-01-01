@@ -1,34 +1,41 @@
 // A table that takes the column beside it for a typed value says so, and gives it back on a press:
-// only the growth is undone, the text stays. Anything done since ends the offer.
+// the text stays. It stands while the person types on.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
-import { effectScope } from "vue";
+import { effectScope, shallowRef } from "vue";
 import { useSheetEditor, type SheetEditTransport } from ".";
 
 const TABLE = { name: "T", range: { firstRow: 0, firstCol: 0, lastRow: 9, lastCol: 10 }, headerRows: 1, totalsRows: 0 };
+const WIDER = { ...TABLE, range: { ...TABLE.range, lastCol: 11 } };
 
 function setup(over: Record<string, unknown> = {}) {
   const sent: string[] = [];
+  const calls: unknown[][] = [];
+  const sheet = shallowRef("Data");
+  const tables = shallowRef([TABLE]);
+  const header = { text: "" };
   let n = 0;
   const write = (name: string) => async (...a: unknown[]) => {
+    calls.push([name, ...a]);
     sent.push(name === "revertOwnerEdit" ? `${name} ${a[0]}` : name);
     return { fileVersion: `own${++n}`, revisionId: `r${n}`, cells: [], recalculated: 0 };
   };
-  const edit = { ...Object.fromEntries(["writeCells", "expandTable", "expandTableRange", "revertOwnerEdit"].map((k) => [k, write(k)])), ...over } as unknown as SheetEditTransport;
+  const edit = { ...Object.fromEntries(["writeCells", "expandTable", "expandTableRange", "resizeTable", "revertOwnerEdit"].map((k) => [k, write(k)])), ...over } as unknown as SheetEditTransport;
   const scope = effectScope();
   const editor = scope.run(() =>
     useSheetEditor({
       edit,
       file: { has: () => true, key: () => "one.xlsx", editableFormat: () => true, binaryExt: () => null },
-      sheetName: () => "Data",
+      sheetName: () => sheet.value,
       fileVersion: () => "v0",
       active: () => ({ row: 7, col: 11 }),
-      cellAt: () => null,
+      cellAt: (row, col) => (row === 0 && col === 11 && header.text ? ({ cell: { row, col, text: header.text } } as never) : null),
+      cellRead: () => true,
       move: () => {},
       reload: () => {},
       focusGrid: () => {},
       notify: () => {},
-      tables: () => [TABLE],
+      tables: () => tables.value,
     }),
   )!;
   const type = async (row: number, col: number, text: string) => {
@@ -37,7 +44,7 @@ function setup(over: Record<string, unknown> = {}) {
     await editor.tables.expandAt(row, col)?.();
     await flushPromises();
   };
-  return { editor, sent, type, scope };
+  return { editor, sent, calls, sheet, tables, header, type, scope };
 }
 
 describe("a table that grew by itself", () => {
@@ -69,10 +76,45 @@ describe("a table that grew by itself", () => {
     expect(below.editor.grown.value).toBe(null);
   });
 
-  it("ends with the next edit, after a while, and when the table was not changed", async () => {
+  it("still offers it after more was typed, and then takes only the column out, with its given name", async () => {
     const t = setup();
     await t.type(7, 11, "a note");
+    t.tables.value = [WIDER];
+    await t.type(8, 11, "another");
     await t.type(2, 20, "elsewhere");
+    expect(t.editor.grown.value?.col).toBe(11);
+    t.calls.length = 0;
+    t.editor.dropGrown();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.calls.map((c) => c.slice(0, -1))).toEqual([
+      ["resizeTable", "Data", "T", TABLE.range],
+      ["writeCells", "Data", [{ row: 0, col: 11, value: "" }]],
+    ]);
+    expect(t.editor.grown.value).toBe(null);
+  });
+
+  it("keeps a header the person wrote", async () => {
+    const t = setup();
+    t.header.text = "Notes";
+    await t.type(7, 11, "a note");
+    t.tables.value = [WIDER];
+    await t.type(8, 11, "another");
+    t.calls.length = 0;
+    t.editor.dropGrown();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.calls.map((c) => c[0])).toEqual(["resizeTable"]);
+  });
+
+  it("goes with the column, with the sheet, after a while, and when the table was not changed", async () => {
+    const t = setup();
+    await t.type(7, 11, "a note");
+    t.tables.value = [WIDER];
+    await t.type(2, 20, "elsewhere");
+    t.sheet.value = "Other";
+    expect(t.editor.grown.value).toBe(null);
+    t.sheet.value = "Data";
+    expect(t.editor.grown.value).not.toBe(null);
+    t.tables.value = [TABLE];
     expect(t.editor.grown.value).toBe(null);
     const waited = setup();
     await waited.type(7, 11, "a note");
