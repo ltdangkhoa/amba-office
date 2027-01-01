@@ -19,6 +19,7 @@ may break the API. Changes up to 0.3.0 are in the
   `createNumberText` turns them into numbers or ignores them. The transport has the optional `numberText`.
 - `createSortRange` sorts by several columns: `SortSpec.then`, and `SortDialog.maxKeys` for the dialog. It needs the optional
   `sortLevels` of the transport.
+- `FUNCTION_CATALOG` describes the 57 functions that the crate calculates from its next version on.
 - `Axis.anyHidden`: whether a stretch of rows or columns has a hidden one.
 - `TableEdit.takeBack`: a table gives back the columns it took by itself, with the names they were given.
 

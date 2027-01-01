@@ -218,12 +218,12 @@ fn a_blocked_formula_cut_alone_spills_where_there_is_room() {
     assert_eq!(down(&out, "S", (0, 2), 5), ["", "", "77", "", ""]);
 }
 
-/// `=TAKE(…)`, which the engine does not compute, with the values another program saved: 5, 5
+/// `=MAP(…)`, which the engine does not compute, with the values another program saved: 5, 5
 /// and 3 in C1:C3, and `=SUM(C1:C3)` in A1.
 fn unknown() -> Vec<u8> {
     let mut wb = rust_xlsxwriter::Workbook::new();
     let s = wb.add_worksheet().set_name("S").unwrap();
-    let take = rust_xlsxwriter::Formula::new("=TAKE(SORT(E1:E4,,-1),3)").set_result("5");
+    let take = rust_xlsxwriter::Formula::new("=MAP(SORT(E1:E4,,-1),3)").set_result("5");
     s.write_dynamic_array_formula(0, 2, 2, 2, take).unwrap();
     s.write_number(1, 2, 5.0).unwrap();
     s.write_number(2, 2, 3.0).unwrap();

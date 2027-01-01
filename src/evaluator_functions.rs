@@ -51,6 +51,9 @@ pub(super) fn empty_counts(name: &str, at: usize) -> bool {
             | ("PMT" | "NPER", 3 | 4)
             | ("PV" | "FV", 2..=4)
             | ("IPMT" | "PPMT", 4 | 5)
+            | ("RATE", 1 | 3 | 4)
+            | ("TEXTBEFORE" | "TEXTAFTER", 2..=5)
+            | ("ADDRESS", 2)
     )
 }
 
@@ -332,6 +335,15 @@ impl Parser<'_> {
                     return v;
                 }
                 if let Some(v) = self.time_function(name, &args) {
+                    return v;
+                }
+                if let Some(v) = self.number_function(name, &args) {
+                    return v;
+                }
+                if let Some(v) = self.asset_function(name, &args) {
+                    return v;
+                }
+                if let Some(v) = self.part_function(name, &args) {
                     return v;
                 }
                 self.grid.unsupported.insert(name.to_string());

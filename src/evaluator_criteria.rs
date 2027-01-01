@@ -24,6 +24,9 @@ mod nested;
 #[path = "evaluator_spill_fns.rs"]
 mod spill_fns;
 
+#[path = "evaluator_spill_shape.rs"]
+mod spill_shape;
+
 #[path = "evaluator_spill_wrap.rs"]
 mod spill_wrap;
 

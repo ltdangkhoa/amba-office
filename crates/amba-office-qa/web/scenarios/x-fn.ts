@@ -20,6 +20,8 @@ const COL_K = 10;
 const COL_M = 3;
 const COL_N = 5;
 const COL_P = 7;
+const COL_LAST = 12;
+const COL_O = 14;
 
 /** Types `text` into a cell through the editor and presses Enter. */
 async function typeInto(row: number, col: number, text: string) {
@@ -67,7 +69,7 @@ async function verified(s: StepContext, abs: string, what: string) {
 
 const scenario: Scenario = {
   ref: "x-fn",
-  title: "ISERROR/ISNA/ISERR, XOR, EXACT, IS* trên mảng, tiêu chí TRUE/FALSE, MAXIFS/MINIFS",
+  title: "ISERROR/ISNA/ISERR, XOR, EXACT, IS* trên mảng, tiêu chí TRUE/FALSE, MAXIFS/MINIFS, tách chuỗi, ghép vùng",
   async run(h: Harness) {
     const p = await projectWith(h, "Fn QA", [["spill2-xlsx", XLSX]]);
     const abs = p.abs(XLSX);
@@ -91,7 +93,7 @@ const scenario: Scenario = {
       },
     );
     if (!first) {
-      for (const id of ["xf-2", "xf-3"]) h.skip(id, id, "", "skipped: xf-1 failed");
+      for (const id of ["xf-2", "xf-3", "xf-4"]) h.skip(id, id, "", "skipped: xf-1 failed");
       return;
     }
 
@@ -128,6 +130,28 @@ const scenario: Scenario = {
         const col = await columnShows(COL_P, want);
         s.check(col.join(",") === want.join(","), `H1:H5 show ${JSON.stringify(col)}`);
         await verified(s, abs, "after the criteria formulas");
+        await s.shot();
+      },
+    );
+
+    await h.step(
+      "xf-4",
+      "Tách chuỗi, lấy và ghép vùng, lãi suất",
+      'M1 =TEXTAFTER("HD-2027-015","-",-1) hiện 015, M2 =ROUND(RATE(48,-200,8000),4) 0.0077, M3 =COMBIN(8,2) 28. O1 =TEXTSPLIT("a,b,c",",") tràn O1:Q1; O3 =TAKE(F1:F5,-2) tràn 40, 50; O6 =VSTACK(F1:F2,7) tràn 10, 20, 7. File lưu tên hàm có _xlfn. và Office verifier không báo lỗi.',
+      async (s) => {
+        await typeColumn(COL_LAST, ['=TEXTAFTER("HD-2027-015","-",-1)', "=ROUND(RATE(48,-200,8000),4)", "=COMBIN(8,2)"]);
+        const m = await columnShows(COL_LAST, ["015", "0.0077", "28"]);
+        s.check(m.join(",") === "015,0.0077,28", `M1:M3 show ${JSON.stringify(m)}`);
+        await typeColumn(COL_O, ['=TEXTSPLIT("a,b,c",",")', "", "=TAKE(F1:F5,-2)", "", "", "=VSTACK(F1:F2,7)"]);
+        const row = [await shows(0, COL_O, "a"), await shows(0, COL_O + 1, "b"), await shows(0, COL_O + 2, "c")];
+        s.check(row.join(",") === "a,b,c", `O1:Q1 show ${JSON.stringify(row)}`);
+        const want = ["40", "50", "", "10", "20", "7"];
+        for (const [i, w] of want.entries()) await shows(i + 2, COL_O, w);
+        const o = want.map((_, i) => shown(i + 2, COL_O));
+        s.check(o.join(",") === want.join(","), `O3:O8 show ${JSON.stringify(o)}`);
+        const take = await cellXml(abs, "O3");
+        s.check(take.inner.includes("_xlfn.TAKE(") && take.inner.includes('ref="O3:O4"'), `O3 is saved as ${take.inner}`);
+        await verified(s, abs, "after the array functions");
         await s.shot();
       },
     );

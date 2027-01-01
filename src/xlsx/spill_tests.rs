@@ -332,7 +332,7 @@ fn a_wrapped_one_cell_xlookup_is_stored_as_a_dynamic_array() {
     assert!(xml.contains("<f>_xlfn.XLOOKUP(1,D1:D4,D1:D4)</f>"), "{xml}");
 }
 
-/// x-edit-sweep (kpi): a spill whose function the evaluator lacks (TAKE) keeps its range and
+/// x-edit-sweep (kpi): a spill whose function the evaluator lacks (MAP) keeps its range and
 /// cached values when an input changes. It used to shrink to the anchor and lose the spilled
 /// cells on any edit of the workbook, so ⌘Z could not bring them back.
 #[test]
@@ -347,7 +347,7 @@ fn a_spill_the_evaluator_cannot_compute_keeps_its_range_and_values() {
         0,
         2,
         0,
-        rust_xlsxwriter::Formula::new("=TAKE(SORT(D1:D4,,-1),3)").set_result("5"),
+        rust_xlsxwriter::Formula::new("=MAP(SORT(D1:D4,,-1),3)").set_result("5"),
     )
     .unwrap();
     ws.write_number(1, 0, 5.0).unwrap();
@@ -369,7 +369,7 @@ fn a_formula_over_a_spill_that_is_not_computed_keeps_its_value() {
         ws.write_number(r as u32, 3, *v).unwrap();
     }
     let formula = |f: &str, v: &str| rust_xlsxwriter::Formula::new(f).set_result(v);
-    let take = formula("=TAKE(D1:D4,3)", "5");
+    let take = formula("=MAP(D1:D4,3)", "5");
     ws.write_dynamic_array_formula(0, 0, 2, 0, take).unwrap();
     ws.write_number(1, 0, 1.0).unwrap();
     ws.write_number(2, 0, 5.0).unwrap();
@@ -443,7 +443,7 @@ fn a_typed_array_formula_that_is_not_calculated_is_stored_as_one() {
     let formulas = [
         "GEOMEAN(IF(D1:D4>2,D1:D4))",
         "TRIMMEAN(D1:D4*2,1)",
-        "UNIQUE(TAKE(D1:D4,2))",
+        "UNIQUE(MAP(D1:D4,2))",
         // `#N/A`, but not for certain: no error is saved.
         "INDEX(D1:D4,MATCH(1,(D1:D4=9)*1,0))",
     ];
@@ -468,7 +468,7 @@ fn a_typed_array_formula_that_is_not_calculated_is_stored_as_one() {
         for (r, f) in (1..).zip(formulas) {
             let f = f
                 .replace('>', "&gt;")
-                .replace("UNIQUE(TAKE", "_xlfn.UNIQUE(_xlfn.TAKE");
+                .replace("UNIQUE(MAP", "_xlfn.UNIQUE(_xlfn.MAP");
             let at = format!("F{r}");
             let seen = cell(&at);
             let array = format!(r#" cm="1"><f t="array" ref="{at}">{f}</f>"#);

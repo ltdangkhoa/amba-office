@@ -396,7 +396,7 @@ fn workbook(seed: u64) -> Vec<SheetGrid> {
                 g.set_formula(96, 2, "=TRANSPOSE(A2:B3)".into(), None);
             }
             if rng.below(6) == 0 {
-                g.set_formula(70, 2, "=TAKE(SORT(C2:C9),3)".into(), None);
+                g.set_formula(70, 2, "=MAP(SORT(C2:C9),3)".into(), None);
                 g.dynamic.insert((70, 2));
             }
             g

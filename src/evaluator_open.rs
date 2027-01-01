@@ -61,7 +61,7 @@ fn gives_one(raw: &str) -> bool {
     let Ok(tokens) = tokenize(raw) else {
         return false;
     };
-    // An array function may stand in one that is not known: `TAKE(SORT(A1:A9),3)`.
+    // An array function may stand in one that is not known: `MAP(SORT(A1:A9),F1)`.
     let array = |t: &Token| matches!(t, Token::Ident(name) if spill::ARRAY_FNS.contains(&spill::base_name(name)));
     if !tokens.iter().any(array) && stored_form(&tokens) == StoredForm::Array {
         return true;

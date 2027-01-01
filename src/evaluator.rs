@@ -620,6 +620,15 @@ mod stats;
 #[path = "evaluator_finance.rs"]
 mod finance;
 
+#[path = "evaluator_numbers.rs"]
+mod numbers;
+
+#[path = "evaluator_assets.rs"]
+mod assets;
+
+#[path = "evaluator_parts.rs"]
+mod parts;
+
 #[path = "evaluator_times.rs"]
 mod times;
 

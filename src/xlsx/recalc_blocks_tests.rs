@@ -75,7 +75,7 @@ fn an_older_array_in_one_cell_is_read_while_its_value_holds() {
 #[test]
 fn a_dynamic_array_without_a_value_may_have_grown() {
     let take = |at: &str| {
-        format!(r#" cm="1"><f t="array" ref="{at}">_xlfn.TAKE($A$2:$A$10,$A$9)</f><v>2</v>"#)
+        format!(r#" cm="1"><f t="array" ref="{at}">_xlfn.MAP($A$2:$A$10,$A$9)</f><v>2</v>"#)
     };
     let input = book(&[
         ("D2", &take("D2:D3")),
@@ -94,7 +94,7 @@ fn a_typed_array_without_a_value_leaves_its_readers_as_they_are() {
         ("E3", "><f>B2+$A$9</f><v>29</v>"),
     ]);
     let typed = json!([
-        { "ref": "D2", "formula": "UNIQUE(TAKE(A2:A4,2))" },
+        { "ref": "D2", "formula": "UNIQUE(MAP(A2:A4,2))" },
         { "ref": "A9", "value": 7 },
     ]);
     let out = after(&input, typed);

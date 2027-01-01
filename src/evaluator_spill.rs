@@ -14,6 +14,7 @@
 
 use super::super::{text_of, unread, CellEntry, Parser, SheetGrid, Token, Val};
 use super::spill_lift::{lifts, ELEMENTWISE, IS_FNS};
+use super::spill_shape::SHAPE_FNS;
 use super::Rect;
 use crate::a1::split_sheet_prefix;
 use crate::a1::{parse_cell_ref, EXCEL_MAX_ROW};
@@ -33,6 +34,18 @@ pub(crate) const ARRAY_FNS: &[&str] = &[
     "SORTBY",
     "UNIQUE",
     "TRANSPOSE",
+    "TAKE",
+    "DROP",
+    "CHOOSECOLS",
+    "CHOOSEROWS",
+    "VSTACK",
+    "HSTACK",
+    "TOCOL",
+    "TOROW",
+    "WRAPROWS",
+    "WRAPCOLS",
+    "EXPAND",
+    "TEXTSPLIT",
 ];
 
 /// Functions an array passes through element by element (`IFERROR(FILTER(…),"none")`).
@@ -55,6 +68,18 @@ pub(crate) fn may_spill(raw: &str) -> bool {
         "SORT",
         "UNIQUE",
         "TRANSPOSE",
+        "TAKE",
+        "DROP",
+        "CHOOSECOLS",
+        "CHOOSEROWS",
+        "VSTACK",
+        "HSTACK",
+        "TOCOL",
+        "TOROW",
+        "WRAPROWS",
+        "WRAPCOLS",
+        "EXPAND",
+        "TEXTSPLIT",
     ]
     .iter()
     .any(|f| up.contains(f))
@@ -541,6 +566,10 @@ impl Parser<'_> {
             "SEQUENCE" | "FILTER" | "SORT" | "SORTBY" | "UNIQUE" | "TRANSPOSE" => {
                 let args = self.a_args()?;
                 self.array_function(&name, args)
+            }
+            n if SHAPE_FNS.contains(&n) => {
+                let args = self.a_args()?;
+                self.shape_function(&name, &args)
             }
             "XLOOKUP" => {
                 let Some(args) = self.criteria_args() else {

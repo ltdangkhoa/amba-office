@@ -9,10 +9,10 @@ use super::{FnArg, Parser, Val};
 
 /// What does not change over the periods.
 #[derive(Clone, Copy)]
-struct Loan {
-    rate: f64,
+pub(super) struct Loan {
+    pub(super) rate: f64,
     /// 1 when a payment is made at the beginning of a period, 0 at the end.
-    kind: f64,
+    pub(super) kind: f64,
 }
 
 impl Loan {
@@ -37,12 +37,12 @@ impl Loan {
         -(then + pay * self.sum(n)) / (1.0 + self.growth(n))
     }
 
-    fn payment(self, n: f64, now: f64, then: f64) -> f64 {
+    pub(super) fn payment(self, n: f64, now: f64, then: f64) -> f64 {
         -(now * (1.0 + self.growth(n)) + then) / self.sum(n)
     }
 
     /// The interest in the payment of a period, from 1.
-    fn interest(self, period: f64, n: f64, now: f64, then: f64) -> f64 {
+    pub(super) fn interest(self, period: f64, n: f64, now: f64, then: f64) -> f64 {
         let pay = self.payment(n, now, then);
         if self.kind == 1.0 && period == 1.0 {
             return 0.0;
@@ -145,7 +145,7 @@ impl Parser<'_> {
         self.amount(name, out)
     }
 
-    fn amount(&mut self, name: &str, out: f64) -> Option<Val> {
+    pub(super) fn amount(&mut self, name: &str, out: f64) -> Option<Val> {
         match out.is_finite() {
             true => Some(Val::Num(out + 0.0)),
             false => self.unknown(&format!("{name}: a number too large")),
