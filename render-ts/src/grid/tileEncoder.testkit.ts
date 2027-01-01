@@ -26,6 +26,8 @@ export interface EncCell {
   amba?: string;
   /** The value may be out of date (section 7); with `amba: ""` it was computed from such a one. */
   outdated?: boolean;
+  /** The text reads as a number. */
+  numberText?: boolean;
   /** A data bar or icon (section 9). */
   graphic?: TileGraphic;
   /** Blanks of `_x` and `?` (section 10). */
@@ -135,7 +137,7 @@ export function encodeTile(t: EncTile): ArrayBuffer {
     let flags = align === "right" ? 1 : align === "center" ? 2 : 0;
     if (c.formula) flags |= CELL_FORMULA;
     if (c.color) flags |= CELL_COLOR;
-    if (v === true) flags |= CELL_TRUE;
+    if (v === true || c.numberText) flags |= CELL_TRUE;
     if (c.fill) flags |= CELL_FILL;
     if (c.edit !== undefined) flags |= CELL_EDIT;
     body.u16(c.row - prev);

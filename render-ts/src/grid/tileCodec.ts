@@ -21,6 +21,8 @@ export const CELL_FORMULA = 1 << 2;
 export const CELL_CF = 1 << 3;
 export const CELL_COLOR = 1 << 4;
 export const CELL_TRUE = 1 << 5;
+/** The same bit in a text cell: the text reads as a number (`isNumberText`). */
+export const CELL_NUMBER_TEXT = CELL_TRUE;
 /** A `*x` fill of the number format. */
 export const CELL_FILL = 1 << 6;
 /** The editor text of a number follows. */
@@ -112,6 +114,9 @@ export type TileValue =
   | { kind: "text"; value: string }
   | { kind: "bool"; value: boolean }
   | { kind: "error"; value: string };
+
+/** Whether the cell holds a number that is stored as text, which a formula leaves out of a sum. */
+export const isNumberText = (cell: Pick<TileCell, "value" | "flags">): boolean => cell.value.kind === "text" && (cell.flags & CELL_NUMBER_TEXT) !== 0;
 
 export interface TileCell {
   /** Sheet coordinates, 0-based. */

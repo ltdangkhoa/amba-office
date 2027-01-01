@@ -15,6 +15,7 @@ may break the API.
 - `Session::hide_lines` hides rows or columns, or shows them again with the size they had. Rows that a filter hides
   stay hidden; when there are only those it is refused with `filtered_rows`.
 - `plan_sort::sort_op_by` sorts by several columns.
+- `plan_number_text`: numbers that are stored as text become numbers, or are noted in the file as meant so.
 - `Session::copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file.
 
 ### Changed

@@ -143,6 +143,46 @@ pub(crate) fn typed_number(text: &str, opts: &FormatOptions) -> Option<f64> {
     read_input(t, InputSource::Typed, opts).map(|n| n.value)
 }
 
+/// The number that the text of a cell would be if it were typed (`12`, `1.234,5` in vi-VN, `007`, `15%`),
+/// so that a grid can mark it: a formula leaves it out of a sum. `None` for any other text, for a date or
+/// a time, for a text in parentheses (`(1)` numbers a line), and for more than 15 digits, of which a
+/// number would lose some.
+///
+/// ```
+/// use amba_office::numfmt::{number_in_text, FormatOptions};
+///
+/// let read = |t| number_in_text(t, &FormatOptions::default()).map(|n| n.value);
+/// assert_eq!(read("0042"), Some(42.0));
+/// assert_eq!(read("A42"), None);
+/// assert_eq!(read("9704229200001234567"), None);
+/// ```
+pub fn number_in_text(text: &str, opts: &FormatOptions) -> Option<TypedNumber> {
+    // Most texts are told by one look: no number is longer, and none has such a letter.
+    if text.len() > 64 {
+        return None;
+    }
+    let sign = |c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '0'..='9' | '+' | '-' | '.' | ',' | '%' | 'e' | 'E' | '\'' | '’'
+            )
+            || matches!(
+                c,
+                '$' | '€' | '₫' | 'đ' | 'Đ' | 'v' | 'V' | 'n' | 'N' | 'd' | 'D'
+            )
+    };
+    if !text.chars().all(sign) {
+        return None;
+    }
+    let all = text.chars().filter(char::is_ascii_digit);
+    let digits = all.skip_while(|c| *c == '0').count();
+    if digits > 15 || !text.contains(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    read_number(text.trim(), InputSource::Typed, opts.locale.numbers())
+}
+
 /// `x` with at most 15 significant digits (Excel's precision), shortest form.
 fn round15(x: f64) -> String {
     let r: f64 = format!("{x:.14e}").parse().unwrap_or(x);

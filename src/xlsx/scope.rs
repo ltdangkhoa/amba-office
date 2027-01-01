@@ -33,6 +33,9 @@ pub enum Obj {
     /// Column and row formats (`<col style>`, `<row s customFormat>`) of a whole-column,
     /// whole-row or whole-sheet format; column widths may gain the sheet default.
     AxisFormats,
+    /// The cells whose numbers stored as text are not marked (`<ignoredErrors>`). The verifier's model
+    /// does not hold them.
+    IgnoredErrors,
 }
 
 /// One declared step, replayed on the original in order.

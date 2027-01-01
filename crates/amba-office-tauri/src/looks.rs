@@ -7,6 +7,7 @@ use amba_office::xlsx::view::{SpillRange, ViewWorkbook};
 use amba_office_session::plan_format::{
     check_format, plan_format, preview_code, read_format, FormatAction,
 };
+use amba_office_session::plan_number_text::{plan_ignore_number_texts, plan_to_numbers};
 use amba_office_session::plan_sizes::{
     check_sizes, default_size_op, plan_default_size, shown_heights, ColSize, RowSize,
 };
@@ -277,6 +278,52 @@ pub async fn default_size_command(
     base: String,
 ) -> Result<Saved> {
     blocking(app, move |s| default_size(s, &id, &sheet, size, &base)).await
+}
+
+/// What is done with numbers that are stored as text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NumberText {
+    /// They are written as numbers.
+    Convert,
+    /// The file notes that they are meant so.
+    Ignore,
+}
+
+/// Turns the numbers stored as text in `areas` into numbers, read by the signs of `locale`, or has them
+/// marked no more.
+pub fn number_text(
+    s: &Office,
+    id: &str,
+    sheet: &str,
+    areas: &[CellArea],
+    (to, locale): (NumberText, Locale),
+    base: &str,
+) -> Result<Saved> {
+    let done = change(s, id, base, |wb| {
+        let ops = match to {
+            NumberText::Convert => plan_to_numbers(wb, sheet, areas, locale)?,
+            NumberText::Ignore => plan_ignore_number_texts(wb, sheet, areas)?,
+        };
+        Ok((ops, ()))
+    })?;
+    Ok(done.0)
+}
+
+#[tauri::command(async, rename = "number_text")]
+pub async fn number_text_command(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    areas: Vec<CellArea>,
+    to: NumberText,
+    base: String,
+    locale: Locale,
+) -> Result<Saved> {
+    blocking(app, move |s| {
+        number_text(s, &id, &sheet, &areas, (to, locale), &base)
+    })
+    .await
 }
 
 /// Rows or columns to hide or show.

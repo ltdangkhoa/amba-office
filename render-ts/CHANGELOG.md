@@ -15,6 +15,8 @@ may break the API. Changes up to 0.3.0 are in the
 - `FrameInput.editing`: the cell being typed in, whose text `paintFrame` leaves out.
 - `createHideLines`, with `hideLinesMenu`, `hideLinesKey` and `showChange`: hide and show rows and columns from the menu of their
   headers and with Ctrl+9 and Ctrl+0. The transport has the optional `hideLines`.
+- Numbers that are stored as text: `isNumberText` tells them, `FrameInput.numberTextMarks` marks them with a green corner, and
+  `createNumberText` turns them into numbers or ignores them. The transport has the optional `numberText`.
 - `createSortRange` sorts by several columns: `SortSpec.then`, and `SortDialog.maxKeys` for the dialog. It needs the optional
   `sortLevels` of the transport.
 - `Axis.anyHidden`: whether a stretch of rows or columns has a hidden one.

@@ -49,6 +49,15 @@ describe("groupCellMenu", () => {
     expect(top.find((i) => i.id === "more-menu")?.children?.map((i) => i.id)).toEqual(["find", "edit-cell", "export-pdf", "tidy-file"]);
   });
 
+  it("has the entries for numbers stored as text once, in a group after the clipboard", () => {
+    const menu = groupCellMenu([...ALL_IDS, "number-convert", "number-ignore"].map(item), LABELS);
+    const ids = flattenItems(menu).map((i) => i.id);
+    expect(ids).toHaveLength(ALL_IDS.length + 2);
+    expect(new Set(ids).size).toBe(ids.length);
+    const at = menu.findIndex((i) => i.id === "number-convert");
+    expect(menu.slice(at - 1, at + 3).map((i) => i.id)).toEqual(["paste-special", "number-convert", "number-ignore", "insert-menu"]);
+  });
+
   it("puts an Excel table's own rows and columns into Insert and Delete, after a separator", () => {
     const table = ["table-rows-above", "table-rows-below", "table-cols-left", "table-cols-right", "table-rows-delete", "table-cols-delete"];
     const g = groupCellMenu([...ALL_IDS, ...table].map(item), LABELS);

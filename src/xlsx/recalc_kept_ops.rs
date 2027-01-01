@@ -1,5 +1,5 @@
 //! Edits after which every formula has the value it had, so that nothing is calculated: a sheet's frozen
-//! rows and columns, hidden columns, hidden rows unless a formula leaves them out, and the name of a sheet,
+//! rows and columns, ignored error marks, hidden columns, hidden rows unless a formula leaves them out, and the name of a sheet,
 //! unless something reads it as a text.
 
 use super::scope::saved_values_hold;
@@ -16,7 +16,7 @@ pub(crate) fn keep_all_values(wb: &mut Workbook, ops: &[Op]) -> EResult<bool> {
     let (mut names, mut rows_hide) = (vec![], false);
     for op in ops {
         match op {
-            Op::SetFreeze { .. } => {}
+            Op::SetFreeze { .. } | Op::IgnoreNumberText { .. } => {}
             // `CELL("width")` is only as new as the last calculation in a spreadsheet too.
             Op::SetLinesHidden { rows, .. } => rows_hide |= rows.is_some(),
             Op::RenameSheet { to, .. } => {

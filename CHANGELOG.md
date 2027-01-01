@@ -15,6 +15,10 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   rows and columns and shows them again with the size they had. Formulas with `SUBTOTAL` or `AGGREGATE` are calculated again.
 - `Op::SortRange` sorts by several columns: `"then": [{"key": "C", "descending": true}]` orders the rows that are equal in `key`.
   In code: `SortSpec::keys`, `sort::sort_order_by`. A table keeps them all in its sort state.
+- Numbers that are stored as text are told: `numfmt::number_in_text`, `ViewSheet::number_stored_as_text`, and in a tile the flag
+  `tile_codec::CELL_NUMBER_TEXT` of a text cell, which older renderers do not look at. Cells that the file ignores
+  (`<ignoredErrors>`) are left out, and `Op::IgnoreNumberText` (`{"op": "ignore_number_text", "sheet": "Data", "range": "B2:B40"}`)
+  adds to them. `EditScope` names them `Obj::IgnoredErrors`.
 - `delimited::to_ods` makes a new `.ods` file of a delimited file: values, percentages, dates, texts and column widths.
 - `Op::Calculate` (`{"op": "calculate"}`) calculates every formula of a workbook. `ViewWorkbook::values_wait` and
   `RecalcStats::values_wait` say that a workbook is calculated by hand and that formulas may have an old value.

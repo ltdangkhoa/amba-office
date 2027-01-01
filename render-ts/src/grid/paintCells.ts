@@ -86,6 +86,8 @@ export interface PaintOptions {
   showFormulas?: boolean;
   /** Mark the cells whose value the crate computed. */
   computedMarks?: boolean;
+  /** Mark the numbers that are stored as text. */
+  numberTextMarks?: boolean;
   /** The cell being typed in: its text is not painted. */
   editing?: { row: number; col: number } | null;
   /** The context's current font (set only when it changes; reset by `save`/`restore`). */

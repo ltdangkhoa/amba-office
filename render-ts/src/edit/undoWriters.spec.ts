@@ -14,6 +14,7 @@ import { createEditHistory } from "./editHistory.js";
 import { createFillHandle } from "./fillHandle.js";
 import { createFreezePanes } from "./freezePanes.js";
 import { createHideLines } from "./hideLines.js";
+import { createNumberText } from "./numberText.js";
 import { createNumberCheck } from "./numberCheck.js";
 import { createPasteFlow } from "./pasteFlow.js";
 import { rememberCopy } from "./pastePlan.js";
@@ -187,6 +188,7 @@ const WRITERS: Record<string, { records: number; commands: Record<string, (c: Ct
   },
   freezePanes: { records: 1, commands: { "frozen panes": (c) => createFreezePanes({ ...(c.o as object), view: c.views } as never).apply(1, 0) } },
   hideLines: { records: 1, commands: { "hidden rows": (c) => createHideLines(c.o).run({ axis: "rows", at: 1, count: 1, hidden: true }) } },
+  numberText: { records: 1, commands: { "texts made numbers": (c) => createNumberText({ ...(c.o as object), ranges: () => [cell], cellAt: () => null } as never).run("convert") } },
   numberCheck: {
     records: 1,
     commands: {
@@ -377,6 +379,7 @@ describe("a cut whose cells a step moves or changes", () => {
     ["a chart title", false, WRITERS.chartEdit.commands["a chart title"]],
     ["a row height", false, WRITERS.resizeFlow.commands["a row height"]],
     ["hidden rows", false, WRITERS.hideLines.commands["hidden rows"]],
+    ["texts made numbers", false, WRITERS.numberText.commands["texts made numbers"]],
     ["frozen panes", false, WRITERS.freezePanes.commands["frozen panes"]],
   ];
 

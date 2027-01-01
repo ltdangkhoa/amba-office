@@ -357,6 +357,8 @@ export const sheet: SheetMessages = {
   canvas_menu_comment_edit: "Sửa bình luận",
   canvas_menu_link: "Liên kết",
   canvas_menu_link_edit: "Sửa liên kết",
+  canvas_menu_number_convert: "Chuyển thành số",
+  canvas_menu_number_ignore: "Bỏ qua số lưu dạng chữ",
   canvas_menu_unhide_cols: "Hiện lại cột",
   canvas_menu_unhide_rows: "Hiện lại hàng",
   canvas_note_deleted: "Đã xóa bình luận (⌘Z để hoàn tác)",

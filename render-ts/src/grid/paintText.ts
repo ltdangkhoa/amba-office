@@ -3,7 +3,7 @@
  * A host may keep its own copy of this module; keep both in step.
  */
 /** Cell text of the canvas grid: alignment, wrap, overflow, shrink, `####`, rotation and decoration. */
-import type { TileStyle } from "./tileCodec.js";
+import { isNumberText, type TileStyle } from "./tileCodec.js";
 import { cssColor } from "./borders.js";
 import type { CellRef } from "./cellSource.js";
 import { baseDirection, fitCellWidth, hasRtl, innerWidth, isShaped, neededWidth, pieces, textLeft } from "./cellFit.js";
@@ -45,7 +45,11 @@ export interface Span {
  * (`failed`): no value, or the saved one, which may be out of date.
  */
 function paintComputedMark(ctx: Ctx2D, x0: number, y0: number, failed: boolean) {
-  ctx.fillStyle = failed ? "#D97706" : "#6B8FD6";
+  paintCorner(ctx, x0, y0, failed ? "#D97706" : "#6B8FD6");
+}
+
+function paintCorner(ctx: Ctx2D, x0: number, y0: number, color: string) {
+  ctx.fillStyle = color;
   for (let i = 0; i < 5; i++) ctx.fillRect(x0 + 1, y0 + 1 + i, 5 - i, 1);
 }
 
@@ -81,6 +85,7 @@ export function paintText(
   const cellH = y1 - y0;
   if (cellW <= 1 || cellH <= 1) return;
   if (o.computedMarks && ref.cell.amba && span.lastCol >= reg.c0 && span.col <= reg.c1) paintComputedMark(ctx, x0, y0, !!ref.cell.amba.note || !!ref.cell.amba.outdated);
+  else if (o.numberTextMarks && isNumberText(ref.cell) && span.lastCol >= reg.c0 && span.col <= reg.c1) paintCorner(ctx, x0, y0, "#1E8E4E");
   const color = ref.cell.color ?? s.fontColor;
   const fillStyle = color ? cssColor(color) : palette.text;
   const isNumber = ref.cell.value.kind === "number" && !asFormula;

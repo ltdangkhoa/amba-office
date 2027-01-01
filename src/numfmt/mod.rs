@@ -50,7 +50,8 @@ use serde::{Deserialize, Serialize};
 pub(crate) use formula::operation_formula;
 pub use formula::stored_formula;
 pub use input::{
-    parse_grouped_number, parse_input, read_input, InputClass, TypedNumber, SHORT_DATE_CODE,
+    number_in_text, parse_grouped_number, parse_input, read_input, InputClass, TypedNumber,
+    SHORT_DATE_CODE,
 };
 pub(crate) use input::{read_date_time, typed_number};
 pub use locale::{Language, Locale};

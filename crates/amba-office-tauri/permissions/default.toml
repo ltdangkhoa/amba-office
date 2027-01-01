@@ -57,6 +57,7 @@ permissions = [
   "allow-new-deck",
   "allow-notes",
   "allow-number-preview",
+  "allow-number-text",
   "allow-open-dialog",
   "allow-open-link",
   "allow-open-path",

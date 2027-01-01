@@ -74,6 +74,7 @@ impl ViewSheet {
             frozen: self.frozen.clone(),
             show_grid_lines: self.show_grid_lines,
             cf_xml: self.cf_xml.clone(),
+            number_text_ignored: self.number_text_ignored.clone(),
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
             areas: self.areas.clone(),

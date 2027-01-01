@@ -364,6 +364,8 @@ export const sheetMessages: SheetMessages = {
   canvas_menu_comment_edit: "Edit comment",
   canvas_menu_link: "Link",
   canvas_menu_link_edit: "Edit link",
+  canvas_menu_number_convert: "Convert to number",
+  canvas_menu_number_ignore: "Ignore number stored as text",
   canvas_menu_unhide_cols: "Unhide columns",
   canvas_menu_unhide_rows: "Unhide rows",
   canvas_note_deleted: "Comment deleted (⌘Z to undo)",

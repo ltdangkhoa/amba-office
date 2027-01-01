@@ -37,6 +37,7 @@ export const SCENARIOS: ScenarioTable = {
   "x-large-find": () => import("amba-office-qa/scenarios/x-large-find"),
   "x-large-head": () => import("amba-office-qa/scenarios/x-large-head"),
   "x-legacy-canvas": () => import("amba-office-qa/scenarios/x-legacy-canvas"),
+  "x-number-text": () => import("amba-office-qa/scenarios/x-number-text"),
   "x-note-resolve": () => import("amba-office-qa/scenarios/x-note-resolve"),
   "x-number-input": () => import("amba-office-qa/scenarios/x-number-input"),
   "x-ods-open": () => import("amba-office-qa/scenarios/x-ods-open"),

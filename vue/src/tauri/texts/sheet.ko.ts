@@ -357,6 +357,8 @@ export const sheet: SheetMessages = {
   canvas_menu_comment_edit: "댓글 편집",
   canvas_menu_link: "링크",
   canvas_menu_link_edit: "링크 편집",
+  canvas_menu_number_convert: "숫자로 변환",
+  canvas_menu_number_ignore: "텍스트로 저장된 숫자 무시",
   canvas_menu_unhide_cols: "열 숨기기 취소",
   canvas_menu_unhide_rows: "행 숨기기 취소",
   canvas_note_deleted: "댓글을 삭제했습니다 (⌘Z로 실행 취소)",

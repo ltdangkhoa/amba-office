@@ -123,6 +123,8 @@ export function groupCellMenu(items: ContextMenuItem[], l: CellMenuLabels): Cont
     ...hint(take(["paste"]), { paste: `${mod}V` }),
     ...sub("paste-special", l.pasteSpecial, "mdi:clipboard-arrow-down-outline", take(["paste-values"])),
   ];
+  // Of a selection with a number that is stored as text.
+  const numberText = take(["number-convert", "number-ignore"]);
   const structure = [
     ...sub("insert-menu", l.insert, "mdi:table-plus", [
       ...take(["insert-cells", "insert-rows-above", "insert-rows-below", "insert-cols-left", "insert-cols-right"]),
@@ -153,5 +155,5 @@ export function groupCellMenu(items: ContextMenuItem[], l: CellMenuLabels): Cont
   const more = rare.length === 1 ? rare : sub("more-menu", l.more, "mdi:dots-horizontal", rare);
   const agent = take(["agent-accept", "agent-undo", "cell-history", "place-history"]).map((i) => ({ ...i, section: "agent" as const }));
   const rest = items.filter((i) => !used.has(i.id));
-  return [...clipboard, ...sep(structure), ...sep(format), ...sep(notes), ...sep([...data, ...more]), ...sep(rest), ...agent];
+  return [...clipboard, ...sep(numberText), ...sep(structure), ...sep(format), ...sep(notes), ...sep([...data, ...more]), ...sep(rest), ...agent];
 }

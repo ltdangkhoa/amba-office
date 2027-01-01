@@ -1,6 +1,6 @@
 //! What a whole read of a worksheet knows that a head of it does not, kept beside the exact
-//! layout so a head can paint its rows as the whole sheet would: the merges, hyperlinks and
-//! conditional formats the file writes after its cells, the range statistics of the formats
+//! layout so a head can paint its rows as the whole sheet would: the merges, hyperlinks,
+//! conditional formats and ignored errors the file writes after its cells, the range statistics of the formats
 //! that look at a whole range (colour scales, data bars, icon sets, top/bottom, average,
 //! duplicates), and the values computed for formulas without a cached value.
 
@@ -20,6 +20,7 @@ pub(crate) struct SheetTail {
     merges: Vec<CellRange>,
     hyperlinks: Vec<Hyperlink>,
     cf_xml: Vec<u8>,
+    number_text_ignored: Vec<CellRange>,
     /// Filled for every block with a rule over the whole range, empty for the others.
     stats: StatsCache,
     computed: Option<Arc<Computed>>,
@@ -101,7 +102,8 @@ impl ViewSheet {
             .then(|| self.computed.get().cloned())
             .flatten();
         let text = |s: &Option<String>| s.as_ref().map_or(0, String::len);
-        let bytes = self.merges.len() * std::mem::size_of::<CellRange>()
+        let bytes = (self.merges.len() + self.number_text_ignored.len())
+            * std::mem::size_of::<CellRange>()
             + self
                 .hyperlinks
                 .iter()
@@ -123,6 +125,7 @@ impl ViewSheet {
             merges: self.merges.clone(),
             hyperlinks: self.hyperlinks.clone(),
             cf_xml: self.cf_xml.clone(),
+            number_text_ignored: self.number_text_ignored.clone(),
             stats,
             computed,
         })
@@ -134,6 +137,7 @@ impl ViewSheet {
         self.merges = tail.merges.clone();
         self.hyperlinks = tail.hyperlinks.clone();
         self.cf_xml = tail.cf_xml.clone();
+        self.number_text_ignored = tail.number_text_ignored.clone();
         self.cf = OnceLock::new();
         self.cf_stats = OnceLock::from(tail.stats.clone());
         if let Some(c) = &tail.computed {

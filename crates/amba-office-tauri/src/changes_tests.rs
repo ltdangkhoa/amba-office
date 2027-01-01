@@ -19,8 +19,8 @@ use crate::edits::{edit_cells, undo};
 use crate::edits_tests::Desk;
 use crate::error::Kind;
 use crate::looks::{
-    calculate, cell_format, default_size, format, freeze, hide_lines, number_preview, resize,
-    HideLines, Resized, Sizes,
+    calculate, cell_format, default_size, format, freeze, hide_lines, number_preview, number_text,
+    resize, HideLines, NumberText, Resized, Sizes,
 };
 use crate::views::{region, stats, Cell};
 use crate::Result;
@@ -211,6 +211,10 @@ const KINDS: &[(&str, Change)] = &[
     }),
     ("hide columns", |d, id, base| {
         hide_lines(&d.office, id, "Data", hide("cols", 1, 1, true), base)
+    }),
+    ("ignore numbers stored as text", |d, id, base| {
+        let to = (NumberText::Ignore, Locale::EnUs);
+        number_text(&d.office, id, "Data", &[area(0, 0, 1, 0)], to, base)
     }),
     ("calculate", |d, id, base| calculate(&d.office, id, base)),
     ("freeze", |d, id, base| {
@@ -488,6 +492,15 @@ fn a_change_that_is_refused_writes_nothing() {
         hide_lines(s, &id, "None", hide("rows", 0, 1, true), &base).err(),
         hide_lines(s, &id, "Data", hide("rows", 0, 0, true), &base).err(),
         hide_lines(s, &id, "Data", hide("cols", 16_383, 2, true), &base).err(),
+        number_text(
+            s,
+            &id,
+            "None",
+            &[area(0, 0, 1, 0)],
+            (NumberText::Convert, Locale::EnUs),
+            &base,
+        )
+        .err(),
         freeze(s, &id, "None", 1, 0, &base).err(),
         freeze(s, &id, "Data", u32::MAX, 0, &base).err(),
     ];
@@ -595,6 +608,23 @@ fn a_resize_answers_the_sizes_before_and_the_heights_shown() {
     );
     assert_eq!(sent["rows"][0]["height"], json!(null));
     assert!(sent["fileVersion"].is_string() && sent["revisionId"].is_string());
+}
+
+#[test]
+fn a_number_stored_as_text_counts_once_it_is_one() {
+    let d = Desk::new();
+    let (id, base, path) = open(&d);
+    let typed = json!([{ "row": 0, "col": 5, "value": "'0042" }]);
+    let typed = serde_json::from_value(typed).unwrap();
+    let done = edit_cells(&d.office, &id, "Data", typed, &base, Locale::EnUs).unwrap();
+    assert_eq!(number(&path, "Data", 0, 5), None);
+    let to = (
+        serde_json::from_value(json!("convert")).unwrap(),
+        Locale::EnUs,
+    );
+    let at = [area(0, 5, 0, 5)];
+    number_text(&d.office, &id, "Data", &at, to, &done.file_version).unwrap();
+    assert_eq!(number(&path, "Data", 0, 5), Some(42.0));
 }
 
 /// What the page sends.

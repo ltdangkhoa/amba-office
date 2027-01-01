@@ -481,7 +481,7 @@ fn intent_one(run: &mut Run, op: &Op) {
                 run.push(tg);
             }
         }
-        Op::SetFreeze { .. } | Op::Calculate {} => {}
+        Op::SetFreeze { .. } | Op::IgnoreNumberText { .. } | Op::Calculate {} => {}
         Op::SetComment { .. }
         | Op::DeleteComment { .. }
         | Op::ReplyComment(_)
@@ -782,6 +782,7 @@ fn obj_name(o: Obj) -> &'static str {
         Obj::FreezePane => "freezePane",
         Obj::Pivots => "pivots",
         Obj::AxisFormats => "axisFormats",
+        Obj::IgnoredErrors => "ignoredErrors",
     }
 }
 

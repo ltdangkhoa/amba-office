@@ -767,6 +767,15 @@ impl Workbook {
                     format!("{name}: froze {rows} row(s) and {cols} column(s)")
                 })
             }
+            Op::IgnoreNumberText { sheet, range } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                self.ignore_number_text(&part, range)?;
+                scope.object(&name, Obj::IgnoredErrors);
+                Ok(format!(
+                    "{name}: numbers stored as text in {range} are not marked"
+                ))
+            }
             Op::SetComment {
                 sheet,
                 cell,

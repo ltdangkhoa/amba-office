@@ -814,6 +814,11 @@ export interface EditTransport {
   /** Hides `count` whole rows or columns of `sheet` from `at`, or shows them with the size they had (op `set_lines_hidden`). */
   hideLines?(sheet: string, axis: StructureAxis, at: number, count: number, hidden: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /**
+   * The numbers stored as text in `areas` (`isNumberText`): `convert` writes them as numbers, `ignore` notes in the file
+   * that they are meant so (op `ignore_number_text`).
+   */
+  numberText?(sheet: string, areas: SpreadsheetArea[], to: NumberTextAction, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
    * Excel's Insert Cells (`shift` right or down) or Delete Cells (left or up) on `range` of
    * `sheet` (the xlsx ops `insert_cells` / `delete_cells`); a refusal's message names its reason
    * (`shiftRefusalKey`).
@@ -1000,6 +1005,10 @@ export type ReplaceTransport = Required<Pick<EditTransport, "replaceFind" | "rep
 
 /** A transport with the write that hides and shows rows and columns (`createHideLines`'). */
 export type HideLinesTransport = Required<Pick<EditTransport, "hideLines" | "revertOwnerEdit">>;
+/** What is done with numbers that are stored as text. */
+export type NumberTextAction = "convert" | "ignore";
+/** A transport with the write for numbers stored as text (`createNumberText`'s). */
+export type NumberTextTransport = Required<Pick<EditTransport, "numberText" | "revertOwnerEdit">>;
 /** A transport with the freeze write (freeze panes'). */
 export type FreezeTransport = Required<Pick<EditTransport, "freeze" | "revertOwnerEdit">>;
 /** A transport with the chart edits (chart edits'). */

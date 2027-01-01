@@ -469,7 +469,7 @@ sheet's size (`grid.geometry`). Call `useSheetGrid` in `setup`.
 - `perf`, `live` and `memory` are optional measuring hooks; leave them out in production.
 
 `computedMarks: () => true` marks the cells whose value the crate computed because the file
-stored none, and those whose saved value may be out of date (off by default). `fileVersion` is the host's version of the file: a change reads the
+stored none, and those whose saved value may be out of date (off by default). `numberTextMarks: () => true` marks the numbers that are stored as text. `fileVersion` is the host's version of the file: a change reads the
 layout again, and the old cells stay painted until the new ones are loaded.
 
 `useSheetZoom` adds Ctrl/⌘ + wheel, pinch and ⌘0; the chosen zoom is kept by the host's
@@ -641,6 +641,7 @@ const format = useSheetFormat({
 |---|---|---|
 | `useSheetFormat` | `readCellFormat` and `format`; `previewNumberFormat` for the sample in the code dialog | `OfficeFormatBar` (`controls`, `run`), `NumberFormatDialog` while `customCode` is not null (`previewCode`, `applyCustom`, `closeCustom`) |
 | `useSheetFreeze` | `freeze` | `menuItems()` in the cell menu |
+| `useSheetNumberText` | `numberText` | `menuItems()` in the cell menu; the shell's `numberTextMarks` draws the green corners |
 | `useSheetHideLines` | `hideLines` | `menuItems()` in the cell menu; its `handleKey` (⌃9, ⌃0) as `keys.hideLines` of the tools |
 | `useSheetCalculate`, part of the shell | `calculate`, and `valuesWait` in the layout | Nothing: `SheetEditor` has the sentence and the button in its footer, and F9 |
 | `useSheetResize` | `resize`; `resizeDefault` for a drag with the whole sheet selected | `ResizeGuide` (`guide`) |
@@ -781,7 +782,7 @@ and the menus from the refs it returns.
 | `useSheetPaste`, `useSheetFillHandle`, `useSheetFind`, `useSheetTabs` | Paste and cut, fill, find, sheet tabs |
 | `useSheetStructure` | Insert and delete rows, columns and cells: menu entries, keys, the dialog's port |
 | `useSheetTools`, `SheetToolbar` | The toolbar with tabs, from the shell and the tools a host has ([above](#the-toolbar)) |
-| `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetResize`, `useSheetStats` | Format bar, freeze panes, hidden rows and columns, column and row sizes, stats of the selection ([above](#format-bar-freeze-panes-sizes-and-stats)) |
+| `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetNumberText`, `useSheetResize`, `useSheetStats` | Format bar, freeze panes, hidden rows and columns, numbers stored as text, column and row sizes, stats of the selection ([above](#format-bar-freeze-panes-sizes-and-stats)) |
 | `useSheetSort`, `useSheetFilter`, `useSheetReplace`, `useSheetTableDesign`, `useSheetNumberCheck` | Sort, filter, replace, table design, the check of stored numbers ([above](#sort-filter-replace-tables-and-the-number-check)) |
 | `useSheetDrawings`, `useSheetLinks`, `useSheetCellActions`, `useSheetPivot`, `useSheetPivotCreate`, `useSheetPivotFields` | Drawings, charts, links, notes, pivot tables ([above](#drawings-charts-links-notes-and-pivot-tables)) |
 | `useSheetTidy`, `useSheetPdfExport` | Cleaning the file, the PDF dialog ([above](#cleaning-the-file-and-the-pdf-dialog)) |

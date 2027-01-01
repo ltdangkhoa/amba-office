@@ -56,6 +56,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-new-deck`
 - `allow-notes`
 - `allow-number-preview`
+- `allow-number-text`
 - `allow-open-dialog`
 - `allow-open-link`
 - `allow-open-path`
@@ -1410,6 +1411,32 @@ Enables the number_preview command without any pre-configured scope.
 <td>
 
 Denies the number_preview command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-number-text`
+
+</td>
+<td>
+
+Enables the number_text command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-number-text`
+
+</td>
+<td>
+
+Denies the number_text command without any pre-configured scope.
 
 </td>
 </tr>

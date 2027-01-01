@@ -73,7 +73,9 @@
 //!
 //!    Flags: bits 0–1 alignment of the value when the style says `general` (0 left, 1 right,
 //!    2 center), bit 2 has formula, bit 3 a conditional format applied (the style record is
-//!    the resolved one), bit 4 has colour, bit 5 boolean true, bit 6 has fill, bit 7 has
+//!    the resolved one), bit 4 has colour, bit 5 boolean true (in a text cell: the text reads as
+//!    a number, see [`ViewSheet::number_stored_as_text`]; a renderer that looks at it only for
+//!    booleans draws the cell as before), bit 6 has fill, bit 7 has
 //!    editor text.
 //! 4. **Merges**: `u32` count, then four `u32` per merge: first row, first column, last
 //!    row, last column (inclusive, sheet coordinates). Every merge touching the tile is
@@ -180,6 +182,8 @@ pub const CELL_CF: u8 = 1 << 3;
 pub const CELL_COLOR: u8 = 1 << 4;
 /// Cell flag: the boolean value is true.
 pub const CELL_TRUE: u8 = 1 << 5;
+/// Cell flag, the same bit in a text cell: the text reads as a number.
+pub const CELL_NUMBER_TEXT: u8 = CELL_TRUE;
 /// Cell flag: a `*x` fill (position and character) follows.
 pub const CELL_FILL: u8 = 1 << 6;
 /// Cell flag: the editor text of a number (`str`) follows.
@@ -218,6 +222,7 @@ pub fn encode_tile(
     let mut prev_row = rows.start;
     let mut computed: Vec<(u32, u32, u32)> = Vec::new();
     let mut extras = TileExtras::default();
+    let options = table.format_options();
 
     for cell in with_area_cells(sheet, table, rows.clone(), cols.clone()) {
         let p = paint_cell(table, sheet, &cell);
@@ -279,6 +284,9 @@ pub fn encode_tile(
         }
         if cell.value == CellValue::Bool(true) {
             flags |= CELL_TRUE;
+        }
+        if sheet.number_stored_as_text(&cell, &options).is_some() {
+            flags |= CELL_NUMBER_TEXT;
         }
         let fill = p.formatted.as_ref().and_then(|f| {
             let at = f.text.get(..f.fill?.at)?.encode_utf16().count() as u32;

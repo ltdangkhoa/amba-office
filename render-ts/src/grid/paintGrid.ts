@@ -32,6 +32,8 @@ export interface FrameInput {
    * Only the triangle is drawn; a host that explains it brings its own text. Default: false.
    */
   computedMarks?: boolean;
+  /** Mark the numbers that are stored as text (`isNumberText`) with a green corner triangle. Default: false. */
+  numberTextMarks?: boolean;
   /**
    * The cell being typed in. Its own text is not painted, as in Excel: the editor over the cell is
    * only as wide as what is typed, and a longer text before it would show beside or under it.
@@ -78,7 +80,7 @@ export function paintFrame(ctx: Ctx2D, f: FrameInput): PaintStats {
   ctx.fillStyle = palette.paper;
   ctx.fillRect(0, 0, view.width, view.height);
   const stats: PaintStats = { cells: 0, texts: 0, placeholders: 0 };
-  const opts = { geo, source: f.source, measure: f.measure, palette, showFormulas: f.showFormulas, computedMarks: f.computedMarks, editing: f.editing, state: { font: "" } };
+  const opts = { geo, source: f.source, measure: f.measure, palette, showFormulas: f.showFormulas, computedMarks: f.computedMarks, numberTextMarks: f.numberTextMarks, editing: f.editing, state: { font: "" } };
   const regions = geo.regions(view);
   for (const reg of regions) paintRegion(ctx, reg, opts, stats);
   if (f.find) paintFindMarks(ctx, geo, regions, f.find, palette);

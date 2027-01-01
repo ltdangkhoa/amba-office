@@ -23,6 +23,7 @@ use super::xml::{
 use super::CellValue;
 use crate::clock::LocalTime;
 use crate::evaluator::Val;
+use crate::numfmt::{number_in_text, FormatOptions, TypedNumber};
 use crate::xlsx::auto_filter::AutoFilter;
 use crate::xlsx::cf_graphics::{stats_cache, StatsCache};
 use crate::xlsx::cond_format::{parse_conditional_formats, CellLookup, ConditionalFormat};
@@ -261,6 +262,8 @@ pub struct ViewSheet {
     /// The sheet's own `<autoFilter>`, read by the parse (it follows `sheetData`, so a sheet
     /// too large to hold as one buffer still has it).
     auto_filter: Option<AutoFilter>,
+    /// Where the file says that numbers stored as text are meant so (`<ignoredError>`).
+    number_text_ignored: Vec<CellRange>,
     cf: OnceLock<Vec<ConditionalFormat>>,
     /// The values of each conditional-format block, for the rules over a whole range.
     cf_stats: OnceLock<StatsCache>,
@@ -316,6 +319,7 @@ impl ViewSheet {
             show_grid_lines: true,
             cf_xml: Vec::new(),
             auto_filter: None,
+            number_text_ignored: Vec::new(),
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
             areas: Vec::new(),
@@ -561,6 +565,7 @@ impl ViewSheet {
             frozen: self.frozen.clone(),
             show_grid_lines: self.show_grid_lines,
             cf_xml: self.cf_xml.clone(),
+            number_text_ignored: self.number_text_ignored.clone(),
             auto_filter: self.auto_filter.clone(),
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
@@ -670,6 +675,32 @@ impl ViewSheet {
     /// `sheetView showGridLines`; `true` when absent.
     pub fn show_grid_lines(&self) -> bool {
         self.show_grid_lines
+    }
+
+    /// The number that the text of `cell` reads as, with the signs of `opts`
+    /// ([`number_in_text`](crate::numfmt::number_in_text)): a spreadsheet marks such a cell. `None` for
+    /// every other cell, for a formula and what it spills, for the header of a table, which is always a
+    /// text, and where the file says to ignore it.
+    pub fn number_stored_as_text(
+        &self,
+        cell: &TileCell<'_>,
+        opts: &FormatOptions,
+    ) -> Option<TypedNumber> {
+        let CellValue::Text(text) = cell.value else {
+            return None;
+        };
+        if cell.formula.is_some() {
+            return None;
+        }
+        let number = number_in_text(text, opts)?;
+        let at = |r: &CellRange| r.contains(cell.row, cell.col);
+        let header = |t: &super::layout::LayoutTable| {
+            at(&t.range) && cell.row - t.range.first_row < t.header_rows
+        };
+        let quiet = self.number_text_ignored.iter().any(at)
+            || self.tables.iter().any(header)
+            || self.array_formulas().any(|(_, filled)| at(&filled));
+        (!quiet).then_some(number)
     }
 
     /// `sheetFormatPr defaultRowHeight` in points, else the line height of the workbook's
@@ -1361,6 +1392,13 @@ impl<R: BufRead> Parser<R> {
                     {
                         sheet.merges.push(m);
                     }
+                    Tag::Other
+                }
+                b"ignoredError" if bool_attr(&e, b"numberStoredAsText") => {
+                    let areas = attr_raw(&e, b"sqref").unwrap_or_default();
+                    let areas = String::from_utf8_lossy(&areas);
+                    let areas = areas.split_whitespace().filter_map(CellRange::parse);
+                    sheet.number_text_ignored.extend(areas);
                     Tag::Other
                 }
                 b"conditionalFormatting" if !empty => {

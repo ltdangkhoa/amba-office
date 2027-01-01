@@ -45,6 +45,7 @@ pub mod format;
 pub mod freeze;
 pub mod future_fns;
 pub mod hide_lines;
+pub mod ignored_errors;
 pub mod inspect;
 pub mod kept_runs;
 #[cfg(feature = "legacy")]

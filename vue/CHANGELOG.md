@@ -26,6 +26,9 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
   show them; ⌃ on a Mac), one undo step each. In a file that can be edited Ctrl+0 no longer sets the zoom to 100% on Windows
   and Linux; ⌘0 on a Mac still does. A host of its own gives `edit.hideLines` and uses `useSheetHideLines`. New texts:
   `canvas_menu_hide`, `canvas_menu_unhide_rows`, `canvas_menu_unhide_cols`, `canvas_unhide_filtered`.
+- Sheets: a number that is stored as text has a green corner, and the menu of the cells turns it into a number or ignores it, one
+  undo step each. A host of its own sets `numberTextMarks` of the shell, gives `edit.numberText` and uses `useSheetNumberText`.
+  New texts: `canvas_menu_number_convert`, `canvas_menu_number_ignore`.
 - Sheets: "Sort…" sorts by several columns, each with its order, up to 64. `SortDialog` offers them when its port has `maxKeys`
   over 1, and then gives `then` to `confirm`; a host of its own gives `edit.sortLevels`. New texts: `sort_then_by`,
   `sort_add_level`, `sort_remove_level`.

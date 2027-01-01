@@ -357,6 +357,8 @@ export const sheet: SheetMessages = {
   canvas_menu_comment_edit: "コメントを編集",
   canvas_menu_link: "リンク",
   canvas_menu_link_edit: "リンクを編集",
+  canvas_menu_number_convert: "数値に変換",
+  canvas_menu_number_ignore: "文字列として保存された数値を無視",
   canvas_menu_unhide_cols: "列を再表示",
   canvas_menu_unhide_rows: "行を再表示",
   canvas_note_deleted: "コメントを削除しました (⌘Z で元に戻す)",

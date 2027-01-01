@@ -225,6 +225,7 @@ fn expected_model(o: Model, a: &Model, scope: &EditScope, changed: &mut Vec<Chan
             Obj::Comments => es.comments = asheet.comments.clone(),
             Obj::FreezePane => es.pane = asheet.pane.clone(),
             Obj::Pivots => es.pivots = asheet.pivots.clone(),
+            Obj::IgnoredErrors => {}
         }
     }
     for k in &scope.names {

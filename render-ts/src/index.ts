@@ -106,6 +106,8 @@ export {
   CELL_FILL,
   CELL_FORMULA,
   CELL_TRUE,
+  CELL_NUMBER_TEXT,
+  isNumberText,
   COMPUTED_OUTDATED,
   decodeTile,
   H_ALIGN,
@@ -517,6 +519,8 @@ export {
   type DrawingTransport,
   type FreezeTransport,
   type HideLinesTransport,
+  type NumberTextAction,
+  type NumberTextTransport,
   type PivotAggName,
   type PivotAxis,
   type PivotCreateInput,
@@ -943,6 +947,15 @@ export {
   type FrozenViewPort,
   type FrozenViewState,
 } from "./edit/freezePanes.js";
+export {
+  createNumberText,
+  holdsNumberText,
+  type NumberTextEdit,
+  type NumberTextMenuEntry,
+  type NumberTextMenuKey,
+  type NumberTextNoticeKey,
+  type NumberTextOptions,
+} from "./edit/numberText.js";
 export {
   createHideLines,
   hideLinesKey,

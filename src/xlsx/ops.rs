@@ -560,6 +560,14 @@ pub enum Op {
         /// Frozen columns left of the split.
         cols: u32,
     },
+    /// Notes in the file that the numbers stored as text in `range` are meant so, as `Ignore Error` does:
+    /// no spreadsheet marks them there any more (the owner's; not in the agents' op table).
+    IgnoreNumberText {
+        /// Target sheet.
+        sheet: String,
+        /// The cells, such as `B2:B40`.
+        range: String,
+    },
     /// Writes or replaces the note (legacy comment) on a cell (the owner's Comment item;
     /// not in the agents' op table).
     SetComment {

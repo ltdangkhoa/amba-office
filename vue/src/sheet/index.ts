@@ -32,6 +32,7 @@ export type { SheetGridTable, SheetTableEdit, TableDesignWrites, TableMenuEntry 
 export { sheetFormatControls } from "./sheetFormatControls";
 export { useSheetFormat, type SheetFormat, type SheetFormatOptions } from "./useSheetFormat";
 export { useSheetCalculate } from "./useSheetCalculate";
+export { useSheetNumberText, type SheetNumberText, type SheetNumberTextOptions } from "./useSheetNumberText";
 export { useSheetHideLines, type SheetHideLines, type SheetHideLinesOptions } from "./useSheetHideLines";
 export { useSheetFreeze, useSheetFrozenView, type SheetFreeze, type SheetFreezeOptions, type SheetFrozenView } from "./useSheetFreeze";
 export { useSheetResize, type SheetResize, type SheetResizeOptions } from "./useSheetResize";

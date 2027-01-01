@@ -48,6 +48,8 @@ export interface SheetShellOptions<S extends { name: string }> {
   showFormulas: () => boolean | undefined;
   /** Mark the cells whose value the crate computed because the file stored none. */
   computedMarks?: () => boolean;
+  /** Mark the numbers that are stored as text; absent: off. */
+  numberTextMarks?: () => boolean;
   /** A freeze for this view only; undefined shows the freeze the file has. */
   frozenView?: () => { rows: number; cols: number } | null | undefined;
   /** For tests: a canvas context (jsdom has none). */
@@ -191,6 +193,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     locale: () => host.locale(),
     showFormulas: () => showFormulas.value,
     computedMarks: o.computedMarks,
+    numberTextMarks: o.numberTextMarks,
     editing: () => editor.editing.value,
     fileVersion: () => host.fileVersion(),
     selection: () => selectionRect.value,

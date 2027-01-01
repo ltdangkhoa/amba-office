@@ -97,6 +97,7 @@ const shell = useSheetShell<SheetTab>({
   emptySheet: (name) => ({ name, state: "visible", tabColor: null, chart: false }),
   showFormulas: () => undefined,
   computedMarks: () => true,
+  numberTextMarks: () => true,
   frozenView: () => frozenView.frozenView(),
 });
 shownSheet.value = () => shell.currentSheet.value?.name;
