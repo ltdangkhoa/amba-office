@@ -8,6 +8,13 @@ may break the API.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-29
+
+### Fixed
+
+- Needs `amba-office` 0.13.1, which repairs `SUBTOTAL` over cells of another sheet and keeps card numbers and codes with more
+  than 15 digits of a CSV file as they are.
+
 ## [0.4.0] - 2026-12-28
 
 ### Breaking
