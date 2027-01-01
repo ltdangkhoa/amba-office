@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "amba-office"
-version = "0.12.1"
+version = "0.14.0"
 dependencies = [
  "aes",
  "allsorts-azul",
@@ -108,12 +108,11 @@ dependencies = [
 
 [[package]]
 name = "amba-office-session"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "amba-office",
  "amba-office-view",
  "base64 0.22.1",
- "encoding_rs",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -124,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "amba-office-tauri"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "amba-office",
  "amba-office-session",

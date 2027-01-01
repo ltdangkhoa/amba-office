@@ -21,7 +21,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 - A workbook that is set to manual calculation (`calcMode="manual"`) is treated as such: an edit calculates only the formulas
   it writes and those without a value. The others keep theirs until `Op::Calculate`. Every edit calculated them before.
-- `RecalcStats` has the new field `values_wait`; code that builds one by its fields needs it.
+- **Breaking:** `RecalcStats` has the new field `values_wait` and is `#[non_exhaustive]`: read its fields, or start from
+  `RecalcStats::default()`.
 - An edit calculates the formulas that read what it changed, on every sheet, and then those that read a formula with another
   result, instead of every formula of the changed sheets and of those that name them. A lookup in a list of thousands of
   rows no longer brings with it all that reads the lookups. `RecalcStats::evaluated` counts fewer formulas. Calculated as

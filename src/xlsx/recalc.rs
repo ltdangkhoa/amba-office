@@ -40,6 +40,7 @@ pub const MAX_UNRESOLVED_CELLS: usize = 200;
 
 /// What [`recalc`] did.
 #[derive(Debug, Default, Clone, serde::Serialize)]
+#[non_exhaustive]
 pub struct RecalcStats {
     /// Formula cells the evaluator was asked for.
     pub evaluated: usize,
