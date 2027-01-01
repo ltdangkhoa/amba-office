@@ -101,8 +101,8 @@ const FORMULAS: &[(&str, &str)] = &[
     ("=IFERROR(YEAR(D3),0)", "2025"),
     ("=IFERROR(DATE(2025,1,31)-D3,0)", "0"),
     ("=IFERROR(YEAR(\"abc\"),0)", "0"),
-    ("=IFERROR(DATEVALUE(D3),\"\")", "-45688"),
-    ("=IFERROR(DATEVALUE(\"abc\"),\"\")", "-"),
+    ("=IFERROR(DATEVALUE(D3),\"\")", "45688"),
+    ("=IFERROR(DATEVALUE(\"abc\"),\"\")", ""),
     ("=IF(ISNUMBER(SEARCH(\"pp\",A1)),\"yes\",\"no\")", "yes"),
     ("=IF(ISNUMBER(SEARCH(\"zz\",A1)),\"yes\",\"no\")", "no"),
     // Empty cells.
