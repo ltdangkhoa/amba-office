@@ -11,7 +11,7 @@
 use crate::opc::insert_ordered;
 use crate::verifier::xml::{El, Node};
 
-use super::sort::Rect;
+use super::sort::{Rect, SortKey};
 use super::sort_apply::SortSpec;
 use super::{EResult, Workbook};
 
@@ -69,7 +69,7 @@ impl Workbook {
                 ..t
             };
             let filtered = header_rows > 0 && d.root.child("autoFilter").is_some();
-            let mut fit = *spec;
+            let mut fit = spec.clone();
             if header_rows > 0 && r.first_row < body.first_row {
                 fit.range.first_row = t.first_row;
                 fit.header = true;
@@ -84,16 +84,15 @@ impl Workbook {
                 }),
             ));
         }
-        Ok((*spec, None))
+        Ok((spec.clone(), None))
     }
 
-    /// Writes the table's `<sortState>` for a sort of its data rows by sheet column `key`
-    /// (0-based): the data body and one sort condition, replacing the one it had.
+    /// Writes the table's `<sortState>` for a sort of its data rows by the columns of
+    /// `keys`: the data body and a sort condition for each, replacing what it had.
     pub(super) fn write_table_sort_state(
         &mut self,
         t: &TableSort,
-        key: u32,
-        descending: bool,
+        keys: &[SortKey],
     ) -> EResult<()> {
         let d = self.doc(&t.part)?;
         let root = &mut d.root;
@@ -103,22 +102,20 @@ impl Workbook {
             af.children
                 .retain(|n| !matches!(n, Node::El(e) if e.local() == "sortState"));
         }
-        let mut cond = El::new("sortCondition");
-        if descending {
-            cond.set("descending", "1");
-        }
-        cond.set(
-            "ref",
-            &Rect {
-                first_col: key,
-                last_col: key,
-                ..t.body
+        let mut state = El::new("sortState").with_attr("ref", &t.body.to_a1());
+        for key in keys {
+            let mut cond = El::new("sortCondition");
+            if key.descending {
+                cond.set("descending", "1");
             }
-            .to_a1(),
-        );
-        let state = El::new("sortState")
-            .with_attr("ref", &t.body.to_a1())
-            .with_child(cond);
+            let col = Rect {
+                first_col: key.col,
+                last_col: key.col,
+                ..t.body
+            };
+            cond.set("ref", &col.to_a1());
+            state = state.with_child(cond);
+        }
         insert_ordered(root, state, &["tableColumns", "tableStyleInfo", "extLst"]);
         self.touch(&t.part);
         Ok(())

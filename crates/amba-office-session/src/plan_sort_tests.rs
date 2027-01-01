@@ -170,3 +170,34 @@ fn refusals_have_their_code_and_text() {
         text,
     );
 }
+
+#[test]
+fn a_sort_by_several_columns_names_them_in_order() {
+    let range = Rect::parse("B2:D9").unwrap();
+    let key = |col, descending| SortKey { col, descending };
+    let op = sort_op_by("Data", range, &[key(3, true), key(1, false)], true).unwrap();
+    let Op::SortRange {
+        key: first,
+        descending,
+        then,
+        ..
+    } = op
+    else {
+        panic!("{op:?}");
+    };
+    let b = SortThen {
+        key: "B".into(),
+        descending: false,
+    };
+    assert_eq!((first.as_str(), descending, then), ("D", true, vec![b]));
+    for keys in [
+        vec![],
+        vec![key(1, false), key(4, false)],
+        vec![key(1, false); 65],
+    ] {
+        assert_eq!(
+            refusal(sort_op_by("Data", range, &keys, true)).0,
+            "sort_column"
+        );
+    }
+}

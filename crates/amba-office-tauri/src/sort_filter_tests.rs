@@ -259,6 +259,9 @@ fn a_change_that_is_refused_writes_nothing_and_says_why() {
     let by = serde_json::from_value(by).unwrap();
     let e = sort(s, &id, "Plain", by, &base).unwrap_err();
     assert_eq!((e.kind, e.code.as_str()), (Kind::Invalid, "sort_column"));
+    let by = json!({ "range": rect(0, 0, 4, 1), "keyCol": 0, "descending": false, "then": [{ "col": 2, "descending": true }], "header": true });
+    let e = sort(s, &id, "Plain", serde_json::from_value(by).unwrap(), &base).unwrap_err();
+    assert_eq!(e.code, "sort_column");
     let mut wrong = reader();
     wrong.today.month = 13;
     let e = values(s, &id, "Filtered", None, 0, &wrong).unwrap_err();

@@ -382,7 +382,7 @@ export type SheetEditTransport = Required<
   /** For `useSheetStructure`, the spill guard and clearing cells. A host without them leaves them out. */
   Partial<Pick<EditTransport, "changeStructure" | "shiftCells" | "readSpills" | "clearContents">> &
   /** For `useSheetSort`, `useSheetFilter`, `useSheetReplace` and `useSheetNumberCheck`. A host without the calls of a tool does not show it. */
-  Pick<EditTransport, "planSort" | "sort" | "readFilters" | "readFilterValues" | "filter" | "replaceFind" | "replace" | "numberCheck" | "acceptRecalculated"> &
+  Pick<EditTransport, "planSort" | "sort" | "sortLevels" | "readFilters" | "readFilterValues" | "filter" | "replaceFind" | "replace" | "numberCheck" | "acceptRecalculated"> &
   /** For `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetResize` and `useSheetStats`. In the same way. */
   Pick<EditTransport, "readCellFormat" | "previewNumberFormat" | "format" | "freeze" | "hideLines" | "resize" | "resizeDefault"> &
   /** For `useSheetDrawings` and `useSheetCellActions`. In the same way. */

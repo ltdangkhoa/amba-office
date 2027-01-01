@@ -55,6 +55,31 @@ describe("SortDialog", () => {
     w.unmount();
   });
 
+  it("adds and removes levels; a column is taken once", async () => {
+    const p = port({ maxKeys: 3 });
+    const w = mount(SortDialog, { props: { sort: p }, attachTo: document.body });
+    const add = () => w.get('[data-testid="canvas-sort-add"]');
+    await add().trigger("click");
+    await add().trigger("click");
+    await nextTick();
+    const then = () => w.findAll('[data-testid="canvas-sort-then-col"]');
+    expect(then().map((s) => (s.element as HTMLSelectElement).value)).toEqual(["1", "3"]);
+    expect(document.activeElement).toBe(then()[1].element);
+    expect(add().attributes("disabled")).toBeDefined();
+    const free = then()[0].findAll("option").map((o) => o.attributes("disabled") === undefined);
+    expect(free).toEqual([true, false, false]);
+    await w.findAll('[data-testid="canvas-sort-then-order"]')[0].setValue("true");
+    await w.findAll('[data-testid="canvas-sort-remove"]')[1].trigger("click");
+    await add().trigger("keydown", { key: "Enter" });
+    expect(p.confirm).not.toHaveBeenCalled();
+    await w.get('[data-testid="canvas-sort-ok"]').trigger("click");
+    expect(p.confirm).toHaveBeenLastCalledWith({ keyCol: 2, descending: false, then: [{ col: 1, descending: true }], header: true });
+    w.unmount();
+    const one = mount(SortDialog, { props: { sort: port() } });
+    expect(one.find('[data-testid="canvas-sort-add"]').exists()).toBe(false);
+    one.unmount();
+  });
+
   it("Esc and Cancel cancel; keys stay in the dialog", async () => {
     const p = port({ header: false });
     const outer = vi.fn();

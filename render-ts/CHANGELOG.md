@@ -15,6 +15,8 @@ may break the API. Changes up to 0.3.0 are in the
 - `FrameInput.editing`: the cell being typed in, whose text `paintFrame` leaves out.
 - `createHideLines`, with `hideLinesMenu`, `hideLinesKey` and `showChange`: hide and show rows and columns from the menu of their
   headers and with Ctrl+9 and Ctrl+0. The transport has the optional `hideLines`.
+- `createSortRange` sorts by several columns: `SortSpec.then`, and `SortDialog.maxKeys` for the dialog. It needs the optional
+  `sortLevels` of the transport.
 - `Axis.anyHidden`: whether a stretch of rows or columns has a hidden one.
 - `TableEdit.takeBack`: a table gives back the columns it took by itself, with the names they were given.
 

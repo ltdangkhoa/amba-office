@@ -4,7 +4,7 @@
  * write (`sort`): whole rows move with their values, formulas and formats.
  *
  * Entry points: the right-click menu and the format bar (A→Z, Z→A on the active cell's column, and
- * "Sort…", a small dialog: column, order, "my data has headers"), and the filter's ▾ popover. One
+ * "Sort…", a small dialog: columns, each with its order, "my data has headers"), and the filter's ▾ popover. One
  * undo step: undo restores the revision snapshot, redo sorts again. A refused range (merged cells
  * of other sizes, a table cut through, an array formula) shows its reason.
  *
@@ -24,7 +24,7 @@ export interface SheetSortOptions {
   /** `saving` is written too: a quick sort is busy from the click on. */
   editor: Omit<SheetStructureEditor, "saving"> & { saving: Ref<boolean> };
   /** The host's reads and writes of the shown file. */
-  edit: Pick<SheetEditTransport, "planSort" | "sort" | "revertOwnerEdit">;
+  edit: Pick<SheetEditTransport, "planSort" | "sort" | "sortLevels" | "revertOwnerEdit">;
   /** With `key`, a write that waited for an answer is refused once another file is shown. */
   file: Pick<SheetFileInfo, "has"> & Partial<Pick<SheetFileInfo, "key">>;
   sheetName: () => string | undefined;
@@ -44,6 +44,9 @@ export function useSheetSort(o: SheetSortOptions) {
     transport: {
       planSort: (...at) => o.edit.planSort!(...at),
       sort: (...write) => o.edit.sort!(...write),
+      get sortLevels() {
+        return o.edit.sortLevels?.bind(o.edit);
+      },
       revertOwnerEdit: (id, base) => o.edit.revertOwnerEdit(id, base),
     },
     writer: { send: (call, shown, refused) => o.editor.send(call, shown, refused), record: o.editor.record },

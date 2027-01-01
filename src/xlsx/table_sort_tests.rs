@@ -123,3 +123,24 @@ fn a_part_of_the_data_rows_sorts_without_a_sort_state() {
     let t = part_text(&out, "xl/tables/table1.xml");
     assert!(!t.contains("sortState"), "{t}");
 }
+
+#[test]
+fn a_sort_by_several_columns_is_written_in_their_order() {
+    // Two rows with the same quantity, which the item tells apart.
+    let (out, report) = run(
+        &book(false, false),
+        json!([
+            { "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "B3", "value": 3 }] },
+            { "op": "sort_range", "sheet": "Data", "range": "A1:C5", "key": "B",
+              "then": [{ "key": "A" }], "header": true },
+        ]),
+    );
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(
+        column(&out.bytes, "A", 2..=5),
+        ["Item 2", "Item 1", "Item 3", "Item 4"]
+    );
+    let t = part_text(&out.bytes, "xl/tables/table1.xml");
+    let both = r#"<sortState ref="A2:C5"><sortCondition ref="B2:B5"/><sortCondition ref="A2:A5"/></sortState>"#;
+    assert!(t.contains(both), "{t}");
+}

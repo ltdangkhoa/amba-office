@@ -479,6 +479,7 @@ export {
   type FilterValues,
   type SheetFiltersState,
   type SheetTableState,
+  type SortKey,
   type SortPlan,
   type SortTransport,
   type Top10,
@@ -767,9 +768,11 @@ export {
 // ─── Sort and filter: sort a range or table, AutoFilter (buttons, popover, values, rules), headless ───
 export {
   createSortRange,
+  MAX_SORT_KEYS,
   sortedRows,
   sortFilterRefusalKey,
   sortKeyCol,
+  type SortChoice,
   type SortDialog,
   type SortFilterRefusalKey,
   type SortMenuEntry,

@@ -1,12 +1,12 @@
 //! Sorting and filtering: `.xlsx` and `.xlsm` only, which is asked before anything else.
 
 use amba_office::numfmt::Locale;
-use amba_office::xlsx::sort::Rect;
+use amba_office::xlsx::sort::{Rect, SortKey};
 use amba_office::xlsx::view::ViewWorkbook;
 use amba_office_session::plan_filter::{
     filter_op, filter_values, sheet_filters, Day, FilterAction, FilterValues, SheetFilters,
 };
-use amba_office_session::plan_sort::{check_sortable, sort_op, sort_plan, SortPlan};
+use amba_office_session::plan_sort::{check_sortable, sort_op_by, sort_plan, SortPlan};
 use amba_office_session::{Actor, Version, WriteMeta};
 use serde::Deserialize;
 
@@ -23,13 +23,15 @@ pub struct Reader {
     pub today: Day,
 }
 
-/// A sort by the column `key_col`, from 0 on the sheet.
-#[derive(Debug, Clone, Copy, Deserialize)]
+/// A sort by the column `key_col`, from 0 on the sheet, and then by those of `then`.
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sort {
     pub range: Rect,
     pub key_col: u32,
     pub descending: bool,
+    #[serde(default)]
+    pub then: Vec<SortKey>,
     /// The first row stays where it is.
     pub header: bool,
 }
@@ -58,8 +60,13 @@ pub fn plan(
 
 pub fn sort(s: &Office, id: &str, sheet: &str, by: Sort, base: &str) -> Result<Saved> {
     sortable(s, id)?;
+    let mut keys = vec![SortKey {
+        col: by.key_col,
+        descending: by.descending,
+    }];
+    keys.extend(&by.then);
     let done = change(s, id, base, |_| {
-        let op = sort_op(sheet, by.range, by.key_col, by.descending, by.header)?;
+        let op = sort_op_by(sheet, by.range, &keys, by.header)?;
         Ok((vec![op], ()))
     })?;
     Ok(done.0)

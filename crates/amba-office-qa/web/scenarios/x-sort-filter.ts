@@ -107,7 +107,7 @@ const scenario: Scenario = {
       },
     );
     if (!sorted) {
-      for (const id of ["x-sort-filter-2", "x-sort-filter-3", "x-sort-filter-4", "x-sort-filter-5"]) h.skip(id, id, "", "skipped: step x-sort-filter-1 failed");
+      for (const id of ["x-sort-filter-2", "x-sort-filter-3", "x-sort-filter-4", "x-sort-filter-5", "x-sort-filter-6"]) h.skip(id, id, "", "skipped: step x-sort-filter-1 failed");
       return;
     }
 
@@ -187,6 +187,35 @@ const scenario: Scenario = {
       s.check(buttons().length === 0, "the ▾ buttons are gone");
       await sleep(100);
       await verified(s, abs, "at the end");
+    });
+
+    await h.step("x-sort-filter-6", "Sort by two columns", "Right-click D3 and choose \"Sort…\": by Nhóm A → Z, add a level, then by Năm nay Z → A, Sort. The rows read 410, 310, 130, 110, 120. One ⌘Z brings back 110, 120, 130, 310, 410.", async (s) => {
+      let prev = version();
+      await menuOn(2, 3, "sort-custom");
+      const dialog = await testId("canvas-sort-dialog", document, 8000);
+      const pick = (id: string, value: string) => {
+        const select = byTestId(id, dialog) as HTMLSelectElement;
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      pick("canvas-sort-col", "2");
+      click(byTestId("canvas-sort-add", dialog)!);
+      await frames(2);
+      pick("canvas-sort-then-col", "3");
+      (byTestId("canvas-sort-then-order", dialog) as HTMLSelectElement).selectedIndex = 1;
+      byTestId("canvas-sort-then-order", dialog)!.dispatchEvent(new Event("change", { bubbles: true }));
+      await frames(2);
+      await s.shot("two levels");
+      click(byTestId("canvas-sort-ok", dialog)!);
+      await settle(prev, "the sort");
+      let got = (await codes(f)).join(",");
+      s.check(got === "410,310,130,110,120", `rows 2–6 read ${got}`);
+      await verified(s, abs, "after the sort by two columns");
+      prev = version();
+      await gridKey("z", { meta: true });
+      await settle(prev, "the undo");
+      got = (await codes(f)).join(",");
+      s.check(got === ORIGINAL.join(","), `after ⌘Z rows 2–6 read ${got}`);
     });
   },
 };

@@ -177,9 +177,27 @@ fn compare_keys(a: &Key, b: &Key, descending: bool) -> Ordering {
 
 /// The stable order of `values`: `order[i]` is the index of the value that goes to place `i`.
 pub fn sort_order(values: &[SortValue], descending: bool) -> Vec<usize> {
-    let keys: Vec<Key> = values.iter().map(Key::of).collect();
-    let mut order: Vec<usize> = (0..values.len()).collect();
-    order.sort_by(|&a, &b| compare_keys(&keys[a], &keys[b], descending));
+    sort_order_by(&[(values, descending)])
+}
+
+/// [`sort_order`] by several levels, each with one value for every row and whether it goes largest
+/// first: rows that are equal in one level are ordered by the next. A row past the end of a level is
+/// blank there; the first level says how many rows there are.
+pub fn sort_order_by(levels: &[(&[SortValue], bool)]) -> Vec<usize> {
+    let keys: Vec<(Vec<Key>, bool)> = levels
+        .iter()
+        .map(|(values, descending)| (values.iter().map(Key::of).collect(), *descending))
+        .collect();
+    let mut order: Vec<usize> = (0..levels.first().map_or(0, |(v, _)| v.len())).collect();
+    order.sort_by(|&a, &b| {
+        keys.iter()
+            .map(|(k, descending)| {
+                let of = |i: usize| k.get(i).unwrap_or(&Key::Blank);
+                compare_keys(of(a), of(b), *descending)
+            })
+            .find(|o| o.is_ne())
+            .unwrap_or(Ordering::Equal)
+    });
     order
 }
 
@@ -197,6 +215,20 @@ pub fn looks_like_header(first: &[SortValue], second: &[SortValue]) -> bool {
         .zip(second)
         .any(|(a, b)| matches!(a, SortValue::Text(_)) && matches!(b, SortValue::Number(_)))
 }
+
+/// One level of a sort: a column and its direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SortKey {
+    /// The column, 0-based on the sheet.
+    pub col: u32,
+    /// Largest first.
+    #[serde(default)]
+    pub descending: bool,
+}
+
+/// The most levels a sort has, as in Excel.
+pub const MAX_SORT_KEYS: usize = 64;
 
 /// A block of cells, 0-based, bounds included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

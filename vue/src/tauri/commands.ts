@@ -25,6 +25,7 @@ import type {
   SheetOp,
   SheetRange,
   SheetTabList,
+  SortKey,
   SortPlan,
   SpreadsheetArea,
   SpreadsheetCellEditResult,
@@ -135,6 +136,8 @@ export interface Sort {
   range: SheetRange;
   keyCol: number;
   descending: boolean;
+  /** Rows equal in `keyCol` go by these, one after the other. */
+  then?: readonly SortKey[];
   header: boolean;
 }
 

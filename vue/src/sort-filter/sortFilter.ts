@@ -209,12 +209,22 @@ export interface SortDialogState {
   descending: boolean;
   header: boolean;
   headers: string[];
+  /** How many columns the sort may go by; left out: 1. */
+  maxKeys?: number;
+}
+
+/** A further column to sort by. */
+export interface SortLevel {
+  col: number;
+  descending: boolean;
 }
 
 /** The user's choices in the dialog. */
 export interface SortChoice {
   keyCol: number;
   descending: boolean;
+  /** The further columns, when there are any: rows equal in `keyCol` go by the first of them, and so on. */
+  then?: SortLevel[];
   header: boolean;
 }
 

@@ -138,6 +138,8 @@ describe("editTransport", () => {
     expect(invoke).toHaveBeenLastCalledWith("plugin:amba-office-tauri|sort_plan", { id: "f1", sheet: "Data", selection: area, at: { row: 2, col: 1 }, locale: "vi" });
     await edit.sort!("Data", picked, 1, true, false, "1:2");
     expect(invoke).toHaveBeenLastCalledWith("plugin:amba-office-tauri|sort", { id: "f1", sheet: "Data", sort: { range: area, keyCol: 1, descending: true, header: false }, base: "1:2" });
+    await edit.sortLevels!("Data", picked, [{ col: 1, descending: true }, { col: 0, descending: false }], true, "1:2");
+    expect(invoke).toHaveBeenLastCalledWith("plugin:amba-office-tauri|sort", { id: "f1", sheet: "Data", sort: { range: area, keyCol: 1, descending: true, then: [{ col: 0, descending: false }], header: true }, base: "1:2" });
   });
 
   it("filters on the day this computer shows, the sheet's own filter or a table's", async () => {

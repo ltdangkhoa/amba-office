@@ -222,6 +222,16 @@ pub struct PageSetupSpec {
     pub title_cols: Option<String>,
 }
 
+/// A further level of [`Op::SortRange`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SortThen {
+    /// The column, letters.
+    pub key: String,
+    /// Largest first (Z→A).
+    #[serde(default)]
+    pub descending: bool,
+}
+
 /// One edit op, tagged by its JSON `op` field in snake_case (`SetCells` is
 /// `{"op": "set_cells", ...}`). Fields marked optional may be absent from the JSON.
 #[derive(Debug, Clone, Deserialize)]
@@ -491,6 +501,9 @@ pub enum Op {
         /// Largest first (Z→A).
         #[serde(default)]
         descending: bool,
+        /// Further levels: rows equal in `key` go by the first of these, and so on.
+        #[serde(default)]
+        then: Vec<SortThen>,
         /// The first row of `range` is a header row and stays in place.
         #[serde(default)]
         header: bool,

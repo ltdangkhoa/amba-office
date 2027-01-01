@@ -639,16 +639,24 @@ impl Workbook {
                 range,
                 key,
                 descending,
+                then,
                 header,
             } => {
                 let name = self.sheet(sheet)?.name;
                 let part = self.sheet_part(&name)?;
                 let r = super::sort::Rect::parse(range)
                     .ok_or_else(|| format!("bad range '{range}'"))?;
+                let first = (key, *descending);
+                let keys = std::iter::once(first)
+                    .chain(then.iter().map(|t| (&t.key, t.descending)))
+                    .map(|(key, descending)| {
+                        let col = col_index(key)?;
+                        Ok(super::sort::SortKey { col, descending })
+                    })
+                    .collect::<EResult<_>>()?;
                 let spec = super::sort_apply::SortSpec {
                     range: r,
-                    key_col: col_index(key)?,
-                    descending: *descending,
+                    keys,
                     header: *header,
                 };
                 let in_table = self.table_sort_spec(&part, &spec)?.1.is_some();

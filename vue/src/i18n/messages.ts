@@ -80,6 +80,9 @@ export const en = {
   sort_tip:
     "Whole rows move together with their values, formulas and formats. Formulas that move keep pointing at their own row; references from elsewhere are not changed, as in Excel. Undo with ⌘Z.",
   sort_by: "Sort by",
+  sort_then_by: "Then by",
+  sort_add_level: "Add a level",
+  sort_remove_level: "Remove this level",
   sort_col: "Column {col}",
   sort_order: "Order",
   sort_has_header: "My data has headers",
@@ -368,6 +371,9 @@ export const vi: Record<OfficeMessageKey, string> = {
   sort_tip:
     "Cả dòng di chuyển cùng nhau, kèm giá trị, công thức và định dạng. Công thức di chuyển vẫn tham chiếu đúng dòng của nó; tham chiếu từ chỗ khác không đổi, giống Excel. Hoàn tác bằng ⌘Z.",
   sort_by: "Sắp xếp theo",
+  sort_then_by: "Rồi theo",
+  sort_add_level: "Thêm cấp",
+  sort_remove_level: "Bỏ cấp này",
   sort_col: "Cột {col}",
   sort_order: "Thứ tự",
   sort_has_header: "Dữ liệu có dòng tiêu đề",

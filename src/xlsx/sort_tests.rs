@@ -72,6 +72,38 @@ fn numbers_then_text_then_booleans_and_errors_blanks_always_last() {
 }
 
 #[test]
+fn rows_equal_in_one_level_go_by_the_next() {
+    let group = texts(&["b", "a", "B", "", "a"]);
+    let n: Vec<SortValue> = [1.0, 2.0, 3.0, 9.0, 2.0].map(SortValue::Number).into();
+    assert_eq!(
+        sort_order_by(&[(&group, false), (&n, true)]),
+        [1, 4, 2, 0, 3]
+    );
+    assert_eq!(
+        sort_order_by(&[(&group, true), (&n, false)]),
+        [0, 2, 1, 4, 3]
+    );
+    // Equal in both, and a level that is too short: the order they had.
+    assert_eq!(
+        sort_order_by(&[(&n, false), (&n[..0], true)]),
+        [0, 1, 4, 2, 3]
+    );
+    assert!(sort_order_by(&[]).is_empty());
+}
+
+#[test]
+fn every_column_of_a_sort_lies_in_its_range() {
+    let sort = |then| {
+        let op = json!([{ "op": "sort_range", "sheet": "BCTC", "range": "A1:C4", "key": "A", "then": then }]);
+        try_run(&book(), op).err().unwrap_or_default()
+    };
+    let outside = sort(json!([{ "key": "B" }, { "key": "D" }]));
+    assert!(outside.contains("outside A1:C4"), "{outside}");
+    let many = sort(json!(vec![json!({ "key": "B" }); MAX_SORT_KEYS]));
+    assert!(many.contains("1 to 64 columns"), "{many}");
+}
+
+#[test]
 fn header_guess_needs_text_above_numbers() {
     let head = texts(&["Mã số", "Năm nay"]);
     assert!(looks_like_header(

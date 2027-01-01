@@ -92,6 +92,7 @@ export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "er
   if (format === "xlsx" || format === "xlsm") {
     edit.planSort = (sheet, selection, row, col, locale) => worded(commands.sortPlan(id, sheet, plain(selection), { row, col }, locale ?? usual()));
     edit.sort = (sheet, range, keyCol, descending, header, base) => worded(commands.sort(id, sheet, { range: plain(range), keyCol, descending, header }, base));
+    edit.sortLevels = (sheet, range, [first, ...then], header, base) => worded(commands.sort(id, sheet, { range: plain(range), keyCol: first.col, descending: first.descending, then, header }, base));
     edit.readFilters = (sheet) => worded(commands.filters(id, sheet));
     edit.readFilterValues = (sheet, col, locale, table) => worded(commands.filterValues(id, sheet, table ?? null, col, reader(locale ?? usual())));
     edit.filter = (sheet, action, base, locale, table) => {

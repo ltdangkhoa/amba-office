@@ -10,9 +10,11 @@ use std::sync::Arc;
 
 use amba_office::numfmt::Locale;
 use amba_office::verifier::refs::col_to_letters;
-use amba_office::xlsx::ops::Op;
+use amba_office::xlsx::ops::{Op, SortThen};
 use amba_office::xlsx::paint::paint_cell;
-use amba_office::xlsx::sort::{current_region, looks_like_header, Rect, SortValue};
+use amba_office::xlsx::sort::{
+    current_region, looks_like_header, Rect, SortKey, SortValue, MAX_SORT_KEYS,
+};
 use amba_office::xlsx::style_table::StyleTable;
 use amba_office::xlsx::view::{ViewSheet, ViewWorkbook};
 use serde::Serialize;
@@ -185,7 +187,28 @@ pub fn sort_op(
     descending: bool,
     header: bool,
 ) -> Result<Op, SessionError> {
-    if !(range.first_col..=range.last_col).contains(&key_col) || range.first_row > range.last_row {
+    let key = SortKey {
+        col: key_col,
+        descending,
+    };
+    sort_op_by(sheet, range, &[key], header)
+}
+
+/// [`sort_op`] by several columns: rows equal in the first of `keys` go by the second, and so on.
+pub fn sort_op_by(
+    sheet: &str,
+    range: Rect,
+    keys: &[SortKey],
+    header: bool,
+) -> Result<Op, SessionError> {
+    let inside = |k: &SortKey| (range.first_col..=range.last_col).contains(&k.col);
+    let (Some((first, then)), true) = (keys.split_first(), keys.len() <= MAX_SORT_KEYS) else {
+        return Err(SessionError::invalid(
+            "sort_column",
+            format!("a sort goes by 1 to {MAX_SORT_KEYS} columns"),
+        ));
+    };
+    if !keys.iter().all(inside) || range.first_row > range.last_row {
         return Err(SessionError::invalid(
             "sort_column",
             "the sort column is outside the range",
@@ -194,8 +217,15 @@ pub fn sort_op(
     Ok(Op::SortRange {
         sheet: sheet.to_string(),
         range: range.to_a1(),
-        key: col_to_letters(key_col),
-        descending,
+        key: col_to_letters(first.col),
+        descending: first.descending,
+        then: then
+            .iter()
+            .map(|k| SortThen {
+                key: col_to_letters(k.col),
+                descending: k.descending,
+            })
+            .collect(),
         header,
     })
 }

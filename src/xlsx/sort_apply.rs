@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::verifier::refs::{self, RefEdit};
 use crate::verifier::xml::{El, Node};
 
-use super::sort::{sort_order, Rect, SortValue};
+use super::sort::{sort_order_by, Rect, SortKey, SortValue, MAX_SORT_KEYS};
 use super::sort_objects::RowMoves;
 use super::{cell_name, el_index, shared, EResult, Workbook};
 
@@ -64,16 +64,14 @@ impl SortRefusal {
     }
 }
 
-/// What to sort: the block (header row included when `header`), the key column (0-based,
-/// inside the block) and the direction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What to sort: the block (header row included when `header`) and the columns it goes by.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SortSpec {
     /// The block to sort.
     pub range: Rect,
-    /// The key column, 0-based on the sheet.
-    pub key_col: u32,
-    /// Largest first.
-    pub descending: bool,
+    /// The columns, inside the block: rows equal in the first go by the second, and so on. At least
+    /// one, at most [`MAX_SORT_KEYS`].
+    pub keys: Vec<SortKey>,
     /// The first row stays in place.
     pub header: bool,
 }
@@ -224,13 +222,17 @@ impl Workbook {
     /// writes the table's sort state (see the module docs).
     pub fn sort_rows(&mut self, part: &str, spec: &SortSpec) -> EResult<(Vec<(u32, u32)>, bool)> {
         let r = spec.range;
-        if !(r.first_col..=r.last_col).contains(&spec.key_col) {
+        if spec.keys.is_empty() || spec.keys.len() > MAX_SORT_KEYS {
+            return Err(format!("a sort goes by 1 to {MAX_SORT_KEYS} columns"));
+        }
+        let inside = |k: &SortKey| (r.first_col..=r.last_col).contains(&k.col);
+        if !spec.keys.iter().all(inside) {
             return Err(format!("the sort column is outside {}", r.to_a1()));
         }
         let (fit, table) = self.table_sort_spec(part, spec)?;
         let out = self.sort_rows_in(part, &fit, table.as_ref().is_some_and(|t| t.filtered))?;
         if let Some(t) = table.filter(|t| t.whole(&fit)) {
-            self.write_table_sort_state(&t, fit.key_col, fit.descending)?;
+            self.write_table_sort_state(&t, &fit.keys)?;
         }
         Ok(out)
     }
@@ -268,26 +270,22 @@ impl Workbook {
         let rows: Vec<u32> = (data.first_row..=data.last_row)
             .filter(|x| !hidden.contains(x))
             .collect();
-        let key_of: HashMap<u32, SortValue> = d
-            .root
-            .child("sheetData")
-            .map(|sd| {
-                sd.els()
-                    .filter_map(|row| Some((row_num(row)?, row)))
-                    .filter(|(n, _)| data.contains(*n, spec.key_col))
-                    .filter_map(|(n, row)| {
-                        row.els()
-                            .find(|c| col_of(c) == Some(spec.key_col))
-                            .map(|c| (n, value_of(c, &sst)))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let keys: Vec<SortValue> = rows
-            .iter()
-            .map(|x| key_of.get(x).cloned().unwrap_or(SortValue::Blank))
+        let place: HashMap<u32, usize> = rows.iter().enumerate().map(|(i, x)| (*x, i)).collect();
+        let mut values = vec![vec![SortValue::Blank; rows.len()]; spec.keys.len()];
+        for row in d.root.child("sheetData").iter().flat_map(|sd| sd.els()) {
+            let Some(&at) = row_num(row).and_then(|n| place.get(&n)) else {
+                continue;
+            };
+            for (key, level) in spec.keys.iter().zip(&mut values) {
+                if let Some(c) = row.els().find(|c| col_of(c) == Some(key.col)) {
+                    level[at] = value_of(c, &sst);
+                }
+            }
+        }
+        let levels: Vec<(&[SortValue], bool)> = (values.iter().zip(&spec.keys))
+            .map(|(v, k)| (&v[..], k.descending))
             .collect();
-        let order = sort_order(&keys, spec.descending);
+        let order = sort_order_by(&levels);
         let cells: Vec<(u32, u32)> = (data.first_row..=data.last_row)
             .flat_map(|x| (r.first_col..=r.last_col).map(move |c| (x, c)))
             .collect();

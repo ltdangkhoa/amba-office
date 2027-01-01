@@ -7,8 +7,8 @@
  * - A→Z / Z→A (`quick`) by the active cell's column over the planned block. Planning a long
  *   sheet takes a while, so the grid is marked as saving (`setSaving`) from the click on: an
  *   edit or an undo cannot land between the plan and the sort's write.
- * - "Sort…" (`custom`) opens a dialog on the planned block: column, order, "my data has
- *   headers"; `confirm` sorts with the choices.
+ * - "Sort…" (`custom`) opens a dialog on the planned block: columns with their order, "my data has
+ *   headers"; `confirm` sorts with the choices. More than one column needs `transport.sortLevels`.
  *
  * One undo step: undo reverts the write's revision, redo sorts again. Without a revision no step
  * is kept. A refused range (merged cells of other sizes, a table cut through, an array formula)
@@ -20,21 +20,30 @@
 import type { OfficeLocale } from "./numberLocale.js";
 import { busyNow } from "./busyNow.js";
 import type { CellRect } from "../grid/geometry.js";
-import type { SheetRange, SortPlan, SortTransport } from "./editTransport.js";
+import type { SheetRange, SortKey, SortPlan, SortTransport } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
 import { cellsPlace, placeHolds, placeLostKey, type PlaceLostKey, type WritePlace } from "./writePlace.js";
 
-/** One sort: the rows of `range` by `keyCol`; `header` keeps the first row in place. */
+/** One sort: the rows of `range` by `keyCol`, those equal in it by the columns of `then`; `header` keeps the first row in place. */
 export interface SortSpec {
   range: SheetRange;
   keyCol: number;
   descending: boolean;
+  then?: readonly SortKey[];
   header: boolean;
 }
+
+/** What the "Sort…" dialog chooses. */
+export type SortChoice = Omit<SortSpec, "range">;
+
+/** The most columns a sort goes by, as in Excel. */
+export const MAX_SORT_KEYS = 64;
 
 /** The open "Sort…" dialog: the planned block and what each column's first-row cell shows. */
 export interface SortDialog extends SortSpec {
   headers: string[];
+  /** How many columns the sort may go by: 1 when the host sorts by one only. */
+  maxKeys: number;
 }
 
 /** The keys of the host's sort and filter refusals. */
@@ -148,7 +157,7 @@ export interface SortRange {
   /** Opens the "Sort…" dialog on the planned block. */
   custom(): Promise<void>;
   /** The dialog's OK with its choices; the dialog closes. */
-  confirm(choice: Pick<SortSpec, "keyCol" | "descending" | "header">): Promise<void>;
+  confirm(choice: SortChoice): Promise<void>;
   /** Closes the dialog without a write. */
   cancel(): void;
   /** Cells moved, here or outside: a dialog whose range may lie elsewhere closes, with its notice. */
@@ -201,7 +210,12 @@ export function createSortRange(o: SortRangeOptions): SortRange {
       return false;
     }
     let sentOn = "";
-    const send = () => o.writer.send((base) => o.transport.sort(sheet, spec.range, spec.keyCol, spec.descending, spec.header, (sentOn = base)), undefined, refused);
+    const keys = [{ col: spec.keyCol, descending: spec.descending }, ...(spec.then ?? [])];
+    const several = keys.length > 1;
+    if (several && !o.transport.sortLevels) return false;
+    const call = (base: string) =>
+      several ? o.transport.sortLevels!(sheet, spec.range, keys, spec.header, base) : o.transport.sort(sheet, spec.range, spec.keyCol, spec.descending, spec.header, base);
+    const send = () => o.writer.send((base) => call((sentOn = base)), undefined, refused);
     const res = await send();
     if (!res) return false;
     // The version it was sent on: the rows were in order and nothing else had to change. (A missing
@@ -259,10 +273,10 @@ export function createSortRange(o: SortRangeOptions): SortRange {
     if (!p) return;
     if (!placeHolds(o, at)) return o.notify(placeLostKey(o, at), undefined, true);
     dialogAt = at;
-    setDialog({ range: p.range, keyCol: sortKeyCol(p.range, col), descending: false, header: p.header, headers: p.headers });
+    setDialog({ range: p.range, keyCol: sortKeyCol(p.range, col), descending: false, header: p.header, headers: p.headers, maxKeys: o.transport.sortLevels ? Math.min(MAX_SORT_KEYS, p.range.lastCol - p.range.firstCol + 1) : 1 });
   }
 
-  async function confirm(choice: Pick<SortSpec, "keyCol" | "descending" | "header">) {
+  async function confirm(choice: SortChoice) {
     const d = s.dialog;
     if (d) setDialog(null);
     if (d) await run({ range: d.range, ...choice }, dialogAt);

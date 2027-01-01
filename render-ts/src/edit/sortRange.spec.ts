@@ -75,7 +75,7 @@ function setup(over: Partial<SortRangeOptions> = {}) {
   });
   const states: unknown[] = [];
   sort.onChange((s) => states.push(s));
-  return { sort, history, calls, f, g, notices, historyNotices, states };
+  return { sort, transport, history, calls, f, g, notices, historyNotices, states };
 }
 
 describe("sort rules (pure)", () => {
@@ -249,7 +249,7 @@ describe("createSortRange", () => {
     const { sort, calls, g, states } = setup();
     g.active = { row: 4, col: 1 };
     await sort.custom();
-    expect(sort.state().dialog).toEqual({ range: rect(0, 0, 9, 2), keyCol: 1, descending: false, header: true, headers: ["Name", "Qty", "Price"] });
+    expect(sort.state().dialog).toEqual({ range: rect(0, 0, 9, 2), keyCol: 1, descending: false, header: true, headers: ["Name", "Qty", "Price"], maxKeys: 1 });
     expect(states).toHaveLength(1);
     await sort.confirm({ keyCol: 2, descending: true, header: false });
     expect(sort.state().dialog).toBeNull();
@@ -260,6 +260,34 @@ describe("createSortRange", () => {
     expect(sort.state().dialog).toBeNull();
     await sort.confirm({ keyCol: 0, descending: false, header: true });
     expect(calls.sorts).toHaveLength(1);
+  });
+
+  it("several columns are one write and one step to undo, where the host sorts by them", async () => {
+    const { sort, calls, history, notices } = setup();
+    const then = [{ col: 0, descending: false }];
+    await sort.custom();
+    await sort.confirm({ keyCol: 2, descending: true, then, header: true });
+    expect(calls.sorts).toEqual([]);
+
+    const sent: unknown[] = [];
+    const several = setup();
+    several.transport.sortLevels = async (sheet, range, keys, header, base) => {
+      sent.push([sheet, range, keys, header, base]);
+      return { fileVersion: "v9", revisionId: "rev9", recalculated: 0 };
+    };
+    await several.sort.custom();
+    expect(several.sort.state().dialog?.maxKeys).toBe(3);
+    await several.sort.confirm({ keyCol: 2, descending: true, then, header: true });
+    const keys = [{ col: 2, descending: true }, { col: 0, descending: false }];
+    expect(sent).toEqual([["KQKD", rect(0, 0, 9, 2), keys, true, "v1"]]);
+    expect(several.calls.sorts).toEqual([]);
+    expect(several.history.state().undoStack).toHaveLength(1);
+    await several.history.undo();
+    expect(several.calls.reverts).toEqual([["rev9", "v9"]]);
+    await several.history.redo();
+    expect(sent).toHaveLength(2);
+    expect(history.state().undoStack).toHaveLength(0);
+    expect(notices).toEqual([]);
   });
 
   it("the menu has A→Z, Z→A and Sort…, greyed out while a write saves; none when not editable", async () => {

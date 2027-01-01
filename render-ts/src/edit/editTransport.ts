@@ -235,6 +235,12 @@ export interface SortPlan {
   headers: string[];
 }
 
+/** One level of a sort: a column of the sheet, from 0, and its direction. */
+export interface SortKey {
+  col: number;
+  descending: boolean;
+}
+
 /** A comparison of a custom filter (the XML `operator` names). */
 export type CustomOp = "equal" | "notEqual" | "greaterThan" | "greaterThanOrEqual" | "lessThan" | "lessThanOrEqual";
 
@@ -882,6 +888,11 @@ export interface EditTransport {
   planSort?(sheet: string, selection: SheetRange, row: number, col: number, locale?: OfficeLocale): Promise<SortPlan | null>;
   /** Sorts the rows of `range` by `keyCol` (whole rows move with their values, formulas and formats); `header` keeps the first row. */
   sort?(sheet: string, range: SheetRange, keyCol: number, descending: boolean, header: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * `sort` by several columns: rows equal in the first of `keys` go by the second, and so on. Called
+   * with two keys or more; without it the "Sort…" dialog offers one column.
+   */
+  sortLevels?(sheet: string, range: SheetRange, keys: readonly SortKey[], header: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /** Reads every filter of `sheet`: its AutoFilter and its Excel tables (reads only). */
   readFilters?(sheet: string): Promise<SheetFiltersState>;
   /** The shown values of column `col` of the sheet's filter, or of the Excel table `table`'s (reads only). */
@@ -975,7 +986,7 @@ export type StructureTransport = Required<Pick<EditTransport, "changeStructure" 
 /** A transport with the notes, links and clear contents (the cell actions'). */
 export type CellActionsTransport = Required<Pick<EditTransport, "readNotes" | "editNote" | "clearContents" | "revertOwnerEdit">>;
 /** A transport with the sort plan and the sort (the sort's). */
-export type SortTransport = Required<Pick<EditTransport, "planSort" | "sort" | "revertOwnerEdit">>;
+export type SortTransport = Required<Pick<EditTransport, "planSort" | "sort" | "revertOwnerEdit">> & Pick<EditTransport, "sortLevels">;
 /** A transport with the filter reads and writes (the AutoFilter's). */
 export type AutoFilterTransport = Required<Pick<EditTransport, "readFilters" | "readFilterValues" | "filter" | "revertOwnerEdit">>;
 /** A transport with the validation list read (list validation's; it writes through the cell editor). */

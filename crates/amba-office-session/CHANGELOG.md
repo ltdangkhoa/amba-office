@@ -14,6 +14,7 @@ may break the API.
 - `SheetInfo::values_wait`: the workbook is calculated by hand and formulas may show an old value until `Op::Calculate`.
 - `Session::hide_lines` hides rows or columns, or shows them again with the size they had. Rows that a filter hides
   stay hidden; when there are only those it is refused with `filtered_rows`.
+- `plan_sort::sort_op_by` sorts by several columns.
 - `Session::copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file.
 
 ### Changed

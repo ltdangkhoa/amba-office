@@ -13,6 +13,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - `delimited::to_xlsx_named` converts a delimited file to a workbook whose sheet has the name given.
 - `Op::SetLinesHidden` (`{"op": "set_lines_hidden", "sheet": "Data", "rows": "4:6", "hidden": true}`, or `"cols": "B:C"`) hides
   rows and columns and shows them again with the size they had. Formulas with `SUBTOTAL` or `AGGREGATE` are calculated again.
+- `Op::SortRange` sorts by several columns: `"then": [{"key": "C", "descending": true}]` orders the rows that are equal in `key`.
+  In code: `SortSpec::keys`, `sort::sort_order_by`. A table keeps them all in its sort state.
 - `delimited::to_ods` makes a new `.ods` file of a delimited file: values, percentages, dates, texts and column widths.
 - `Op::Calculate` (`{"op": "calculate"}`) calculates every formula of a workbook. `ViewWorkbook::values_wait` and
   `RecalcStats::values_wait` say that a workbook is calculated by hand and that formulas may have an old value.
@@ -23,6 +25,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 - A workbook that is set to manual calculation (`calcMode="manual"`) is treated as such: an edit calculates only the formulas
   it writes and those without a value. The others keep theirs until `Op::Calculate`. Every edit calculated them before.
+- **Breaking:** `Op::SortRange` has the new field `then`. `SortSpec` has `keys` in place of `key_col` and `descending`, and is no
+  longer `Copy`.
 - **Breaking:** `RecalcStats` has the new field `values_wait` and is `#[non_exhaustive]`: read its fields, or start from
   `RecalcStats::default()`.
 - An edit calculates the formulas that read what it changed, on every sheet, and then those that read a formula with another

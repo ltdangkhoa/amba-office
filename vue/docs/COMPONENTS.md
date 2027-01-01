@@ -228,7 +228,8 @@ the calls `openFor`, `close`, `apply`, `applyRule`, `clear` and `sortBy`. With `
 `FilterRuleModel`, a number or date column also offers the rule form (conditions with And/Or,
 top 10, above/below average, date buckets); the model's label keys are the package's
 (`filter_op_eq`, `filter_dyn_month`, …) or amba-office-render's, which add a `canvas_` prefix.
-`SortDialog` draws a `SortDialogPort` (`dialog`, `confirm`, `cancel`). amba-office-render's
+`SortDialog` draws a `SortDialogPort` (`dialog`, `confirm`, `cancel`); it offers several columns when
+`dialog.maxKeys` is over 1. amba-office-render's
 `createAutoFilter`, `filterRuleDraft`/`filterRuleOf` with its `FILTER_*` lists, and
 `createSortRange`, mirrored into refs, fit them.
 
@@ -667,7 +668,7 @@ These tools take the same parts as the ones above (`editor`, `edit`, `file`, get
 
 | Tool | Calls | Draw it with |
 |---|---|---|
-| `useSheetSort` | `planSort` and `sort` | `SortDialog` while `dialog` is not null (`confirm`, `cancel`) |
+| `useSheetSort` | `planSort` and `sort`; `sortLevels` to sort by several columns | `SortDialog` while `dialog` is not null (`confirm`, `cancel`) |
 | `useSheetFilter` | `readFilters`, `readFilterValues` and `filter`; `planSort` and `sort` for the popover's sort | `AutoFilterLayer`: the returned model is its port |
 | `useSheetSortFilter` | those of the two it is given | `menuItems()` in the cell menu, `barControls()` and `runBar` in the format bar |
 | `useSheetReplace` | `replaceFind` and `replace` | `CellReplaceBar`; the shell's `replace` tool |
