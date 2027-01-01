@@ -198,7 +198,9 @@ fn only_a_name_is_taken_for_one() {
         ("Rate#", "Rate#"),
         ("SUM(Jan:Dec!Rate)", "SUM(Jan:Dec!Rate)"),
         // Its variable may be called like a name.
-        ("_xlfn.LET(Rate,2,Rate*3)", "_xlfn.LET(Rate,2,Rate*3)"),
+        ("_xlfn.LET(Rate,2,Rate*3)", "(2*3)"),
+        ("LET(x,Rate,x*3)", "('Inputs'!$B$2*3)"),
+        ("LAMBDA(Rate,Rate*3)(2)", "LAMBDA(Rate,Rate*3)(2)"),
         ("1.5E-3*Rate%+#N/A", "1.5E-3*'Inputs'!$B$2%+#N/A"),
         ("Here+Rate", "'It''s'!$A$1+'Inputs'!$B$2"),
     ] {
@@ -302,7 +304,7 @@ fn a_changed_name_behind_another_one_leaves_a_mark() {
     let names = [RATE, ("Total", "=Inputs!$B$3*Rate")];
     let formulas = [
         "=Total+1",
-        "=LET(x,Rate,x*2)",
+        "=LAMBDA(x,x*2)(Rate)",
         "=INDIRECT(\"Rate\")",
         "=A1*2",
         "=1+1",
@@ -593,4 +595,13 @@ fn a_formula_on_a_table_of_another_sheet_is_shown_calculated() {
     let sheet = wb.sheet("Report").unwrap();
     assert_eq!(sheet.cell(0, 0).unwrap().value, CellValue::Number(6.0));
     assert!(sheet.computed_cell(1, 0).unwrap().note.is_some());
+}
+
+#[test]
+fn a_name_in_a_let_is_followed() {
+    let names = [RATE];
+    assert_eq!(calculated(&names, "=LET(x,Rate,x*20)"), "2");
+    let input = book(&names, &["=LET(x,Rate,x*20)"]);
+    let (out, _) = run(&input, set_name("=0.2"));
+    assert_eq!(report(&out.bytes, "A1"), "4");
 }

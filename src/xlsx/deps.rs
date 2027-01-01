@@ -7,6 +7,7 @@
 //! other sheets, spill references (`A1#`). The caller decides what a flag means (the splice
 //! falls back to the engine's whole-sheet recalculation).
 
+use crate::let_vars::written_out;
 use std::collections::{HashMap, HashSet};
 
 use super::sheet_key;
@@ -307,6 +308,7 @@ fn read_by(call: &Call, out: &mut FormulaInfo) {
 /// Reads the precedents of `formula` (without its leading `=`), written on sheet `own`.
 pub(crate) fn analyze(formula: &str, own: &str) -> FormulaInfo {
     let own = sheet_key(own);
+    let formula = &*written_out(formula);
     let mut out = FormulaInfo::default();
     let chars: Vec<char> = formula.chars().collect();
     let n = chars.len();

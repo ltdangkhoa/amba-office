@@ -37,6 +37,7 @@ pub(super) enum Token {
 /// the formula would have another value. An error when the end of a text or a number is not clear.
 pub(super) fn tokenize(expr: &str) -> Result<Vec<Token>, String> {
     let mut tokens = Vec::new();
+    let expr = &*crate::let_vars::written_out(expr);
     let chars: Vec<char> = expr.chars().collect();
     let len = chars.len();
     let mut i = 0;

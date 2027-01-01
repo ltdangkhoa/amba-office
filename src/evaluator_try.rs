@@ -62,7 +62,7 @@ pub(super) fn eval(cells: &[(&str, &str)], formula: &str) -> String {
 
 /// Every formula with what it shows.
 #[track_caller]
-pub(super) fn check(cells: &[(&str, &str)], cases: &[(&str, &str)]) {
+pub(crate) fn check(cells: &[(&str, &str)], cases: &[(&str, &str)]) {
     let wrong: Vec<String> = cases
         .iter()
         .map(|(f, want)| (f, want, eval(cells, f)))

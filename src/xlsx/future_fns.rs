@@ -9,6 +9,8 @@
 
 use std::borrow::Cow;
 
+use crate::let_vars::{mark_variables, VARIABLE};
+
 /// Excel's documented future functions (the list rust_xlsxwriter and Excel itself use).
 const FUTURE: &[&str] = &[
     "ACOT",
@@ -245,9 +247,9 @@ fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
 }
 
 /// `formula` as Excel stores it: every future function called in it carries `_xlfn.` (and
-/// `_xlws.` where Excel adds it). A name already prefixed is left as it is.
+/// `_xlws.` where Excel adds it), and every variable of a `LET` or `LAMBDA` `_xlpm.`. A name already prefixed is left as it is.
 pub fn with_future_prefixes(formula: &str) -> String {
-    let formula = &anchors_to_calls(formula);
+    let formula = &anchors_to_calls(&mark_variables(formula));
     rewrite(formula, |token, paren, out| {
         let upper = token.to_ascii_uppercase();
         if paren && !upper.starts_with("_XL") {
@@ -267,10 +269,10 @@ pub fn with_future_prefixes(formula: &str) -> String {
     })
 }
 
-/// `formula` as people read and type it: the `_xlfn.` / `_xlws.` prefixes removed.
+/// `formula` as people read and type it: the `_xlfn.`, `_xlws.` and `_xlpm.` prefixes removed.
 pub fn without_future_prefixes(formula: &str) -> Cow<'_, str> {
     let lower = formula.to_ascii_lowercase();
-    if !lower.contains(XLFN) && !lower.contains(XLWS) {
+    if !lower.contains(XLFN) && !lower.contains(XLWS) && !lower.contains(VARIABLE) {
         return Cow::Borrowed(formula);
     }
     let formula = &calls_to_anchors(formula);
@@ -280,6 +282,9 @@ pub fn without_future_prefixes(formula: &str) -> Cow<'_, str> {
             t = rest;
         }
         if let Some(rest) = strip_prefix_ci(t, XLWS) {
+            t = rest;
+        }
+        if let Some(rest) = strip_prefix_ci(t, VARIABLE) {
             t = rest;
         }
         out.push_str(t);
@@ -574,6 +579,11 @@ mod tests {
                 num(22.0),
             ),
             ("FV(0,3,-10,,1)", "FV(0,3,-10,,1)", num(30.0)),
+            (
+                "LET(x,SUM(A1:A3),IF(x>5,x*2,\"x\"))",
+                "_xlfn.LET(_xlpm.x,SUM(A1:A3),IF(_xlpm.x>5,_xlpm.x*2,\"x\"))",
+                num(14.0),
+            ),
         ];
         let mut wb = rust_xlsxwriter::Workbook::new();
         let ws = wb.add_worksheet().set_name("S").unwrap();

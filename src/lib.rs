@@ -140,6 +140,7 @@ pub mod ident;
 // TODO: document `layout` once the page layout work lands.
 #[allow(missing_docs)]
 pub mod layout;
+mod let_vars;
 pub mod location;
 pub mod markdown;
 pub mod metafile;

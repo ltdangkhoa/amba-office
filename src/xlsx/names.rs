@@ -12,7 +12,8 @@
 //! formula, for another name, for several areas, for whole rows or for cells of another file; one with
 //! `#REF!`; and one with a relative reference (`Sales[@Qty]` too), which means other cells in every cell
 //! that uses it. So are a name beside `:` (`Start:End`) or before `#`, and all names of a
-//! formula with `LET` or `LAMBDA`, whose variables may be called like one.
+//! formula with `LAMBDA`, or with a `LET` that cannot be written out: their variables may
+//! be called like one.
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
@@ -20,6 +21,7 @@ use std::collections::{BTreeSet, HashMap};
 use super::sheet_key;
 use super::structured_eval::{resolve_absolute, TableRefs};
 use crate::a1::{parse_cell_ref, parse_col_ref};
+use crate::let_vars::written_out;
 use crate::verifier::xml::El;
 
 /// The defined names of a workbook.
@@ -98,8 +100,16 @@ impl Names {
         )
     }
 
-    /// `formula` of a cell on `sheet` with the text of each resolved name in its place.
+    /// `formula` of a cell on `sheet` with the text of each resolved name in its place, and every `LET` written
+    /// out.
     pub fn resolve<'a>(&self, formula: &'a str, sheet: &str) -> Cow<'a, str> {
+        match written_out(formula) {
+            Cow::Borrowed(text) => self.put_in(text, sheet),
+            Cow::Owned(text) => Cow::Owned(self.put_in(&text, sheet).into_owned()),
+        }
+    }
+
+    fn put_in<'a>(&self, formula: &'a str, sheet: &str) -> Cow<'a, str> {
         if self.list.is_empty() {
             return Cow::Borrowed(formula);
         }
@@ -137,14 +147,15 @@ impl Names {
 /// Whether `formula` holds one of `names` ([`name_key`]), on whichever sheet they are.
 pub(crate) fn uses_any(formula: &str, names: &BTreeSet<String>) -> bool {
     !names.is_empty()
-        && words(formula)
+        && words(&written_out(formula))
             .iter()
             .any(|w| names.contains(&name_key(w.name)))
 }
 
 /// The names `formula` holds ([`name_key`]), resolved or not.
 pub(crate) fn used_names(formula: &str) -> Vec<String> {
-    words(formula).iter().map(|w| name_key(w.name)).collect()
+    let formula = written_out(formula);
+    words(&formula).iter().map(|w| name_key(w.name)).collect()
 }
 
 /// Whether the text of a name may stand for a part of a table.
