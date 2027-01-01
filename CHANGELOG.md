@@ -12,6 +12,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- `SUBTOTAL` over cells of another sheet counted the subtotals there a second time, and the rows that are hidden:
+  `SUBTOTAL(9,Data!A1:A4)` with a subtotal in A3 was too large. A view told the time (`ViewWorkbook::with_clock`) counted
+  subtotals twice on the same sheet too. Such cells in files saved before are right again once they are calculated.
 - CSV: `delimited::to_xlsx` changed the last digits of card numbers and codes with more than 15 digits, when the view has a
   `Typing`: `9704123456789012345` became `9704123456789012480`. `Typing::type_field` reads such a number as text now, so it is
   copied as it is, and it is no longer in the sum of a selection.

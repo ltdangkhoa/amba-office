@@ -1,21 +1,42 @@
 //! `SUBTOTAL(function_num, ref1, …)`, the function of a table's totals row
 //! (`SUBTOTAL(109,[Amount])`). Function numbers 1–11 are AVERAGE, COUNT, COUNTA, MAX, MIN,
 //! PRODUCT, STDEV, STDEVP, SUM, VAR and VARP; 101–111 are the same but also skip the rows of
-//! this sheet that are hidden by hand ([`super::super::SheetGrid::hidden_rows`]). Both skip
+//! the sheet that are hidden by hand ([`super::super::SheetGrid::hidden_rows`]). Both skip
 //! the rows a filter hides ([`super::super::SheetGrid::filtered_rows`]). As in Excel, cells
 //! of the ranges that hold a `SUBTOTAL` or `AGGREGATE` formula are skipped (no double
 //! counting), and texts and logicals of a range are not numbers (COUNTA counts them).
 
-use super::super::{CellEntry, Parser, Val, MAX_RANGE_CELLS};
-use super::Arg;
-
-/// A formula whose own value a SUBTOTAL leaves out.
-fn is_subtotal(raw: &str) -> bool {
-    let up = raw.to_ascii_uppercase();
-    up.contains("SUBTOTAL(") || up.contains("AGGREGATE(")
-}
+use super::super::{is_subtotal, CellEntry, Parser, Val, MAX_RANGE_CELLS};
+use super::{Arg, Rect};
 
 impl Parser<'_> {
+    /// Whether a row of the sheet of `rect` is hidden, and whether a filter hides it. `None` where nothing is
+    /// known of that sheet.
+    fn hides(&self, rect: &Rect, row: usize) -> Option<(bool, bool)> {
+        let (hidden, filtered) = match &rect.target {
+            None => (&self.grid.hidden_rows, &self.grid.filtered_rows),
+            Some(_) if Self::is_scratch(rect) => return Some((false, false)),
+            Some(key) => {
+                let sheet = self.grid.left_outside.get(key)?;
+                (&sheet.hidden_rows, &sheet.filtered_rows)
+            }
+        };
+        Some((hidden.contains(&row), filtered.contains(&row)))
+    }
+
+    /// Whether the cell is a subtotal itself.
+    fn holds_subtotal(&self, rect: &Rect, at: (usize, usize)) -> bool {
+        match &rect.target {
+            None => {
+                matches!(self.grid.get(at.0, at.1), Some(CellEntry::Formula { raw, .. }) if is_subtotal(raw))
+            }
+            Some(key) => {
+                let sheet = self.grid.left_outside.get(key);
+                sheet.is_some_and(|s| s.subtotals.contains(&at))
+            }
+        }
+    }
+
     pub(super) fn subtotal(&mut self, args: &[Arg]) -> Option<Val> {
         let code = match args.first()? {
             Arg::Scalar(v) => self.num(v.clone())?,
@@ -44,20 +65,16 @@ impl Parser<'_> {
             }
             for dr in 0..rows {
                 let r = rect.r1 + dr;
-                if rect.target.is_none()
-                    && (self.grid.filtered_rows.contains(&r)
-                        || (skip_hidden && self.grid.hidden_rows.contains(&r)))
-                {
+                let Some((hidden, filtered)) = self.hides(rect, r) else {
+                    self.note("a subtotal of a sheet that is not known well enough");
+                    return None;
+                };
+                if filtered || (skip_hidden && hidden) {
                     continue;
                 }
                 for dc in 0..rect.cols {
-                    if rect.target.is_none() {
-                        if let Some(CellEntry::Formula { raw, .. }) = self.grid.get(r, rect.c1 + dc)
-                        {
-                            if is_subtotal(raw) {
-                                continue;
-                            }
-                        }
+                    if self.holds_subtotal(rect, (r, rect.c1 + dc)) {
+                        continue;
                     }
                     match self.cell_at(rect, dr, dc).ok()? {
                         Val::Empty => {}

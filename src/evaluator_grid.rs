@@ -5,8 +5,8 @@ use std::collections::{BTreeSet, HashSet};
 use std::time::Instant;
 
 use super::{
-    error_literal, evaluate_formula_internal, numeric_text, CellEntry, EvalBudget, ExternalSheet,
-    SheetGrid, Val, EVAL_TIME_BUDGET, MAX_EVAL_DEPTH, MAX_EVAL_STEPS,
+    error_literal, evaluate_formula_internal, is_subtotal, numeric_text, CellEntry, EvalBudget,
+    ExternalSheet, LeftOut, SheetGrid, Val, EVAL_TIME_BUDGET, MAX_EVAL_DEPTH, MAX_EVAL_STEPS,
 };
 
 /// How often arrays without a value are calculated again while others get one.
@@ -165,6 +165,19 @@ impl SheetGrid {
             .filter(|r| (first..=last).contains(r))
             .collect();
         self.filtered_rows.extend(rows);
+    }
+
+    /// What a `SUBTOTAL` of another sheet leaves out of this one.
+    pub(super) fn left_out(&self) -> LeftOut {
+        let formulas = self.cells.iter().filter_map(|(at, cell)| match cell {
+            CellEntry::Formula { raw, .. } if is_subtotal(raw) => Some(*at),
+            _ => None,
+        });
+        LeftOut {
+            hidden_rows: self.hidden_rows.clone(),
+            filtered_rows: self.filtered_rows.clone(),
+            subtotals: formulas.collect(),
+        }
     }
 
     /// Values of this sheet as seen from other sheets (see [`ExternalSheet`]).

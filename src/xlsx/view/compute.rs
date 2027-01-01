@@ -215,7 +215,9 @@ impl ViewWorkbook {
             .map(|(i, s)| grid_of(&self.sheets[*i].name, s, &tables, &names))
             .collect();
         for ((_, s), g) in order.iter().zip(grids.iter_mut()) {
-            Self::mark_filtered(s, g);
+            if !g.hidden_rows.is_empty() {
+                Self::filter_rows(s, g);
+            }
             g.date1904 = self.date1904;
             g.set_clock(self.clock());
         }
@@ -249,20 +251,6 @@ fn failed_all(sheet: &ViewSheet, why: &str) -> Computed {
 }
 
 impl ViewWorkbook {
-    /// Marks the hidden rows of `grid` that a filter hides (the data rows of the sheet's
-    /// AutoFilter or of a table filter with a filtered column), for `SUBTOTAL`. Only read
-    /// when the sheet has hidden rows and an uncached `SUBTOTAL` to compute.
-    fn mark_filtered(sheet: &ViewSheet, grid: &mut SheetGrid) {
-        if grid.hidden_rows.is_empty()
-            || !sheet
-                .uncached_formulas()
-                .any(|(_, _, f)| f.to_ascii_uppercase().contains("SUBTOTAL("))
-        {
-            return;
-        }
-        Self::filter_rows(sheet, grid);
-    }
-
     /// Tells `grid` which of its hidden rows a filter of `sheet` hides.
     pub(super) fn filter_rows(sheet: &ViewSheet, grid: &mut SheetGrid) {
         for t in &sheet.tables {

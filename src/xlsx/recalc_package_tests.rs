@@ -164,3 +164,39 @@ fn the_unresolved_list_is_capped() {
     assert_eq!(stats.unresolved_total, super::MAX_UNRESOLVED_CELLS + 50);
     assert_eq!(stats.unresolved_cells.len(), super::MAX_UNRESOLVED_CELLS);
 }
+
+/// A subtotal of another sheet leaves out the subtotals there too, and the rows that are hidden.
+#[test]
+fn a_subtotal_of_another_sheet() {
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    let data = wb.add_worksheet().set_name("Data").unwrap();
+    for (r, n) in [(0, 1.0), (1, 2.0), (3, 4.0)] {
+        data.write_number(r, 0, n).unwrap();
+    }
+    data.write_formula(2, 0, "=SUBTOTAL(9,A1:A2)").unwrap();
+    data.set_row_hidden(3).unwrap();
+    let sums = wb.add_worksheet().set_name("Sums").unwrap();
+    for (r, f) in ["=SUBTOTAL(9,Data!A1:A4)", "=SUBTOTAL(109,Data!A1:A4)"]
+        .iter()
+        .enumerate()
+    {
+        sums.write_formula(r as u32, 0, *f).unwrap();
+    }
+    let mut p = Package::open(wb.save_to_buffer().unwrap()).unwrap();
+    for n in [1, 2] {
+        let at = format!("xl/worksheets/sheet{n}.xml");
+        let xml = String::from_utf8(p.read(&at).unwrap()).unwrap();
+        p.write(&at, xml.replace("<v>0</v>", "<v/>").into_bytes());
+    }
+    let (out, _) = recalc_package(p.save().unwrap()).unwrap();
+    let xml = part_text(&out, "xl/worksheets/sheet2.xml");
+    let shown: Vec<&str> = xml
+        .split("<c ")
+        .skip(1)
+        .map(|c| match c.split_once("<v>") {
+            Some((_, v)) => v.split("</v>").next().unwrap(),
+            None => "-",
+        })
+        .collect();
+    assert_eq!(shown, ["7", "3"], "{xml}");
+}

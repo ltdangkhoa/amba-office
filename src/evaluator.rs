@@ -31,6 +31,7 @@
 //! ```
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::a1::{
@@ -133,6 +134,41 @@ pub struct ExternalSheet {
     pub spills: HashMap<(usize, usize), (usize, usize)>,
 }
 
+/// What a `SUBTOTAL` of another sheet leaves out of a sheet: rows and cells from 1.
+#[derive(Debug, Clone, Default)]
+struct LeftOut {
+    hidden_rows: HashSet<usize>,
+    filtered_rows: HashSet<usize>,
+    /// The formulas that are subtotals themselves.
+    subtotals: HashSet<(usize, usize)>,
+}
+
+/// Tells each of the sheets what a `SUBTOTAL` leaves out of the others.
+fn share_left_out(sheets: &mut [SheetGrid]) {
+    if sheets.len() < 2 {
+        return;
+    }
+    let all: HashMap<String, Arc<LeftOut>> = sheets
+        .iter()
+        .filter_map(|g| Some((sheet_key(g.name.as_deref()?), Arc::new(g.left_out()))))
+        .collect();
+    for g in sheets {
+        g.left_outside = all.clone();
+    }
+}
+
+/// Whether `formula` calls `SUBTOTAL` or `AGGREGATE`: another one leaves its value out.
+pub(crate) fn is_subtotal(formula: &str) -> bool {
+    let bytes = formula.as_bytes();
+    let ends = |at: usize, name: &[u8]| {
+        at >= name.len() && bytes[at - name.len()..at].eq_ignore_ascii_case(name)
+    };
+    let opens = bytes.iter().enumerate().filter(|(_, b)| **b == b'(');
+    opens
+        .into_iter()
+        .any(|(at, _)| ends(at, b"SUBTOTAL") || ends(at, b"AGGREGATE"))
+}
+
 /// Case-insensitive key for sheet-name lookups (Excel sheet names are case-insensitive).
 pub fn sheet_key(name: &str) -> String {
     name.to_uppercase()
@@ -204,6 +240,8 @@ pub struct SheetGrid {
     open: BTreeSet<(usize, usize)>,
     /// Those of the other sheets, by [`sheet_key`].
     open_outside: HashMap<String, Vec<(usize, usize)>>,
+    /// What a `SUBTOTAL` leaves out of the other sheets, by [`sheet_key`].
+    left_outside: HashMap<String, Arc<LeftOut>>,
     /// The other sheets with a circular reference, by [`sheet_key`].
     circles_outside: HashSet<String>,
     /// Hidden rows (1-based) of this sheet, which `SUBTOTAL(101…111, …)` skips.
@@ -279,6 +317,7 @@ pub fn evaluate_workbook(sheets: &mut [SheetGrid]) {
 
 /// [`evaluate_workbook`] with an explicit wall-clock deadline.
 pub(crate) fn evaluate_workbook_until(sheets: &mut [SheetGrid], deadline: Instant) {
+    share_left_out(sheets);
     for pass in 0..=sheets.len() {
         if pass > 0 {
             let snapshots: HashMap<String, ExternalSheet> = sheets
