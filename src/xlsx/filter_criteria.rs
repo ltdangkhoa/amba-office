@@ -255,6 +255,21 @@ pub fn wildcard_match(pattern: &str, text: &str) -> bool {
     toks[p..].iter().all(|t| *t == T::Any)
 }
 
+/// Whether `pattern` has a wildcard: a `*` or `?` that no `~` escapes.
+fn has_wildcard(pattern: &str) -> bool {
+    let mut it = pattern.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '*' | '?' => return true,
+            '~' if matches!(it.peek(), Some('*' | '?' | '~')) => {
+                it.next();
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fn parse_num(s: &str) -> Option<f64> {
     s.trim().parse::<f64>().ok().filter(|n| n.is_finite())
 }
@@ -270,7 +285,11 @@ impl CustomCond {
             }
             match (cell.number, val) {
                 (Some(n), Some(v)) => same_number(n, v),
-                _ => wildcard_match(&self.val, text),
+                // A pattern is a text criterion and never matches a number, as in Excel:
+                // "contains 5" leaves 500 out and "does not contain 5" keeps it.
+                (Some(_), None) if has_wildcard(&self.val) => false,
+                // The cell's text is trimmed, so is what it is compared with.
+                _ => wildcard_match(self.val.trim(), text),
             }
         };
         let order = || -> Option<std::cmp::Ordering> {

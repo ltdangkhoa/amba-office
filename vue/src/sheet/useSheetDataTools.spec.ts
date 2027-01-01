@@ -80,7 +80,7 @@ describe("sort and filter", () => {
     const t = host();
     const { menuItems, sort } = sortFilter(t.base);
     await flushPromises();
-    expect(menuItems().map((i) => i.label)).toEqual(["Sort A → Z", "Sort Z → A", "Sort…", "Remove filter"]);
+    expect(menuItems().map((i) => i.label)).toEqual(["Sort A → Z", "Sort Z → A", "Sort…", "Remove filter", "Filter by this cell's value"]);
     await sort.quick(true);
     expect(t.calls.find((c) => c[0] === "sort")).toEqual(["sort", "Data", PLAN.range, 1, true, true, "v0"]);
     expect(t.said).toEqual(["canvas_sorted"]);

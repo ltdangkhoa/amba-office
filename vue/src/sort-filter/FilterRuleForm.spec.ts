@@ -1,13 +1,13 @@
 // The number and date rule form over a host's rule model, and its entry in the filter popover:
 // the modes and operators labelled by the package (render-style `canvas_` keys or package keys),
 // the draft read from the column's rule, the rule written back, the keys, and vi labels.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import { mount } from "@vue/test-utils";
 import { provideOfficeI18n } from "../i18n";
 import FilterPopover from "./FilterPopover.vue";
 import FilterRuleForm from "./FilterRuleForm.vue";
-import type { FilterColumn, FilterRuleDraft, FilterRuleKind, FilterRuleModel, FilterValues } from "./sortFilter";
+import type { CustomOp, FilterColumn, FilterRuleDraft, FilterRuleKind, FilterRuleModel, FilterValues } from "./sortFilter";
 
 // A small model shaped like a host's (amba-office-render's `filterRule`): label keys with and
 // without the `canvas_` prefix, a draft from the column's rule, and the rule a draft writes.
@@ -32,7 +32,7 @@ const ruleModel: FilterRuleModel = {
       }
       const raw = String(c.val ?? "").trim();
       if (!raw || (kind === "number" && !Number.isFinite(Number(raw)))) return null;
-      conds.push({ op: c.op, val: kind === "number" ? String(Number(raw)) : raw });
+      conds.push({ op: c.op as CustomOp, val: kind === "number" ? String(Number(raw)) : raw });
     }
     return { custom: { and: conds.length > 1 && d.and, conds } };
   },
@@ -56,6 +56,10 @@ const ruleModel: FilterRuleModel = {
   dateOps: [
     { op: "equal", key: "canvas_filter_op_date_eq" },
     { op: "greaterThan", key: "filter_op_date_after" },
+  ],
+  textOps: [
+    { op: "equal", key: "canvas_filter_op_eq" },
+    { op: "contains", key: "canvas_filter_op_contains" },
   ],
 };
 
@@ -132,6 +136,27 @@ describe("FilterRuleForm", () => {
     }
   });
 
+  it("text: conditions only, with what * and ? stand for; no value, no OK", async () => {
+    const w = mount(FilterRuleForm, { props: { kind: "text", model: ruleModel }, attachTo: document.body });
+    expect(w.find('[data-testid="canvas-filter-rule-mode"]').exists()).toBe(false);
+    expect(w.findAll('[data-testid="canvas-filter-rule-op1"] option').map((o) => o.text())).toEqual(["equals", "contains"]);
+    expect(w.get(".fr-hint").text()).toBe("* stands for any text, ? for one letter.");
+    expect(w.get('[data-testid="canvas-filter-rule-ok"]').attributes("disabled")).toBeDefined();
+    await w.vm.$nextTick();
+    expect(document.activeElement).toBe(w.get('[data-testid="canvas-filter-rule-op1"]').element);
+    w.unmount();
+  });
+
+  it("number: between has its two ends", async () => {
+    const model = { ...ruleModel, numberModes: [...ruleModel.numberModes, { mode: "between", key: "canvas_filter_mode_between" as const }], ruleOf: vi.fn(() => ({ dynamic: { type: "x" } })) };
+    const w = mount(FilterRuleForm, { props: { kind: "number", model } });
+    await w.get('[data-testid="canvas-filter-rule-mode"]').setValue("between");
+    expect(w.find('[data-testid="canvas-filter-rule-op1"]').exists()).toBe(false);
+    await w.get('[data-testid="canvas-filter-rule-from"]').setValue("5");
+    await w.get('[data-testid="canvas-filter-rule-to"]').setValue("20");
+    expect(model.ruleOf).toHaveBeenLastCalledWith("number", expect.objectContaining({ mode: "between", conds: [expect.objectContaining({ val: "5" }), expect.objectContaining({ val: "20" })] }));
+  });
+
   it("vi labels", () => {
     const Host = defineComponent({
       setup() {
@@ -166,14 +191,17 @@ describe("FilterPopover rule entry", () => {
     w.unmount();
   });
 
-  it("offers Date filters on a date column, nothing on text or without a model, and notes an active rule", async () => {
+  it("offers Date filters on a date column, Text filters when the model has them, nothing without a model, and notes an active rule", async () => {
     const d = mountPop("date", col({ dynamic: { type: "thisMonth" } }));
     expect(d.get('[data-testid="canvas-filter-rule-open"]').text()).toBe("Date filters…");
     expect(d.get('[data-testid="canvas-filter-rule-active"]').text()).toBe("This column filters by a rule. Pick values to replace it, or clear it.");
     await d.get('[data-testid="canvas-filter-rule-open"]').trigger("click");
     expect((d.get('[data-testid="canvas-filter-rule-mode"]').element as HTMLSelectElement).value).toBe("thisMonth");
     d.unmount();
-    const t = mountPop("text");
+    const text = mountPop("text");
+    expect(text.get('[data-testid="canvas-filter-rule-open"]').text()).toBe("Text filters…");
+    text.unmount();
+    const t = mountPop("text", undefined, { ...ruleModel, textOps: undefined });
     expect(t.find('[data-testid="canvas-filter-rule-open"]').exists()).toBe(false);
     t.unmount();
     const none = mountPop("number", undefined, null);

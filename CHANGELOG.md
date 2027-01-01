@@ -15,6 +15,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   rows and columns and shows them again with the size they had. Formulas with `SUBTOTAL` or `AGGREGATE` are calculated again.
 - `Op::SortRange` sorts by several columns: `"then": [{"key": "C", "descending": true}]` orders the rows that are equal in `key`.
   In code: `SortSpec::keys`, `sort::sort_order_by`. A table keeps them all in its sort state.
+- A filter is cleared whole, applied again on the values the cells have now, and set by what a cell shows:
+  `filter_plan::SheetFilterChange::ClearAll`, `Reapply` and `CellValue`, which turns a filter on where there is none.
+  `filter_plan::plan_table_filter` plans every change for the filter of a table.
 - Numbers that are stored as text are told: `numfmt::number_in_text`, `ViewSheet::number_stored_as_text`, and in a tile the flag
   `tile_codec::CELL_NUMBER_TEXT` of a text cell, which older renderers do not look at. Cells that the file ignores
   (`<ignoredErrors>`) are left out, and `Op::IgnoreNumberText` (`{"op": "ignore_number_text", "sheet": "Data", "range": "B2:B40"}`)
@@ -40,6 +43,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   it writes and those without a value. The others keep theirs until `Op::Calculate`. Every edit calculated them before.
 - **Breaking:** `Op::SortRange` has the new field `then`. `SortSpec` has `keys` in place of `key_col` and `descending`, and is no
   longer `Copy`.
+- **Breaking:** `SheetFilterChange` has new variants and is `#[non_exhaustive]`.
 - **Breaking:** `RecalcStats` has the new field `values_wait` and is `#[non_exhaustive]`: read its fields, or start from
   `RecalcStats::default()`.
 - An edit calculates the formulas that read what it changed, on every sheet, and then those that read a formula with another
@@ -70,6 +74,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A text criterion of a filter with `*` or `?`, such as "contains 5", took numbers for texts. It leaves them out now, as a
+  spreadsheet does, and "does not contain 5" keeps them.
 - The variables of a `LET` or `LAMBDA` that is written by an edit have the prefix `_xlpm.` in the file; a spreadsheet showed
   `#NAME?` without it. They are shown without it.
 - `SUBTOTAL` over cells of another sheet counted the subtotals there a second time, and the rows that are hidden:

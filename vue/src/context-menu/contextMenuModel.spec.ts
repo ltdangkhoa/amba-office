@@ -14,7 +14,7 @@ const ALL_IDS = [
   "cut", "copy", "copy-values", "find", "edit-cell", "paste", "paste-values",
   "insert-rows-above", "insert-rows-below", "insert-cols-left", "insert-cols-right", "delete-rows", "delete-cols", "clear-contents",
   ...FORMAT_IDS, "comment", "link",
-  "sort-asc", "sort-desc", "sort-custom", "filter-toggle", "freeze-at", "freeze-row", "freeze-col", "unfreeze",
+  "sort-asc", "sort-desc", "sort-custom", "filter-toggle", "filter-by-cell", "filter-reapply", "filter-clear-all", "freeze-at", "freeze-row", "freeze-col", "unfreeze",
   "agent-accept", "agent-undo", "export-pdf", "tidy-file",
 ];
 

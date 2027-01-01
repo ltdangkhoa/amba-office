@@ -19,6 +19,12 @@ may break the API. Changes up to 0.3.0 are in the
   `createNumberText` turns them into numbers or ignores them. The transport has the optional `numberText`.
 - `createSortRange` sorts by several columns: `SortSpec.then`, and `SortDialog.maxKeys` for the dialog. It needs the optional
   `sortLevels` of the transport.
+- Filters by a part of a text: the kind `text` of `filterRuleDraft` and `filterRuleOf` with `FILTER_TEXT_OPS`, and the mode
+  `between` for numbers and dates.
+- `createAutoFilter` has `clearAll`, `reapply` and `filterByCell`, with an entry each in `menu()`, and sends the new kinds
+  `clearAll`, `reapply` and `cellValue` of `FilterAction`. **A transport that reads the kinds itself must know them.** New label
+  keys: `canvas_filter_by_cell`, `canvas_filter_reapply`, `canvas_filter_clear_all`; new notices: `canvas_filter_reapplied`,
+  `canvas_filter_all_cleared`.
 - `FUNCTION_CATALOG` describes the 93 functions that the crate calculates from its next version on.
 - `Axis.anyHidden`: whether a stretch of rows or columns has a hidden one.
 - `TableEdit.takeBack`: a table gives back the columns it took by itself, with the names they were given.

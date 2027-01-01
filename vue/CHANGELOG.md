@@ -32,6 +32,12 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
 - Sheets: "Sort…" sorts by several columns, each with its order, up to 64. `SortDialog` offers them when its port has `maxKeys`
   over 1, and then gives `then` to `confirm`; a host of its own gives `edit.sortLevels`. New texts: `sort_then_by`,
   `sort_add_level`, `sort_remove_level`.
+- Sheets: a text column has "Text filters…" (contains, begins with, ends with and their opposites), and number and date filters
+  have "Between". The menu of the cells filters by the cell's value, applies the filter again and clears all of it, one undo step
+  each. `FilterRuleModel` has the optional `textOps`. New texts: `filter_text`, `filter_mode_between`, `filter_rule_from`,
+  `filter_rule_to`, `filter_rule_wildcards`, `filter_op_begins`, `filter_op_ends`, `filter_op_contains` and the three with
+  `not_`; `canvas_filter_by_cell`, `canvas_filter_reapply`, `canvas_filter_reapplied`, `canvas_filter_clear_all` and
+  `canvas_filter_all_cleared`.
 - Sheets: in a workbook that is set to manual calculation the footer says when values are not calculated yet, and F9 or its
   button calculates them, as an undo step of its own. A host of its own gives `edit.calculate` and `valuesWait` in the layout. New texts:
   `canvas_calculate`, `canvas_calculate_tip`, `canvas_values_wait`.

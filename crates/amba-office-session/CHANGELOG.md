@@ -10,6 +10,7 @@ may break the API.
 
 ### Added
 
+- `FilterAction::ClearAll`, `Reapply` and `CellValue`: a filter is cleared whole, applied again, and set by what a cell shows.
 - `Session::document_pdf` makes a PDF of a document, page for page as its viewer shows it.
 - `SheetInfo::values_wait`: the workbook is calculated by hand and formulas may show an old value until `Op::Calculate`.
 - `Session::hide_lines` hides rows or columns, or shows them again with the size they had. Rows that a filter hides

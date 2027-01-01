@@ -396,10 +396,10 @@ describe("createAutoFilter", () => {
 
   it("the menu entry follows the target filter, greyed out while read-only; none when not editable", async () => {
     const { a, f, g, calls } = setup();
-    expect(a.menu()).toMatchObject([{ id: "filter-toggle", labelKey: "canvas_filter_on", icon: "mdi:filter-outline", disabled: false }]);
+    expect(a.menu()).toMatchObject([{ id: "filter-toggle", labelKey: "canvas_filter_on", icon: "mdi:filter-outline", disabled: false }, { id: "filter-by-cell", disabled: false }]);
     f.filters = { sheet: { range: block, columns: [] }, tables: [] };
     await a.refresh();
-    expect(a.menu()).toMatchObject([{ labelKey: "canvas_filter_off", icon: "mdi:filter-remove-outline" }]);
+    expect(a.menu()).toMatchObject([{ labelKey: "canvas_filter_off", icon: "mdi:filter-remove-outline" }, { id: "filter-by-cell", disabled: true }]);
     g.readOnly = true;
     expect(a.menu()[0].disabled).toBe(true);
     g.readOnly = false;
@@ -408,6 +408,27 @@ describe("createAutoFilter", () => {
     expect(calls.writes[0][1]).toEqual({ kind: "off" });
     g.editable = false;
     expect(a.menu()).toEqual([]);
+  });
+});
+
+describe("the whole filter", () => {
+  it("is cleared, applied again, and made by the active cell's value from the menu", async () => {
+    const { a, calls, f, g, notices } = setup();
+    f.filters = { sheet: null, tables: [{ ...tableOn, filter: { range: block, columns: [col(1, { values: ["An"] })] } }] };
+    await a.refresh();
+    g.active = { row: 2, col: 1 };
+    expect(a.menu().map((m) => [m.id, m.disabled])).toEqual([["filter-toggle", false], ["filter-by-cell", false], ["filter-reapply", false], ["filter-clear-all", false]]);
+    for (const m of a.menu().slice(1)) {
+      m.run();
+      await tick();
+    }
+    expect(calls.writes.map((w) => [w[1], w[4]])).toEqual([[{ kind: "cellValue", row: 2, col: 1 }, "T"], [{ kind: "reapply" }, "T"], [{ kind: "clearAll" }, "T"]]);
+    expect(notices.map((n) => n[0])).toEqual(["canvas_filter_applied", "canvas_filter_reapplied", "canvas_filter_all_cleared"]);
+    // The header row is not filtered; a criterion that is not evaluated is not applied again.
+    g.active = { row: 0, col: 1 };
+    f.filters = { sheet: null, tables: [{ ...tableOn, filter: { range: block, columns: [col(1, { other: true })] } }] };
+    await a.refresh();
+    expect(a.menu().map((m) => m.disabled)).toEqual([false, true, true, false]);
   });
 });
 

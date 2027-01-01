@@ -225,8 +225,8 @@ toggle of the replace row; put `CellReplaceBar` in its slot. Both draw host stat
 filter (a funnel on a filtered column) and the open column's popover, kept inside the visible
 grid (`view-width`, `view-height`). It draws an `AutoFilterPort`: `buttons` and `popover` refs and
 the calls `openFor`, `close`, `apply`, `applyRule`, `clear` and `sortBy`. With `rules`, a
-`FilterRuleModel`, a number or date column also offers the rule form (conditions with And/Or,
-top 10, above/below average, date buckets); the model's label keys are the package's
+`FilterRuleModel`, a column also offers the rule form (conditions with And/Or; for numbers and dates between,
+top 10, above/below average, date buckets; for a text, when the model has `textOps`, contains, begins with and ends with); the model's label keys are the package's
 (`filter_op_eq`, `filter_dyn_month`, …) or amba-office-render's, which add a `canvas_` prefix.
 `SortDialog` draws a `SortDialogPort` (`dialog`, `confirm`, `cancel`); it offers several columns when
 `dialog.maxKeys` is over 1. amba-office-render's

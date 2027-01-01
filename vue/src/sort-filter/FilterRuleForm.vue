@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * "Number filters…" / "Date filters…" in the filter popover: a kind of rule (conditions, top 10,
- * above/below average, or a date bucket), and for conditions one or two comparisons joined by
+ * "Number filters…" / "Date filters…" / "Text filters…" in the filter popover: a kind of rule
+ * (conditions, between two values, top 10, above/below average, or a date bucket; a text has
+ * conditions only), and for conditions one or two comparisons joined by
  * And/Or. OK emits the rule (custom, top 10 or dynamic); Back returns to the checklist. The
  * draft and the rule come from the host's `model` (for example amba-office-render's `filterRule`).
  */
@@ -19,9 +20,9 @@ const emit = defineEmits<{
 
 const { t } = useOfficeI18n();
 const draft = ref(props.model.draft(props.kind, props.column));
-const first = ref<HTMLSelectElement | null>(null);
-const modes = computed(() => (props.kind === "number" ? props.model.numberModes : props.model.dateModes));
-const ops = computed(() => (props.kind === "number" ? props.model.numberOps : props.model.dateOps));
+const form = ref<HTMLElement | null>(null);
+const modes = computed(() => ({ number: props.model.numberModes, date: props.model.dateModes, text: [] })[props.kind]);
+const ops = computed(() => ({ number: props.model.numberOps, date: props.model.dateOps, text: props.model.textOps ?? [] })[props.kind]);
 const rule = computed(() => props.model.ruleOf(props.kind, draft.value));
 /** A number is typed as text: a number field reads the signs of the browser, not those of the person. */
 const inputType = computed(() => (props.kind === "date" ? "date" : "text"));
@@ -41,7 +42,7 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
-onMounted(() => nextTick(() => first.value?.focus({ preventScroll: true })));
+onMounted(() => nextTick(() => form.value?.querySelector("select")?.focus({ preventScroll: true })));
 
 const FIELD = "fr-field ao:min-w-0 ao:py-[3px] ao:px-[4px] ao:text-[12px] ao:text-foreground ao:bg-card ao:border ao:border-border ao:rounded-[4px] ao:disabled:opacity-50";
 const ROW = "fr-row ao:flex ao:gap-[4px]";
@@ -58,7 +59,7 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
 </script>
 
 <template>
-  <div class="fr ao:flex ao:flex-col ao:gap-[6px] ao:bg-card" data-testid="canvas-filter-rule" :data-kind="kind" @keydown="onKey">
+  <div ref="form" class="fr ao:flex ao:flex-col ao:gap-[6px] ao:bg-card" data-testid="canvas-filter-rule" :data-kind="kind" @keydown="onKey">
     <button
       type="button"
       class="fr-back ao:flex ao:items-center ao:gap-[4px] ao:py-[2px] ao:px-[4px] ao:text-[12px] ao:text-left ao:rounded-[4px] ao:hover:bg-muted"
@@ -67,9 +68,9 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
     >
       <Icon icon="mdi:chevron-left" width="16" /><span>{{ t("filter_rule_back") }}</span>
     </button>
-    <label class="fr-label ao:flex ao:flex-col ao:gap-[2px] ao:text-[12px]">
+    <label v-if="modes.length" class="fr-label ao:flex ao:flex-col ao:gap-[2px] ao:text-[12px]">
       <span>{{ t("filter_rule_mode") }}</span>
-      <select ref="first" v-model="draft.mode" :class="FIELD" data-testid="canvas-filter-rule-mode">
+      <select v-model="draft.mode" :class="FIELD" data-testid="canvas-filter-rule-mode">
         <option v-for="m in modes" :key="m.mode" :value="m.mode">{{ label(m) }}</option>
       </select>
     </label>
@@ -108,6 +109,26 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
         />
       </div>
     </template>
+    <div v-else-if="draft.mode === 'between'" :class="[COND, 'ao:items-center']">
+      <input
+        v-model="draft.conds[0].val"
+        :type="inputType"
+        :inputmode="kind === 'number' ? 'decimal' : undefined"
+        :class="[FIELD, val]"
+        data-testid="canvas-filter-rule-from"
+        :aria-label="t('filter_rule_from')"
+        :placeholder="t('filter_rule_from')"
+      />
+      <input
+        v-model="draft.conds[1].val"
+        :type="inputType"
+        :inputmode="kind === 'number' ? 'decimal' : undefined"
+        :class="[FIELD, val]"
+        data-testid="canvas-filter-rule-to"
+        :aria-label="t('filter_rule_to')"
+        :placeholder="t('filter_rule_to')"
+      />
+    </div>
     <div v-else-if="draft.mode === 'top10'" :class="ROW">
       <select v-model="draft.top" :class="FIELD" data-testid="canvas-filter-rule-top" :aria-label="t('filter_mode_top10')">
         <option :value="true">{{ t("filter_top") }}</option>
@@ -119,6 +140,7 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
         <option :value="true">%</option>
       </select>
     </div>
+    <p v-if="kind === 'text'" class="fr-hint ao:m-0 ao:text-[12px] ao:text-muted-foreground">{{ t("filter_rule_wildcards") }}</p>
     <div class="fr-buttons ao:flex ao:justify-end ao:gap-[6px] ao:pt-[4px]">
       <button type="button" :class="[BTN, BTN_REST]" data-testid="canvas-filter-rule-cancel" @click="emit('cancel')">{{ t("filter_cancel") }}</button>
       <button type="button" :class="[BTN, BTN_PRIMARY]" data-testid="canvas-filter-rule-ok" :disabled="!rule" @click="ok">{{ t("filter_ok") }}</button>

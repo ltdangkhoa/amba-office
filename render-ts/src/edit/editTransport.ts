@@ -325,7 +325,13 @@ export type FilterAction =
   | { kind: "off" }
   | { kind: "set"; col: number; values: string[]; blank: boolean }
   | { kind: "clear"; col: number }
-  | ({ kind: "rule"; col: number } & FilterRule);
+  | ({ kind: "rule"; col: number } & FilterRule)
+  /** No column filters any more; the filter stays on. */
+  | { kind: "clearAll" }
+  /** The criteria again, on the values the cells have now. */
+  | { kind: "reapply" }
+  /** The rows that show in column `col` what cell (`row`, `col`) shows; turns a filter on where there is none. */
+  | { kind: "cellValue"; row: number; col: number };
 
 /** The list validation of one cell: the values it offers and what a value outside them gets. */
 export interface SpreadsheetValidationList {

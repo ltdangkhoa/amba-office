@@ -1,7 +1,8 @@
 //! Which rows a sheet's AutoFilter lets through, worked out on the parsed sheet: the cell a
 //! criterion sees ([`filter_cell`]), the filter prepared over the sheet's data rows
-//! ([`sheet_evaluator`]), and the engine op of a change of the sheet's own filter with the
-//! rows to hide and show ([`plan_sheet_filter`]).
+//! ([`sheet_evaluator`]), and the engine op of a change of the sheet's own filter
+//! ([`plan_sheet_filter`]) or of an Excel table's ([`plan_table_filter`]) with the rows to
+//! hide and show.
 //!
 //! Both write paths of a filter change take their op from here: the engine's
 //! ([`crate::xlsx::ops::Op::SetAutoFilter`] through the whole-part edit) and the splice of a
@@ -10,7 +11,7 @@
 
 use serde::Deserialize;
 
-use super::{CellValue, ViewSheet};
+use super::{CellValue, SheetTable, ViewSheet};
 use crate::xlsx::auto_filter::{AutoFilter, FilterColumn};
 use crate::xlsx::filter_criteria::{
     CustomFilters, DynamicFilter, EvalContext, FilterCell, FilterEval, Top10,
@@ -21,9 +22,10 @@ use crate::xlsx::sort::Rect;
 use crate::xlsx::style_table::StyleTable;
 use crate::xlsx::EResult;
 
-/// A change of a sheet's own AutoFilter.
+/// A change of a sheet's own AutoFilter, or of an Excel table's.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum SheetFilterChange {
     /// Turn the filter on over `range` (its first row is the header row).
     On {
@@ -60,6 +62,25 @@ pub enum SheetFilterChange {
         /// A date bucket or the column average.
         #[serde(default)]
         dynamic: Option<DynamicFilter>,
+    },
+    /// No column filters any more; the filter stays on and every row of it is shown.
+    ClearAll,
+    /// The saved criteria are evaluated again on the current values (and the current day):
+    /// rows are hidden and shown to match, and the bounds, average or threshold a criterion
+    /// was written with are brought up to date. Refused for a filter with a criterion that
+    /// is not evaluated (colour, icon, date groups), whose rows it would show again.
+    Reapply,
+    /// Rows pass when they show, in column `col`, what cell (`row`, `col`) shows (empty
+    /// cells when it is empty). Without a filter one is turned on over `range` in the same
+    /// change; a table's is over its own rows.
+    CellValue {
+        /// The cell's row, 0-based: a data row of the filter.
+        row: u32,
+        /// The cell's column, 0-based on the sheet.
+        col: u32,
+        /// The filter range, header row first, when the sheet has no filter yet.
+        #[serde(default)]
+        range: Option<Rect>,
     },
 }
 
@@ -134,76 +155,200 @@ pub fn plan_sheet_filter(
     ctx: EvalContext,
     change: &SheetFilterChange,
 ) -> EResult<Op> {
-    let op = |range: Option<Rect>,
-              set: Vec<FilterColumn>,
-              clear: Vec<u32>,
-              hide: Vec<u32>,
-              show: Vec<u32>| Op::SetAutoFilter {
-        sheet: name.to_string(),
+    let target = Target {
+        name,
         table: None,
-        range: range.map(|r| r.to_a1()),
-        set,
-        clear,
-        hide,
-        show,
+        filter: sheet.auto_filter(),
     };
-    let current = sheet.auto_filter();
-    let col = match change {
+    plan(&target, sheet, styles, ctx, change)
+}
+
+/// [`plan_sheet_filter`] on the own filter of Excel table `table` of the sheet. Its range is
+/// always the table's header and data rows; a `range` in `change` is not read.
+pub fn plan_table_filter(
+    name: &str,
+    table: &SheetTable,
+    sheet: &ViewSheet,
+    styles: &StyleTable,
+    ctx: EvalContext,
+    change: &SheetFilterChange,
+) -> EResult<Op> {
+    let target = Target {
+        name,
+        table: Some(table),
+        filter: table.filter.as_ref(),
+    };
+    plan(&target, sheet, styles, ctx, change)
+}
+
+/// The filter a change works on.
+struct Target<'a> {
+    /// The sheet's name.
+    name: &'a str,
+    /// The Excel table whose own filter it is.
+    table: Option<&'a SheetTable>,
+    /// The filter as it is now, when on.
+    filter: Option<&'a AutoFilter>,
+}
+
+impl Target<'_> {
+    fn op(
+        &self,
+        range: Option<Rect>,
+        set: Vec<FilterColumn>,
+        clear: Vec<u32>,
+        hide: Vec<u32>,
+        show: Vec<u32>,
+    ) -> Op {
+        Op::SetAutoFilter {
+            sheet: self.name.to_string(),
+            table: self.table.map(|t| t.name.clone()),
+            range: range.map(|r| r.to_a1()),
+            set,
+            clear,
+            hide,
+            show,
+        }
+    }
+
+    /// The range a filter turned on covers: the table's own, else `range`.
+    fn new_range(&self, range: Rect) -> EResult<Rect> {
+        let r = self.table.map_or(range, SheetTable::filter_range);
+        let why = match self.table {
+            Some(t) if t.header_rows == 0 || r.first_row >= r.last_row => {
+                "the table has no header or data rows"
+            }
+            None if r.first_row >= r.last_row => "select a cell in a block of data",
+            _ => return Ok(r),
+        };
+        Err(format!("filter refused [empty]: {why}"))
+    }
+
+    fn current(&self) -> EResult<&AutoFilter> {
+        self.filter.ok_or_else(|| "the sheet has no filter".into())
+    }
+
+    /// The filter, when some column of it filters.
+    fn filtering(&self) -> EResult<&AutoFilter> {
+        let f = self.current()?;
+        if f.columns.is_empty() {
+            return Err("no column of the filter has a criterion".into());
+        }
+        Ok(f)
+    }
+}
+
+fn plan(
+    target: &Target<'_>,
+    sheet: &ViewSheet,
+    styles: &StyleTable,
+    ctx: EvalContext,
+    change: &SheetFilterChange,
+) -> EResult<Op> {
+    // One column's criterion: the filter it goes in, the column, what it becomes.
+    let (f, col, new_col) = match change {
         SheetFilterChange::On { range } => {
-            if current.is_some() {
+            if target.filter.is_some() {
                 return Err("the sheet already has a filter".into());
             }
-            if range.first_row >= range.last_row {
-                return Err("filter refused [empty]: select a cell in a block of data".into());
-            }
-            return Ok(op(Some(*range), vec![], vec![], vec![], vec![]));
+            let range = target.new_range(*range)?;
+            return Ok(target.op(Some(range), vec![], vec![], vec![], vec![]));
         }
         SheetFilterChange::Off => {
-            let f = current.ok_or("the sheet has no filter")?;
-            return Ok(op(
-                None,
-                vec![],
-                vec![],
-                vec![],
-                hidden_rows(sheet, &f.range),
-            ));
+            let show = hidden_rows(sheet, &target.current()?.range);
+            return Ok(target.op(None, vec![], vec![], vec![], show));
         }
-        SheetFilterChange::Set { col, .. }
-        | SheetFilterChange::Clear { col }
-        | SheetFilterChange::Rule { col, .. } => *col,
-    };
-    let f = current.ok_or("the sheet has no filter")?;
-    if !(f.range.first_col..=f.range.last_col).contains(&col) {
-        return Err("the column is outside the filter".into());
-    }
-    let new_col = match change {
-        SheetFilterChange::Set { values, blank, .. } => Some(FilterColumn {
-            col,
-            values: values.clone(),
-            blank: *blank,
-            ..Default::default()
-        }),
+        SheetFilterChange::ClearAll => {
+            let f = target.filtering()?;
+            let clear = f.columns.iter().map(|c| c.col).collect();
+            let show = hidden_rows(sheet, &f.range);
+            return Ok(target.op(Some(f.range), vec![], clear, vec![], show));
+        }
+        SheetFilterChange::Reapply => {
+            let f = target.filtering()?;
+            if f.columns.iter().any(|c| c.other) {
+                return Err(
+                    "a filter by colour, icon or date groups cannot be applied again".into(),
+                );
+            }
+            let (hide, show, eval) = rows_to_change(f, sheet, styles, ctx);
+            // Only the criteria whose worked-out bounds moved are written again.
+            let set = f
+                .columns
+                .iter()
+                .filter_map(|c| eval.written(c.col).filter(|w| w != c))
+                .collect();
+            return Ok(target.op(Some(f.range), set, vec![], hide, show));
+        }
+        SheetFilterChange::CellValue { row, col, range } => {
+            let f = match target.filter {
+                Some(f) => f.clone(),
+                None => {
+                    let over = target.table.map(|t| t.range).or(*range);
+                    AutoFilter {
+                        range: target.new_range(over.ok_or("the sheet has no filter")?)?,
+                        columns: vec![],
+                    }
+                }
+            };
+            let r = &f.range;
+            if !(r.first_row + 1..=r.last_row).contains(row)
+                || !(r.first_col..=r.last_col).contains(col)
+            {
+                return Err(
+                    "filter refused [empty]: select a cell of the filter below the header row"
+                        .into(),
+                );
+            }
+            let text = filter_cell(styles, sheet, *row, *col).text;
+            // Shown texts are listed and compared trimmed, ignoring case.
+            let text = text.trim();
+            let c = FilterColumn {
+                col: *col,
+                blank: text.is_empty(),
+                values: (!text.is_empty())
+                    .then(|| text.to_string())
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            };
+            (f, *col, Some(c))
+        }
+        SheetFilterChange::Set { col, values, blank } => {
+            let c = FilterColumn {
+                col: *col,
+                values: values.clone(),
+                blank: *blank,
+                ..Default::default()
+            };
+            (target.current()?.clone(), *col, Some(c))
+        }
+        SheetFilterChange::Clear { col } => (target.current()?.clone(), *col, None),
         SheetFilterChange::Rule {
+            col,
             custom,
             top10,
             dynamic,
-            ..
         } => {
             let c = FilterColumn {
-                col,
+                col: *col,
                 custom: custom.clone().filter(|c| (1..=2).contains(&c.conds.len())),
                 top10: top10.clone().filter(|t| t.val > 0.0),
                 dynamic: dynamic.clone(),
                 ..Default::default()
             };
-            if c.custom.is_none() && c.top10.is_none() && c.dynamic.is_none() {
-                return Err("the filter rule is empty".into());
-            }
-            Some(c)
+            (target.current()?.clone(), *col, Some(c))
         }
-        _ => None,
     };
-    let mut next = f.clone();
+    if !(f.range.first_col..=f.range.last_col).contains(&col) {
+        return Err("the column is outside the filter".into());
+    }
+    if matches!(change, SheetFilterChange::Rule { .. })
+        && new_col.as_ref().is_some_and(FilterColumn::is_value_list)
+    {
+        return Err("the filter rule is empty".into());
+    }
+    let mut next = f;
     next.columns.retain(|c| c.col != col);
     next.columns.extend(new_col.iter().cloned());
     let (hide, show, eval) = rows_to_change(&next, sheet, styles, ctx);
@@ -212,5 +357,9 @@ pub fn plan_sheet_filter(
         .into_iter()
         .collect();
     let clear = if set.is_empty() { vec![col] } else { vec![] };
-    Ok(op(Some(f.range), set, clear, hide, show))
+    Ok(target.op(Some(next.range), set, clear, hide, show))
 }
+
+#[cfg(test)]
+#[path = "tests_filter_plan.rs"]
+mod tests;

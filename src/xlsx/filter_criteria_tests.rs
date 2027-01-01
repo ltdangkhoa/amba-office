@@ -189,6 +189,60 @@ fn custom_text_wildcards_ignore_case() {
     );
 }
 
+/// The text filters as the rule form writes them: the typed text with `~` before `*`, `?` and
+/// `~`, and a `*` where anything may stand.
+#[test]
+fn text_filters_match_typed_wildcards_literally() {
+    let cells = [
+        text("50% off?"),
+        text("50% offer"),
+        text("a*b~c"),
+        text("aXb~c"),
+        text(""),
+        text("  A*B~C  "),
+    ];
+    use CustomOp::*;
+    let one = |op, val: &str| passing(custom(false, vec![cond(op, val)]), &cells);
+    // equals "50% off?", and does not equal (blanks pass).
+    assert_eq!(one(Equal, "50% off~?"), [0]);
+    assert_eq!(one(NotEqual, "50% off~?"), [1, 2, 3, 4, 5]);
+    // begins with "a*", and does not.
+    assert_eq!(one(Equal, "a~**"), [2, 5]);
+    assert_eq!(one(NotEqual, "a~**"), [0, 1, 3, 4]);
+    // ends with "~c", and does not.
+    assert_eq!(one(Equal, "*~~c"), [2, 3, 5]);
+    assert_eq!(one(NotEqual, "*~~c"), [0, 1, 4]);
+    // contains "*", and does not.
+    assert_eq!(one(Equal, "*~**"), [2, 5]);
+    assert_eq!(one(NotEqual, "*~**"), [0, 1, 3, 4]);
+    // The cell's outer spaces do not count, nor do the typed ones.
+    assert_eq!(one(Equal, " a~*b~~c "), [2, 5]);
+    // Two conditions.
+    let two = |and| {
+        passing(
+            custom(and, vec![cond(Equal, "50%*"), cond(NotEqual, "*~?")]),
+            &cells,
+        )
+    };
+    assert_eq!(two(true), [1]);
+    assert_eq!(two(false), [0, 1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn a_text_pattern_never_matches_a_number() {
+    let cells = [num(500.0), text("500"), text("x5"), num(7.0), text("")];
+    use CustomOp::*;
+    let one = |op, val: &str| passing(custom(false, vec![cond(op, val)]), &cells);
+    assert_eq!(one(Equal, "*5*"), [1, 2]);
+    assert_eq!(one(Equal, "5*"), [1]);
+    assert_eq!(one(NotEqual, "*5*"), [0, 3, 4]);
+    // Without a wildcard, equals still sees both.
+    assert_eq!(one(Equal, "500"), [0, 1]);
+    assert!(!has_wildcard("a~*b~?~~"));
+    assert!(has_wildcard("~~*"));
+    assert!(has_wildcard("a~b?"));
+}
+
 #[test]
 fn top_and_bottom_n_and_percent() {
     let cells: Vec<FilterCell> = [10.0, 50.0, 30.0, 20.0, 40.0, 60.0, 70.0, 80.0, 90.0, 100.0]

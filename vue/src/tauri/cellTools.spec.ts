@@ -264,7 +264,7 @@ describe("sort and filter", () => {
     sheet();
     const e = await open();
     const ids = items(e);
-    expect(ids.slice(ids.indexOf("clear-contents"), ids.findIndex((id) => id.startsWith("freeze")))).toEqual(["clear-contents", "comment", "link", "table-create", "sort-asc", "sort-desc", "sort-custom", "filter-toggle"]);
+    expect(ids.slice(ids.indexOf("clear-contents"), ids.findIndex((id) => id.startsWith("freeze")))).toEqual(["clear-contents", "comment", "link", "table-create", "sort-asc", "sort-desc", "sort-custom", "filter-toggle", "filter-by-cell"]);
   });
 
   it("are not offered for a format that cannot be sorted", async () => {

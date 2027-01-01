@@ -818,6 +818,7 @@ export {
   FILTER_DATE_OPS,
   FILTER_NUMBER_MODES,
   FILTER_NUMBER_OPS,
+  FILTER_TEXT_OPS,
   filterRuleDraft,
   filterRuleOf,
   serialToDate,
@@ -826,6 +827,7 @@ export {
   type FilterRuleDraft,
   type FilterRuleKind,
   type FilterRuleLabelKey,
+  type FilterTextOp,
 } from "./edit/filterRule.js";
 
 // ─── Edit ops and validation: key routing, cut rule and menu of paste/structure/format; list validation, headless ───

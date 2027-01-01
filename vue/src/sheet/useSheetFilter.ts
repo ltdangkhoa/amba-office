@@ -29,6 +29,7 @@ import {
   FILTER_DATE_OPS,
   FILTER_NUMBER_MODES,
   FILTER_NUMBER_OPS,
+  FILTER_TEXT_OPS,
   filterButtons,
   filterRuleDraft,
   filterRuleOf,
@@ -49,7 +50,7 @@ import type { SheetSort } from "./useSheetSort";
 import { fileMark, watchCells, type SheetStructureEditor } from "./useSheetStructure";
 
 /**
- * The number and date rule form's model: amba-office-render's draft and rule functions and its mode
+ * The number, date and text rule form's model: amba-office-render's draft and rule functions and its mode
  * and operator lists. The form labels them with its own strings (render's `canvas_filter_op_*` /
  * `_mode_*` / `_dyn_*` keys without `canvas_`).
  */
@@ -64,6 +65,7 @@ function filterRules(locale: () => OfficeLocale | undefined): FilterRuleModel {
     dateModes: FILTER_DATE_MODES,
     numberOps: FILTER_NUMBER_OPS,
     dateOps: FILTER_DATE_OPS,
+    textOps: FILTER_TEXT_OPS,
   };
 }
 
@@ -152,6 +154,9 @@ export function useSheetFilter(o: SheetFilterOptions) {
     apply: core.apply,
     applyRule: core.applyRule,
     clear: core.clear,
+    clearAll: core.clearAll,
+    reapply: core.reapply,
+    filterByCell: core.filterByCell,
     sortBy: core.sortBy,
     rules: filterRules(o.locale),
     handleKey,

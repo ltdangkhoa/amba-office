@@ -22,6 +22,7 @@ export {
   type FilterRuleLabel,
   type FilterRuleLabelKey,
   type FilterRuleModel,
+  type FilterTextOp,
   type FilterValues,
   type SortChoice,
   type SortDialogPort,

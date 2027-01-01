@@ -47,6 +47,42 @@ describe("filterRule", () => {
     expect(filterRuleDraft("date", col({ dynamic: { type: "aboveAverage" } })).mode).toBe("custom");
   });
 
+  it("keeps a text condition as a pattern and reads it back", () => {
+    const stored = { beginsWith: ["equal", "tea*"], notBeginsWith: ["notEqual", "tea*"], endsWith: ["equal", "*tea"], notEndsWith: ["notEqual", "*tea"], contains: ["equal", "*tea*"], notContains: ["notEqual", "*tea*"], equal: ["equal", "tea"], lessThan: ["lessThan", "tea"] } as const;
+    for (const [op, [kept, val]] of Object.entries(stored)) {
+      const d = { ...filterRuleDraft("text"), conds: [{ op, val: "tea" }, { op: "", val: "" }] } as ReturnType<typeof filterRuleDraft>;
+      const rule = filterRuleOf("text", d);
+      expect(rule).toEqual({ custom: { and: false, conds: [{ op: kept, val }] } });
+      expect(filterRuleDraft("text", col(rule!)).conds[0]).toEqual({ op, val: "tea" });
+    }
+    expect(filterRuleDraft("text").conds[0]).toEqual({ op: "contains", val: "" });
+    expect(filterRuleOf("text", filterRuleDraft("text"))).toBeNull();
+  });
+
+  it("writes back every kept text condition as it was", () => {
+    for (const val of [" ", "*", "**", "a?c*", "*a*b*", "a~*", "a~~*", "*a~*", "~*a*", "*~**"]) {
+      for (const op of ["equal", "notEqual"] as const) {
+        const custom = { and: true, conds: [{ op, val }, { op: "greaterThan" as const, val: "b*" }] };
+        expect(filterRuleOf("text", filterRuleDraft("text", col({ custom })))).toEqual({ custom });
+      }
+    }
+    // The sign itself at the end is not "begins with".
+    expect(filterRuleDraft("text", col({ custom: { and: false, conds: [{ op: "equal", val: "a~*" }] } })).conds[0]).toEqual({ op: "equal", val: "a~*" });
+  });
+
+  it("offers the values between two ends, whichever way they are typed or kept", () => {
+    const between = { custom: { and: true, conds: [{ op: "greaterThanOrEqual", val: "5" }, { op: "lessThanOrEqual", val: "20" }] } };
+    const d = { ...filterRuleDraft("number"), mode: "between" };
+    d.conds = [{ op: "greaterThan", val: "20" }, { op: "", val: "5" }];
+    expect(filterRuleOf("number", d)).toEqual(between);
+    d.conds[1].val = "";
+    expect(filterRuleOf("number", d)).toBeNull();
+    const kept = filterRuleDraft("date", col({ custom: { and: true, conds: [{ op: "lessThanOrEqual", val: "46357" }, { op: "greaterThanOrEqual", val: "46327" }] } }));
+    expect([kept.mode, kept.conds[0].val, kept.conds[1].val]).toEqual(["between", "2026-11-01", "2026-12-01"]);
+    // Joined by "or" they are two conditions.
+    expect(filterRuleDraft("number", col({ custom: { and: false, conds: [{ op: "greaterThanOrEqual", val: "5" }, { op: "lessThanOrEqual", val: "1" }] } })).mode).toBe("custom");
+  });
+
   it("refuses a top 10 out of 1–500, a bad date and an empty first condition; skips an empty second one", () => {
     const d = filterRuleDraft("number");
     expect(filterRuleOf("number", { ...d, mode: "top10", n: "0" })).toBeNull();
@@ -74,9 +110,9 @@ describe("filterRule", () => {
     for (const l of ["vi", "en", swiss]) expect(filterRuleOf("number", filterRuleDraft("number", stored, l), l)).toEqual({ custom: stored.custom });
   });
 
-  it("offers custom, top 10 and the averages for numbers; custom, date buckets, quarters and months for dates", () => {
-    expect(FILTER_NUMBER_MODES.map((m) => m.mode)).toEqual(["custom", "top10", "aboveAverage", "belowAverage"]);
-    expect(FILTER_DATE_MODES).toHaveLength(14 + 4 + 12);
+  it("offers custom, between, top 10 and the averages for numbers; custom, between, date buckets, quarters and months for dates", () => {
+    expect(FILTER_NUMBER_MODES.map((m) => m.mode)).toEqual(["custom", "between", "top10", "aboveAverage", "belowAverage"]);
+    expect(FILTER_DATE_MODES).toHaveLength(15 + 4 + 12);
     expect(FILTER_DATE_MODES.find((m) => m.mode === "Q2")).toEqual({ mode: "Q2", key: "canvas_filter_dyn_quarter", params: { n: 2 } });
     expect(FILTER_DATE_MODES.find((m) => m.mode === "M12")).toEqual({ mode: "M12", key: "canvas_filter_dyn_month", params: { n: 12 } });
   });

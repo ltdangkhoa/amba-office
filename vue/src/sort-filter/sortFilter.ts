@@ -1,7 +1,7 @@
 /**
  * The sort and filter views' contract with their host: structural types for an AutoFilter (its
- * header buttons, the open column's popover and the calls that change it), the number and date
- * rule form's model, and the "Sort…" dialog. amba-office-render's headless `createAutoFilter`,
+ * header buttons, the open column's popover and the calls that change it), the number, date and
+ * text rule form's model, and the "Sort…" dialog. amba-office-render's headless `createAutoFilter`,
  * `filterRule` and `createSortRange`, mirrored into refs, satisfy them as they are.
  */
 import type { ReadonlyValue } from "../find/cellFind";
@@ -32,7 +32,7 @@ export interface FilterColumn extends FilterRule {
   other: boolean;
 }
 
-/** What most filled cells of a column hold: numbers and dates offer the rule form. */
+/** What most filled cells of a column hold: it chooses the rule form. */
 export type FilterColumnKind = "text" | "number" | "date";
 
 /** The shown values of one filter column. */
@@ -84,17 +84,20 @@ export interface FilterPopoverState {
   column: FilterColumn | null;
 }
 
-export type FilterRuleKind = "number" | "date";
+export type FilterRuleKind = FilterColumnKind;
+
+/** A comparison with a part of a text. */
+export type FilterTextOp = "beginsWith" | "notBeginsWith" | "endsWith" | "notEndsWith" | "contains" | "notContains";
 
 /** One condition of the rule form: no operator (`""`) leaves the second one out. */
 export interface FilterCondDraft {
-  op: CustomOp | "";
+  op: CustomOp | FilterTextOp | "";
   val: string;
 }
 
 /** The rule form's state. */
 export interface FilterRuleDraft {
-  /** `custom`, `top10`, or a dynamic filter type (`aboveAverage`, `thisMonth`, `Q1`, …). */
+  /** `custom`, `between` (the values of the two conditions are its ends), `top10`, or a dynamic filter type (`aboveAverage`, `thisMonth`, `Q1`, …). */
   mode: string;
   and: boolean;
   conds: [FilterCondDraft, FilterCondDraft];
@@ -117,7 +120,14 @@ export type FilterRuleLabel =
   | "filter_op_date_on_after"
   | "filter_op_date_before"
   | "filter_op_date_on_before"
+  | "filter_op_begins"
+  | "filter_op_not_begins"
+  | "filter_op_ends"
+  | "filter_op_not_ends"
+  | "filter_op_contains"
+  | "filter_op_not_contains"
   | "filter_mode_custom"
+  | "filter_mode_between"
   | "filter_mode_top10"
   | "filter_dyn_above_average"
   | "filter_dyn_below_average"
@@ -157,7 +167,7 @@ export interface FilterModeOption {
 
 /** An operator of a condition. */
 export interface FilterOpOption {
-  op: CustomOp;
+  op: CustomOp | FilterTextOp;
   key: FilterRuleLabelKey;
 }
 
@@ -173,6 +183,8 @@ export interface FilterRuleModel {
   dateModes: readonly FilterModeOption[];
   numberOps: readonly FilterOpOption[];
   dateOps: readonly FilterOpOption[];
+  /** The comparisons of a text column; without them it offers no rule form. */
+  textOps?: readonly FilterOpOption[];
 }
 
 /** The AutoFilter the layer draws: its buttons, the open popover and the calls that change it. */
@@ -190,7 +202,7 @@ export interface AutoFilterPort {
   clear(): unknown;
   /** A→Z / Z→A over the filter's rows by the open column. */
   sortBy(descending: boolean): unknown;
-  /** The number and date rule form's model; without it the popover offers no rule form. */
+  /** The rule form's model; without it the popover offers no rule form. */
   rules?: FilterRuleModel;
 }
 

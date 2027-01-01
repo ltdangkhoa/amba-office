@@ -199,17 +199,19 @@ export type AutoFilterNoticeKey =
   | "canvas_filter_turned_off"
   | "canvas_filter_applied"
   | "canvas_filter_cleared"
+  | "canvas_filter_all_cleared"
+  | "canvas_filter_reapplied"
   | "canvas_edit_failed"
   | "canvas_edit_busy_notice"
   | PlaceLostKey
   | SortFilterRefusalKey;
 
 /** The menu labels' keys. */
-export type AutoFilterMenuKey = "canvas_filter_on" | "canvas_filter_off";
+export type AutoFilterMenuKey = "canvas_filter_on" | "canvas_filter_off" | "canvas_filter_by_cell" | "canvas_filter_reapply" | "canvas_filter_clear_all";
 
-/** The right-click entry; the host translates `labelKey`. */
+/** A right-click entry; the host translates `labelKey`. */
 export interface AutoFilterMenuEntry {
-  id: "filter-toggle";
+  id: "filter-toggle" | "filter-by-cell" | "filter-reapply" | "filter-clear-all";
   labelKey: AutoFilterMenuKey;
   icon: string;
   disabled: boolean;
@@ -281,11 +283,20 @@ export interface AutoFilter {
   applyRule(rule: FilterRule): Promise<boolean>;
   /** Clears the popover column's filter. */
   clear(): Promise<boolean>;
+  /** Clears every column of the target filter; the filter stays on. */
+  clearAll(): Promise<boolean>;
+  /** Evaluates the target filter again on the values the cells have now. */
+  reapply(): Promise<boolean>;
+  /** Filters the active cell's column by what the cell shows; turns a filter on where there is none. */
+  filterByCell(): Promise<boolean>;
   /** A→Z / Z→A from the popover: the filter's rows by its column, header row kept. */
   sortBy(descending: boolean): Promise<boolean>;
   /** Ctrl+Shift+L / ⌘⇧L; true when handled (the host then prevents the default). */
   handleKey(e: AutoFilterKey): boolean;
-  /** The right-click entry; none when the file is not editable. */
+  /**
+   * The right-click entries; none when the file is not editable. Apply again and clear all are
+   * there while a column filters.
+   */
   menu(): AutoFilterMenuEntry[];
   /** Stops a read in flight from landing (the host is going away). */
   dispose(): void;
@@ -460,6 +471,22 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
     return p ? write({ kind: "clear", col: p.col }, "canvas_filter_cleared", p.table, p.at) : false;
   }
 
+  async function clearAll(): Promise<boolean> {
+    close();
+    return write({ kind: "clearAll" }, "canvas_filter_all_cleared", target().table);
+  }
+
+  async function reapply(): Promise<boolean> {
+    close();
+    return write({ kind: "reapply" }, "canvas_filter_reapplied", target().table);
+  }
+
+  async function filterByCell(): Promise<boolean> {
+    close();
+    const { row, col } = o.active();
+    return write({ kind: "cellValue", row, col }, "canvas_filter_applied", target().table);
+  }
+
   async function sortBy(descending: boolean): Promise<boolean> {
     const p = take();
     if (!p) return false;
@@ -476,8 +503,23 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
 
   function menu(): AutoFilterMenuEntry[] {
     if (!o.editable()) return [];
-    const on = !!target().filter;
-    return [{ id: "filter-toggle", labelKey: on ? "canvas_filter_off" : "canvas_filter_on", icon: on ? "mdi:filter-remove-outline" : "mdi:filter-outline", disabled: !canEdit(), run: () => void toggle() }];
+    const f = target().filter;
+    const a = o.active();
+    const disabled = !canEdit();
+    const r = f?.range;
+    /** The cell is one of the rows the filter hides and shows. */
+    const inRows = !r || (a.row > r.firstRow && a.row <= r.lastRow && a.col >= r.firstCol && a.col <= r.lastCol);
+    const out: AutoFilterMenuEntry[] = [
+      { id: "filter-toggle", labelKey: f ? "canvas_filter_off" : "canvas_filter_on", icon: f ? "mdi:filter-remove-outline" : "mdi:filter-outline", disabled, run: () => void toggle() },
+      { id: "filter-by-cell", labelKey: "canvas_filter_by_cell", icon: "mdi:filter", disabled: disabled || !inRows, run: () => void filterByCell() },
+    ];
+    if (f?.columns.length)
+      out.push(
+        // A criterion the editor does not evaluate would show again the rows it hides.
+        { id: "filter-reapply", labelKey: "canvas_filter_reapply", icon: "mdi:filter-cog-outline", disabled: disabled || f.columns.some((c) => c.other), run: () => void reapply() },
+        { id: "filter-clear-all", labelKey: "canvas_filter_clear_all", icon: "mdi:filter-remove-outline", disabled, run: () => void clearAll() },
+      );
+    return out;
   }
 
   return {
@@ -497,6 +539,9 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
     apply,
     applyRule,
     clear,
+    clearAll,
+    reapply,
+    filterByCell,
     sortBy,
     handleKey,
     menu,

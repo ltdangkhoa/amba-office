@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * The popover of a filter column: sort A→Z / Z→A, a search box, the checklist of the column's
- * shown values with "(Select all)" and "(Blanks)", OK and Cancel. With a rule model, a number or
- * date column also offers "Number filters…" / "Date filters…", which swaps the checklist for the
+ * shown values with "(Select all)" and "(Blanks)", OK and Cancel. With a rule model, a
+ * column also offers "Number filters…", "Date filters…" or "Text filters…", which swaps the checklist for the
  * rule form (`FilterRuleForm`).
  * Keyboard: ↑ ↓ move, Space ticks, Enter is OK, Esc is Cancel. With a search typed, OK keeps
  * only the ticked values that match it, as Excel does. Every value ticked clears the column.
@@ -27,7 +27,7 @@ const props = defineProps<{
   filtered?: boolean;
   /** The column's current filter, if any (the rule form starts from its rule). */
   column?: FilterColumn | null;
-  /** The number and date rule form's model; without it no rule form is offered. */
+  /** The rule form's model; without it no rule form is offered. */
   rules?: FilterRuleModel;
 }>();
 const emit = defineEmits<{
@@ -46,8 +46,12 @@ const index = ref(0);
 const search = ref<HTMLInputElement | null>(null);
 const list = ref<HTMLElement | null>(null);
 const ruleOpen = ref(false);
-/** "number" or "date" when the column offers a rule form. */
-const ruleKind = computed(() => (props.rules && (props.values?.kind === "number" || props.values?.kind === "date") ? props.values.kind : null));
+/** What the column holds, when it offers a rule form. */
+const ruleKind = computed(() => {
+  const kind = props.values?.kind;
+  return props.rules && kind && (kind !== "text" || props.rules.textOps?.length) ? kind : null;
+});
+const RULE_LABEL = { number: "filter_number", date: "filter_date", text: "filter_text" } as const;
 const hasRule = computed(() => !!(props.column?.custom || props.column?.top10 || props.column?.dynamic));
 
 watch(
@@ -183,7 +187,7 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
       <Icon icon="mdi:filter-remove-outline" width="16" /><span>{{ t("filter_clear") }}</span>
     </button>
     <button v-if="ruleKind && !ruleOpen" type="button" :class="ACTION" data-testid="canvas-filter-rule-open" :data-kind="ruleKind" @click="ruleOpen = true">
-      <Icon icon="mdi:filter-cog-outline" width="16" /><span>{{ ruleKind === "number" ? t("filter_number") : t("filter_date") }}</span>
+      <Icon icon="mdi:filter-cog-outline" width="16" /><span>{{ t(RULE_LABEL[ruleKind]) }}</span>
     </button>
     <FilterRuleForm
       v-if="ruleOpen && ruleKind && rules"

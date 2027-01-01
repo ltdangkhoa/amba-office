@@ -315,8 +315,48 @@ fn changes() -> Vec<(&'static str, SheetFilterChange)> {
                 }),
             ),
         ),
+        (
+            "text rule",
+            rule(
+                0,
+                Some(CustomFilters {
+                    and: true,
+                    conds: vec![
+                        CustomCond {
+                            op: CustomOp::Equal,
+                            val: "kho*".into(),
+                        },
+                        CustomCond {
+                            op: CustomOp::NotEqual,
+                            val: "*~**".into(),
+                        },
+                    ],
+                }),
+                None,
+                None,
+            ),
+        ),
+        ("reapply", SheetFilterChange::Reapply),
         ("clear one column", SheetFilterChange::Clear { col: 1 }),
+        ("clear all", SheetFilterChange::ClearAll),
+        (
+            "a cell's value",
+            SheetFilterChange::CellValue {
+                row: 1,
+                col: 0,
+                range: None,
+            },
+        ),
         ("off", SheetFilterChange::Off),
+        (
+            "a cell's value turns the filter on",
+            SheetFilterChange::CellValue {
+                row: 3,
+                col: 2,
+                range: Rect::parse(&format!("A1:D{LAST}")),
+            },
+        ),
+        ("off again", SheetFilterChange::Off),
     ]
 }
 

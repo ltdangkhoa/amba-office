@@ -147,7 +147,7 @@ export function groupCellMenu(items: ContextMenuItem[], l: CellMenuLabels): Cont
   const format = sub("format-menu", l.format, "mdi:format-paint", [...numbers, ...styles, ...align, ...cells, ...clear]);
   const notes = hint(take(["comment", "link"]), { link: `${mod}K` });
   const data = [
-    ...sub("sort-filter-menu", l.sortFilter, "mdi:sort", take(["sort-asc", "sort-desc", "sort-custom", "filter-toggle"])),
+    ...sub("sort-filter-menu", l.sortFilter, "mdi:sort", take(["sort-asc", "sort-desc", "sort-custom", "filter-toggle", "filter-by-cell", "filter-reapply", "filter-clear-all"])),
     ...sub("freeze-menu", l.freeze, "mdi:snowflake", take(["freeze-at", "freeze-row", "freeze-col", "unfreeze"])),
   ];
   const rare = hint(take(["find", "edit-cell", "pivot-create", "export-pdf", "tidy-file"]), { find: `${mod}F`, "edit-cell": "F2" });

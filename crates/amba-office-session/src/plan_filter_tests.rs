@@ -177,6 +177,49 @@ fn dates_count_from_the_given_day() {
 }
 
 #[test]
+fn a_cells_value_filters_and_all_criteria_go_at_once() {
+    let plain = ViewWorkbook::from_bytes(book()).unwrap();
+    for (sheet, table) in [("Data", None), ("Table", Some("Sales"))] {
+        // Without a filter the change turns one on over the block, or over the cell's table.
+        let by_cell = FilterAction::CellValue { row: 2, col: 0 };
+        let Op::SetAutoFilter {
+            table: own,
+            range,
+            set: written,
+            hide,
+            ..
+        } = plan(&plain, sheet, None, &by_cell).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((own.as_deref(), range.as_deref()), (table, Some("A1:C5")));
+        assert_eq!(
+            (written[0].values.join("|"), hide),
+            ("tea".into(), vec![4, 5])
+        );
+        let filtered = after(sheet, table, &[by_cell, rule(1, Some(over("1000")), None)]);
+        assert_eq!(hidden(&filtered, sheet), [1, 3, 4]);
+        let again = plan(&filtered, sheet, table, &FilterAction::Reapply).unwrap();
+        let Op::SetAutoFilter { hide, show, .. } = again else {
+            panic!()
+        };
+        assert!(hide.is_empty() && show.is_empty());
+        let clear = [
+            set(0, &["Rice"], false),
+            rule(1, Some(over("1000")), None),
+            FilterAction::ClearAll,
+        ];
+        let cleared = after(sheet, table, &clear);
+        assert!(hidden(&cleared, sheet).is_empty());
+        let all = sheet_filters(&cleared, sheet).unwrap();
+        let f = all.sheet.or_else(|| all.tables[0].filter.clone()).unwrap();
+        assert!(f.columns.is_empty());
+    }
+    let header = FilterAction::CellValue { row: 0, col: 0 };
+    assert_eq!(refusal(plan(&plain, "Data", None, &header)).0, "no_data");
+}
+
+#[test]
 fn refusals_have_their_code_and_text() {
     let plain = ViewWorkbook::from_bytes(book()).unwrap();
     let filtered = after("Data", None, &[]);
