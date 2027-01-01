@@ -116,7 +116,10 @@ pub use sheet::{
 };
 pub(crate) use sheet::{ScanCell, SheetTail};
 pub use spill_ranges::{parse_spill_ranges, SpillRange};
-pub use validation::{parse_list_rules, ErrorStyle, ListRule, ValidationList, MAX_LIST_ITEMS};
+pub use validation::{
+    parse_data_rules, parse_list_rules, ErrorStyle, ListRule, SheetRule, ValidationList,
+    MAX_LIST_ITEMS,
+};
 pub use xml::SharedStrings;
 
 use super::style_table::StyleTable;
@@ -213,7 +216,7 @@ pub struct ViewWorkbook {
     /// The moment of the view, and the values that depend on it (`live.rs`).
     times: live::Times,
     /// List validation rules by sheet index, parsed on first use (`validation.rs`).
-    validations: Mutex<Vec<(usize, Arc<Vec<ListRule>>)>>,
+    validations: Mutex<Vec<(usize, Arc<Vec<SheetRule>>)>>,
     /// The value sets of list sources, built on the first check (`validation.rs`).
     list_sets: Mutex<Vec<(validation::ListSetKey, Option<Arc<validation::ListSet>>)>>,
     /// Cells kept per worksheet ([`ViewSheet::parse_capped`]); `None` reads every cell.

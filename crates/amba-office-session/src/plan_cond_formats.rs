@@ -38,7 +38,7 @@ pub struct CondRule {
 }
 
 /// What is typed into a rule for the stored operand `f`.
-fn typed(f: &str, opts: &FormatOptions) -> String {
+pub(crate) fn typed(f: &str, opts: &FormatOptions) -> String {
     let f = f.trim();
     if let Ok(n) = f.parse::<f64>() {
         let sign = opts.locale.numbers().decimal();
@@ -60,7 +60,7 @@ fn typed(f: &str, opts: &FormatOptions) -> String {
 }
 
 /// The operand to store for what was typed: a formula after `=`, a number, a date, a logical or a text.
-fn stored(t: &str, opts: &FormatOptions) -> String {
+pub(crate) fn stored(t: &str, opts: &FormatOptions) -> String {
     let t = t.trim();
     if let Some(f) = t.strip_prefix('=').filter(|f| !f.trim().is_empty()) {
         return stored_formula(f.trim(), opts.locale.numbers());
@@ -155,7 +155,7 @@ pub fn cond_rules(
 }
 
 /// The areas that were typed (`$A$1:$B$5; D:D`), as a file holds them.
-fn range(typed: &str) -> Result<String, SessionError> {
+pub(crate) fn range(typed: &str) -> Result<String, SessionError> {
     let wrong = || SessionError::invalid("bad_range", format!("{typed} is no range of cells"));
     let clean = typed.trim().trim_start_matches('=').replace('$', "");
     let parts = clean.split([' ', ',', ';', '\n', '\t']);

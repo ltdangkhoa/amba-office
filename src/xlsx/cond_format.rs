@@ -105,7 +105,7 @@ pub enum CfOperator {
 }
 
 impl CfOperator {
-    fn parse(v: &str) -> Option<CfOperator> {
+    pub(crate) fn parse(v: &str) -> Option<CfOperator> {
         use CfOperator::*;
         Some(match v {
             "lessThan" => LessThan,
@@ -507,7 +507,7 @@ const FUNCTIONS: &[&str] = &[
 /// A formula this module can evaluate: single-cell references on this sheet, constants,
 /// operators and [`FUNCTIONS`]. `comparison` additionally requires a comparison or a
 /// logical function (what an `expression` rule tests).
-fn simple(formula: &str, comparison: bool) -> bool {
+pub(crate) fn simple(formula: &str, comparison: bool) -> bool {
     let Ok(toks) = tokenize(formula) else {
         return false;
     };

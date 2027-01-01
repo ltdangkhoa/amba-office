@@ -735,6 +735,17 @@ pub enum Op {
         /// New A1 range.
         to: String,
     },
+    /// Sets the data validation of `range` as a person does, in place of what its cells had (the owner's; not
+    /// in the agents' op table).
+    SetDataValidation {
+        /// Target sheet.
+        sheet: String,
+        /// A1 range (or space-separated ranges).
+        range: String,
+        /// The rule; without it the cells have none.
+        #[serde(default)]
+        rule: Option<super::dv_edit::DataRule>,
+    },
     /// Adds a data-validation rule on `range`.
     AddDataValidation {
         /// Target sheet.

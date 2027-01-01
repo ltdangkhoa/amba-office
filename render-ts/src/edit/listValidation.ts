@@ -16,6 +16,10 @@
  * still handled, so the selection stays on the cell, as in Excel). A picked
  * value is written by the host's `write` (`editorPickWrite` types it through the cell editor).
  *
+ * The other kinds of data validation (numbers, dates, lengths, formulas) come with `transport.readCellRule` and
+ * `transport.cellAllows`: a typed value that the host says is not allowed gets the same alerts, and the active cell's
+ * input message is in the state (`message`). What the host cannot tell is written.
+ *
  * `allows` is the cell editor's `validate` callback (`CellEditorOptions.validate`).
  *
  * Framework-free: the rule, the open state and the highlighted index are plain state announced
@@ -24,6 +28,7 @@
  */
 import { numbersOf, readTyped, type OfficeLocale } from "./numberLocale.js";
 import { IDLE_WAIT_MS } from "./editHistory.js";
+import type { CellRule } from "./dataValidation.js";
 import type { ListValidationTransport, SpreadsheetValidationList } from "./editTransport.js";
 
 /** The modifier state and key of a keyboard event (a DOM `KeyboardEvent` fits). */
@@ -64,6 +69,8 @@ export interface ListValidationState {
   readonly open: boolean;
   /** The highlighted item. */
   readonly index: number;
+  /** The input message of the active cell's rule, of any kind. */
+  readonly message: { title: string; text: string } | null;
 }
 
 export interface ListValidationOptions {
@@ -90,8 +97,8 @@ export interface ListValidationOptions {
   locale?: () => OfficeLocale | undefined;
   /** Shows a refusal (`warn`) or a note (`ok`); `text` is the rule's own message or `defaultMessage()`. */
   notify: (text: string, tone: "ok" | "warn") => void;
-  /** The text for a value outside the list when the rule has none of its own. */
-  defaultMessage: () => string;
+  /** The text for a value that is not allowed when the rule has none of its own; `list`: it is not in a list. */
+  defaultMessage: (list: boolean) => string;
   /**
    * Excel's error alert as a dialog the host shows (`ListConfirm`); resolves with the owner's
    * answer. Absent: `stop` refuses with `notify`, `warning` and `information` write with a note.
@@ -196,7 +203,7 @@ export function listVerdict(rule: SpreadsheetValidationList | null, value: strin
 }
 
 /** A value the rule does not allow: refused by `stop`, a note otherwise. */
-function outside(rule: SpreadsheetValidationList): ListVerdict {
+function outside(rule: Pick<SpreadsheetValidationList, "errorStyle" | "error">): ListVerdict {
   if (rule.errorStyle === "stop") return { kind: "refuse", message: rule.error };
   return { kind: "note", message: rule.error, warn: rule.errorStyle === "warning" };
 }
@@ -268,7 +275,7 @@ async function inTime<T>(read: Promise<T>, late: () => void): Promise<T> {
 }
 
 export function createListValidation(o: ListValidationOptions): ListValidation {
-  let s: ListValidationState = { rule: null, open: false, index: 0 };
+  let s: ListValidationState = { rule: null, open: false, index: 0, message: null };
   const listeners = new Set<(s: ListValidationState) => void>();
   function set(patch: Partial<ListValidationState>) {
     s = { ...s, ...patch };
@@ -277,30 +284,53 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
 
   let checkOf: Parameters<ListValidation["follow"]>[0] = () => "open";
   let cache = new Map<string, Promise<SpreadsheetValidationList | null>>();
+  let rules = new Map<string, Promise<CellRule | null>>();
   let cacheVersion: string | undefined;
   const hasFile = () => o.hasFile?.() ?? true;
   const localeKey = () => JSON.stringify(o.locale?.() ?? null);
 
-  function lookup(sheet: string, row: number, col: number): Promise<SpreadsheetValidationList | null> {
+  /** What `read` answers for a cell, kept in `of()` for this version of the file; never rejects. */
+  function kept<T>(of: () => Map<string, Promise<T | null>>, read: () => Promise<T | null> | undefined, sheet: string, row: number, col: number): Promise<T | null> {
     const version = o.fileVersion();
     if (!hasFile() || !version || !o.editable()) return Promise.resolve(null);
     // The values are written with the signs of the grid: with other ones they are other numbers.
     const written = `${version}\u0000${localeKey()}`;
     if (written !== cacheVersion) {
       cache = new Map();
+      rules = new Map();
       cacheVersion = written;
     }
     const key = cacheKey(sheet, row, col);
-    let hit = cache.get(key);
+    const all = of();
+    let hit = all.get(key);
     if (!hit) {
-      if (cache.size >= VALIDATION_CACHE_LIMIT) cache.clear();
+      if (all.size >= VALIDATION_CACHE_LIMIT) all.clear();
       // Wrapped so even a synchronous throw (no host, a mocked transport) reads as "no rule".
       hit = Promise.resolve()
-        .then(() => o.transport.readValidationList(sheet, row, col, o.locale?.()))
+        .then(async () => (await read()) ?? null)
         .catch(() => null);
-      cache.set(key, hit);
+      all.set(key, hit);
     }
     return hit;
+  }
+  const lookup = (sheet: string, row: number, col: number) => kept(() => cache, () => o.transport.readValidationList(sheet, row, col, o.locale?.()), sheet, row, col);
+  const ruleAt = (sheet: string, row: number, col: number) => kept(() => rules, () => o.transport.readCellRule?.(sheet, row, col, o.locale?.()), sheet, row, col);
+
+  /** The input message of the active cell. */
+  async function readMessage(mine: number, sheet: string, row: number, col: number) {
+    const rule = (await ruleAt(sheet, row, col))?.rule;
+    if (mine !== seq) return;
+    const message = rule?.showInput && (rule.prompt || rule.promptTitle) ? { title: rule.promptTitle, text: rule.prompt } : null;
+    if (JSON.stringify(message) !== JSON.stringify(s.message)) set({ message });
+  }
+
+  /** The rule of a cell that has no list, when it does not allow `value`. */
+  async function refusing(sheet: string, row: number, col: number, value: string) {
+    if (!o.transport.cellAllows) return null;
+    const rule = (await ruleAt(sheet, row, col))?.rule;
+    if (!rule?.showError || rule.kind === "any" || rule.kind === "list") return null;
+    const allowed = await o.transport.cellAllows(sheet, row, col, value, o.locale?.()).catch(() => null);
+    return allowed === false ? { errorStyle: rule.errorStyle, errorTitle: rule.errorTitle || null, error: rule.error || null } : null;
   }
 
   // A rule with its arrow hidden is still checked (`allows`) but offers no list.
@@ -321,11 +351,12 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
     if (now !== place || !sheet) {
       close();
       // The previous cell's rule must not stay offered while this one is read.
-      if (s.rule) set({ rule: null });
+      if (s.rule || s.message) set({ rule: null, message: null });
     }
     place = now;
     reading = !!sheet;
     if (!sheet) return;
+    void readMessage(mine, sheet, row, col);
     const found = await lookup(sheet, row, col);
     if (mine !== seq) return;
     reading = false;
@@ -434,13 +465,18 @@ export function createListValidation(o: ListValidationOptions): ListValidation {
 
   function allows(sheet: string, row: number, col: number, value: string): Promise<boolean | "cancel"> | boolean {
     if (value.trim().startsWith("=")) return true;
-    const read = lookup(sheet, row, col).then((r) => settleTruncated(r, value, wholeSource(sheet, row, col), o.locale?.()));
-    return inTime(read, () => cache.delete(cacheKey(sheet, row, col))).then(async (r): Promise<boolean | "cancel"> => {
-      const v = listVerdict(r, value, o.locale?.());
+    const read = lookup(sheet, row, col).then(async (list) => {
+      const other = list ? null : await refusing(sheet, row, col, value);
+      if (other) return { rule: other, v: outside(other), list: false };
+      const rule = await settleTruncated(list, value, wholeSource(sheet, row, col), o.locale?.());
+      return { rule, v: listVerdict(rule, value, o.locale?.()), list: true };
+    });
+    const late = () => [cache, rules].forEach((all) => all.delete(cacheKey(sheet, row, col)));
+    return inTime(read, late).then(async ({ rule: r, v, list }): Promise<boolean | "cancel"> => {
       if (v.kind === "ok") return true;
       const whose = o.confirm ? checkOf(sheet, row, col, value) : "open";
       if (whose !== "open") return whose === "left" ? false : "cancel";
-      const message = v.message ?? o.defaultMessage();
+      const message = v.message ?? o.defaultMessage(list);
       const style = v.kind === "refuse" ? "stop" : v.warn ? "warning" : "information";
       if (o.confirm) {
         let answer: ListConfirmAnswer;

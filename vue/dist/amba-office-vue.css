@@ -1148,6 +1148,9 @@
 .ao\:\[overflow-wrap\:anywhere\] {
   overflow-wrap: anywhere;
 }
+.ao\:break-words {
+  overflow-wrap: break-word;
+}
 .ao\:text-ellipsis {
   text-overflow: ellipsis;
 }

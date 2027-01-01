@@ -2,6 +2,7 @@
 
 use amba_office::numfmt::Locale;
 use amba_office::xlsx::cf_edit::CfChange;
+use amba_office::xlsx::dv_edit::DataRule;
 use amba_office::xlsx::format::{CellFormat, NumberPreview};
 use amba_office::xlsx::ops::Op;
 use amba_office::xlsx::view::{SpillRange, ViewWorkbook};
@@ -14,6 +15,7 @@ use amba_office_session::plan_sizes::{
     check_sizes, default_size_op, plan_default_size, shown_heights, ColSize, RowSize,
 };
 use amba_office_session::plan_structure::StructureAxis;
+use amba_office_session::plan_validation::validation_op;
 use amba_office_session::{Actor, CellArea, SessionError, Stage, Version, WriteMeta};
 use serde::{Deserialize, Serialize};
 
@@ -372,6 +374,38 @@ pub async fn edit_cond_formats_command(
 ) -> Result<Saved> {
     blocking(app, move |s| {
         edit_cond_formats(s, &id, &sheet, change, s.locale(locale), &base)
+    })
+    .await
+}
+
+/// Gives the cells of `range` a rule of data validation in place of theirs, or none.
+pub fn set_validation(
+    s: &Office,
+    id: &str,
+    sheet: &str,
+    range: &str,
+    rule: Option<DataRule>,
+    locale: Locale,
+    base: &str,
+) -> Result<Saved> {
+    let done = change(s, id, base, |wb| {
+        Ok((vec![validation_op(wb, sheet, range, rule, locale)?], ()))
+    })?;
+    Ok(done.0)
+}
+
+#[tauri::command(async, rename = "set_validation")]
+pub async fn set_validation_command(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    range: String,
+    rule: Option<DataRule>,
+    base: String,
+    locale: Option<Locale>,
+) -> Result<Saved> {
+    blocking(app, move |s| {
+        set_validation(s, &id, &sheet, &range, rule, s.locale(locale), &base)
     })
     .await
 }

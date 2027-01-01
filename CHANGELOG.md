@@ -22,6 +22,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - `Op::EditConditionalFormats` (`{"op": "edit_conditional_formats", "sheet": "Data", "change": "add", "range": "B2:B40", ...}`) adds,
   changes, deletes and reorders the conditional formats of a sheet, and clears those of a range or of all of it. It writes every
   kind that is shown, icon sets and data bars too. In code: `cf_edit::CfChange`.
+- `Op::SetDataValidation` (`{"op": "set_data_validation", "sheet": "Data", "range": "B2:B40", "rule": {"kind": "whole", ...}}`) gives
+  cells one rule of data validation in place of those they had, or none without `rule`. In code: `dv_edit::DataRule`.
+- `ViewWorkbook::data_rule` reads the rule of a cell, of any kind, and `data_rule_allows` tells whether it allows what is typed:
+  whole numbers, numbers, dates, times, text lengths, lists and simple formulas. It says `None` when it cannot tell.
+  `view::parse_data_rules` reads all those of a sheet.
 - A filter is cleared whole, applied again on the values the cells have now, and set by what a cell shows:
   `filter_plan::SheetFilterChange::ClearAll`, `Reapply` and `CellValue`, which turns a filter on where there is none.
   `filter_plan::plan_table_filter` plans every change for the filter of a table.

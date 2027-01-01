@@ -23,6 +23,7 @@ export const sheet: SheetMessages = {
   canvas_validation_continue: "계속하시겠습니까?",
   canvas_validation_default: "이 값은 이 셀에 허용된 목록에 없습니다.",
   canvas_validation_no: "아니요",
+  canvas_validation_refused: "이 값은 이 셀의 규칙에서 허용되지 않습니다.",
   canvas_validation_title: "데이터 유효성 검사",
   canvas_validation_yes: "예",
   confirm_dialog_ok: "확인",

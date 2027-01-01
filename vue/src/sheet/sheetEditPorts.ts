@@ -129,6 +129,7 @@ export type SheetTextKey =
   | "canvas_validation_continue"
   | "canvas_validation_default"
   | "canvas_validation_no"
+  | "canvas_validation_refused"
   | "canvas_validation_title"
   | "canvas_validation_yes"
   | "confirm_dialog_ok"
@@ -378,15 +379,15 @@ export type SheetEditTransport = Required<
   Pick<EditTransport, "writeCells" | "revertOwnerEdit" | "paste" | "sheetTabs" | "changeSheets" | "previewSheetDelete">
 > &
   Pick<EditTransport, SheetTableCall> &
-  Pick<EditTransport, "readValidationList" | "listAccepts"> &
+  Pick<EditTransport, "readValidationList" | "listAccepts" | "readCellRule" | "cellAllows"> &
   /** For the fill handle. A host without `fill` shows none. */
   Pick<EditTransport, "fill" | "previewFill" | "putCells"> &
   /** For `useSheetStructure`, the spill guard and clearing cells. A host without them leaves them out. */
   Partial<Pick<EditTransport, "changeStructure" | "shiftCells" | "readSpills" | "clearContents">> &
   /** For `useSheetSort`, `useSheetFilter`, `useSheetReplace` and `useSheetNumberCheck`. A host without the calls of a tool does not show it. */
   Pick<EditTransport, "planSort" | "sort" | "sortLevels" | "readFilters" | "readFilterValues" | "filter" | "replaceFind" | "replace" | "numberCheck" | "acceptRecalculated"> &
-  /** For `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetNumberText`, `useSheetCondFormat`, `useSheetResize` and `useSheetStats`. In the same way. */
-  Pick<EditTransport, "readCellFormat" | "previewNumberFormat" | "format" | "freeze" | "hideLines" | "numberText" | "condFormats" | "editCondFormats" | "resize" | "resizeDefault"> &
+  /** For `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetNumberText`, `useSheetCondFormat`, `useSheetDataValidation`, `useSheetResize` and `useSheetStats`. In the same way. */
+  Pick<EditTransport, "readCellFormat" | "previewNumberFormat" | "format" | "freeze" | "hideLines" | "numberText" | "condFormats" | "editCondFormats" | "setValidation" | "resize" | "resizeDefault"> &
   /** For `useSheetDrawings` and `useSheetCellActions`. In the same way. */
   Pick<EditTransport, "moveDrawing" | "deleteDrawing" | "setDrawingLink" | "editChart" | "readNotes" | "editNote"> &
   /** For `useSheetPivot`, `useSheetPivotCreate` and `useSheetPivotFields`. In the same way. */
@@ -545,6 +546,7 @@ export interface SheetShellPort {
 
 /** The calls that write nothing. Every other one is a write, so one that is new is counted, and kept from a viewer, without a word here. */
 export const SHEET_READS: Partial<Record<keyof SheetEditTransport, true>> = {
+  cellAllows: true,
   condFormats: true,
   listAccepts: true,
   listPivots: true,
@@ -562,6 +564,7 @@ export const SHEET_READS: Partial<Record<keyof SheetEditTransport, true>> = {
   readNotes: true,
   readSelectionStats: true,
   readSpills: true,
+  readCellRule: true,
   readValidationList: true,
   replaceFind: true,
   sheetTabs: true,

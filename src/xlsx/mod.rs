@@ -38,6 +38,7 @@ pub mod drawing_edit;
 pub mod drawing_link_edit;
 #[cfg(test)]
 mod drawing_link_edit_tests;
+pub mod dv_edit;
 pub mod fill;
 pub mod fill_series;
 pub mod filter_criteria;

@@ -533,6 +533,15 @@ fn intent_one(run: &mut Run, op: &Op) {
             }
             run.push(tg);
         }
+        Op::SetDataValidation { sheet, range, rule } => {
+            let sheet = run.name(sheet);
+            let mut tg = t(K::DataValidation).sheet(&sheet);
+            if let Some(r) = rule {
+                tg = tg.arg("type", r.kind.name());
+            }
+            tg.ranges = ranges::normalize_list(range);
+            run.push(tg);
+        }
         Op::AddDataValidation {
             sheet, range, kind, ..
         } => {

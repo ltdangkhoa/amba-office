@@ -14,13 +14,13 @@ Spreadsheets:
 |---|---|
 | Type values and formulas; fill by dragging the handle or with a double-click on it | |
 | Drag the edge of a row or column header, also to hide it; a double-click fits the content | |
-| Fonts, colours, borders, alignment, cell styles, number formats with codes of your own, merged cells, the format painter: with the bar, the cell menu or the keys | Conditional formats |
+| Fonts, colours, borders, alignment, cell styles, number formats with codes of your own, merged cells, the format painter: with the bar, the cell menu or the keys; conditional formats | |
 | Copy, cut and paste with formats and merged cells, up to 200,000 cells at once; clear cells | |
 | Notes: write, change, answer, resolve and delete them; web links, mail links and links to a place in the file: set, follow with ⌘-click / Ctrl-click, change and remove them | Notes and links of cells in `.xls` files |
 | Pivot tables in `.xlsx` and `.xlsm` files: make one from the cells around the active one, move its fields, group dates and numbers, refresh one or all of the sheet | Pivot tables with calculated fields and some other features, which are only shown: the menu says why |
 | Pictures, shapes and charts: move, resize and delete them, and set, change, follow or remove their link; a chart's title, type, data, legend and axis titles in `.xlsx` and `.xlsm` files | Pictures, shapes and charts in `.xlsb` files, which are only shown |
 | Undo with ⌘Z / Ctrl+Z, redo with ⌘⇧Z / Ctrl+Y | Undo, Redo and Copy in the Mac's Edit menu for cells: the menu offers them only for the text of an open cell |
-| Pick from the list of a validated cell; typed values are checked against it | Other kinds of validation |
+| Data validation: set and cleared, typed values checked, the list of a cell to pick from | |
 | See which cells a formula spilled into, and which values the app computed because the file has none | |
 | Find and replace, in one sheet or the whole workbook (replace in `.xlsx` and `.xlsm` files); zoom, sum and count of a selection | |
 | Tables in `.xlsx` and `.xlsm` files: make one, let it grow as you type, add and delete its rows and columns, its options, resize it, turn it into plain cells | |

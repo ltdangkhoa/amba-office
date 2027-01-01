@@ -35,6 +35,10 @@ const WRITES: [string, (e: Editor) => unknown][] = [
   ["plugin:amba-office-tauri|hide_lines", (e) => e.hideLines.run({ axis: "rows", at: 1, count: 1, hidden: true })],
   ["plugin:amba-office-tauri|number_text", (e) => e.numberText.run("convert", [A1])],
   ["plugin:amba-office-tauri|edit_cond_formats", (e) => e.condFormat.runBar("condFormat", "clear:sheet")],
+  ["plugin:amba-office-tauri|set_validation", async (e) => {
+    await e.dataValidation.show();
+    return e.dataValidation.dialog.save("A1", null);
+  }],
   ["plugin:amba-office-tauri|sort", (e) => e.sort.run({ range: { ...A1, lastRow: 3 }, keyCol: 0, descending: false, header: true })],
   ["plugin:amba-office-tauri|filter", (e) => e.filter.toggle()],
   ["plugin:amba-office-tauri|replace", (e) => {
@@ -51,7 +55,7 @@ const WRITES: [string, (e: Editor) => unknown][] = [
 
 /** The calls that change the file. A new call goes here or into `READS`: whoever adds it says which it is. */
 const CHANGES = [
-  "writeCells", "revertOwnerEdit", "paste", "fill", "putCells", "changeStructure", "clearContents", "format", "resize", "resizeDefault", "freeze", "hideLines", "numberText", "editCondFormats", "calculate", "changeSheets", "shiftCells", "sort", "sortLevels", "filter",
+  "writeCells", "revertOwnerEdit", "paste", "fill", "putCells", "changeStructure", "clearContents", "format", "resize", "resizeDefault", "freeze", "hideLines", "numberText", "editCondFormats", "setValidation", "calculate", "changeSheets", "shiftCells", "sort", "sortLevels", "filter",
   "replace", "acceptRecalculated", "addTableRow", "expandTable", "expandTableRange", "fillTableColumn", "insertTableRows", "deleteTableRows", "insertTableColumns", "deleteTableColumns", "setTableOptions", "createTable", "convertTableToRange", "resizeTable",
   "tidy", "savePageSetup", "exportPdf", "moveDrawing", "deleteDrawing", "setDrawingLink", "editChart", "editNote", "createPivot", "editPivot", "refreshPivot",
 ];

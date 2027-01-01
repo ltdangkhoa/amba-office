@@ -23,6 +23,7 @@ export const sheet: SheetMessages = {
   canvas_validation_continue: "Tiếp tục?",
   canvas_validation_default: "Giá trị này không nằm trong danh sách được phép của ô.",
   canvas_validation_no: "Không",
+  canvas_validation_refused: "Quy tắc của ô này không cho phép giá trị này.",
   canvas_validation_title: "Xác thực dữ liệu",
   canvas_validation_yes: "Có",
   confirm_dialog_ok: "Đã hiểu",

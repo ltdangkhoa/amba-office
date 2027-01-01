@@ -125,9 +125,9 @@ impl CfChange {
     }
 }
 
-const FORMULAS: [&str; 2] = ["formula", "f"];
+const FORMULAS: [&str; 4] = ["formula", "formula1", "formula2", "f"];
 
-fn areas(range: &str) -> EResult<Vec<Rect>> {
+pub(super) fn areas(range: &str) -> EResult<Vec<Rect>> {
     let mut out = Vec::new();
     for a in range.split_whitespace() {
         let (p, q) = parse_range(a)?;
@@ -144,7 +144,7 @@ fn areas(range: &str) -> EResult<Vec<Rect>> {
     }
 }
 
-fn sqref(areas: &[Rect]) -> String {
+pub(super) fn sqref(areas: &[Rect]) -> String {
     let all: Vec<_> = areas.iter().map(Rect::a1).collect();
     all.join(" ")
 }
@@ -153,7 +153,7 @@ fn is_block(e: &El) -> bool {
     e.local() == "conditionalFormatting" && range_of(e).is_some()
 }
 
-fn range_of(e: &El) -> Option<String> {
+pub(super) fn range_of(e: &El) -> Option<String> {
     e.get("sqref")
         .map(String::from)
         .or_else(|| e.child("sqref").map(|s| s.text()))
@@ -190,7 +190,8 @@ fn change_range(block: &mut El, to: &str) {
         dcol: i64::from(b.1) - i64::from(a.1),
     };
     block.walk_mut(&mut |e| {
-        if FORMULAS.contains(&e.local()) {
+        // An `x14` validation has its formula in a child.
+        if FORMULAS.contains(&e.local()) && e.els().next().is_none() {
             let f = edit_formula(&e.text(), &edit, None);
             e.set_text(&f);
         }
@@ -256,16 +257,16 @@ fn drop_empty(e: &mut El) {
     }
 }
 
-/// Leaves the blocks under `e` only what lies outside `gone`; all go without it.
-fn clear(e: &mut El, gone: Option<&[Rect]>) -> bool {
+/// Leaves the blocks under `e`, which `is_ours` tells, only what lies outside `gone`; all go without it.
+fn clear(e: &mut El, gone: Option<&[Rect]>, is_ours: &dyn Fn(&El) -> bool) -> bool {
     let mut hit = false;
     for n in std::mem::take(&mut e.children) {
         let Node::El(mut c) = n else {
             e.children.push(n);
             continue;
         };
-        if !is_block(&c) {
-            hit |= clear(&mut c, gone);
+        if !is_ours(&c) {
+            hit |= clear(&mut c, gone, is_ours);
             e.children.push(Node::El(c));
             continue;
         }
@@ -427,7 +428,7 @@ fn scale(name: &str, s: &CfScale) -> EResult<El> {
 }
 
 /// The names of the comparisons of a cell with a value.
-fn comparison(o: CfOperator) -> Option<&'static str> {
+pub(super) fn comparison(o: CfOperator) -> Option<&'static str> {
     Some(match o {
         CfOperator::LessThan => "lessThan",
         CfOperator::LessThanOrEqual => "lessThanOrEqual",
@@ -649,7 +650,7 @@ impl Workbook {
             CfChange::Clear { range } => {
                 let gone = range.as_deref().map(areas).transpose()?;
                 let d = self.doc(part)?;
-                if !clear_sheet(&mut d.root, gone.as_deref()) {
+                if !clear_sheet(&mut d.root, gone.as_deref(), &is_block) {
                     return Err("there is no conditional format to clear".into());
                 }
                 prune_empty_ext(&mut d.root);
@@ -789,13 +790,17 @@ fn take_rule(root: &mut El, at: CfPlace) -> EResult<(usize, El)> {
 }
 
 /// [`clear`] on the sheet's own blocks and those of its extensions; its cells are not walked.
-fn clear_sheet(root: &mut El, gone: Option<&[Rect]>) -> bool {
+pub(super) fn clear_sheet(
+    root: &mut El,
+    gone: Option<&[Rect]>,
+    is_ours: &dyn Fn(&El) -> bool,
+) -> bool {
     let is_data = |n: &Node| matches!(n, Node::El(e) if e.local() == "sheetData");
     let mut rows = None;
     if let Some(n) = root.children.iter_mut().find(|n| is_data(n)) {
         rows = Some(std::mem::replace(n, Node::El(El::new("sheetData"))));
     }
-    let hit = clear(root, gone);
+    let hit = clear(root, gone, is_ours);
     if let (Some(rows), Some(n)) = (rows, root.children.iter_mut().find(|n| is_data(n))) {
         *n = rows;
     }

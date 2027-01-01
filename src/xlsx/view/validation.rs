@@ -12,17 +12,21 @@ use quick_xml::events::Event;
 
 use super::sheet::CellRange;
 use super::xml::{attr, bool_attr, xml_reader};
-use super::{CellValue, ViewWorkbook};
+use super::{CellValue, ViewSheet, ViewWorkbook};
+use crate::evaluator::decimal::same_number;
+use crate::evaluator::Val;
 use crate::numfmt::{
     self, builtin_code, typed_number, FormatOptions, InputClass, Locale, NumFormat, Value,
 };
+use crate::xlsx::cond_format::{eval_operand, simple, CellLookup, CfOperator};
+use crate::xlsx::dv_edit::{DataKind, DataRule};
 use crate::xlsx::{fmt_num, EResult};
 
 /// Most values one dropdown offers.
 pub const MAX_LIST_ITEMS: usize = 10_000;
 
 /// What happens when a typed value is not in the list (`errorStyle`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ErrorStyle {
     /// The value is refused (Excel's default).
@@ -84,84 +88,139 @@ pub struct ValidationList {
     pub arrow_hidden: bool,
 }
 
+/// A rule of data validation and the cells it covers.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct SheetRule {
+    /// The cells (`sqref`).
+    pub ranges: Vec<CellRange>,
+    /// The rule.
+    pub rule: DataRule,
+}
+
+impl SheetRule {
+    fn covers(&self, row: u32, col: u32) -> bool {
+        self.ranges.iter().any(|g| g.contains(row, col))
+    }
+
+    /// The cells in A1 form, separated by spaces.
+    pub fn sqref(&self) -> String {
+        let all: Vec<_> = self.ranges.iter().map(CellRange::to_a1).collect();
+        all.join(" ")
+    }
+}
+
 /// The list rules of a worksheet part, in file order.
 pub fn parse_list_rules(xml: &[u8]) -> Vec<ListRule> {
+    let some = |t: String| Some(t).filter(|t| !t.is_empty());
+    parse_data_rules(xml)
+        .into_iter()
+        .filter(|r| r.rule.kind == DataKind::List && !r.rule.formula1.trim().is_empty())
+        .map(|SheetRule { ranges, rule: r }| ListRule {
+            ranges,
+            source: r.formula1,
+            allow_blank: r.allow_blank,
+            show_error: r.show_error,
+            style: r.error_style,
+            error_title: some(r.error_title),
+            error: some(r.error),
+            dropdown: r.dropdown,
+        })
+        .collect()
+}
+
+fn rule_of(e: &quick_xml::events::BytesStart<'_>) -> Option<SheetRule> {
+    let text = |k: &[u8]| attr(e, k).unwrap_or_default();
+    Some(SheetRule {
+        ranges: areas_of(&text(b"sqref")),
+        rule: DataRule {
+            kind: attr(e, b"type").map_or(Some(DataKind::Any), |t| DataKind::parse(&t))?,
+            operator: attr(e, b"operator")
+                .and_then(|o| CfOperator::parse(&o))
+                .unwrap_or(CfOperator::Between),
+            formula1: String::new(),
+            formula2: String::new(),
+            allow_blank: bool_attr(e, b"allowBlank"),
+            dropdown: !bool_attr(e, b"showDropDown"),
+            show_input: bool_attr(e, b"showInputMessage"),
+            prompt_title: text(b"promptTitle"),
+            prompt: text(b"prompt"),
+            show_error: bool_attr(e, b"showErrorMessage"),
+            error_style: match attr(e, b"errorStyle").as_deref() {
+                Some("warning") => ErrorStyle::Warning,
+                Some("information") => ErrorStyle::Information,
+                _ => ErrorStyle::Stop,
+            },
+            error_title: text(b"errorTitle"),
+            error: text(b"error"),
+        },
+    })
+}
+
+fn areas_of(text: &str) -> Vec<CellRange> {
+    (text.split_whitespace())
+        .filter_map(CellRange::parse)
+        .collect()
+}
+
+/// The rules of data validation of a worksheet part, in file order, those of its extensions too.
+pub fn parse_data_rules(xml: &[u8]) -> Vec<SheetRule> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum In {
+        Nothing,
+        First,
+        Second,
+        // `x14` rules carry the range as `<xm:sqref>`.
+        Range,
+    }
+    let inside = |name: &str| match name {
+        "formula1" => Some(In::First),
+        "formula2" => Some(In::Second),
+        "sqref" => Some(In::Range),
+        _ => None,
+    };
     let mut reader = xml_reader(xml);
     let mut buf = Vec::new();
     let mut out = Vec::new();
-    let mut cur: Option<ListRule> = None;
-    let mut in_f1 = false;
-    let mut in_sq = false;
-    let mut sq_text = String::new();
+    let mut cur: Option<SheetRule> = None;
+    let (mut at, mut range) = (In::Nothing, String::new());
     loop {
+        let mut text = None;
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) if e.local_name().as_ref().as_bytes() == b"dataValidation" => {
-                cur = (attr(&e, b"type").as_deref() == Some("list")).then(|| ListRule {
-                    ranges: attr(&e, b"sqref")
-                        .unwrap_or_default()
-                        .split_whitespace()
-                        .filter_map(CellRange::parse)
-                        .collect(),
-                    source: String::new(),
-                    allow_blank: bool_attr(&e, b"allowBlank"),
-                    show_error: bool_attr(&e, b"showErrorMessage"),
-                    style: match attr(&e, b"errorStyle").as_deref() {
-                        Some("warning") => ErrorStyle::Warning,
-                        Some("information") => ErrorStyle::Information,
-                        _ => ErrorStyle::Stop,
-                    },
-                    error_title: attr(&e, b"errorTitle").filter(|s| !s.is_empty()),
-                    error: attr(&e, b"error").filter(|s| !s.is_empty()),
-                    dropdown: !bool_attr(&e, b"showDropDown"),
-                });
+            Ok(Event::Empty(e)) if e.local_name().as_ref() == "dataValidation" => {
+                out.extend(rule_of(&e).filter(|r| !r.ranges.is_empty()));
             }
-            Ok(Event::Start(e))
-                if cur.is_some() && e.local_name().as_ref().as_bytes() == b"formula1" =>
-            {
-                in_f1 = true;
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "dataValidation" => {
+                cur = rule_of(&e);
+                range.clear();
             }
-            // `x14` rules (extLst, a list on another sheet) carry the range as `<xm:sqref>`.
-            Ok(Event::Start(e))
-                if cur.is_some() && e.local_name().as_ref().as_bytes() == b"sqref" =>
-            {
-                in_sq = true;
-                sq_text.clear();
+            Ok(Event::Start(e)) if cur.is_some() => {
+                at = inside(e.local_name().as_ref()).unwrap_or(at);
             }
-            Ok(Event::Text(t)) if in_sq => sq_text.push_str(&t),
-            Ok(Event::GeneralRef(r)) if in_sq => {
-                if let Ok(v) = crate::xml_ref::ref_text(&r) {
-                    sq_text.push_str(&v);
-                }
+            Ok(Event::Text(t)) if at != In::Nothing => text = Some(t.to_string()),
+            Ok(Event::GeneralRef(r)) if at != In::Nothing => {
+                text = crate::xml_ref::ref_text(&r).ok().map(|t| t.to_string());
             }
-            Ok(Event::End(e)) if e.local_name().as_ref().as_bytes() == b"sqref" => {
-                in_sq = false;
-                if let Some(r) = cur.as_mut().filter(|r| r.ranges.is_empty()) {
-                    r.ranges = sq_text
-                        .split_whitespace()
-                        .filter_map(CellRange::parse)
-                        .collect();
-                }
-            }
-            Ok(Event::Text(t)) if in_f1 => {
-                if let Some(r) = cur.as_mut() {
-                    r.source.push_str(&t);
-                }
-            }
-            Ok(Event::GeneralRef(g)) if in_f1 => {
-                if let (Some(r), Ok(v)) = (cur.as_mut(), crate::xml_ref::ref_text(&g)) {
-                    r.source.push_str(&v);
-                }
-            }
-            Ok(Event::End(e)) if e.local_name().as_ref().as_bytes() == b"formula1" => in_f1 = false,
-            Ok(Event::End(e)) if e.local_name().as_ref().as_bytes() == b"dataValidation" => {
-                if let Some(r) = cur.take() {
-                    if !r.ranges.is_empty() && !r.source.trim().is_empty() {
+            Ok(Event::End(e)) if e.local_name().as_ref() == "dataValidation" => {
+                if let Some(mut r) = cur.take() {
+                    if r.ranges.is_empty() {
+                        r.ranges = areas_of(&range);
+                    }
+                    if !r.ranges.is_empty() {
                         out.push(r);
                     }
                 }
             }
+            Ok(Event::End(e)) if inside(e.local_name().as_ref()).is_some() => at = In::Nothing,
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
+        }
+        if let (Some(t), Some(r)) = (text, cur.as_mut()) {
+            match at {
+                In::First => r.rule.formula1.push_str(&t),
+                In::Second => r.rule.formula2.push_str(&t),
+                _ => range.push_str(&t),
+            }
         }
         buf.clear();
     }
@@ -227,9 +286,147 @@ struct Items {
     values: Vec<String>,
 }
 
+/// The list rule that covers a cell.
+fn list_rule(rules: &[SheetRule], row: u32, col: u32) -> Option<&DataRule> {
+    let list = |r: &&SheetRule| r.rule.kind == DataKind::List && !r.rule.formula1.trim().is_empty();
+    let mut all = rules.iter().filter(list).filter(|r| r.covers(row, col));
+    all.next().map(|r| &r.rule)
+}
+
+/// A sheet in which one cell has the value that is typed into it.
+struct WithTyped<'a> {
+    sheet: &'a ViewSheet,
+    /// 1-based.
+    at: (u32, u32),
+    value: Val,
+}
+
+impl CellLookup for WithTyped<'_> {
+    fn value(&self, row: u32, col: u32) -> Val {
+        match (row, col) == self.at {
+            true => self.value.clone(),
+            false => self.sheet.value(row, col),
+        }
+    }
+
+    fn date1904(&self) -> bool {
+        self.sheet.date1904()
+    }
+}
+
 impl ViewWorkbook {
-    /// The list rules of sheet `index`, parsed once per workbook.
-    fn list_rules(&self, index: usize) -> EResult<Arc<Vec<ListRule>>> {
+    /// The rule of data validation that covers cell (`row`, `col`) of `sheet`, both from 0, with all the
+    /// cells it covers.
+    pub fn data_rule(&self, sheet: &str, row: u32, col: u32) -> EResult<Option<SheetRule>> {
+        let index = self
+            .sheet_index(sheet)
+            .ok_or_else(|| format!("no sheet named '{sheet}'"))?;
+        let rules = self.data_rules(index)?;
+        Ok(rules.iter().find(|r| r.covers(row, col)).cloned())
+    }
+
+    /// Whether the rule on cell (`row`, `col`) of `sheet` allows `typed`, read by the signs of `locale`. `None`
+    /// when there is no rule, or when it cannot be told: a formula is typed, or the rule asks for what
+    /// is not calculated here. Lists are checked as in [`Self::validation_list_contains_in`].
+    pub fn data_rule_allows(
+        &self,
+        sheet: &str,
+        row: u32,
+        col: u32,
+        typed: &str,
+        locale: Locale,
+    ) -> EResult<Option<bool>> {
+        let text = typed.trim();
+        let Some(SheetRule { ranges, rule }) = self.data_rule(sheet, row, col)? else {
+            return Ok(None);
+        };
+        if text.starts_with('=') || rule.kind == DataKind::Any {
+            return Ok(None);
+        }
+        if text.is_empty() {
+            return Ok(Some(rule.allow_blank));
+        }
+        if rule.kind == DataKind::List {
+            return self.validation_list_contains_in(sheet, row, col, typed, locale);
+        }
+        let index = self.sheet_index(sheet).unwrap_or_default();
+        if self.is_text_cell(index, row, col)? && rule.kind != DataKind::TextLength {
+            return Ok(None);
+        }
+        let opts = FormatOptions {
+            date1904: self.date1904,
+            locale,
+        };
+        let number = typed_number(text, &opts);
+        let value = match number {
+            Some(n) => Val::Num(n),
+            None if text.eq_ignore_ascii_case("true") => Val::Bool(true),
+            None if text.eq_ignore_ascii_case("false") => Val::Bool(false),
+            None => Val::Text(typed.to_string()),
+        };
+        let view = self.sheet_at(index)?;
+        let cells = WithTyped {
+            sheet: &view,
+            at: (row + 1, col + 1),
+            value,
+        };
+        let anchor = (ranges[0].first_row + 1, ranges[0].first_col + 1);
+        let eval = |f: &str, test: bool| {
+            let sure = simple(f, test);
+            sure.then(|| eval_operand(f, anchor, row + 1, col + 1, &cells))
+                .flatten()
+        };
+        if rule.kind == DataKind::Custom {
+            return Ok(match eval(&rule.formula1, true) {
+                Some(Val::Bool(b)) => Some(b),
+                Some(Val::Num(n)) => Some(n != 0.0),
+                _ => None,
+            });
+        }
+        let measured = match rule.kind {
+            DataKind::TextLength => {
+                let shown = number.map_or_else(|| typed.to_string(), fmt_num);
+                Some(shown.encode_utf16().count() as f64)
+            }
+            DataKind::Whole => number.filter(|n| n.fract() == 0.0),
+            _ => number,
+        };
+        let Some(n) = measured else {
+            return Ok(Some(false));
+        };
+        let two = matches!(rule.operator, CfOperator::Between | CfOperator::NotBetween);
+        let mut bounds = [f64::NAN; 2];
+        for (b, f) in bounds.iter_mut().zip([&rule.formula1, &rule.formula2]) {
+            match eval(f, false) {
+                Some(Val::Num(n)) => *b = n,
+                // Excel allows anything while the cell that holds a bound is empty.
+                Some(Val::Empty) if rule.allow_blank => return Ok(Some(true)),
+                Some(Val::Empty) => *b = 0.0,
+                _ => return Ok(None),
+            }
+            if !two {
+                break;
+            }
+        }
+        let [a, b] = bounds;
+        let equal = same_number(n, a);
+        Ok(match rule.operator {
+            CfOperator::LessThan => Some(n < a && !equal),
+            CfOperator::LessThanOrEqual => Some(n < a || equal),
+            CfOperator::Equal => Some(equal),
+            CfOperator::NotEqual => Some(!equal),
+            CfOperator::GreaterThanOrEqual => Some(n > a || equal),
+            CfOperator::GreaterThan => Some(n > a && !equal),
+            CfOperator::Between | CfOperator::NotBetween => {
+                let inside = (n > a || equal) && (n < b || same_number(n, b));
+                Some(inside == (rule.operator == CfOperator::Between))
+            }
+            _ => None,
+        })
+    }
+
+    /// The rules of sheet `index`, parsed once per workbook.
+    fn data_rules(&self, index: usize) -> EResult<Arc<Vec<SheetRule>>> {
         let mut cache = self.validations.lock().unwrap_or_else(|p| p.into_inner());
         if let Some((_, r)) = cache.iter().find(|(i, _)| *i == index) {
             return Ok(r.clone());
@@ -244,7 +441,7 @@ impl ViewWorkbook {
                 match super::read_part(&mut archive, part)? {
                     // Most sheets have no rules: skip the parse.
                     Some(xml) if xml.windows(14).any(|w| w == b"dataValidation") => {
-                        parse_list_rules(&xml)
+                        parse_data_rules(&xml)
                     }
                     _ => Vec::new(),
                 }
@@ -281,32 +478,31 @@ impl ViewWorkbook {
         let index = self
             .sheet_index(sheet)
             .ok_or_else(|| format!("no sheet named '{sheet}'"))?;
-        let rules = self.list_rules(index)?;
-        let Some(rule) = rules
-            .iter()
-            .find(|r| r.ranges.iter().any(|g| g.contains(row, col)))
-        else {
+        let rules = self.data_rules(index)?;
+        let Some(rule) = list_rule(&rules, row, col) else {
             return Ok(None);
         };
         let as_text = self.is_text_cell(index, row, col)?;
-        let Some((items, truncated)) = self.list_items(index, &rule.source, 0, locale, as_text)?
+        let Some((items, truncated)) =
+            self.list_items(index, &rule.formula1, 0, locale, as_text)?
         else {
             return Ok(None);
         };
         if truncated {
             // The owner types into this cell next: read the whole source now, so the check of
             // a typed value (`validation_list_contains_in`) is a lookup.
-            self.list_set(index, &rule.source, locale)?;
+            self.list_set(index, &rule.formula1, locale)?;
         }
+        let some = |t: &str| Some(t.to_string()).filter(|t| !t.is_empty());
         Ok(Some(ValidationList {
             items: items.shown,
             values: items.values,
             truncated,
             allow_blank: rule.allow_blank,
             show_error_message: rule.show_error,
-            error_style: rule.style,
-            error_title: rule.error_title.clone(),
-            error: rule.error.clone(),
+            error_style: rule.error_style,
+            error_title: some(&rule.error_title),
+            error: some(&rule.error),
             arrow_hidden: !rule.dropdown,
         }))
     }
@@ -489,14 +685,11 @@ impl ViewWorkbook {
         let index = self
             .sheet_index(sheet)
             .ok_or_else(|| format!("no sheet named '{sheet}'"))?;
-        let rules = self.list_rules(index)?;
-        let Some(rule) = rules
-            .iter()
-            .find(|r| r.ranges.iter().any(|g| g.contains(row, col)))
-        else {
+        let rules = self.data_rules(index)?;
+        let Some(rule) = list_rule(&rules, row, col) else {
             return Ok(None);
         };
-        let Some(set) = self.list_set(index, &rule.source, locale)? else {
+        let Some(set) = self.list_set(index, &rule.formula1, locale)? else {
             return Ok(None);
         };
         let opts = FormatOptions {

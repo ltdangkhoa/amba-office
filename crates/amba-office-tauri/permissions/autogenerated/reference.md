@@ -8,7 +8,9 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 
 - `allow-accept-numbers`
 - `allow-calculate`
+- `allow-cell-allows`
 - `allow-cell-format`
+- `allow-cell-rule`
 - `allow-change-lines`
 - `allow-change-object`
 - `allow-change-sheets`
@@ -78,6 +80,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-replace-find`
 - `allow-resize`
 - `allow-save-copy`
+- `allow-set-validation`
 - `allow-sheet-delete-preview`
 - `allow-shift-cells`
 - `allow-sort`
@@ -172,6 +175,32 @@ Denies the calculate command without any pre-configured scope.
 <tr>
 <td>
 
+`amba-office-tauri:allow-cell-allows`
+
+</td>
+<td>
+
+Enables the cell_allows command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-cell-allows`
+
+</td>
+<td>
+
+Denies the cell_allows command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `amba-office-tauri:allow-cell-format`
 
 </td>
@@ -191,6 +220,32 @@ Enables the cell_format command without any pre-configured scope.
 <td>
 
 Denies the cell_format command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-cell-rule`
+
+</td>
+<td>
+
+Enables the cell_rule command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-cell-rule`
+
+</td>
+<td>
+
+Denies the cell_rule command without any pre-configured scope.
 
 </td>
 </tr>
@@ -1985,6 +2040,32 @@ Enables the save_copy command without any pre-configured scope.
 <td>
 
 Denies the save_copy command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-set-validation`
+
+</td>
+<td>
+
+Enables the set_validation command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-set-validation`
+
+</td>
+<td>
+
+Denies the set_validation command without any pre-configured scope.
 
 </td>
 </tr>

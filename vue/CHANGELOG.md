@@ -40,6 +40,11 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
   scales, data bars and icons, and "Manage rules" changes, moves and deletes those of the sheet, one undo step each. A host of its own
   gives `edit.condFormats` and `edit.editCondFormats`, uses `useSheetCondFormat` and shows `CondFormatDialog`, both of
   `amba-office-vue/sheet`. New texts: all that begin with `cf_`.
+- Sheets: "Data validation" in the tab Data sets what the selected cells may hold: whole numbers, numbers, lists, dates, times, text
+  lengths or a formula, with a message for the cell and one for a value that is not allowed. What is typed is checked against rules of
+  every kind, before only against lists, and `SheetValidationList` shows the input message of the selected cell. A host of its own gives
+  `edit.readCellRule`, `edit.cellAllows` and `edit.setValidation`, uses `useSheetDataValidation` and shows `DataValidationDialog`. New
+  texts: all that begin with `dv_`, and `canvas_validation_refused`.
 - Sheets: a text column has "Text filters…" (contains, begins with, ends with and their opposites), and number and date filters
   have "Between". The menu of the cells filters by the cell's value, applies the filter again and clears all of it, one undo step
   each. `FilterRuleModel` has the optional `textOps`. New texts: `filter_text`, `filter_mode_between`, `filter_rule_from`,

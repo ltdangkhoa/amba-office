@@ -28,6 +28,10 @@ may break the API. Changes up to 0.3.0 are in the
   kind `color` of `FilterAction`.
 - Conditional formats: `createCondFormat` reads and changes the rules of a sheet, and `newCondDraft`, `condDraftOf` and `condKindOf` are
   the form of one. The transport has the optional `condFormats` and `editCondFormats`. `ICON_SETS` and `paintGraphic` draw the icons.
+- Data validation: `createDataValidation` reads the rule of a cell and gives a range another one or none. `createListValidation` checks
+  typed values against rules of every kind and has the input message of the active cell in its state (`message`); its option
+  `defaultMessage` is told whether the value was refused by a list. The transport has the optional `readCellRule`, `cellAllows` and
+  `setValidation`.
 - `TileCell.bar`: the data bar of a cell that has an icon too, drawn under it.
 - `createAutoFilter` has `clearAll`, `reapply` and `filterByCell`, with an entry each in `menu()`, and sends the new kinds
   `clearAll`, `reapply` and `cellValue` of `FilterAction`. **A transport that reads the kinds itself must know them.** New label

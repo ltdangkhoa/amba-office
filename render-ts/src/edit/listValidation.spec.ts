@@ -3,6 +3,7 @@
 import { NUMBERS_VI_VN, type OfficeLocale } from "./numberLocale.js";
 import { describe, expect, it, vi } from "vitest";
 import { IDLE_WAIT_MS } from "./editHistory.js";
+import { newDataRule, type CellRule, type DataRule } from "./dataValidation.js";
 import type { ListValidationTransport, SpreadsheetValidationList } from "./editTransport.js";
 import {
   createListValidation,
@@ -688,5 +689,62 @@ describe("numbers in a list, in Vietnamese", () => {
     expect(t.written).toEqual(["12,345"]);
     expect(await t.v.allows("S", 2, 1, "12,346")).toBe(true);
     expect(await t.v.allows("S", 2, 1, "12.346")).toBe(false);
+  });
+});
+
+describe("rules that are no lists", () => {
+  const other = (over: Partial<DataRule> = {}): CellRule => ({ range: "B3", rule: { ...newDataRule(), kind: "whole", formula1: "1", formula2: "9", ...over } });
+  function withRule(found: CellRule | null, allowed: boolean | null | Error, over: Partial<ListValidationOptions> = {}) {
+    const asked: unknown[] = [];
+    const transport: ListValidationTransport = {
+      readValidationList: async () => null,
+      readCellRule: async () => found,
+      cellAllows: async (...a) => {
+        asked.push(a);
+        if (allowed instanceof Error) throw allowed;
+        return allowed;
+      },
+    };
+    return { ...setup(null, { transport, defaultMessage: (list) => (list ? "no list value" : "not allowed"), ...over }), asked };
+  }
+
+  it("refuse what the host does not allow, with their own words or the app's", async () => {
+    const t = withRule(other(), false);
+    expect(await t.v.allows("S", 2, 1, "12")).toBe(false);
+    expect(t.notes).toEqual([["not allowed", "warn"]]);
+    expect(t.asked).toEqual([["S", 2, 1, "12", "en"]]);
+    const own = withRule(other({ error: "1 to 9", errorStyle: "information" }), false);
+    expect(await own.v.allows("S", 2, 1, "12")).toBe(true);
+    expect(own.notes).toEqual([["1 to 9", "ok"]]);
+  });
+
+  it("ask with the rule's title and text", async () => {
+    const asked: ListConfirm[] = [];
+    const t = withRule(other({ error: "1 to 9", errorTitle: "Count", errorStyle: "warning" }), false, { confirm: (a) => (asked.push(a), "yes") });
+    expect(await t.v.allows("S", 2, 1, "12")).toBe(true);
+    expect(asked).toEqual([{ style: "warning", title: "Count", message: "1 to 9", value: "12" }]);
+  });
+
+  it("let through what is allowed, what cannot be told, and everything when they say nothing", async () => {
+    for (const allowed of [true, null, new Error("gone")]) expect(await withRule(other(), allowed).v.allows("S", 2, 1, "x")).toBe(true);
+    const silent = withRule(other({ showError: false }), false);
+    expect(await silent.v.allows("S", 2, 1, "x")).toBe(true);
+    expect(silent.asked).toEqual([]);
+    expect(await withRule(null, false).v.allows("S", 2, 1, "x")).toBe(true);
+  });
+
+  it("show the input message of the active cell, of any kind", async () => {
+    const t = withRule(other({ kind: "any", promptTitle: "Hi", prompt: "Type here" }), null);
+    await t.v.refresh();
+    await flush();
+    expect(t.v.state().message).toEqual({ title: "Hi", text: "Type here" });
+    t.f.active = { row: 9, col: 9 };
+    const again = t.v.refresh();
+    expect(t.v.state().message).toBeNull();
+    await again;
+    const hidden = withRule(other({ prompt: "x", showInput: false }), null);
+    await hidden.v.refresh();
+    await flush();
+    expect(hidden.v.state().message).toBeNull();
   });
 });

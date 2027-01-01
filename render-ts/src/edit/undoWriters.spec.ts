@@ -13,6 +13,7 @@ import { createDrawingEdit } from "./drawingEdit.js";
 import { createEditHistory } from "./editHistory.js";
 import { createFillHandle } from "./fillHandle.js";
 import { createCondFormat } from "./condFormat.js";
+import { createDataValidation } from "./dataValidation.js";
 import { createFreezePanes } from "./freezePanes.js";
 import { createHideLines } from "./hideLines.js";
 import { createNumberText } from "./numberText.js";
@@ -191,6 +192,7 @@ const WRITERS: Record<string, { records: number; commands: Record<string, (c: Ct
   hideLines: { records: 1, commands: { "hidden rows": (c) => createHideLines(c.o).run({ axis: "rows", at: 1, count: 1, hidden: true }) } },
   numberText: { records: 1, commands: { "texts made numbers": (c) => createNumberText({ ...(c.o as object), ranges: () => [cell], cellAt: () => null } as never).run("convert") } },
   condFormat: { records: 1, commands: { "a conditional format": (c) => createCondFormat(c.o).run({ change: "clear" }) } },
+  dataValidation: { records: 1, commands: { "a data validation": (c) => createDataValidation(c.o).set("A1", null) } },
   numberCheck: {
     records: 1,
     commands: {
@@ -383,6 +385,7 @@ describe("a cut whose cells a step moves or changes", () => {
     ["hidden rows", false, WRITERS.hideLines.commands["hidden rows"]],
     ["texts made numbers", false, WRITERS.numberText.commands["texts made numbers"]],
     ["a conditional format", false, WRITERS.condFormat.commands["a conditional format"]],
+    ["a data validation", false, WRITERS.dataValidation.commands["a data validation"]],
     ["frozen panes", false, WRITERS.freezePanes.commands["frozen panes"]],
   ];
 

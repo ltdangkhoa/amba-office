@@ -18,7 +18,8 @@ pub(crate) fn keep_all_values(wb: &mut Workbook, ops: &[Op]) -> EResult<bool> {
         match op {
             Op::SetFreeze { .. }
             | Op::IgnoreNumberText { .. }
-            | Op::EditConditionalFormats { .. } => {}
+            | Op::EditConditionalFormats { .. }
+            | Op::SetDataValidation { .. } => {}
             // `CELL("width")` is only as new as the last calculation in a spreadsheet too.
             Op::SetLinesHidden { rows, .. } => rows_hide |= rows.is_some(),
             Op::RenameSheet { to, .. } => {

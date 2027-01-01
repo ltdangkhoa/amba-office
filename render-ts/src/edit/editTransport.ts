@@ -8,6 +8,7 @@
  * resolves with the new `fileVersion`, or rejects with a `SpreadsheetCellEditError`.
  */
 import type { CondFormatChange, CondRule } from "./condFormat.js";
+import type { CellRule, DataRule } from "./dataValidation.js";
 import type { NumberLocale, OfficeLocale } from "./numberLocale.js";
 import type { SheetCellPoint } from "../grid/sheetDrawings.js";
 import type { PasteStyle, SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
@@ -951,6 +952,15 @@ export interface EditTransport {
    * for a cell without a list rule (reads only). `locale` is `readValidationList`'s.
    */
   listAccepts?(sheet: string, row: number, col: number, value: string, locale?: OfficeLocale): Promise<boolean | null>;
+  /** The data validation of cell (row, col) of `sheet`, of any kind, with all the cells it is for; null for none (reads only). */
+  readCellRule?(sheet: string, row: number, col: number, locale?: OfficeLocale): Promise<CellRule | null>;
+  /**
+   * Whether the rule of cell (row, col), of any kind, allows what is typed (reads only); null without a rule, and when the
+   * host cannot tell. Without this call only lists are checked.
+   */
+  cellAllows?(sheet: string, row: number, col: number, value: string, locale?: OfficeLocale): Promise<boolean | null>;
+  /** Gives the cells of `range` (A1 areas) one rule in place of theirs, or none (op `set_data_validation`). */
+  setValidation?(sheet: string, range: string, rule: DataRule | null, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /** The format of cell (row, col) of `sheet` (0-based) for the format bar (reads only). */
   readCellFormat?(sheet: string, row: number, col: number, locale?: OfficeLocale): Promise<SpreadsheetCellFormat>;
   /** Applies `action` to every area (0-based, inclusive) of `sheet` as one owner edit. */
@@ -1033,7 +1043,7 @@ export type SortTransport = Required<Pick<EditTransport, "planSort" | "sort" | "
 /** A transport with the filter reads and writes (the AutoFilter's). */
 export type AutoFilterTransport = Required<Pick<EditTransport, "readFilters" | "readFilterValues" | "filter" | "revertOwnerEdit">>;
 /** A transport with the validation list read (list validation's; it writes through the cell editor). */
-export type ListValidationTransport = Required<Pick<EditTransport, "readValidationList">> & Pick<EditTransport, "listAccepts">;
+export type ListValidationTransport = Required<Pick<EditTransport, "readValidationList">> & Pick<EditTransport, "listAccepts" | "readCellRule" | "cellAllows">;
 /** A transport with the cell format read, the format write and the number format preview (the cell format's). */
 export type CellFormatTransport = Required<Pick<EditTransport, "readCellFormat" | "format" | "previewNumberFormat" | "revertOwnerEdit">>;
 /** A transport with the sheet search (find's). */

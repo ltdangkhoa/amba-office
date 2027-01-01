@@ -9,6 +9,7 @@ use amba_office::xlsx::sort::current_region;
 use amba_office::xlsx::tile_codec::mark_other_version;
 use amba_office::xlsx::view::{SheetKind, SheetState, SpillRange, ValidationList, ViewWorkbook};
 use amba_office::xlsx::Workbook;
+use amba_office_session::plan_validation::CellRule;
 use amba_office_session::stats::{check_stats, selection_stats, SelectionStats};
 use amba_office_session::{
     legacy_sheet, unlock, CellArea, FindAsk, FindMatches, SessionError, SheetCharts, SheetInfo,
@@ -283,6 +284,32 @@ pub fn validation_accepts(
         .session
         .validation_accepts(&t, sheet, at.row, at.col, value, locale);
     Ok(accepts?)
+}
+
+/// The rule of data validation of a cell, of any kind, as it is typed.
+pub fn cell_rule(
+    s: &Office,
+    id: &str,
+    sheet: &str,
+    at: Cell,
+    locale: Locale,
+) -> Result<Option<CellRule>, OfficeError> {
+    let t = s.files.target(id)?;
+    Ok(s.session.cell_rule(&t, sheet, at.row, at.col, locale)?)
+}
+
+/// Whether the rule of a cell allows what is typed; `None` when it cannot be told.
+pub fn cell_allows(
+    s: &Office,
+    id: &str,
+    sheet: &str,
+    at: Cell,
+    value: &str,
+    locale: Locale,
+) -> Result<Option<bool>, OfficeError> {
+    let t = s.files.target(id)?;
+    let allows = (s.session).cell_allows(&t, sheet, at.row, at.col, value, locale);
+    Ok(allows?)
 }
 
 /// The ranges a formula of the sheet fills with its results.

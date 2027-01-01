@@ -23,6 +23,7 @@ export const sheet: SheetMessages = {
   canvas_validation_continue: "続行しますか?",
   canvas_validation_default: "この値はこのセルで許可されている一覧にありません。",
   canvas_validation_no: "いいえ",
+  canvas_validation_refused: "この値はこのセルの入力規則で許可されていません。",
   canvas_validation_title: "データの入力規則",
   canvas_validation_yes: "はい",
   confirm_dialog_ok: "OK",

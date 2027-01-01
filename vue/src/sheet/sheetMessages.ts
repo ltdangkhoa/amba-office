@@ -26,6 +26,7 @@ export const sheetMessages: SheetMessages = {
   canvas_validation_continue: "Continue?",
   canvas_validation_default: "This value is not in the list allowed for this cell.",
   canvas_validation_no: "No",
+  canvas_validation_refused: "The rule of this cell does not allow this value.",
   canvas_validation_title: "Data validation",
   canvas_validation_yes: "Yes",
   confirm_dialog_ok: "OK",

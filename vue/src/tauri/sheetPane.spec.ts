@@ -66,7 +66,7 @@ describe("the toolbar over the sheet", () => {
     const [home, insert, data, view] = shown();
     expect(home).toMatch(/^home: undo redo painter .*bold italic underline .*clear clearContents$/);
     expect(insert).toBe("insert: insertCells deleteCells table pivot comment link");
-    expect(data).toBe("data: sort filter studio-check-numbers");
+    expect(data).toBe("data: sort filter dataValidation studio-check-numbers");
     expect(view).toBe("view: canvas-zoom freeze studio-export-pdf");
     await by("studio-find").trigger("click");
     expect(by("canvas-find").exists()).toBe(true);

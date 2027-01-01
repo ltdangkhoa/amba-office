@@ -9,7 +9,9 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 permissions = [
   "allow-accept-numbers",
   "allow-calculate",
+  "allow-cell-allows",
   "allow-cell-format",
+  "allow-cell-rule",
   "allow-change-lines",
   "allow-change-object",
   "allow-change-sheets",
@@ -79,6 +81,7 @@ permissions = [
   "allow-replace-find",
   "allow-resize",
   "allow-save-copy",
+  "allow-set-validation",
   "allow-sheet-delete-preview",
   "allow-shift-cells",
   "allow-sort",

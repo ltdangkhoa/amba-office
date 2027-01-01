@@ -979,6 +979,21 @@ export {
   type CondTextOperator,
 } from "./edit/condFormat.js";
 export {
+  createDataValidation,
+  DATA_KINDS,
+  dataCompares,
+  dataHasTwo,
+  dataRuleReady,
+  dataRuleSays,
+  newDataRule,
+  type CellRule,
+  type DataKind,
+  type DataRule,
+  type DataValidationEdit,
+  type DataValidationOptions,
+  type DataValidationTransport,
+} from "./edit/dataValidation.js";
+export {
   COND_AVERAGES,
   COND_LOOKS,
   COND_TYPES,

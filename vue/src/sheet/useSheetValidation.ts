@@ -11,7 +11,8 @@
  *     shell.attach({ keys: { validation }, validate: validation.allows });
  *
  * The rules are `amba-office-render`'s `createListValidation`; the host answers
- * `readValidationList` and `listAccepts` of its `SheetEditTransport`. Without them no cell has a rule.
+ * `readValidationList` and `listAccepts` of its `SheetEditTransport` for lists, `readCellRule` and `cellAllows` for the
+ * other kinds and for input messages. Without them no cell has a rule.
  */
 import { computed, getCurrentInstance, shallowRef, watch } from "vue";
 import { createListValidation, editorPickWrite, inputOf, type ListConfirm, type ListConfirmAnswer, type ListValidationTransport, wholeCalls } from "amba-office-render";
@@ -48,6 +49,8 @@ export function useSheetValidation(shell: ValidationShell) {
     transport: wholeCalls<ListValidationTransport>({
       readValidationList: async (...at) => (await host.edit.readValidationList?.(...at)) ?? null,
       listAccepts: async (...at) => (await host.edit.listAccepts?.(...at)) ?? null,
+      readCellRule: async (...at) => (await host.edit.readCellRule?.(...at)) ?? null,
+      cellAllows: async (...at) => (await host.edit.cellAllows?.(...at)) ?? null,
     }),
     hasFile: () => host.file.has(),
     fileMark: fileMark(host.file, editor),
@@ -61,7 +64,7 @@ export function useSheetValidation(shell: ValidationShell) {
     write: editorPickWrite({ open: (v) => editor.open(v), commit: (m) => editor.commit(m ?? null) }, (k) => shell.showNotice(host.text(k), "warn", 4000)),
     locale: () => host.locale(),
     notify: (text, tone) => shell.showNotice(text, tone, 5000),
-    defaultMessage: () => host.text("canvas_validation_default"),
+    defaultMessage: (list) => host.text(list ? "canvas_validation_default" : "canvas_validation_refused"),
     confirm: ask,
     noList: (e) => void (editor.editing.value || sel.handleKey(e as KeyboardEvent)),
   });
@@ -71,6 +74,8 @@ export function useSheetValidation(shell: ValidationShell) {
 
   /** The rule of the selected cell (null: none, or not read yet). */
   const rule = computed(() => state.value.rule);
+  /** The input message of the selected cell. */
+  const message = computed(() => state.value.message);
   const open = computed(() => state.value.open);
   /** The highlighted item; the list's hover writes it. */
   const index = computed({ get: () => state.value.index, set: (i: number) => core.setIndex(i) });
@@ -84,7 +89,7 @@ export function useSheetValidation(shell: ValidationShell) {
   const { toggle, show, close, pick, move, allows, follow } = core;
   /** Keys of the grid while the list could be involved; true when handled. */
   const handleKey = (e: KeyboardEvent): boolean => core.handleKey(e);
-  return { rule, hasList, open, index, toggle, show, close, pick, move, handleKey, allows, follow };
+  return { rule, hasList, message, open, index, toggle, show, close, pick, move, handleKey, allows, follow };
 }
 
 export type SheetValidation = ReturnType<typeof useSheetValidation>;

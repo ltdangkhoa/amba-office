@@ -4,8 +4,10 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
   CellShift,
   ChartEditRequest,
+  CellRule,
   CondFormatChange,
   CondRule,
+  DataRule,
   DrawingLinkInput,
   DrawingPlacement,
   FilterAction,
@@ -313,6 +315,11 @@ export const commands = {
   numberText: (id: string, sheet: string, areas: SheetRange[], to: NumberTextAction, base: string, locale: OfficeLocale) =>
     office<SpreadsheetStructureResult>("number_text", { id, sheet, areas, to, base, locale }),
   condFormats: (id: string, sheet: string, locale: OfficeLocale) => office<CondRule[]>("cond_formats", { id, sheet, locale }),
+  cellRule: (id: string, sheet: string, at: { row: number; col: number }, locale: OfficeLocale) => office<CellRule | null>("cell_rule", { id, sheet, at, locale }),
+  cellAllows: (id: string, sheet: string, at: { row: number; col: number }, value: string, locale: OfficeLocale) =>
+    office<boolean | null>("cell_allows", { id, sheet, at, value, locale }),
+  setValidation: (id: string, sheet: string, range: string, rule: DataRule | null, base: string, locale: OfficeLocale) =>
+    office<SpreadsheetStructureResult>("set_validation", { id, sheet, range, rule, base, locale }),
   editCondFormats: (id: string, sheet: string, change: CondFormatChange, base: string, locale: OfficeLocale) =>
     office<SpreadsheetStructureResult>("edit_cond_formats", { id, sheet, change, base, locale }),
   shiftCells: (id: string, sheet: string, area: SheetRange, shift: CellShift, base: string) => office<SpreadsheetStructureResult>("shift_cells", { id, sheet, area, shift, base }),

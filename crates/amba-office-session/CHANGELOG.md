@@ -21,6 +21,8 @@ may break the API.
 - `plan_number_text`: numbers that are stored as text become numbers, or are noted in the file as meant so.
 - `plan_cond_formats`: the conditional formats of a sheet in the order in which they count, with their values and formulas as
   typed in a locale, and the change of them as an edit.
+- `plan_validation`: the data validation of a cell as it is typed in a locale, and the change of it as an edit.
+  `Session::cell_rule` reads it, and `Session::cell_allows` checks what is typed against it.
 - `Session::copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file.
 
 ### Changed

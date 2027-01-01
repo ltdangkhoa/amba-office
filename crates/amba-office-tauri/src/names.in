@@ -1,7 +1,9 @@
 [
     "accept_numbers",
     "calculate",
+    "cell_allows",
     "cell_format",
+    "cell_rule",
     "change_lines",
     "change_object",
     "change_sheets",
@@ -71,6 +73,7 @@
     "replace_find",
     "resize",
     "save_copy",
+    "set_validation",
     "sheet_delete_preview",
     "shift_cells",
     "sort",

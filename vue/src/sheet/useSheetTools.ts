@@ -12,6 +12,7 @@ import { grouped, type ToolCommand, type ToolTab } from "../tool-tabs";
 import type { SheetMenuItem, SheetTextKey } from "./sheetEditPorts";
 import type { SheetChartTools } from "./useSheetChartTools";
 import type { SheetCondFormat } from "./useSheetCondFormat";
+import type { SheetDataValidation } from "./useSheetDataValidation";
 import type { SheetFilter } from "./useSheetFilter";
 import type { SheetFormat } from "./useSheetFormat";
 import type { SheetNumberCheck } from "./useSheetNumberCheck";
@@ -28,6 +29,7 @@ export interface SheetToolsOptions {
   /** The entries of the cell menu, as given to `shell.attach`: rows and cells, table, pivot, comment, link, freeze. */
   menuItems?: () => SheetMenuItem[];
   condFormat?: Pick<SheetCondFormat, "offered" | "menu" | "runBar">;
+  dataValidation?: Pick<SheetDataValidation, "offered" | "show">;
   sort?: SheetSort;
   filter?: SheetFilter;
   chart?: Pick<SheetChartTools, "barControls" | "runBar">;
@@ -132,6 +134,7 @@ export function useSheetTools(o: SheetToolsOptions) {
     const name = t("sheet_tool_refresh_pivots");
     return [
       commands(sortFilter?.barControls() ?? []).map((c) => ({ ...c, disabled: off.value, fold: 90 })),
+      o.dataValidation?.offered() ? [{ kind: "button", id: "dataValidation", icon: "mdi:form-dropdown", label: office("dv_title"), disabled: off.value, fold: 55 }] : [],
       [
         ...(o.numberCheck?.checkable() ? [{ kind: "button" as const, id: "checkNumbers", icon: "mdi:calculator-variant-outline", label: t("sheet_tool_check_numbers"), disabled: o.numberCheck.running.value, fold: 60 }] : []),
         ...(pivots ? [{ kind: "button" as const, id: "refreshPivots", icon: "mdi:table-refresh", label: pivots.disabled ? `${name} · ${pivots.title}` : name, disabled: pivots.disabled, fold: 70 }] : []),
@@ -178,6 +181,7 @@ export function useSheetTools(o: SheetToolsOptions) {
     if (id in LISTS) return runEntry(LISTS[id as keyof typeof LISTS], value);
     if (ENTRIES[id]) return runEntry(ENTRIES[id], value);
     if (o.condFormat?.runBar(id, value)) return;
+    if (id === "dataValidation") return void o.dataValidation?.show();
     if (!o.chart?.runBar(id, value) && !sortFilter?.runBar(id, value)) void o.format?.run(id, value);
   }
 

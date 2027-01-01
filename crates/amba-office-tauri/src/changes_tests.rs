@@ -20,7 +20,7 @@ use crate::edits_tests::Desk;
 use crate::error::Kind;
 use crate::looks::{
     calculate, cell_format, default_size, edit_cond_formats, format, freeze, hide_lines,
-    number_preview, number_text, resize, HideLines, NumberText, Resized, Sizes,
+    number_preview, number_text, resize, set_validation, HideLines, NumberText, Resized, Sizes,
 };
 use crate::views::{region, stats, Cell};
 use crate::Result;
@@ -222,6 +222,11 @@ const KINDS: &[(&str, Change)] = &[
             "style": { "fill": "FFC7CE" } });
         let change = serde_json::from_value(change).unwrap();
         edit_cond_formats(&d.office, id, "Data", change, Locale::ViVn, base)
+    }),
+    ("data validation", |d, id, base| {
+        let rule = json!({ "kind": "decimal", "formula1": "1,5", "formula2": "9" });
+        let rule = serde_json::from_value(rule).unwrap();
+        set_validation(&d.office, id, "Data", "A:A", rule, Locale::ViVn, base)
     }),
     ("calculate", |d, id, base| calculate(&d.office, id, base)),
     ("freeze", |d, id, base| {

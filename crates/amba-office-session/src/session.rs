@@ -10,6 +10,7 @@ use crate::deck_cache::{is_drawable, DeckCache};
 use crate::document_cache::{is_layable, DocumentCache};
 use crate::error::read_error;
 use crate::find::Finds;
+use crate::plan_validation::{self, CellRule};
 use crate::reads::{Reading, Reads};
 use crate::sheet::{self, Kind, PendingSheet};
 use crate::view_cache::ViewCache;
@@ -435,6 +436,41 @@ impl Session {
         self.reading(&t.path).run(|| match self.rules_of(t)? {
             Some(wb) => wb
                 .validation_list_contains_in(sheet, row, col, value, locale)
+                .map_err(sheet::unreadable),
+            None => Ok(None),
+        })
+    }
+
+    /// The rule of data validation of a cell (`row`, `col`, from 0), of any kind, as a person types it by the
+    /// signs of `locale`; `None` for a cell without one and for other files than `.xlsx` and `.xlsm`.
+    pub fn cell_rule(
+        &self,
+        t: &Target,
+        sheet: &str,
+        row: u32,
+        col: u32,
+        locale: Locale,
+    ) -> Result<Option<CellRule>, SessionError> {
+        self.reading(&t.path).run(|| match self.rules_of(t)? {
+            Some(wb) => plan_validation::cell_rule(&wb, sheet, row, col, locale),
+            None => Ok(None),
+        })
+    }
+
+    /// Whether the rule of a cell, of any kind, allows what is typed into it. `None` for a cell without a
+    /// rule, and when it cannot be told: a formula is typed, or the rule asks for what is not calculated here.
+    pub fn cell_allows(
+        &self,
+        t: &Target,
+        sheet: &str,
+        row: u32,
+        col: u32,
+        typed: &str,
+        locale: Locale,
+    ) -> Result<Option<bool>, SessionError> {
+        self.reading(&t.path).run(|| match self.rules_of(t)? {
+            Some(wb) => wb
+                .data_rule_allows(sheet, row, col, typed, locale)
                 .map_err(sheet::unreadable),
             None => Ok(None),
         })

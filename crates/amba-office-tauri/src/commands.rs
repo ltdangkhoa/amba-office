@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use amba_office::numfmt::Locale;
 use amba_office::xlsx::view::{SpillRange, ValidationList};
+use amba_office_session::plan_validation::CellRule;
 use amba_office_session::{FindMatches, SheetCharts, SheetInfo};
 use tauri::ipc::Response;
 use tauri::{Runtime, WebviewWindow};
@@ -158,6 +159,35 @@ pub async fn validation_list_accepts_command(
 ) -> Result<Option<bool>> {
     blocking(app, move |s| {
         views::validation_accepts(s, &id, &sheet, at, &value, s.locale(locale))
+    })
+    .await
+}
+
+#[tauri::command(async, rename = "cell_rule")]
+pub async fn cell_rule_command(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    at: Cell,
+    locale: Option<Locale>,
+) -> Result<Option<CellRule>> {
+    blocking(app, move |s| {
+        views::cell_rule(s, &id, &sheet, at, s.locale(locale))
+    })
+    .await
+}
+
+#[tauri::command(async, rename = "cell_allows")]
+pub async fn cell_allows_command(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    at: Cell,
+    value: String,
+    locale: Option<Locale>,
+) -> Result<Option<bool>> {
+    blocking(app, move |s| {
+        views::cell_allows(s, &id, &sheet, at, &value, s.locale(locale))
     })
     .await
 }

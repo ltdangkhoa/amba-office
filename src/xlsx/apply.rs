@@ -926,6 +926,14 @@ impl Workbook {
                 scope.object(&name, Obj::CondFormats);
                 Ok(format!("{name}: conditional format {from} → {to}"))
             }
+            Op::SetDataValidation { sheet, range, rule } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                self.set_data_validation(&part, range, rule.as_ref())?;
+                scope.object(&name, Obj::Validations);
+                let done = if rule.is_some() { "set" } else { "cleared" };
+                Ok(format!("{name}: data validation {done} on {range}"))
+            }
             Op::AddDataValidation {
                 sheet,
                 range,
