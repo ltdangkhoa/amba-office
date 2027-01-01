@@ -82,6 +82,7 @@ fn only(wb: &ViewWorkbook, name: &str) -> Op {
         col: 0,
         values: vec![name.into()],
         blank: false,
+        dates: vec![],
     };
     filter_op(wb, "Data", None, &set, Locale::EnUs, day).unwrap()
 }

@@ -23,12 +23,30 @@ export interface FilterRule {
   dynamic?: { type: string; val?: number; maxVal?: number };
 }
 
+/** Dates that pass beside the values: a year, a month of it, and so on down to a second. */
+export interface FilterDateGroup {
+  year: number;
+  month?: number;
+  day?: number;
+  hour?: number;
+  minute?: number;
+  second?: number;
+}
+
+/** A day among the values of a filter column: `day` is `2026-10-03`, `text` what a cell with it shows. */
+export interface FilterDay {
+  day: string;
+  text: string;
+}
+
 /** One filtered column: the shown values that pass, `blank` for empty cells, or a rule. */
 export interface FilterColumn extends FilterRule {
   col: number;
   values: string[];
   blank: boolean;
-  /** A criterion the editor does not change (colour, icon, date groups). */
+  /** The dates that pass too. */
+  dates?: FilterDateGroup[];
+  /** A criterion the editor does not change (colour, icon). */
   other: boolean;
 }
 
@@ -38,6 +56,8 @@ export type FilterColumnKind = "text" | "number" | "date";
 /** The shown values of one filter column. */
 export interface FilterValues {
   items: string[];
+  /** The days of the cells that hold dates, the earliest first: the list shows them by year and month. */
+  days?: FilterDay[];
   blank: boolean;
   /** Only the first values are listed. */
   truncated: boolean;
@@ -75,6 +95,8 @@ export interface FilterPopoverState {
   values: FilterValues | null;
   /** The values ticked when it opened. */
   checked: string[];
+  /** The days ticked when it opened, as `2026-10-03`. */
+  checkedDays?: string[];
   blankChecked: boolean;
   /** The column has a criterion the editor does not change (shown as a note). */
   other: boolean;
@@ -194,8 +216,8 @@ export interface AutoFilterPort {
   /** Opens the popover of `b` (closes it when it is already open there). */
   openFor(b: FilterButton): unknown;
   close(): unknown;
-  /** OK: `values` (and blanks) pass; every value ticked (`all`) clears the column. */
-  apply(values: string[], blank: boolean, all: boolean): unknown;
+  /** OK: `values`, the days of `days` (and blanks) pass; every value ticked (`all`) clears the column. */
+  apply(values: string[], blank: boolean, all: boolean, days?: string[]): unknown;
   /** The rule form's OK. */
   applyRule(rule: FilterRule): unknown;
   /** Clears the open column's filter. */

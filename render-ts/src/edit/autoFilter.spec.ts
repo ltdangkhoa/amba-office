@@ -5,7 +5,7 @@ import type { OfficeLocale } from "./numberLocale.js";
 import { describe, expect, it } from "vitest";
 import { SheetGeometry, type Box, type CellRect, type ViewState } from "../grid/geometry.js";
 import type { SheetLayoutJson } from "../grid/sheetLayout.js";
-import { activeFilters, createAutoFilter, filterButtons, filterChecks, filterCount, filterKey, filterTarget, isFilterToggleKey, layoutTableFilters, type AutoFilterOptions, type FilterGeometry } from "./autoFilter.js";
+import { activeFilters, createAutoFilter, filterButtons, filterChecks, filterCount, filterDateGroups, filterKey, filterTarget, isFilterToggleKey, layoutTableFilters, type AutoFilterOptions, type FilterGeometry } from "./autoFilter.js";
 import { createEditHistory } from "./editHistory.js";
 import type { AutoFilterTransport, FilterAction, FilterColumn, FilterValues, SheetFiltersState } from "./editTransport.js";
 import type { SortSpec } from "./sortRange.js";
@@ -169,11 +169,27 @@ describe("AutoFilter rules (pure)", () => {
 
   it("ticks the values that pass (trimmed, any case), everything for no filter, another criterion or a rule", () => {
     const values = { items: ["An", "bình ", "Chi"], blank: true, truncated: false };
-    expect(filterChecks(values, null)).toEqual({ checked: ["An", "bình ", "Chi"], blankChecked: true });
-    expect(filterChecks(values, col(0, { values: [" Bình", "chi"] }))).toEqual({ checked: ["bình ", "Chi"], blankChecked: false });
-    expect(filterChecks(values, col(0, { values: [], blank: true }))).toEqual({ checked: [], blankChecked: true });
-    expect(filterChecks(values, col(0, { other: true }))).toEqual({ checked: ["An", "bình ", "Chi"], blankChecked: true });
-    expect(filterChecks(values, col(0, { top10: { top: true, percent: false, val: 3 } }))).toEqual({ checked: ["An", "bình ", "Chi"], blankChecked: true });
+    expect(filterChecks(values, null)).toEqual({ checked: ["An", "bình ", "Chi"], checkedDays: [], blankChecked: true });
+    expect(filterChecks(values, col(0, { values: [" Bình", "chi"] }))).toEqual({ checked: ["bình ", "Chi"], checkedDays: [], blankChecked: false });
+    expect(filterChecks(values, col(0, { values: [], blank: true }))).toEqual({ checked: [], checkedDays: [], blankChecked: true });
+    expect(filterChecks(values, col(0, { other: true }))).toEqual({ checked: ["An", "bình ", "Chi"], checkedDays: [], blankChecked: true });
+    expect(filterChecks(values, col(0, { top10: { top: true, percent: false, val: 3 } }))).toEqual({ checked: ["An", "bình ", "Chi"], checkedDays: [], blankChecked: true });
+  });
+
+  it("ticks the days of a year, month or day group, and keeps whole years and months as one group", () => {
+    const days = ["2025-03-01", "2026-10-03", "2026-10-05", "2026-11-02"].map((day) => ({ day, text: day.split("-").reverse().join("/") }));
+    const values: FilterValues = { items: [], days, blank: false, truncated: false };
+    const ticked = (over: Partial<FilterColumn>) => filterChecks(values, col(0, over)).checkedDays;
+    expect(filterChecks(values, null).checkedDays).toEqual(days.map((d) => d.day));
+    expect(ticked({ dates: [{ year: 2025 }, { year: 2026, month: 11 }] })).toEqual(["2025-03-01", "2026-11-02"]);
+    expect(ticked({ dates: [{ year: 2026, month: 10, day: 5 }] })).toEqual(["2026-10-05"]);
+    expect(ticked({ dates: [{ year: 2026, month: 10, day: 5, hour: 9 }] })).toEqual(["2026-10-05"]);
+    // A file that keeps the shown text of the date.
+    expect(ticked({ values: ["03/10/2026"] })).toEqual(["2026-10-03"]);
+
+    expect(filterDateGroups(days, ["2025-03-01", "2026-10-05", "2026-11-02"])).toEqual([{ year: 2025 }, { year: 2026, month: 10, day: 5 }, { year: 2026, month: 11 }]);
+    expect(filterDateGroups(days, days.slice(1).map((d) => d.day))).toEqual([{ year: 2026 }]);
+    expect(filterDateGroups(days, [])).toEqual([]);
   });
 
   it("Ctrl+Shift+L / ⌘⇧L is the filter key", () => {

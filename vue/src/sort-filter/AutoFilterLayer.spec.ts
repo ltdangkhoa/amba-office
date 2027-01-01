@@ -137,7 +137,7 @@ describe("AutoFilterLayer", () => {
     expect(p.clear).toHaveBeenCalledTimes(1);
     await w.findAll('[data-testid="canvas-filter-item"]')[1].trigger("click");
     await w.get('[data-testid="canvas-filter-ok"]').trigger("click");
-    expect(p.apply).toHaveBeenCalledWith(["b"], false, false);
+    expect(p.apply).toHaveBeenCalledWith(["b"], false, false, []);
     await w.get('[data-testid="canvas-filter-cancel"]').trigger("click");
     expect(p.close).toHaveBeenCalledTimes(1);
     await flushPromises();

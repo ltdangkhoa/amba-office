@@ -56,6 +56,7 @@ fn set(col: u32, values: &[&str], blank: bool) -> FilterAction {
         col,
         values: values.iter().map(|v| v.to_string()).collect(),
         blank,
+        dates: vec![],
     }
 }
 
@@ -174,6 +175,27 @@ fn dates_count_from_the_given_day() {
     assert_eq!(hide("thisMonth", TODAY), [3, 4]);
     let october = Day { month: 10, ..TODAY };
     assert_eq!(hide("thisMonth", october), [2, 4, 5]);
+}
+
+#[test]
+fn dates_are_listed_as_days_and_pass_by_month() {
+    let wb = after("Data", None, &[]);
+    let found = values(&wb, "Data", None, 2);
+    assert!(found.items.is_empty());
+    let days: Vec<_> = found
+        .days
+        .iter()
+        .map(|d| (d.day.as_str(), d.text.as_str()))
+        .collect();
+    assert_eq!(days[0], ("2025-03-01", "01/03/2025"));
+    assert_eq!(
+        days[1..].iter().map(|d| d.0).collect::<Vec<_>>(),
+        ["2026-10-05", "2026-11-02", "2026-11-18"]
+    );
+    let november =
+        r#"{"kind":"set","col":2,"values":[],"blank":false,"dates":[{"year":2026,"month":11}]}"#;
+    let wb = after("Data", None, &[serde_json::from_str(november).unwrap()]);
+    assert_eq!(hidden(&wb, "Data"), [2, 3]);
 }
 
 #[test]

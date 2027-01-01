@@ -29,7 +29,7 @@ describe("FilterPopover", () => {
     expect(w.get('[data-testid="canvas-filter-popover"]').attributes("role")).toBe("dialog");
     expect(w.find('[data-testid="canvas-filter-clear"]').exists()).toBe(false);
     await w.get('[data-testid="canvas-filter-ok"]').trigger("click");
-    expect(w.emitted("ok")?.[0]).toEqual([["Hà Nội", "Đà Nẵng", "Huế"], true, true]);
+    expect(w.emitted("ok")?.[0]).toEqual([["Hà Nội", "Đà Nẵng", "Huế"], true, true, []]);
     w.unmount();
   });
 
@@ -39,10 +39,48 @@ describe("FilterPopover", () => {
     await rows(w)[4].trigger("click");
     expect(checked(w)).toEqual([false, true, false, true, false]);
     await w.get('[data-testid="canvas-filter-ok"]').trigger("click");
-    expect(w.emitted("ok")?.[0]).toEqual([["Hà Nội", "Huế"], false, false]);
+    expect(w.emitted("ok")?.[0]).toEqual([["Hà Nội", "Huế"], false, false, []]);
     expect(w.find('[data-testid="canvas-filter-clear"]').exists()).toBe(true);
     await w.get('[data-testid="canvas-filter-clear"]').trigger("click");
     expect(w.emitted("clear")).toHaveLength(1);
+    w.unmount();
+  });
+
+  it("lists dates by year, month and day; a group ticks its days", async () => {
+    const days = ["2025-03-01", "2026-10-03", "2026-10-05", "2026-11-02"].map((day) => ({ day, text: day.split("-").reverse().join("/") }));
+    const w = mountPop({ values: values({ items: ["later"], days, blank: false }), checked: ["later"], checkedDays: days.map((d) => d.day) });
+    expect(texts(w)).toEqual(["(Select all)", "2026", "2025", "later"]);
+    await rows(w)[1].get('[data-testid="canvas-filter-open-date"]').trigger("click");
+    expect(texts(w)).toEqual(["(Select all)", "2026", "Month 10", "Month 11", "2025", "later"]);
+    expect(checked(w).every(Boolean), "opening ticks nothing").toBe(true);
+    await rows(w)[2].get('[data-testid="canvas-filter-open-date"]').trigger("click");
+    expect(texts(w).slice(2, 5)).toEqual(["Month 10", "3", "5"]);
+    await rows(w)[3].trigger("click");
+    expect(checked(w)).toEqual([false, false, false, false, true, true, true, true]);
+    const box = (i: number) => rows(w)[i].get("input").element as HTMLInputElement;
+    expect([box(1).indeterminate, box(2).indeterminate, box(5).indeterminate]).toEqual([true, true, false]);
+    await rows(w)[6].trigger("click");
+    await w.get('[data-testid="canvas-filter-ok"]').trigger("click");
+    expect(w.emitted("ok")?.[0]).toEqual([["later"], false, false, ["2026-10-05", "2026-11-02"]]);
+
+    // A search opens what it finds, by the shown text, the year or the month.
+    const search = w.get('[data-testid="canvas-filter-search"]');
+    await search.setValue("03/10");
+    expect(texts(w)).toEqual(["(Select all)", "2026", "Month 10", "3"]);
+    await search.setValue("2025");
+    expect(texts(w)).toEqual(["(Select all)", "2025", "Month 3", "1"]);
+    w.unmount();
+  });
+
+  it("opens and closes a year with the arrow keys", async () => {
+    const w = mountPop({ values: values({ items: [], days: [{ day: "2026-10-03", text: "03/10/2026" }], blank: false }), checked: [], checkedDays: [] });
+    const list = w.get('[role="listbox"]');
+    await list.trigger("keydown", { key: "ArrowDown" });
+    await list.trigger("keydown", { key: "ArrowRight" });
+    expect(texts(w)).toEqual(["(Select all)", "2026", "Month 10"]);
+    expect(rows(w)[1].attributes("aria-expanded")).toBe("true");
+    await list.trigger("keydown", { key: "ArrowLeft" });
+    expect(texts(w)).toEqual(["(Select all)", "2026"]);
     w.unmount();
   });
 
@@ -64,7 +102,7 @@ describe("FilterPopover", () => {
     expect(texts(w)).toEqual(["(Select all)", "Đà Nẵng"]);
     await rows(w)[0].trigger("click");
     await w.get('[data-testid="canvas-filter-ok"]').trigger("click");
-    expect(w.emitted("ok")?.[0]).toEqual([["Đà Nẵng"], false, false]);
+    expect(w.emitted("ok")?.[0]).toEqual([["Đà Nẵng"], false, false, []]);
     await w.get('[data-testid="canvas-filter-search"]').setValue("zzz");
     expect(w.text()).toContain("No value matches");
     w.unmount();
@@ -83,7 +121,7 @@ describe("FilterPopover", () => {
     await list.trigger("keydown", { key: " " });
     expect(checked(w)[1]).toBe(false);
     await list.trigger("keydown", { key: "Enter" });
-    expect(w.emitted("ok")?.[0]).toEqual([["Đà Nẵng", "Huế"], true, false]);
+    expect(w.emitted("ok")?.[0]).toEqual([["Đà Nẵng", "Huế"], true, false, []]);
     await list.trigger("keydown", { key: "Escape" });
     expect(w.emitted("cancel")).toHaveLength(1);
     w.unmount();
@@ -105,7 +143,7 @@ describe("FilterPopover", () => {
   it("notes a criterion it does not change, with the host's text or its own", () => {
     const own = mountPop({ other: true, filtered: true });
     expect(own.get('[data-testid="canvas-filter-other"]').text()).toBe(
-      "This column has a filter this editor cannot change (by colour, icon or date groups). Pick values to replace it, or clear it.",
+      "This column has a filter this editor cannot change (by colour or icon). Pick values to replace it, or clear it.",
     );
     own.unmount();
     const host = mountPop({ other: true, otherNote: "Host note" });

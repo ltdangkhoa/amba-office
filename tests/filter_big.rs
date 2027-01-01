@@ -256,6 +256,7 @@ fn a_filter_change_on_a_sheet_past_the_part_cap() {
                 col: FILTER_COL,
                 values: vec!["Kho B".into()],
                 blank: false,
+                dates: vec![],
             },
         )
     });

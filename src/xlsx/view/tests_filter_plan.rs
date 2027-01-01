@@ -288,6 +288,106 @@ fn reapply_refuses_a_criterion_it_cannot_evaluate() {
 }
 
 #[test]
+fn a_change_beside_a_criterion_we_cannot_evaluate_keeps_what_it_hides() {
+    // A colour hides row 3; the name rule hides all but the rows 2, 3 and 5.
+    let b = done(
+        &on(false),
+        false,
+        &rule(0, false, &[(CustomOp::Equal, "*")]),
+    );
+    let mut wb = Workbook::open(b).unwrap();
+    let hide = serde_json::json!([{ "op": "set_lines_hidden", "sheet": "Data", "rows": "3:3", "hidden": true }]);
+    apply_ops(&mut wb, &crate::xlsx::ops::parse_ops(&hide).unwrap()).unwrap();
+    let b = wb.save().unwrap();
+    let wb = ViewWorkbook::from_bytes(b).unwrap();
+    let styles = wb.style_table(Locale::from_tag("en")).unwrap();
+    let sheet = wb.sheet("Data").unwrap();
+    let mut f = sheet.auto_filter().unwrap().clone();
+    f.columns.push(FilterColumn {
+        col: 1,
+        other: true,
+        ..Default::default()
+    });
+    let ctx = EvalContext {
+        today: NaiveDate::from_ymd_opt(2024, 6, 3).unwrap(),
+        date1904: false,
+    };
+    let target = Target {
+        name: "Data",
+        table: None,
+        filter: Some(&f),
+    };
+    let shown = |change: &SheetFilterChange| match plan(&target, &sheet, &styles, ctx, change) {
+        Ok(Op::SetAutoFilter { show, .. }) => show,
+        o => panic!("{o:?}"),
+    };
+    // Row 6, without a name, comes back; row 3 does not until the colour goes.
+    assert_eq!(shown(&SheetFilterChange::Clear { col: 0 }), [6]);
+    assert_eq!(shown(&SheetFilterChange::Clear { col: 1 }), [3]);
+    assert_eq!(shown(&SheetFilterChange::ClearAll), [3, 6]);
+}
+
+#[test]
+fn dates_pass_by_their_year_month_and_day() {
+    for table in [false, true] {
+        let b = on(table);
+        let june = |day| DateGroup {
+            year: 2024,
+            month: Some(6),
+            day,
+            ..Default::default()
+        };
+        let set = |dates| SheetFilterChange::Set {
+            col: 2,
+            values: vec![],
+            blank: false,
+            dates,
+        };
+        let (f, hidden) = state(
+            &done(&b, table, &set(vec![june(Some(2)), june(Some(4))])),
+            table,
+        );
+        assert_eq!(hidden, [2, 4, 6, 7, 8]);
+        assert_eq!(f.unwrap().columns[0].dates, [june(Some(2)), june(Some(4))]);
+        assert!(state(&done(&b, table, &set(vec![june(None)])), table)
+            .1
+            .is_empty());
+        // By the cell a date is kept as a date; a further column leaves it in force.
+        let by_cell = SheetFilterChange::CellValue {
+            row: 4,
+            col: 2,
+            range: None,
+        };
+        let b = done(&b, table, &by_cell);
+        let b = done(&b, table, &rule(1, false, &[(CustomOp::GreaterThan, "0")]));
+        let (f, hidden) = state(&b, table);
+        assert_eq!(hidden, [2, 3, 4, 6, 7, 8]);
+        let c = f.unwrap().column(2).unwrap().clone();
+        assert_eq!((c.values.len(), c.dates), (0, vec![june(Some(4))]));
+    }
+}
+
+#[test]
+fn a_time_counts_by_the_cell_only_where_it_is_shown() {
+    for (format, want) in [("yyyy-mm-dd", 2), ("yyyy-mm-dd hh:mm", 1)] {
+        let mut wb = Writer::new();
+        let s = wb.add_worksheet().set_name("Data").unwrap();
+        let day = Format::new().set_num_format(format);
+        s.write_string(0, 0, "Day").unwrap();
+        for (r, n) in [(1, 45444.0), (2, 45444.5), (3, 45445.0)] {
+            s.write_number_with_format(r, 0, n, &day).unwrap();
+        }
+        let by_cell = SheetFilterChange::CellValue {
+            row: 2,
+            col: 0,
+            range: Some(Rect::parse("A1:A4").unwrap()),
+        };
+        let b = done(&wb.save_to_buffer().unwrap(), false, &by_cell);
+        assert_eq!(3 - state(&b, false).1.len(), want, "{format}");
+    }
+}
+
+#[test]
 fn text_filters_and_between_survive_save_and_reopen() {
     use CustomOp::*;
     for table in [false, true] {

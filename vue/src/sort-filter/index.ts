@@ -13,6 +13,8 @@ export {
   type FilterColumn,
   type FilterColumnKind,
   type FilterCondDraft,
+  type FilterDateGroup,
+  type FilterDay,
   type FilterModeOption,
   type FilterOpOption,
   type FilterPopoverState,

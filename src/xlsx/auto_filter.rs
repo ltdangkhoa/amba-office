@@ -4,8 +4,8 @@
 //! Excel writes them.
 //!
 //! Value filters, custom filters, top 10 and dynamic filters are evaluated
-//! ([`super::filter_criteria`]). A column with another kind of criterion (colour, icon, date
-//! groups) is read as [`FilterColumn::other`], kept in the file as it is, and passes every
+//! ([`super::filter_criteria`]). A column with another kind of criterion (colour, icon) is
+//! read as [`FilterColumn::other`], kept in the file as it is, and passes every
 //! row when hidden rows are worked out again.
 //!
 //! A sheet with a filter has the hidden sheet-local name `_xlnm._FilterDatabase` over the
@@ -14,7 +14,9 @@
 use crate::verifier::xml::{El, Node};
 use serde::{Deserialize, Serialize};
 
-use super::filter_criteria::{criterion_el, read_criterion, CustomFilters, DynamicFilter, Top10};
+use super::filter_criteria::{
+    criterion_el, read_criterion, CustomFilters, DateGroup, DynamicFilter, Top10,
+};
 use super::objects::AFTER_CF;
 use super::sort::Rect;
 use super::{el_index, insert_ordered, EResult, Workbook};
@@ -39,7 +41,10 @@ pub struct FilterColumn {
     pub values: Vec<String>,
     /// Empty cells pass (`(Trống)`).
     pub blank: bool,
-    /// A criterion AMBA does not evaluate (colour, icon, date groups): kept, passes all.
+    /// The dates that pass beside the values: whole years, months, days.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dates: Vec<DateGroup>,
+    /// A criterion that is not evaluated (colour, icon): kept, passes all.
     #[serde(default)]
     pub other: bool,
     /// One or two comparisons (`<customFilters>`), instead of the value list.
@@ -59,7 +64,8 @@ impl FilterColumn {
         !self.other && self.custom.is_none() && self.top10.is_none() && self.dynamic.is_none()
     }
 
-    /// Whether a cell showing `text` passes this column's value list.
+    /// Whether a cell showing `text` passes this column's value list. Its `dates` are asked by a number
+    /// ([`DateGroup::holds`]).
     pub fn passes(&self, text: &str) -> bool {
         if self.other {
             return true;
@@ -105,6 +111,9 @@ fn column_el(range: &Rect, c: &FilterColumn) -> El {
             .children
             .push(Node::El(El::new("filter").with_attr("val", v)));
     }
+    for d in &c.dates {
+        filters.children.push(Node::El(d.el()));
+    }
     col.with_child(filters)
 }
 
@@ -119,9 +128,12 @@ fn column_of(fc: &El, range: &Rect) -> Option<FilterColumn> {
     match kids.as_slice() {
         [f] if f.local() == "filters" => {
             c.blank = matches!(f.get("blank"), Some("1") | Some("true"));
+            // Dates of another calendar.
+            c.other = !matches!(f.get("calendarType"), None | Some("none" | "gregorian"));
             for e in f.els() {
-                match (e.local(), e.get("val")) {
-                    ("filter", Some(v)) => c.values.push(v.to_string()),
+                match (e.local(), e.get("val"), DateGroup::read(e)) {
+                    ("filter", Some(v), _) => c.values.push(v.to_string()),
+                    ("dateGroupItem", _, Some(d)) => c.dates.push(d),
                     _ => c.other = true,
                 }
             }

@@ -160,6 +160,100 @@ pub struct DynamicFilter {
     pub max_val: Option<f64>,
 }
 
+/// A stretch of dates that passes a value list (`<dateGroupItem>`): a year, a month of it, and so on
+/// down to a second. The parts from the first `None` on are open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DateGroup {
+    /// The year, such as 2026.
+    pub year: i32,
+    /// The month, from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub month: Option<u32>,
+    /// The day of the month, from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<u32>,
+    /// The hour, from 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hour: Option<u32>,
+    /// The minute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minute: Option<u32>,
+    /// The second.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second: Option<u32>,
+}
+
+/// The parts of a [`DateGroup`] after the year, as the file names them.
+const DATE_PARTS: [&str; 5] = ["month", "day", "hour", "minute", "second"];
+
+impl DateGroup {
+    /// The day of serial `n`, or its second when it has a time of day.
+    pub fn of(n: f64, ctx: &EvalContext) -> Option<Self> {
+        let (date, [hour, minute, second]) = ctx.moment(n)?;
+        let time = (hour, minute, second) != (0, 0, 0);
+        Some(Self {
+            year: date.year(),
+            month: Some(date.month()),
+            day: Some(date.day()),
+            hour: time.then_some(hour),
+            minute: time.then_some(minute),
+            second: time.then_some(second),
+        })
+    }
+
+    fn parts(&self) -> [Option<u32>; 5] {
+        [self.month, self.day, self.hour, self.minute, self.second]
+    }
+
+    /// Whether serial `n` is in it.
+    pub fn holds(&self, n: f64, ctx: &EvalContext) -> bool {
+        let Some((date, [h, m, s])) = ctx.moment(n) else {
+            return false;
+        };
+        date.year() == self.year
+            && self
+                .parts()
+                .iter()
+                .map_while(|p| *p)
+                .zip([date.month(), date.day(), h, m, s])
+                .all(|(want, is)| want == is)
+    }
+
+    /// Reads a `<dateGroupItem>`; `None` when it lacks a part its grouping needs.
+    pub(crate) fn read(e: &El) -> Option<Self> {
+        let whole = |k: &str| e.get(k)?.parse::<u32>().ok();
+        let depth = match e.get("dateTimeGrouping")? {
+            "year" => 0,
+            k => DATE_PARTS.iter().position(|p| *p == k)? + 1,
+        };
+        let mut parts = [None; 5];
+        for (slot, name) in parts.iter_mut().zip(DATE_PARTS).take(depth) {
+            *slot = Some(whole(name)?);
+        }
+        let [month, day, hour, minute, second] = parts;
+        Some(Self {
+            year: whole("year")?.try_into().ok()?,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+        })
+    }
+
+    /// The `<dateGroupItem>` of it.
+    pub(crate) fn el(&self) -> El {
+        let mut e = El::new("dateGroupItem").with_attr("year", &self.year.to_string());
+        let mut grouping = "year";
+        for (part, name) in self.parts().iter().map_while(|p| *p).zip(DATE_PARTS) {
+            e.set(name, &part.to_string());
+            grouping = name;
+        }
+        e.with_attr("dateTimeGrouping", grouping)
+    }
+}
+
 /// What the evaluator knows of the moment and the workbook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EvalContext {
@@ -181,6 +275,15 @@ impl EvalContext {
     /// The serial number of `d`.
     pub fn serial(&self, d: NaiveDate) -> f64 {
         (d - self.epoch()).num_days() as f64
+    }
+
+    /// The date of serial `n`, and its hour, minute and second.
+    fn moment(&self, n: f64) -> Option<(NaiveDate, [u32; 3])> {
+        // Of a whole second: 10:00 is kept as a little less than it.
+        let seconds = (n * 86_400.0).round();
+        let date = self.date(seconds / 86_400.0)?;
+        let s = (seconds % 86_400.0) as u32;
+        Some((date, [s / 3600, s / 60 % 60, s % 60]))
     }
 
     /// The date of serial `n` (time of day dropped).
@@ -507,6 +610,9 @@ impl FilterEval {
             };
         }
         c.passes(&cell.text)
+            || cell
+                .number
+                .is_some_and(|n| c.dates.iter().any(|d| d.holds(n, &self.ctx)))
     }
 
     /// Whether a row passes every column; `cell_of(col)` is the row's cell in that column.

@@ -15,6 +15,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   rows and columns and shows them again with the size they had. Formulas with `SUBTOTAL` or `AGGREGATE` are calculated again.
 - `Op::SortRange` sorts by several columns: `"then": [{"key": "C", "descending": true}]` orders the rows that are equal in `key`.
   In code: `SortSpec::keys`, `sort::sort_order_by`. A table keeps them all in its sort state.
+- Filters by dates: `FilterColumn::dates` and `SheetFilterChange::Set { dates }` hold whole years, months, days and times
+  (`filter_criteria::DateGroup`), which were kept and not evaluated before. A filter by a cell with a date keeps the date, not its text.
 - A filter is cleared whole, applied again on the values the cells have now, and set by what a cell shows:
   `filter_plan::SheetFilterChange::ClearAll`, `Reapply` and `CellValue`, which turns a filter on where there is none.
   `filter_plan::plan_table_filter` plans every change for the filter of a table.
@@ -43,6 +45,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   it writes and those without a value. The others keep theirs until `Op::Calculate`. Every edit calculated them before.
 - **Breaking:** `Op::SortRange` has the new field `then`. `SortSpec` has `keys` in place of `key_col` and `descending`, and is no
   longer `Copy`.
+- **Breaking:** `FilterColumn` and `SheetFilterChange::Set` have the new field `dates`.
 - **Breaking:** `SheetFilterChange` has new variants and is `#[non_exhaustive]`.
 - **Breaking:** `RecalcStats` has the new field `values_wait` and is `#[non_exhaustive]`: read its fields, or start from
   `RecalcStats::default()`.
@@ -74,6 +77,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- Changing one criterion of a filter showed rows again that a criterion by colour or icon hides. They stay hidden until that
+  criterion is cleared.
 - A text criterion of a filter with `*` or `?`, such as "contains 5", took numbers for texts. It leaves them out now, as a
   spreadsheet does, and "does not contain 5" keeps them.
 - The variables of a `LET` or `LAMBDA` that is written by an edit have the prefix `_xlpm.` in the file; a spreadsheet showed

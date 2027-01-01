@@ -178,7 +178,7 @@ fn values_match_ignoring_case_and_other_criteria_pass() {
 
 #[test]
 fn the_parser_reads_prefixed_and_other_filters() {
-    let xml = br#"<x:worksheet xmlns:x="m"><x:sheetData><x:row r="1"><x:c r="A1" t="inlineStr"><x:is><x:t>autoFilter here</x:t></x:is></x:c></x:row></x:sheetData><x:autoFilter ref="B2:D9"><x:filterColumn colId="1"><x:customFilters><x:customFilter operator="greaterThan" val="5"/></x:customFilters></x:filterColumn><x:filterColumn colId="2"><x:filters><x:filter val="a"/><x:dateGroupItem year="2020" dateTimeGrouping="year"/></x:filters></x:filterColumn></x:autoFilter></x:worksheet>"#;
+    let xml = br#"<x:worksheet xmlns:x="m"><x:sheetData><x:row r="1"><x:c r="A1" t="inlineStr"><x:is><x:t>autoFilter here</x:t></x:is></x:c></x:row></x:sheetData><x:autoFilter ref="B2:D9"><x:filterColumn colId="1"><x:customFilters><x:customFilter operator="greaterThan" val="5"/></x:customFilters></x:filterColumn><x:filterColumn colId="2"><x:filters><x:filter val="a"/><x:dateGroupItem year="2020" dateTimeGrouping="year"/></x:filters></x:filterColumn><x:filterColumn colId="0"><x:filters><x:dateGroupItem year="2020" dateTimeGrouping="month"/></x:filters></x:filterColumn></x:autoFilter></x:worksheet>"#;
     let f = parse_auto_filter(xml).unwrap();
     assert_eq!(
         f.range,
@@ -189,7 +189,7 @@ fn the_parser_reads_prefixed_and_other_filters() {
             last_col: 3
         }
     );
-    assert_eq!(f.columns.len(), 2);
+    assert_eq!(f.columns.len(), 3);
     assert!(!f.columns[0].other && f.columns[0].col == 2);
     let cf = f.columns[0].custom.as_ref().unwrap();
     assert_eq!(
@@ -197,7 +197,12 @@ fn the_parser_reads_prefixed_and_other_filters() {
         crate::xlsx::filter_criteria::CustomOp::GreaterThan
     );
     assert_eq!(cf.conds[0].val, "5");
-    assert!(f.columns[1].other && f.columns[1].values == ["a"]);
+    assert!(!f.columns[1].other && f.columns[1].values == ["a"]);
+    assert_eq!(
+        (f.columns[1].dates[0].year, f.columns[1].dates[0].month),
+        (2020, None)
+    );
+    assert!(f.columns[2].other, "a month group without its month");
     assert!(parse_auto_filter(b"<worksheet><sheetData/></worksheet>").is_none());
 }
 

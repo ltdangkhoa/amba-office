@@ -346,6 +346,56 @@ fn date_buckets_relative_to_today() {
 }
 
 #[test]
+fn a_date_group_holds_its_stretch_of_time() {
+    let at = |d: f64| num(ymd(2026, 10, 3) + d);
+    // 10:00 is kept as a little less than it.
+    let cells = [
+        at(0.0),
+        at(0.416_666_666_6),
+        at(1.0),
+        at(31.0),
+        at(365.0),
+        text("2026"),
+        at(0.999_999_999),
+    ];
+    let year = DateGroup {
+        year: 2026,
+        ..Default::default()
+    };
+    let month = DateGroup {
+        month: Some(10),
+        ..year
+    };
+    let day = DateGroup {
+        day: Some(3),
+        ..month
+    };
+    let hour = DateGroup {
+        hour: Some(10),
+        ..day
+    };
+    for (group, want) in [
+        (year, vec![0, 1, 2, 3, 6]),
+        (month, vec![0, 1, 2, 6]),
+        (day, vec![0, 1]),
+        (hour, vec![1]),
+    ] {
+        let c = FilterColumn {
+            dates: vec![group],
+            ..Default::default()
+        };
+        assert_eq!(passing(c, &cells), want, "{group:?}");
+        assert_eq!(DateGroup::read(&group.el()), Some(group));
+    }
+    assert_eq!(DateGroup::of(ymd(2026, 10, 3), &ctx()), Some(day));
+    let ten = DateGroup::of(ymd(2026, 10, 3) + 10.0 / 24.0, &ctx()).unwrap();
+    assert_eq!(
+        (ten.hour, ten.minute, ten.second),
+        (Some(10), Some(0), Some(0))
+    );
+}
+
+#[test]
 fn above_and_below_average_and_1904_dates() {
     let cells = [num(10.0), num(20.0), num(30.0), num(40.0), text("x")];
     assert_eq!(passing(dynamic("aboveAverage"), &cells), [2, 3]);

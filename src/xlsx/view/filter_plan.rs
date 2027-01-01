@@ -12,9 +12,10 @@
 use serde::Deserialize;
 
 use super::{CellValue, SheetTable, ViewSheet};
+use crate::numfmt::Value;
 use crate::xlsx::auto_filter::{AutoFilter, FilterColumn};
 use crate::xlsx::filter_criteria::{
-    CustomFilters, DynamicFilter, EvalContext, FilterCell, FilterEval, Top10,
+    CustomFilters, DateGroup, DynamicFilter, EvalContext, FilterCell, FilterEval, Top10,
 };
 use crate::xlsx::ops::Op;
 use crate::xlsx::paint::paint_cell;
@@ -42,6 +43,9 @@ pub enum SheetFilterChange {
         values: Vec<String>,
         /// Empty cells pass.
         blank: bool,
+        /// The dates that pass too.
+        #[serde(default)]
+        dates: Vec<DateGroup>,
     },
     /// Column `col` no longer filters.
     Clear {
@@ -68,7 +72,7 @@ pub enum SheetFilterChange {
     /// The saved criteria are evaluated again on the current values (and the current day):
     /// rows are hidden and shown to match, and the bounds, average or threshold a criterion
     /// was written with are brought up to date. Refused for a filter with a criterion that
-    /// is not evaluated (colour, icon, date groups), whose rows it would show again.
+    /// is not evaluated (colour, icon), whose rows it would show again.
     Reapply,
     /// Rows pass when they show, in column `col`, what cell (`row`, `col`) shows (empty
     /// cells when it is empty). Without a filter one is turned on over `range` in the same
@@ -98,6 +102,12 @@ pub fn filter_cell(styles: &StyleTable, sheet: &ViewSheet, row: u32, col: u32) -
         .map(|f| f.text)
         .unwrap_or_default();
     FilterCell { text, number }
+}
+
+/// `n` when a value list takes a cell with this number and a date format for a date: not a time of
+/// day alone, nor one of the days before March 1900 that spreadsheets count one off.
+pub fn filter_day(n: f64, ctx: &EvalContext) -> Option<f64> {
+    (n >= if ctx.date1904 { 1.0 } else { 61.0 }).then_some(n)
 }
 
 /// `f` prepared over the data rows of `sheet` (the numbers top-N and average criteria
@@ -267,9 +277,7 @@ fn plan(
         SheetFilterChange::Reapply => {
             let f = target.filtering()?;
             if f.columns.iter().any(|c| c.other) {
-                return Err(
-                    "a filter by colour, icon or date groups cannot be applied again".into(),
-                );
+                return Err("a filter by colour or icon cannot be applied again".into());
             }
             let (hide, show, eval) = rows_to_change(f, sheet, styles, ctx);
             // Only the criteria whose worked-out bounds moved are written again.
@@ -300,25 +308,42 @@ fn plan(
                         .into(),
                 );
             }
-            let text = filter_cell(styles, sheet, *row, *col).text;
+            let cell = filter_cell(styles, sheet, *row, *col);
+            // A date passes as itself, as a spreadsheet keeps it, not as the text it shows. Its time
+            // of day counts only where the cell shows it.
+            let date = sheet.cell(*row, *col).and_then(|c| {
+                let is_date = styles.num_format(c.style).is_date_time();
+                let n = filter_day(cell.number.filter(|_| is_date)?, &ctx)?;
+                let shown = |n| styles.format_cell(c.style, Value::Number(n)).text;
+                let whole = shown(n) == shown(n.floor());
+                DateGroup::of(if whole { n.floor() } else { n }, &ctx)
+            });
+            let text = cell.text;
             // Shown texts are listed and compared trimmed, ignoring case.
             let text = text.trim();
             let c = FilterColumn {
                 col: *col,
                 blank: text.is_empty(),
-                values: (!text.is_empty())
+                values: (!text.is_empty() && date.is_none())
                     .then(|| text.to_string())
                     .into_iter()
                     .collect(),
+                dates: date.into_iter().collect(),
                 ..Default::default()
             };
             (f, *col, Some(c))
         }
-        SheetFilterChange::Set { col, values, blank } => {
+        SheetFilterChange::Set {
+            col,
+            values,
+            blank,
+            dates,
+        } => {
             let c = FilterColumn {
                 col: *col,
                 values: values.clone(),
                 blank: *blank,
+                dates: dates.clone(),
                 ..Default::default()
             };
             (target.current()?.clone(), *col, Some(c))
@@ -348,10 +373,16 @@ fn plan(
     {
         return Err("the filter rule is empty".into());
     }
+    let before = f.clone();
     let mut next = f;
     next.columns.retain(|c| c.col != col);
     next.columns.extend(new_col.iter().cloned());
-    let (hide, show, eval) = rows_to_change(&next, sheet, styles, ctx);
+    let (hide, mut show, eval) = rows_to_change(&next, sheet, styles, ctx);
+    if next.columns.iter().any(|c| c.other) {
+        // A hidden row that passes all we can evaluate is hidden by a criterion we cannot: it stays so.
+        let before = sheet_evaluator(&before, sheet, ctx);
+        show.retain(|r| !before.passes(|c| filter_cell(styles, sheet, r - 1, c)));
+    }
     let set: Vec<FilterColumn> = new_col
         .and_then(|c| eval.written(c.col))
         .into_iter()

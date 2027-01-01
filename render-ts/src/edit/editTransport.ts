@@ -278,12 +278,30 @@ export interface FilterRule {
   dynamic?: DynamicFilter;
 }
 
+/** Dates that pass beside the values: a year, a month of it, and so on down to a second. */
+export interface FilterDateGroup {
+  year: number;
+  month?: number;
+  day?: number;
+  hour?: number;
+  minute?: number;
+  second?: number;
+}
+
+/** A day among the values of a filter column: `day` is `2026-10-03`, `text` what a cell with it shows. */
+export interface FilterDay {
+  day: string;
+  text: string;
+}
+
 /** One filtered column: the shown values that pass, `blank` for empty cells, or a rule. */
 export interface FilterColumn extends FilterRule {
   col: number;
   values: string[];
   blank: boolean;
-  /** A criterion the editor does not change (colour, icon, date groups): kept as it is. */
+  /** The dates that pass too. */
+  dates?: FilterDateGroup[];
+  /** A criterion the editor does not change (colour, icon): kept as it is. */
   other: boolean;
 }
 
@@ -313,7 +331,10 @@ export type FilterColumnKind = "text" | "number" | "date";
 
 /** The shown values of one filter column (at most 1000), in the rows the other columns leave visible. */
 export interface FilterValues {
+  /** The shown values; those of dates are in `days`. */
   items: string[];
+  /** The days of the cells that hold dates, the earliest first. */
+  days?: FilterDay[];
   blank: boolean;
   truncated: boolean;
   kind?: FilterColumnKind;
@@ -323,7 +344,7 @@ export interface FilterValues {
 export type FilterAction =
   | { kind: "on"; selection: SheetRange; row: number; col: number }
   | { kind: "off" }
-  | { kind: "set"; col: number; values: string[]; blank: boolean }
+  | { kind: "set"; col: number; values: string[]; blank: boolean; dates?: FilterDateGroup[] }
   | { kind: "clear"; col: number }
   | ({ kind: "rule"; col: number } & FilterRule)
   /** No column filters any more; the filter stays on. */

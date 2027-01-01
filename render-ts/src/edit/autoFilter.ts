@@ -23,7 +23,7 @@
 import type { OfficeLocale } from "./numberLocale.js";
 import { busyNow } from "./busyNow.js";
 import type { Box, CellRect, ViewState } from "../grid/geometry.js";
-import type { AutoFilterState, AutoFilterTransport, FilterAction, FilterColumn, FilterRule, FilterValues, SheetFiltersState, SheetRange } from "./editTransport.js";
+import type { AutoFilterState, AutoFilterTransport, FilterAction, FilterColumn, FilterDateGroup, FilterDay, FilterRule, FilterValues, SheetFiltersState, SheetRange } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
 import { sortFilterRefusalKey, type SortFilterRefusalKey, type SortSpec } from "./sortRange.js";
 import { cellsPlace, placeHolds, placeLostKey, type PlaceLostKey, type WritePlace } from "./writePlace.js";
@@ -63,8 +63,10 @@ export interface FilterPopoverState {
   values: FilterValues | null;
   /** The values ticked when it opened (every value when the column does not filter). */
   checked: string[];
+  /** The days of `values.days` ticked when it opened, as `2026-10-03`. */
+  checkedDays: string[];
   blankChecked: boolean;
-  /** The column has a criterion the editor does not change (colour, icon, date groups). */
+  /** The column has a criterion the editor does not change (colour, icon). */
   other: boolean;
   filtered: boolean;
   /** The column's filter, if it has one. */
@@ -171,10 +173,34 @@ export function filterButtons(geo: FilterGeometry | null, view: ViewState, filte
  * pass, and the blanks. A column without a filter, with a criterion the editor does not change,
  * or with a rule ticks everything. Values compare trimmed and case-insensitively.
  */
-export function filterChecks(values: FilterValues, own: FilterColumn | null | undefined): { checked: string[]; blankChecked: boolean } {
+export function filterChecks(values: FilterValues, own: FilterColumn | null | undefined): { checked: string[]; checkedDays: string[]; blankChecked: boolean } {
   const rule = !!(own?.custom || own?.top10 || own?.dynamic);
   const pass = (v: string) => !own || own.other || rule || own.values.some((x) => x.trim().toLowerCase() === v.trim().toLowerCase());
-  return { checked: values.items.filter(pass), blankChecked: !own || own.other || rule || own.blank };
+  const dayPasses = ({ day, text }: FilterDay) => pass(text) || !!own?.dates?.some((g) => inGroup(day, g));
+  return { checked: values.items.filter(pass), checkedDays: (values.days ?? []).filter(dayPasses).map((d) => d.day), blankChecked: !own || own.other || rule || own.blank };
+}
+
+/** Whether some of `day` (`2026-10-03`) is in `group`. */
+function inGroup(day: string, group: FilterDateGroup): boolean {
+  const [year, month, date] = day.split("-").map(Number);
+  return group.year === year && (group.month === undefined || (group.month === month && (group.day === undefined || group.day === date)));
+}
+
+/** The `picked` days as a file keeps them: a year or month whose listed days are all picked is one group. */
+export function filterDateGroups(days: readonly FilterDay[], picked: readonly string[]): FilterDateGroup[] {
+  const on = new Set(picked);
+  const whole = (prefix: string) => days.every((d) => !d.day.startsWith(prefix) || on.has(d.day));
+  const out = new Map<string, FilterDateGroup>();
+  for (const { day } of days) {
+    if (!on.has(day)) continue;
+    const [year, month, date] = day.split("-").map(Number);
+    const [y, m] = [day.slice(0, 5), day.slice(0, 8)];
+    if (out.has(y) || out.has(m)) continue;
+    if (whole(y)) out.set(y, { year });
+    else if (whole(m)) out.set(m, { year, month });
+    else out.set(day, { year, month, day: date });
+  }
+  return [...out.values()];
 }
 
 /** The parts of a key event the filter key reads (a DOM `KeyboardEvent` fits). */
@@ -277,8 +303,8 @@ export interface AutoFilter {
   close(): void;
   /** Cells moved, here or outside: a popover whose column may lie elsewhere closes, with its notice. */
   cellsChanged(): void;
-  /** The popover's OK: `values` (and blanks) pass; every value ticked (`all`) clears the column. */
-  apply(values: string[], blank: boolean, all: boolean): Promise<boolean>;
+  /** The popover's OK: `values`, the days of `days` (and blanks) pass; every value ticked (`all`) clears the column. */
+  apply(values: string[], blank: boolean, all: boolean, days?: string[]): Promise<boolean>;
   /** The rule form's OK: the column passes `rule` (custom, top 10 or dynamic). */
   applyRule(rule: FilterRule): Promise<boolean>;
   /** Clears the popover column's filter. */
@@ -422,7 +448,7 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
     const own = f.columns.find((c) => c.col === col);
     const at = cellsPlace(o);
     popoverAt = at;
-    set({ popover: { col, key: b.key, table: b.table, range: f.range, box: b.box, values: null, checked: [], blankChecked: true, other: !!own?.other, filtered: !!own, column: own ?? null } });
+    set({ popover: { col, key: b.key, table: b.table, range: f.range, box: b.box, values: null, checked: [], checkedDays: [], blankChecked: true, other: !!own?.other, filtered: !!own, column: own ?? null } });
     let values: FilterValues | null;
     try {
       values = await o.transport.readFilterValues(sheet, col, o.locale(), b.table);
@@ -453,11 +479,12 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
     return p && { ...p, at: popoverAt };
   }
 
-  async function apply(values: string[], blank: boolean, all: boolean): Promise<boolean> {
+  async function apply(values: string[], blank: boolean, all: boolean, days: string[] = []): Promise<boolean> {
     const p = take();
     if (!p) return false;
     if (all) return p.filtered ? write({ kind: "clear", col: p.col }, "canvas_filter_cleared", p.table, p.at) : true;
-    return write({ kind: "set", col: p.col, values, blank }, "canvas_filter_applied", p.table, p.at);
+    const dates = filterDateGroups(p.values?.days ?? [], days);
+    return write({ kind: "set", col: p.col, values, blank, ...(dates.length ? { dates } : {}) }, "canvas_filter_applied", p.table, p.at);
   }
 
   async function applyRule(rule: FilterRule): Promise<boolean> {

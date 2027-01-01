@@ -250,6 +250,7 @@ fn changes() -> Vec<(&'static str, SheetFilterChange)> {
                 col: 0,
                 values: vec!["Kho A".into()],
                 blank: false,
+                dates: vec![],
             },
         ),
         (
@@ -258,6 +259,7 @@ fn changes() -> Vec<(&'static str, SheetFilterChange)> {
                 col: 2,
                 values: vec!["5".into(), "7".into(), "13".into()],
                 blank: true,
+                dates: vec![],
             },
         ),
         (

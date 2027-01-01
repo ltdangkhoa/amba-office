@@ -10,6 +10,7 @@ may break the API.
 
 ### Added
 
+- Filters by dates: `FilterAction::Set { dates }` takes whole years, months and days.
 - `FilterAction::ClearAll`, `Reapply` and `CellValue`: a filter is cleared whole, applied again, and set by what a cell shows.
 - `Session::document_pdf` makes a PDF of a document, page for page as its viewer shows it.
 - `SheetInfo::values_wait`: the workbook is calculated by hand and formulas may show an old value until `Op::Calculate`.
@@ -21,6 +22,8 @@ may break the API.
 
 ### Changed
 
+- **Breaking:** `filter_values` lists the cells with dates in `FilterValues::days`, a day once, no longer in `items`.
+- **Breaking:** `FilterAction::Set` has the new field `dates`.
 - `Session::resize` that hides a row or shows it again also calculates the formulas with `SUBTOTAL` or `AGGREGATE`.
 - Typing in a workbook whose sheets read each other, or that asks for the time, no longer calculates and writes all of it.
 

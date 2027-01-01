@@ -76,6 +76,32 @@ pub fn sort_filter2_xlsx(path: &Path) -> Result<(), XlsxError> {
     wb.save(path)
 }
 
+/// Dates of two years in a filter column (`x-filter-dates`). Sheet `Nhật ký`, header A1:B1
+/// (Ngày, Việc), rows 2-7: 30/12/2025, 05/01, 20/01, 03/10 and 03/10 14:30 of 2026, and the
+/// text "chưa rõ".
+pub fn filter_dates_xlsx(path: &Path) -> Result<(), XlsxError> {
+    let mut wb = Workbook::new();
+    let s = wb.add_worksheet().set_name("Nhật ký")?;
+    let bold = Format::new().set_bold();
+    let day = Format::new().set_num_format("dd/mm/yyyy");
+    s.write_string_with_format(0, 0, "Ngày", &bold)?;
+    s.write_string_with_format(0, 1, "Việc", &bold)?;
+    let days = [(2025, 12, 30), (2026, 1, 5), (2026, 1, 20), (2026, 10, 3), (2026, 10, 3)];
+    for (i, (y, m, d)) in days.into_iter().enumerate() {
+        let r = i as u32 + 1;
+        let mut at = ExcelDateTime::from_ymd(y, m, d)?;
+        if r == 5 {
+            at = at.and_hms(14, 30, 0)?;
+        }
+        s.write_datetime_with_format(r, 0, at, &day)?;
+        s.write_string(r, 1, format!("v{r}"))?;
+    }
+    s.write_string(6, 0, "chưa rõ")?;
+    s.write_string(6, 1, "v6")?;
+    s.set_column_width(0, 14)?;
+    wb.save(path)
+}
+
 /// Case and space variants in a filter column (`x-sort-filter2-5`). Sheet
 /// `Hãng`, header A1:B1 (Hãng, Mã), rows 2-8: Hãng holds "Cola", "Cola ", "COLA", "3STAR",
 /// "3Star", an empty cell and "   " (blanks); Mã holds m1..m7.

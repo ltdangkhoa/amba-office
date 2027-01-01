@@ -6,17 +6,20 @@
 //! language. The date buckets ("this month") count from the [`Day`] the caller gives: nothing
 //! here asks the clock.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use amba_office::numfmt::Locale;
 use amba_office::xlsx::auto_filter::AutoFilter;
-use amba_office::xlsx::filter_criteria::{CustomFilters, DynamicFilter, EvalContext, Top10};
+use amba_office::xlsx::filter_criteria::{
+    CustomFilters, DateGroup, DynamicFilter, EvalContext, Top10,
+};
 use amba_office::xlsx::ops::Op;
 use amba_office::xlsx::paint::paint_cell;
 use amba_office::xlsx::sort::{compare_values, Rect, SortValue};
 use amba_office::xlsx::style_table::StyleTable;
 use amba_office::xlsx::view::filter_plan::{
-    filter_cell, plan_sheet_filter, plan_table_filter, sheet_evaluator, SheetFilterChange,
+    filter_cell, filter_day, plan_sheet_filter, plan_table_filter, sheet_evaluator,
+    SheetFilterChange,
 };
 use amba_office::xlsx::view::{CellValue, SheetTable, ViewWorkbook};
 use serde::{Deserialize, Serialize};
@@ -27,6 +30,9 @@ use crate::SessionError;
 
 /// Most values a column's checklist lists.
 pub const MAX_FILTER_VALUES: usize = 1000;
+
+/// Most days a column's checklist lists.
+pub const MAX_FILTER_DAYS: usize = 20_000;
 
 /// A calendar day, as the person at the screen has it. A day that does not exist, such as the
 /// 31st of June, is refused with the code `bad_date` where it is used.
@@ -65,6 +71,9 @@ pub enum FilterAction {
         values: Vec<String>,
         /// Empty cells pass.
         blank: bool,
+        /// The dates that pass too: whole years, months, days.
+        #[serde(default)]
+        dates: Vec<DateGroup>,
     },
     /// Column `col` no longer filters.
     Clear {
@@ -90,7 +99,7 @@ pub enum FilterAction {
     /// No column filters any more; the filter stays on and every row of it is shown.
     ClearAll,
     /// The criteria are evaluated again on the values the cells have now, and on the day given.
-    /// Refused for a filter with a criterion that is not evaluated (colour, icon, date groups).
+    /// Refused for a filter with a criterion that is not evaluated (colour, icon).
     Reapply,
     /// Rows pass when they show, in the cell's column, what the cell shows. Without a filter one is
     /// turned on first, over the cell's table or current region, in the same change.
@@ -115,6 +124,17 @@ pub enum ColumnKind {
     Date,
 }
 
+/// A day among the values of a filter column.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct FilterDay {
+    /// The day, as `2026-10-03`.
+    pub day: String,
+    /// What the first cell with this day shows.
+    pub text: String,
+}
+
 /// The shown values of a filter column.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -122,11 +142,13 @@ pub enum ColumnKind {
 pub struct FilterValues {
     /// Distinct shown texts (up to case and surrounding spaces) of the rows the sheet shows
     /// or only this column's own criterion hides, in sort order
-    /// (numbers by value, text by Vietnamese collation).
+    /// (numbers by value, text by Vietnamese collation). Dates are in `days`.
     pub items: Vec<String>,
+    /// The days of the cells that hold dates, the earliest first.
+    pub days: Vec<FilterDay>,
     /// Some such row of the column is empty.
     pub blank: bool,
-    /// More than [`MAX_FILTER_VALUES`] distinct values; the rest are not listed.
+    /// More than [`MAX_FILTER_VALUES`] distinct values or [`MAX_FILTER_DAYS`] days; the rest are not listed.
     pub truncated: bool,
     /// Numbers or dates offer their own criteria form.
     pub kind: ColumnKind,
@@ -222,7 +244,10 @@ pub fn filter_values(
         return Err(refused("the column is outside the filter"));
     }
     let table = wb.style_table(locale).map_err(unreadable)?;
-    let eval = sheet_evaluator(&f, &s, context(&table, today)?);
+    let ctx = context(&table, today)?;
+    let eval = sheet_evaluator(&f, &s, ctx);
+    let hides_unseen = f.columns.iter().any(|c| c.col != col && c.other);
+    let mut days = BTreeMap::new();
     let others = f.columns.iter().any(|c| c.col != col);
     let mut seen = HashSet::new();
     let mut found: Vec<(SortValue, String)> = vec![];
@@ -232,9 +257,12 @@ pub fn filter_values(
         // A row counts when the sheet shows it, or when only `col`'s own criterion hides
         // it. The shown flags come first: a saved filter that went stale (its value no
         // longer in the column) still lists what Excel listed from the rows it showed.
-        if others && s.row_hidden(r) && !eval.passes_except(col, |c| filter_cell(&table, &s, r, c))
-        {
-            continue;
+        if others && s.row_hidden(r) {
+            let cell = |c| filter_cell(&table, &s, r, c);
+            // Hidden though it passes all that is evaluated: by a colour or icon.
+            if !eval.passes_except(col, cell) || (hides_unseen && eval.passes(cell)) {
+                continue;
+            }
         }
         rows += 1;
         let Some(c) = s.cell(r, col) else { continue };
@@ -251,6 +279,14 @@ pub fn filter_values(
             CellValue::Number(_) => numbers += 1,
             _ => texts += 1,
         }
+        if let CellValue::Number(n) = c.value {
+            if table.num_format(c.style).is_date_time() {
+                if let Some(day) = filter_day(n, &ctx).and_then(|n| ctx.date(n)) {
+                    days.entry(day).or_insert_with(|| text.trim().to_string());
+                    continue;
+                }
+            }
+        }
         // One entry per value up to case and surrounding spaces, as the matching sees it;
         // the first text met is shown, trimmed.
         if seen.insert(text.trim().to_lowercase()) {
@@ -258,7 +294,7 @@ pub fn filter_values(
         }
     }
     found.sort_by(|a, b| compare_values(&a.0, &b.0, false));
-    let truncated = found.len() > MAX_FILTER_VALUES;
+    let truncated = found.len() > MAX_FILTER_VALUES || days.len() > MAX_FILTER_DAYS;
     found.truncate(MAX_FILTER_VALUES);
     let kind = if numbers + dates <= texts {
         ColumnKind::Text
@@ -269,6 +305,14 @@ pub fn filter_values(
     };
     Ok(FilterValues {
         items: found.into_iter().map(|(_, t)| t).collect(),
+        days: days
+            .into_iter()
+            .take(MAX_FILTER_DAYS)
+            .map(|(day, text)| FilterDay {
+                day: day.to_string(),
+                text,
+            })
+            .collect(),
         blank: filled < rows,
         truncated,
         kind,
@@ -340,10 +384,16 @@ pub fn filter_op(
             },
         },
         FilterAction::Off => SheetFilterChange::Off,
-        FilterAction::Set { col, values, blank } => SheetFilterChange::Set {
+        FilterAction::Set {
+            col,
+            values,
+            blank,
+            dates,
+        } => SheetFilterChange::Set {
             col: *col,
             values: values.clone(),
             blank: *blank,
+            dates: dates.clone(),
         },
         FilterAction::Clear { col } => SheetFilterChange::Clear { col: *col },
         FilterAction::Rule {

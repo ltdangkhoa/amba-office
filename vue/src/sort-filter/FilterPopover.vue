@@ -4,7 +4,8 @@
  * shown values with "(Select all)" and "(Blanks)", OK and Cancel. With a rule model, a
  * column also offers "Number filters…", "Date filters…" or "Text filters…", which swaps the checklist for the
  * rule form (`FilterRuleForm`).
- * Keyboard: ↑ ↓ move, Space ticks, Enter is OK, Esc is Cancel. With a search typed, OK keeps
+ * Dates are listed by year, month and day, the latest year first; a year opens with its chevron or →.
+ * Keyboard: ↑ ↓ move, → ← open and close a year or month, Space ticks, Enter is OK, Esc is Cancel. With a search typed, OK keeps
  * only the ticked values that match it, as Excel does. Every value ticked clears the column.
  */
 import { computed, nextTick, onMounted, ref, watch } from "vue";
@@ -18,6 +19,7 @@ const props = defineProps<{
   /** Null while loading. */
   values: FilterValues | null;
   checked: string[];
+  checkedDays?: string[];
   blankChecked: boolean;
   /** The column has a criterion that is not a value list (shown as a note). */
   other?: boolean;
@@ -31,7 +33,7 @@ const props = defineProps<{
   rules?: FilterRuleModel;
 }>();
 const emit = defineEmits<{
-  (e: "ok", values: string[], blank: boolean, all: boolean): void;
+  (e: "ok", values: string[], blank: boolean, all: boolean, days: string[]): void;
   (e: "cancel"): void;
   (e: "sort", descending: boolean): void;
   (e: "clear"): void;
@@ -41,6 +43,8 @@ const emit = defineEmits<{
 const { t } = useOfficeI18n();
 const query = ref("");
 const ticked = ref(new Set(props.checked));
+const tickedDays = ref(new Set(props.checkedDays));
+const opened = ref(new Set<string>());
 const blank = ref(props.blankChecked);
 const index = ref(0);
 const search = ref<HTMLInputElement | null>(null);
@@ -55,9 +59,10 @@ const RULE_LABEL = { number: "filter_number", date: "filter_date", text: "filter
 const hasRule = computed(() => !!(props.column?.custom || props.column?.top10 || props.column?.dynamic));
 
 watch(
-  () => [props.values, props.checked, props.blankChecked] as const,
+  () => [props.values, props.checked, props.checkedDays, props.blankChecked] as const,
   () => {
     ticked.value = new Set(props.checked);
+    tickedDays.value = new Set(props.checkedDays);
     blank.value = props.blankChecked;
   },
 );
@@ -70,49 +75,113 @@ const visible = computed(() => {
 });
 const showBlank = computed(() => !!props.values?.blank && !query.value.trim());
 
-type Row = { kind: "all" } | { kind: "item"; value: string } | { kind: "blank" };
-const rows = computed<Row[]>(() => [{ kind: "all" }, ...visible.value.map((value) => ({ kind: "item" as const, value })), ...(showBlank.value ? [{ kind: "blank" as const }] : [])]);
+/** The days on the list: with a search those whose text, year or month matches. */
+const visibleDays = computed(() => {
+  const days = props.values?.days ?? [];
+  const q = fold(query.value.trim());
+  return q ? days.filter((d) => [d.text, d.day, d.day.slice(0, 4), monthLabel(d.day)].some((x) => fold(x).includes(q))) : days;
+});
+const monthLabel = (day: string) => t("filter_dyn_month", { n: Number(day.slice(5, 7)) });
 
-const allChecked = computed(() => visible.value.every((v) => ticked.value.has(v)) && (!showBlank.value || blank.value));
-const someChecked = computed(() => visible.value.some((v) => ticked.value.has(v)) || (showBlank.value && blank.value));
+/** `key` is `2026`, `2026-10` or `2026-10-03`: a group holds the days that start with it. */
+type DateRow = { kind: "date"; key: string; label: string; level: number; open?: boolean };
+type Row = { kind: "all" } | { kind: "item"; value: string } | { kind: "blank" } | DateRow;
+const dateRows = computed<DateRow[]>(() => {
+  const groups = new Map<string, Map<string, string[]>>();
+  for (const { day } of visibleDays.value) {
+    const [y, m] = [day.slice(0, 4), day.slice(0, 7)];
+    const months = groups.get(y) ?? new Map<string, string[]>();
+    groups.set(y, months.set(m, [...(months.get(m) ?? []), day]));
+  }
+  const isOpen = (key: string) => !!query.value.trim() || opened.value.has(key);
+  const out: DateRow[] = [];
+  for (const [y, months] of [...groups].reverse()) {
+    out.push({ kind: "date", key: y, label: String(Number(y)), level: 1, open: isOpen(y) });
+    if (!isOpen(y)) continue;
+    for (const [m, days] of months) {
+      out.push({ kind: "date", key: m, label: monthLabel(m), level: 2, open: isOpen(m) });
+      if (isOpen(m)) out.push(...days.map((key) => ({ kind: "date" as const, key, label: String(Number(key.slice(8))), level: 3 })));
+    }
+  }
+  return out;
+});
+const rows = computed<Row[]>(() => [
+  { kind: "all" },
+  ...dateRows.value,
+  ...visible.value.map((value) => ({ kind: "item" as const, value })),
+  ...(showBlank.value ? [{ kind: "blank" as const }] : []),
+]);
+
+/** How many of the listed days of a year, month or day are ticked, in one pass over them. */
+const dayCounts = computed(() => {
+  const out = new Map<string, { on: number; of: number }>();
+  for (const { day } of visibleDays.value)
+    for (const key of [day.slice(0, 4), day.slice(0, 7), day]) {
+      const c = out.get(key) ?? { on: 0, of: 0 };
+      c.of++;
+      if (tickedDays.value.has(day)) c.on++;
+      out.set(key, c);
+    }
+  return out;
+});
+
+const allChecked = computed(() => visible.value.every((v) => ticked.value.has(v)) && visibleDays.value.every((d) => tickedDays.value.has(d.day)) && (!showBlank.value || blank.value));
+const someChecked = computed(() => visible.value.some((v) => ticked.value.has(v)) || visibleDays.value.some((d) => tickedDays.value.has(d.day)) || (showBlank.value && blank.value));
 
 function isChecked(r: Row): boolean {
   if (r.kind === "all") return allChecked.value;
   if (r.kind === "blank") return blank.value;
-  return ticked.value.has(r.value);
+  if (r.kind === "item") return ticked.value.has(r.value);
+  const c = dayCounts.value.get(r.key);
+  return !!c && c.on === c.of;
+}
+
+/** Some of it is ticked, not all. */
+function isPartly(r: Row): boolean {
+  if (r.kind === "all") return !allChecked.value && someChecked.value;
+  return r.kind === "date" && !isChecked(r) && !!dayCounts.value.get(r.key)?.on;
+}
+
+function setAll<T>(of: Set<T>, keys: readonly T[], on: boolean): Set<T> {
+  const next = new Set(of);
+  for (const k of keys) {
+    if (on) next.add(k);
+    else next.delete(k);
+  }
+  return next;
 }
 
 function toggle(r: Row) {
-  const next = new Set(ticked.value);
+  const on = !isChecked(r);
+  if (r.kind === "all" || r.kind === "date") {
+    const key = r.kind === "date" ? r.key : "";
+    tickedDays.value = setAll(tickedDays.value, visibleDays.value.filter((d) => d.day.startsWith(key)).map((d) => d.day), on);
+  }
   if (r.kind === "all") {
-    const on = !allChecked.value;
-    for (const v of visible.value) {
-      if (on) next.add(v);
-      else next.delete(v);
-    }
+    ticked.value = setAll(ticked.value, visible.value, on);
     if (showBlank.value) blank.value = on;
-  } else if (r.kind === "blank") {
-    blank.value = !blank.value;
-  } else if (next.has(r.value)) next.delete(r.value);
-  else next.add(r.value);
-  ticked.value = next;
+  } else if (r.kind === "blank") blank.value = on;
+  else if (r.kind === "item") ticked.value = setAll(ticked.value, [r.value], on);
+}
+
+function setOpen(r: DateRow, open: boolean) {
+  if (r.open !== undefined) opened.value = setAll(opened.value, [r.key], open);
 }
 
 /** What OK writes: the ticked values (matching the search when one is typed). */
 const picked = computed(() => {
   const searching = !!query.value.trim();
   const values = visible.value.filter((v) => ticked.value.has(v));
+  const days = visibleDays.value.map((d) => d.day).filter((d) => tickedDays.value.has(d));
   const withBlank = !searching && !!props.values?.blank && blank.value;
-  const items = props.values?.items ?? [];
-  const all = !searching && values.length === items.length && (!props.values?.blank || blank.value);
-  return { values, blank: withBlank, all };
+  return { values, days, blank: withBlank, all: !searching && !!props.values && allChecked.value };
 });
-const canOk = computed(() => !!props.values && (picked.value.values.length > 0 || picked.value.blank));
+const canOk = computed(() => !!props.values && (picked.value.values.length > 0 || picked.value.days.length > 0 || picked.value.blank));
 
 function ok() {
   if (!canOk.value) return;
   const p = picked.value;
-  emit("ok", p.values, p.blank, p.all);
+  emit("ok", p.values, p.blank, p.all, p.days);
 }
 
 function move(delta: number) {
@@ -136,6 +205,14 @@ function onKey(e: KeyboardEvent) {
       if (!inSearch && index.value === 0) search.value?.focus();
       else move(-1);
       break;
+    case "ArrowRight":
+    case "ArrowLeft": {
+      const r = rows.value[index.value];
+      if (inSearch || r?.kind !== "date") return;
+      e.preventDefault();
+      setOpen(r, e.key === "ArrowRight");
+      break;
+    }
     case " ":
       if (inSearch) return;
       e.preventDefault();
@@ -222,24 +299,46 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
       >
         <div
           v-for="(r, i) in rows"
-          :key="r.kind === 'item' ? `v:${r.value}` : r.kind"
+          :key="r.kind === 'item' ? `v:${r.value}` : r.kind === 'date' ? `d:${r.key}` : r.kind"
           :class="[ROW, { 'active ao:bg-primary-soft': i === index, all: r.kind === 'all' }]"
           role="option"
           :aria-selected="isChecked(r)"
           :data-i="i"
           :data-kind="r.kind"
+          :data-date="r.kind === 'date' ? r.key : undefined"
+          :aria-expanded="r.kind === 'date' ? r.open : undefined"
+          :aria-level="r.kind === 'date' ? r.level : undefined"
           data-testid="canvas-filter-item"
           @click="
             index = i;
             toggle(r);
           "
         >
-          <input type="checkbox" tabindex="-1" :checked="isChecked(r)" :indeterminate="r.kind === 'all' && !allChecked && someChecked" @click.prevent />
-          <span class="fp-text ao:overflow-hidden ao:text-ellipsis">{{ r.kind === "all" ? t("filter_select_all") : r.kind === "blank" ? t("filter_blank") : r.value }}</span>
+          <template v-if="r.kind === 'date'">
+            <span class="ao:flex-none" :style="{ width: `${(r.level - 1) * 16}px` }" />
+            <button
+              v-if="r.open !== undefined"
+              type="button"
+              tabindex="-1"
+              class="fp-open ao:flex ao:flex-none ao:p-0"
+              data-testid="canvas-filter-open-date"
+              :title="t(r.open ? 'filter_date_close' : 'filter_date_open')"
+              :aria-label="t(r.open ? 'filter_date_close' : 'filter_date_open')"
+              @click.stop="
+                index = i;
+                setOpen(r, !r.open);
+              "
+            >
+              <Icon :icon="r.open ? 'mdi:chevron-down' : 'mdi:chevron-right'" width="16" />
+            </button>
+            <span v-else class="ao:w-4 ao:flex-none" />
+          </template>
+          <input type="checkbox" tabindex="-1" :checked="isChecked(r)" :indeterminate="isPartly(r)" @click.prevent />
+          <span class="fp-text ao:overflow-hidden ao:text-ellipsis">{{ r.kind === "all" ? t("filter_select_all") : r.kind === "blank" ? t("filter_blank") : r.kind === "date" ? r.label : r.value }}</span>
         </div>
-        <div v-if="!visible.length && query" :class="NOTE">{{ t("filter_none") }}</div>
+        <div v-if="!visible.length && !visibleDays.length && query" :class="NOTE">{{ t("filter_none") }}</div>
       </div>
-      <div v-if="values?.truncated" :class="NOTE" data-testid="canvas-filter-truncated">{{ t("filter_truncated", { n: values.items.length }) }}</div>
+      <div v-if="values?.truncated" :class="NOTE" data-testid="canvas-filter-truncated">{{ t("filter_truncated", { n: values.items.length + (values.days?.length ?? 0) }) }}</div>
       <div class="fp-buttons ao:flex ao:justify-end ao:gap-[6px] ao:pt-[6px]">
         <button type="button" :class="[BTN, BTN_REST]" data-testid="canvas-filter-cancel" @click="emit('cancel')">{{ t("filter_cancel") }}</button>
         <button type="button" :class="[BTN, BTN_PRIMARY]" data-testid="canvas-filter-ok" :disabled="!canOk" @click="ok">{{ t("filter_ok") }}</button>
