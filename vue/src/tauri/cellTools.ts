@@ -5,7 +5,7 @@
  * charts, pivot tables, the number check, frozen panes, the PDF and cleaning. Made after the shell, for its `attach`.
  */
 import { createEditOps, type SheetTab } from "amba-office-render";
-import { sheetQuestions, sheetTableItems, useSheetCellActions, useSheetFilter, useSheetFreeze, useSheetNumberCheck, useSheetReplace, useSheetResize, useSheetSort, useSheetSortFilter, useSheetSpill, useSheetStructure, useSheetTableDesign, useSheetValidation, type SheetFrozenView, type SheetMenuItem, type SheetShell, type SheetTextKey, type SheetTools } from "../sheet";
+import { sheetQuestions, sheetTableItems, useSheetCellActions, useSheetFilter, useSheetFreeze, useSheetHideLines, useSheetNumberCheck, useSheetReplace, useSheetResize, useSheetSort, useSheetSortFilter, useSheetSpill, useSheetStructure, useSheetTableDesign, useSheetValidation, type SheetFrozenView, type SheetMenuItem, type SheetShell, type SheetTextKey, type SheetTools } from "../sheet";
 import { computed, getCurrentInstance } from "vue";
 import { useFileTools } from "./fileTools";
 import { useFormatBar } from "./formatBar";
@@ -53,6 +53,8 @@ export function useCellTools(office: Office, shell: SheetShell<SheetTab>, frozen
     text: sheetT,
     notify,
   });
+
+  const hideLines = useSheetHideLines({ editor, edit, geometry: grid.geometry, sheetName: sheet, selection: () => sel.range.value, text: sheetT, notify });
 
   // ─── Sort and filter ───
   const place = {
@@ -174,7 +176,7 @@ export function useCellTools(office: Office, shell: SheetShell<SheetTab>, frozen
   });
   function menuItems(): SheetMenuItem[] {
     if (!editor.editable.value) return [...freezeItems(), ...whole.menuItems()];
-    const items = ops.menu(structure.menuItems()).map((item) => {
+    const items = ops.menu([...structure.menuItems(), ...hideLines.menuItems()]).map((item) => {
       if (!("labelKey" in item)) return item;
       const { labelKey, ...rest } = item;
       return { ...rest, label: sheetT(labelKey) };
@@ -183,7 +185,7 @@ export function useCellTools(office: Office, shell: SheetShell<SheetTab>, frozen
   }
 
   const tools: SheetTools = {
-    keys: { validation, sortFilter, drawings, spill, cellActions: cells, editOps: { ...ops, handleKey: (e) => tableDesign.handleKey(e) || ops.handleKey(e) } },
+    keys: { hideLines, validation, sortFilter, drawings, spill, cellActions: cells, editOps: { ...ops, handleKey: (e) => tableDesign.handleKey(e) || ops.handleKey(e) } },
     replace,
     validate: validation.allows,
     replayResize: resize.replay,
@@ -195,5 +197,5 @@ export function useCellTools(office: Office, shell: SheetShell<SheetTab>, frozen
     objectMenu: objects.objectMenu,
     menuItems,
   };
-  return { tools, validation, spill, cutBoxes, structure, cells, sort, filter, replace, tableDesign, numberCheck, bar, resize, freeze, drawings, drawing, pivots, pdf: whole.pdf, tidy: whole.tidy };
+  return { tools, validation, spill, cutBoxes, structure, hideLines, cells, sort, filter, replace, tableDesign, numberCheck, bar, resize, freeze, drawings, drawing, pivots, pdf: whole.pdf, tidy: whole.tidy };
 }

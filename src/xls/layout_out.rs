@@ -68,6 +68,8 @@ pub(crate) struct Layout {
     pub default_height: Option<f64>,
     /// The default column width in characters (`defaultColWidth`).
     pub default_width: Option<f64>,
+    /// Rows without an entry are hidden (`zeroHeight`).
+    pub rows_hidden: bool,
 }
 
 /// The grid a binary format holds: `.xls` stops at IV65536, `.xlsb` at XFD1048576.
@@ -139,6 +141,7 @@ pub(crate) fn read(xml: &[u8]) -> Layout {
             l.default_height = num(b"defaultRowHeight");
         }
         l.default_width = num(b"defaultColWidth");
+        l.rows_hidden = truthy(attr(f, b"zeroHeight"));
     }
     for c in tags(xml, b"col", 0, data) {
         let n = |k: &[u8]| attr(&c, k).and_then(|v| v.parse::<u32>().ok());
@@ -313,6 +316,9 @@ pub(crate) fn diff(before: &Layout, after: &Layout, grid: Grid) -> Result<Change
             }
             c.rows.insert(r, b.copied());
         }
+    }
+    if before.rows_hidden != after.rows_hidden {
+        return Err("rows hidden down to the end of the sheet");
     }
     let twips = |h: Option<f64>| h.map(|h| (h * 20.0).round() as i64);
     if twips(before.default_height) != twips(after.default_height) {

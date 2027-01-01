@@ -24,6 +24,8 @@ export function useSheetKeys(o: {
   sortFilter: Handles;
   /** F9 (`useSheetCalculate`). */
   calculate?: Handles;
+  /** ⌃9 and ⌃0 (`useSheetHideLines`), before the zoom's Ctrl+0. */
+  hideLines?: Handles;
   zoom: Handles;
   editOps: Handles;
   /** Delete on cells a formula spilled into is refused. */
@@ -78,7 +80,7 @@ export function useSheetKeys(o: {
       o.find.open();
       return;
     }
-    if (o.zoom.handleKey(e)) {
+    if (o.hideLines?.handleKey(e) || o.zoom.handleKey(e)) {
       e.preventDefault();
       return;
     }

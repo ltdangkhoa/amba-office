@@ -40,7 +40,7 @@ impl ViewSheet {
                 let m = &mut rows_file[i].1;
                 m.hidden = false;
                 // A row left with no height, flag or style has no attributes a parse keeps.
-                if m.height.is_none() && m.style.is_none() {
+                if m.height.is_none() && m.style.is_none() && !self.rows_hidden_by_default {
                     rows_file.remove(i);
                 }
             }

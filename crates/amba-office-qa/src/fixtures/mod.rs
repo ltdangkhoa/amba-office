@@ -41,6 +41,7 @@ mod edit_books_2;
 #[rustfmt::skip]
 pub mod filter_wide;
 #[rustfmt::skip]
+pub mod hide_lines;
 pub mod linked;
 #[rustfmt::skip]
 pub mod formats;
@@ -132,6 +133,7 @@ pub fn write(kind: &str, path: &Path) -> Option<Result<(), String>> {
         "table-design-xlsx" => tables::table_design_xlsx(path),
         "bctc-roundtrip-xlsx" => x(statements::bctc_roundtrip_xlsx(path)),
         "uncached-xlsx" => uncached::uncached_xlsx(path),
+        "hide-lines-xlsx" => x(hide_lines::hide_lines_xlsx(path)),
         "linked-xlsx" => linked::linked_xlsx(path),
         "linked-manual-xlsx" => linked::linked_manual_xlsx(path),
         "bloated-xlsx" => {
@@ -309,6 +311,7 @@ mod tests {
             ("table-design-xlsx", vec!["Opts", "Plain"]),
             ("bctc-roundtrip-xlsx", vec!["CĐKT", "KQKD", "LCTT", "Data"]),
             ("uncached-xlsx", vec![uncached::SHEET, "Hoá đơn", "Tờ khai"]),
+            ("hide-lines-xlsx", vec!["Bảng", "Đầu ẩn"]),
             ("linked-xlsx", vec!["Nhập", "Tồn", "Giá"]),
             ("linked-manual-xlsx", vec!["Nhập", "Tồn", "Giá"]),
         ] {

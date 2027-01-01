@@ -649,6 +649,7 @@ fn named_cells(
             | Op::SetDefaultSize { .. }
             | Op::GrowRowHeight { .. }
             | Op::SetFreeze { .. }
+            | Op::SetLinesHidden { .. }
             | Op::SetPageSetup { .. }
             | Op::SetTabColor { .. }
             | Op::RenameSheet { .. } => {}

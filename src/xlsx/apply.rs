@@ -11,6 +11,7 @@ use super::axis_format::{whole_of, Restyle};
 use super::cells::{check_cell_count, CellValue, ERROR_VALUES};
 use super::chart_xml::Series;
 use super::clear_sheet::covers_sheet;
+use super::hide_lines::{cols_of, rows_of};
 use super::objects::{CfRule, Validation};
 use super::ops::{CellSpec, Op, StyleSpec};
 use super::recalc::date_number;
@@ -721,6 +722,31 @@ impl Workbook {
             Op::Calculate {} => {
                 self.calculate = true;
                 Ok("calculated every formula".into())
+            }
+            Op::SetLinesHidden {
+                sheet,
+                rows,
+                cols,
+                hidden,
+            } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                let mut what = vec![];
+                if let Some(text) = cols {
+                    self.set_cols_hidden(&part, cols_of(text)?, *hidden)?;
+                    scope.object(&name, Obj::ColWidths);
+                    what.push(format!("columns {text}"));
+                }
+                if let Some(text) = rows {
+                    self.set_row_range_hidden(&part, rows_of(text)?, *hidden)?;
+                    // Hidden rows are not part of the verifier's model.
+                    what.push(format!("rows {text}"));
+                }
+                if what.is_empty() {
+                    return Err("set_lines_hidden needs rows or cols".into());
+                }
+                let did = if *hidden { "hid" } else { "showed" };
+                Ok(format!("{name}: {did} {}", what.join(" and ")))
             }
             Op::SetFreeze { sheet, rows, cols } => {
                 let name = self.sheet(sheet)?.name;

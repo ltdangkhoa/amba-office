@@ -515,6 +515,7 @@ export {
   type DrawingPlacement,
   type DrawingTransport,
   type FreezeTransport,
+  type HideLinesTransport,
   type PivotAggName,
   type PivotAxis,
   type PivotCreateInput,
@@ -939,6 +940,20 @@ export {
   type FrozenViewPort,
   type FrozenViewState,
 } from "./edit/freezePanes.js";
+export {
+  createHideLines,
+  hideLinesKey,
+  hideLinesMenu,
+  showChange,
+  type HideLines,
+  type HideLinesKey,
+  type HideLinesMenuEntry,
+  type HideLinesMenuKey,
+  type HideLinesNoticeKey,
+  type HideLinesOptions,
+  type LinesChange,
+  type LinesGeometry,
+} from "./edit/hideLines.js";
 export {
   cellPointAt,
   dragBox,

@@ -49,6 +49,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-format`
 - `allow-freeze`
 - `allow-has-password`
+- `allow-hide-lines`
 - `allow-layout`
 - `allow-licences`
 - `allow-locale`
@@ -1227,6 +1228,32 @@ Enables the has_password command without any pre-configured scope.
 <td>
 
 Denies the has_password command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-hide-lines`
+
+</td>
+<td>
+
+Enables the hide_lines command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-hide-lines`
+
+</td>
+<td>
+
+Denies the hide_lines command without any pre-configured scope.
 
 </td>
 </tr>

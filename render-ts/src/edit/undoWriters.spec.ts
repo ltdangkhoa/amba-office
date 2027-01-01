@@ -13,6 +13,7 @@ import { createDrawingEdit } from "./drawingEdit.js";
 import { createEditHistory } from "./editHistory.js";
 import { createFillHandle } from "./fillHandle.js";
 import { createFreezePanes } from "./freezePanes.js";
+import { createHideLines } from "./hideLines.js";
 import { createNumberCheck } from "./numberCheck.js";
 import { createPasteFlow } from "./pasteFlow.js";
 import { rememberCopy } from "./pastePlan.js";
@@ -185,6 +186,7 @@ const WRITERS: Record<string, { records: number; commands: Record<string, (c: Ct
     commands: { "a fill": (c) => createFillHandle(c.o).fill(cell, { ...cell, lastRow: 2 }, false) },
   },
   freezePanes: { records: 1, commands: { "frozen panes": (c) => createFreezePanes({ ...(c.o as object), view: c.views } as never).apply(1, 0) } },
+  hideLines: { records: 1, commands: { "hidden rows": (c) => createHideLines(c.o).run({ axis: "rows", at: 1, count: 1, hidden: true }) } },
   numberCheck: {
     records: 1,
     commands: {
@@ -374,6 +376,7 @@ describe("a cut whose cells a step moves or changes", () => {
     ["a fill next to it", false, (c) => createFillHandle(c.o).fill(cell, { ...cell, firstRow: 2, lastRow: 2 }, false)],
     ["a chart title", false, WRITERS.chartEdit.commands["a chart title"]],
     ["a row height", false, WRITERS.resizeFlow.commands["a row height"]],
+    ["hidden rows", false, WRITERS.hideLines.commands["hidden rows"]],
     ["frozen panes", false, WRITERS.freezePanes.commands["frozen panes"]],
   ];
 

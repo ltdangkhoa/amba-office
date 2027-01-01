@@ -75,13 +75,18 @@ pub(crate) fn is_asked(formula: &str) -> bool {
 /// Whether `text`, a formula or a whole part of a package, has `TODAY(` or `NOW(` anywhere. Fast,
 /// and never `false` where a formula calls one of them; a text in quotes counts too.
 pub(crate) fn may_be_asked(text: &[u8]) -> bool {
-    let ends = |at: usize, word: &[u8]| {
-        at >= word.len() && text[at - word.len()..at].eq_ignore_ascii_case(word)
+    may_call(text, &["NOW", "TODAY"])
+}
+
+/// Whether `text` has the name of one of `functions` with a bracket after it anywhere.
+pub(crate) fn may_call(text: &[u8], functions: &[&str]) -> bool {
+    let ends = |at: usize, word: &str| {
+        at >= word.len() && text[at - word.len()..at].eq_ignore_ascii_case(word.as_bytes())
     };
     let mut from = 0;
     while let Some(next) = text[from..].iter().position(|b| *b == b'(') {
         let at = from + next;
-        if ends(at, b"NOW") || ends(at, b"TODAY") {
+        if functions.iter().any(|f| ends(at, f)) {
             return true;
         }
         from = at + 1;

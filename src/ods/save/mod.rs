@@ -133,7 +133,8 @@ pub fn check_ops(ops: &[Op]) -> Result<(), SaveError> {
             | Op::SetRowHeight { .. }
             | Op::GrowRowHeight { .. }
             | Op::SetSheetHidden { .. }
-            | Op::SetFreeze { .. } => layout = true,
+            | Op::SetFreeze { .. }
+            | Op::SetLinesHidden { .. } => layout = true,
             other => {
                 return Err(fail(
                     "ods_edit_unsupported",

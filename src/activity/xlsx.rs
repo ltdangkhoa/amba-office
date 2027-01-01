@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::ranges::{self, Axis, Rect};
 use super::{FileKind, SummaryKey as K, Target, TargetSet};
 use crate::a1::{col_idx_to_letters, split_sheet_prefix};
+use crate::xlsx::hide_lines::{cols_of, rows_of};
 use crate::xlsx::ops::{Op, StyleSpec};
 use crate::xlsx::scope::{EditScope, Obj, Step};
 
@@ -464,6 +465,21 @@ fn intent_one(run: &mut Run, op: &Op) {
         } => {
             let sheet = run.name(sheet);
             row_heights(run, &sheet, hide.iter().chain(show).copied().collect());
+        }
+        Op::SetLinesHidden {
+            sheet, rows, cols, ..
+        } => {
+            let sheet = run.name(sheet);
+            if let Some(Ok(rows)) = rows.as_deref().map(rows_of) {
+                let mut tg = t(K::RowHeight).sheet(&sheet).arg("n", rows.clone().count());
+                tg.ranges = vec![format!("{}:{}", rows.start() + 1, rows.end() + 1)];
+                run.push(tg);
+            }
+            if let Some(Ok(cols)) = cols.as_deref().map(cols_of) {
+                let mut tg = t(K::ColWidth).sheet(&sheet).arg("n", cols.clone().count());
+                tg.ranges = a1s(&ranges::lines(Axis::Col, cols.collect()));
+                run.push(tg);
+            }
         }
         Op::SetFreeze { .. } | Op::Calculate {} => {}
         Op::SetComment { .. }

@@ -44,6 +44,7 @@ pub mod filter_patch;
 pub mod format;
 pub mod freeze;
 pub mod future_fns;
+pub mod hide_lines;
 pub mod inspect;
 pub mod kept_runs;
 #[cfg(feature = "legacy")]
@@ -115,7 +116,7 @@ pub mod view;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::{Deref, DerefMut};
 
-use crate::clock::{may_be_asked, LocalTime};
+use crate::clock::{may_be_asked, may_call, LocalTime};
 use crate::verifier::refs;
 use crate::verifier::xml::El;
 use crate::zip_limits::Limits;
@@ -295,8 +296,18 @@ impl Workbook {
     /// parts, without parsing a sheet. A sheet over the cap of a part, which is not calculated
     /// either, does not count.
     pub fn may_ask_for_time(&mut self) -> EResult<bool> {
+        self.may_call(may_be_asked)
+    }
+
+    /// Whether a formula or a defined name may leave hidden rows out (`SUBTOTAL`, `AGGREGATE`), so that
+    /// its value changes when rows are hidden or shown. Read in the same way.
+    pub fn may_read_hidden_rows(&mut self) -> EResult<bool> {
+        self.may_call(|text| may_call(text, &["SUBTOTAL", "AGGREGATE"]))
+    }
+
+    fn may_call(&mut self, asks: impl Fn(&[u8]) -> bool) -> EResult<bool> {
         let names = self.doc(WORKBOOK)?.root.child("definedNames");
-        let named = |e: &El| may_be_asked(e.text().as_bytes());
+        let named = |e: &El| asks(e.text().as_bytes());
         if names.is_some_and(|names| names.els().any(named)) {
             return Ok(true);
         }
@@ -304,7 +315,7 @@ impl Workbook {
             if s.part.is_empty() || !self.has_part(&s.part) || self.over_part_cap(&s.part) {
                 continue;
             }
-            if may_be_asked(&self.read_raw(&s.part)?) {
+            if asks(&self.read_raw(&s.part)?) {
                 return Ok(true);
             }
         }

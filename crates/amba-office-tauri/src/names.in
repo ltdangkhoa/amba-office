@@ -42,6 +42,7 @@
     "format",
     "freeze",
     "has_password",
+    "hide_lines",
     "layout",
     "licences",
     "locale",

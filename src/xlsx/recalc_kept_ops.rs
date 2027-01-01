@@ -1,5 +1,6 @@
 //! Edits after which every formula has the value it had, so that nothing is calculated: a sheet's frozen
-//! rows and columns, and its name, unless something reads the name as a text.
+//! rows and columns, hidden columns, hidden rows unless a formula leaves them out, and the name of a sheet,
+//! unless something reads it as a text.
 
 use super::scope::saved_values_hold;
 use super::{EResult, Workbook};
@@ -12,10 +13,12 @@ const BY_NAME: [&str; 4] = ["indirect", "cell(", "sheet(", "formulatext"];
 
 /// Whether no formula has another value after `ops`. To be asked before they are applied.
 pub(crate) fn keep_all_values(wb: &mut Workbook, ops: &[Op]) -> EResult<bool> {
-    let mut names = vec![];
+    let (mut names, mut rows_hide) = (vec![], false);
     for op in ops {
         match op {
             Op::SetFreeze { .. } => {}
+            // `CELL("width")` is only as new as the last calculation in a spreadsheet too.
+            Op::SetLinesHidden { rows, .. } => rows_hide |= rows.is_some(),
             Op::RenameSheet { to, .. } => {
                 let name = clean_sheet_name(to);
                 // These are written in several ways.
@@ -33,6 +36,9 @@ pub(crate) fn keep_all_values(wb: &mut Workbook, ops: &[Op]) -> EResult<bool> {
         return Ok(false);
     }
     if wb.clock.is_some() && wb.may_ask_for_time()? {
+        return Ok(false);
+    }
+    if rows_hide && wb.may_read_hidden_rows()? {
         return Ok(false);
     }
     if names.is_empty() {

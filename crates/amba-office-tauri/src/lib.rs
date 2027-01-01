@@ -282,6 +282,7 @@ impl Builder {
                 looks::number_preview_command,
                 looks::resize_command,
                 looks::default_size_command,
+                looks::hide_lines_command,
                 looks::calculate_command,
                 looks::freeze_command,
                 sort_filter::sort_plan_command,

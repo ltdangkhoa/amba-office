@@ -302,6 +302,8 @@ export const commands = {
   paste: (id: string, sheet: string, block: PasteBlock, base: string, locale: OfficeLocale) => office<SpreadsheetPasteResult>("paste", { id, sheet, block, base, locale }),
   changeLines: (id: string, sheet: string, lines: { axis: StructureAxis; action: StructureAction; at: number; count: number }, base: string) =>
     office<SpreadsheetStructureResult>("change_lines", { id, sheet, lines, base }),
+  hideLines: (id: string, sheet: string, lines: { axis: StructureAxis; at: number; count: number; hidden: boolean }, base: string) =>
+    office<SpreadsheetStructureResult>("hide_lines", { id, sheet, lines, base }),
   shiftCells: (id: string, sheet: string, area: SheetRange, shift: CellShift, base: string) => office<SpreadsheetStructureResult>("shift_cells", { id, sheet, area, shift, base }),
   clear: (id: string, sheet: string, areas: SheetRange[], base: string) => office<SpreadsheetStructureResult>("clear", { id, sheet, areas, base }),
   format: (id: string, sheet: string, areas: SheetRange[], action: FormatAction, base: string) => office<SpreadsheetFormatResult>("format", { id, sheet, areas, action, base }),

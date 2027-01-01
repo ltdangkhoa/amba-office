@@ -10,6 +10,7 @@ use quick_xml::Reader;
 use super::grid::{self, COLS, ROWS};
 use super::settings_out;
 use super::{fail, Book, SaveError};
+use crate::xlsx::hide_lines::{cols_of, rows_of, to_the_end};
 use crate::xlsx::ops::Op;
 use crate::xlsx::read::{SheetState, Workbook};
 use crate::xlsx::scope::{EditScope, Obj};
@@ -142,6 +143,26 @@ pub(super) fn apply(
                 rows.entry(canonical(sheet))
                     .or_default()
                     .extend(r.keys().map(|k| k.saturating_sub(1)));
+            }
+            Op::SetLinesHidden {
+                sheet,
+                rows: r,
+                cols: c,
+                ..
+            } => {
+                let bad = |e: String| fail("ods_edit_failed", e);
+                if let Some(c) = c {
+                    let set = cols.entry(canonical(sheet)).or_default();
+                    set.extend(cols_of(c).map_err(bad)?);
+                }
+                if let Some(r) = r {
+                    let r = rows_of(r).map_err(bad)?;
+                    if to_the_end(&r) {
+                        let why = "rows down to the end of the sheet cannot be hidden in .ods yet";
+                        return Err(fail("ods_edit_unsupported", why.to_string()));
+                    }
+                    rows.entry(canonical(sheet)).or_default().extend(r);
+                }
             }
             Op::SetSheetHidden { name, .. } => {
                 hidden_sheets.insert(canonical(name));

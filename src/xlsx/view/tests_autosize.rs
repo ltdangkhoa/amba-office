@@ -348,11 +348,8 @@ fn fit_rows_shortcuts_leave_every_row_height_as_it_was() {
         };
         let (fast, slow) = (read(true), read(false));
         assert_eq!(fast, slow, "variant {variant}");
-        // Rows fitted for wrapped text (none under zeroHeight): the comparison is not vacuous.
-        assert_eq!(
-            fast.1.iter().any(|(_, m)| m.fitted),
-            variant != 2,
-            "variant {variant}"
-        );
+        // Rows fitted for wrapped text: the comparison is not vacuous. Under `zeroHeight` too,
+        // where a row that is listed shows.
+        assert!(fast.1.iter().any(|(_, m)| m.fitted), "variant {variant}");
     }
 }

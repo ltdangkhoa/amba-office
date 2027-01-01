@@ -805,6 +805,8 @@ export interface EditTransport {
     count: number,
     baseVersion: string,
   ): Promise<SpreadsheetStructureResult>;
+  /** Hides `count` whole rows or columns of `sheet` from `at`, or shows them with the size they had (op `set_lines_hidden`). */
+  hideLines?(sheet: string, axis: StructureAxis, at: number, count: number, hidden: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /**
    * Excel's Insert Cells (`shift` right or down) or Delete Cells (left or up) on `range` of
    * `sheet` (the xlsx ops `insert_cells` / `delete_cells`); a refusal's message names its reason
@@ -985,6 +987,8 @@ export type FindTransport = Required<Pick<EditTransport, "find">>;
 /** A transport with the replace search and the replace write (replace's). */
 export type ReplaceTransport = Required<Pick<EditTransport, "replaceFind" | "replace" | "revertOwnerEdit">>;
 
+/** A transport with the write that hides and shows rows and columns (`createHideLines`'). */
+export type HideLinesTransport = Required<Pick<EditTransport, "hideLines" | "revertOwnerEdit">>;
 /** A transport with the freeze write (freeze panes'). */
 export type FreezeTransport = Required<Pick<EditTransport, "freeze" | "revertOwnerEdit">>;
 /** A transport with the chart edits (chart edits'). */

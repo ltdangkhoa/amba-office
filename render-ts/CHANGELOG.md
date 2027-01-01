@@ -13,6 +13,9 @@ may break the API. Changes up to 0.3.0 are in the
 
 - `SheetLayoutJson.valuesWait`: the workbook is calculated by hand and formulas may show an old value.
 - `FrameInput.editing`: the cell being typed in, whose text `paintFrame` leaves out.
+- `createHideLines`, with `hideLinesMenu`, `hideLinesKey` and `showChange`: hide and show rows and columns from the menu of their
+  headers and with Ctrl+9 and Ctrl+0. The transport has the optional `hideLines`.
+- `Axis.anyHidden`: whether a stretch of rows or columns has a hidden one.
 - `TableEdit.takeBack`: a table gives back the columns it took by itself, with the names they were given.
 
 ## [0.6.1] - 2026-12-28

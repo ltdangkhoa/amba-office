@@ -12,10 +12,12 @@ may break the API.
 
 - `Session::document_pdf` makes a PDF of a document, page for page as its viewer shows it.
 - `SheetInfo::values_wait`: the workbook is calculated by hand and formulas may show an old value until `Op::Calculate`.
+- `Session::hide_lines` hides rows or columns, or shows them again with the size they had.
 - `Session::copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file.
 
 ### Changed
 
+- `Session::resize` that hides a row or shows it again also calculates the formulas with `SUBTOTAL` or `AGGREGATE`.
 - Typing in a workbook whose sheets read each other, or that asks for the time, no longer calculates and writes all of it.
 
 ## [0.4.0] - 2026-12-28

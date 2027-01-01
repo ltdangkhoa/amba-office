@@ -60,6 +60,7 @@ export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "er
     previewFill: (sheet, source, target, toggle) => worded(commands.fillPreview(id, sheet, { source: plain(source), target: plain(target), toggle }, usual())),
     putCells: (sheet, cells, base) => worded(commands.putCells(id, sheet, cells, base)),
     changeStructure: (sheet, axis, action, at, count, base) => worded(commands.changeLines(id, sheet, { axis, action, at, count }, base)),
+    hideLines: (sheet, axis, at, count, hidden, base) => worded(commands.hideLines(id, sheet, { axis, at, count, hidden }, base)),
     clearContents: (sheet, areas, base) => worded(commands.clear(id, sheet, areas.map(plain), base)),
     format(sheet, areas, action, base) {
       const plainAction = action.kind === "copyFormat" ? { ...action, from: plain(action.from) } : action;

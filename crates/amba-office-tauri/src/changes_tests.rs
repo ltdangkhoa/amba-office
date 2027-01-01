@@ -19,7 +19,8 @@ use crate::edits::{edit_cells, undo};
 use crate::edits_tests::Desk;
 use crate::error::Kind;
 use crate::looks::{
-    calculate, cell_format, default_size, format, freeze, number_preview, resize, Resized, Sizes,
+    calculate, cell_format, default_size, format, freeze, hide_lines, number_preview, resize,
+    HideLines, Resized, Sizes,
 };
 use crate::views::{region, stats, Cell};
 use crate::Result;
@@ -204,6 +205,12 @@ const KINDS: &[(&str, Change)] = &[
     ("default sizes", |d, id, base| {
         let to = serde_json::from_value(json!({ "colWidth": 12.0 })).unwrap();
         default_size(&d.office, id, "Data", to, base)
+    }),
+    ("hide rows", |d, id, base| {
+        hide_lines(&d.office, id, "Data", hide("rows", 1, 2, true), base)
+    }),
+    ("hide columns", |d, id, base| {
+        hide_lines(&d.office, id, "Data", hide("cols", 1, 1, true), base)
     }),
     ("calculate", |d, id, base| calculate(&d.office, id, base)),
     ("freeze", |d, id, base| {
@@ -478,6 +485,9 @@ fn a_change_that_is_refused_writes_nothing() {
         .err(),
         resize(s, &id, "None", &sizes(json!([[0, 9.0]]), json!([])), &base).err(),
         default_size(s, &id, "Data", Default::default(), &base).err(),
+        hide_lines(s, &id, "None", hide("rows", 0, 1, true), &base).err(),
+        hide_lines(s, &id, "Data", hide("rows", 0, 0, true), &base).err(),
+        hide_lines(s, &id, "Data", hide("cols", 16_383, 2, true), &base).err(),
         freeze(s, &id, "None", 1, 0, &base).err(),
         freeze(s, &id, "Data", u32::MAX, 0, &base).err(),
     ];
@@ -585,6 +595,43 @@ fn a_resize_answers_the_sizes_before_and_the_heights_shown() {
     );
     assert_eq!(sent["rows"][0]["height"], json!(null));
     assert!(sent["fileVersion"].is_string() && sent["revisionId"].is_string());
+}
+
+/// What the page sends.
+fn hide(axis: &str, at: u32, count: u32, hidden: bool) -> HideLines {
+    serde_json::from_value(json!({ "axis": axis, "at": at, "count": count, "hidden": hidden }))
+        .unwrap()
+}
+
+#[test]
+fn hidden_rows_and_columns_come_back_with_their_sizes() {
+    let d = Desk::new();
+    let (id, base, path) = open(&d);
+    let to = sizes(json!([[1, 20.0]]), json!([[2, 40.0]]));
+    let base = resize(&d.office, &id, "Data", &to, &base).unwrap();
+    let base = base.saved.file_version;
+    let shown = || {
+        let wb = ViewWorkbook::from_bytes(read(&path)).unwrap();
+        let sheet = wb.sheet("Data").unwrap();
+        (
+            sheet.row_hidden(2),
+            sheet.col_hidden(1),
+            sheet.row_height(2),
+            sheet.col_width(1),
+        )
+    };
+    let set = |axis: &str, hidden: bool, base: &str| {
+        let lines = hide(axis, 1, 2, hidden);
+        let done = hide_lines(&d.office, &id, "Data", lines, base).unwrap();
+        assert!(done.revision_id.is_some());
+        done.file_version
+    };
+    let base = set("rows", true, &base);
+    let base = set("cols", true, &base);
+    assert_eq!(shown(), (true, true, 40.0, 20.0));
+    let base = set("rows", false, &base);
+    set("cols", false, &base);
+    assert_eq!(shown(), (false, false, 40.0, 20.0));
 }
 
 #[test]

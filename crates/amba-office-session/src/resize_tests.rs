@@ -5,8 +5,8 @@ use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use amba_office::xlsx::view::ViewWorkbook;
-use rust_xlsxwriter::Workbook;
+use amba_office::xlsx::view::{CellValue, ViewWorkbook};
+use rust_xlsxwriter::{Formula, Workbook};
 
 use super::*;
 use crate::atomic::fault;
@@ -59,6 +59,12 @@ fn sizes(wb: &ViewWorkbook) -> (f64, f64) {
     (s.col_width(1), s.row_height(2))
 }
 
+/// Whether column B and row 3 are hidden.
+fn hidden_lines(wb: &ViewWorkbook) -> (bool, bool) {
+    let s = wb.sheet("Data").unwrap();
+    (s.col_hidden(1), s.row_hidden(2))
+}
+
 /// The name and the compressed bytes of every entry.
 fn entries(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     let mut a = ZipArchive::new(Cursor::new(bytes)).unwrap();
@@ -108,6 +114,126 @@ fn only_the_sheet_changes_the_view_stays_open_and_undo_is_byte_for_byte() {
     undo(&d, &out);
     d.check(2);
     assert_ne!(sizes(&d.view()).0, 30.0);
+}
+
+/// Data: 1 to 6 in A, their visible sum in C1, which Other reads. Row 3 is 40 points high.
+fn summed() -> Vec<u8> {
+    let mut wb = Workbook::new();
+    let s = wb.add_worksheet().set_name("Data").unwrap();
+    for r in 0..6 {
+        s.write_number(r, 0, f64::from(r + 1)).unwrap();
+    }
+    s.set_row_height(2, 40.0).unwrap();
+    s.set_column_width(1, 30.0).unwrap();
+    s.write_formula(0, 2, Formula::new("=SUBTOTAL(109,A1:A6)").set_result("21"))
+        .unwrap();
+    let s = wb.add_worksheet().set_name("Other").unwrap();
+    s.write_formula(0, 0, Formula::new("=Data!C1*2").set_result("42"))
+        .unwrap();
+    wb.save_to_buffer().unwrap()
+}
+
+/// The sum of Data and the cell of Other that reads it.
+fn sums(d: &Desk) -> (String, String) {
+    let wb = ViewWorkbook::from_bytes(d.bytes()).unwrap();
+    let text = |sheet: &str, col| match wb.sheet(sheet).unwrap().cell(0, col).unwrap().value {
+        CellValue::Number(n) => n.to_string(),
+        v => panic!("{v:?}"),
+    };
+    (text("Data", 2), text("Other", 0))
+}
+
+#[test]
+fn hidden_rows_leave_the_visible_sum_and_undo_is_byte_for_byte() {
+    let d = Desk::new("a.xlsx", summed());
+    let before = sizes(&d.view());
+    let hide = |axis, lines, hidden| {
+        (d.session)
+            .hide_lines(
+                &d.target,
+                "Data",
+                axis,
+                lines,
+                hidden,
+                &d.version(),
+                &grid(),
+            )
+            .unwrap()
+    };
+    let out = hide(StructureAxis::Rows, (2, 2), true);
+    assert_eq!(out.report.applied, ["Data: hid rows 3:4"]);
+    assert_eq!(out.version, Some(d.version()));
+    d.check(1);
+    assert_eq!(hidden_lines(&d.view()), (false, true));
+    assert_eq!(sums(&d), ("14".into(), "28".into()));
+
+    // Shown again, the row has its height and the sum its rows.
+    hide(StructureAxis::Rows, (2, 2), false);
+    assert_eq!(hidden_lines(&d.view()), (false, false));
+    assert_eq!(sizes(&d.view()), before);
+    assert_eq!(sums(&d), ("21".into(), "42".into()));
+
+    // A hidden column changes no sum.
+    let cols = hide(StructureAxis::Cols, (1, 1), true);
+    assert!(cols.report.fast);
+    assert_eq!(cols.report.applied, ["Data: hid columns B:B"]);
+    assert_eq!(hidden_lines(&d.view()), (true, false));
+    assert_eq!(sums(&d), ("21".into(), "42".into()));
+    hide(StructureAxis::Cols, (1, 1), false);
+    assert_eq!(hidden_lines(&d.view()), (false, false));
+    assert_eq!(sizes(&d.view()), before);
+
+    let d = Desk::new("b.xlsx", summed());
+    let out = (d.session)
+        .hide_lines(
+            &d.target,
+            "Data",
+            StructureAxis::Rows,
+            (2, 2),
+            true,
+            &d.version(),
+            &grid(),
+        )
+        .unwrap();
+    let rev = out.recorded.revision().unwrap();
+    d.session
+        .undo(&d.target, rev, &d.version(), &grid())
+        .unwrap();
+    assert!(d.bytes() == d.original, "byte for byte");
+}
+
+#[test]
+fn a_row_resized_to_nothing_leaves_the_visible_sum() {
+    let d = Desk::new("a.xlsx", summed());
+    let set = |height| {
+        let rows = [row(2, height)];
+        (d.session)
+            .resize(&d.target, "Data", &[], &rows, &d.version(), &grid())
+            .unwrap()
+    };
+    set(Some(0.0));
+    assert_eq!(sums(&d), ("18".into(), "36".into()));
+    set(Some(20.0));
+    assert_eq!(sums(&d), ("21".into(), "42".into()));
+}
+
+#[test]
+fn lines_that_are_not_there_are_not_hidden() {
+    let d = Desk::new("a.xlsx", summed());
+    for (sheet, axis, lines) in [
+        ("None", StructureAxis::Rows, (0, 1)),
+        ("Data", StructureAxis::Rows, (0, 0)),
+        ("Data", StructureAxis::Cols, (16_383, 2)),
+        ("Data", StructureAxis::Rows, (u32::MAX, 2)),
+    ] {
+        let done =
+            (d.session).hide_lines(&d.target, sheet, axis, lines, true, &d.version(), &grid());
+        assert!(
+            matches!(done, Err(SessionError::Invalid { .. })),
+            "{sheet} {lines:?}: {done:?}"
+        );
+    }
+    assert!(d.bytes() == d.original);
 }
 
 #[test]

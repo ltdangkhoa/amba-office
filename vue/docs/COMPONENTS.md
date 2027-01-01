@@ -640,6 +640,7 @@ const format = useSheetFormat({
 |---|---|---|
 | `useSheetFormat` | `readCellFormat` and `format`; `previewNumberFormat` for the sample in the code dialog | `OfficeFormatBar` (`controls`, `run`), `NumberFormatDialog` while `customCode` is not null (`previewCode`, `applyCustom`, `closeCustom`) |
 | `useSheetFreeze` | `freeze` | `menuItems()` in the cell menu |
+| `useSheetHideLines` | `hideLines` | `menuItems()` in the cell menu; its `handleKey` (⌃9, ⌃0) as `keys.hideLines` of the tools |
 | `useSheetCalculate`, part of the shell | `calculate`, and `valuesWait` in the layout | Nothing: `SheetEditor` has the sentence and the button in its footer, and F9 |
 | `useSheetResize` | `resize`; `resizeDefault` for a drag with the whole sheet selected | `ResizeGuide` (`guide`) |
 | `useSheetStats` | `readSelectionStats` | `SelectionStatsBar` while `visible` (`stats`, `shown`, `toggle`, and `copied` for its `@copied`) |
@@ -779,7 +780,7 @@ and the menus from the refs it returns.
 | `useSheetPaste`, `useSheetFillHandle`, `useSheetFind`, `useSheetTabs` | Paste and cut, fill, find, sheet tabs |
 | `useSheetStructure` | Insert and delete rows, columns and cells: menu entries, keys, the dialog's port |
 | `useSheetTools`, `SheetToolbar` | The toolbar with tabs, from the shell and the tools a host has ([above](#the-toolbar)) |
-| `useSheetFormat`, `useSheetFreeze`, `useSheetResize`, `useSheetStats` | Format bar, freeze panes, column and row sizes, stats of the selection ([above](#format-bar-freeze-panes-sizes-and-stats)) |
+| `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetResize`, `useSheetStats` | Format bar, freeze panes, hidden rows and columns, column and row sizes, stats of the selection ([above](#format-bar-freeze-panes-sizes-and-stats)) |
 | `useSheetSort`, `useSheetFilter`, `useSheetReplace`, `useSheetTableDesign`, `useSheetNumberCheck` | Sort, filter, replace, table design, the check of stored numbers ([above](#sort-filter-replace-tables-and-the-number-check)) |
 | `useSheetDrawings`, `useSheetLinks`, `useSheetCellActions`, `useSheetPivot`, `useSheetPivotCreate`, `useSheetPivotFields` | Drawings, charts, links, notes, pivot tables ([above](#drawings-charts-links-notes-and-pivot-tables)) |
 | `useSheetTidy`, `useSheetPdfExport` | Cleaning the file, the PDF dialog ([above](#cleaning-the-file-and-the-pdf-dialog)) |

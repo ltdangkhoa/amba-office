@@ -109,6 +109,20 @@ export class Axis {
     return -1;
   }
 
+  /** Whether an index from `first` to `last` has no size; those past the axis do not count. */
+  anyHidden(first: number, last: number): boolean {
+    const end = Math.min(last, this.count - 1);
+    let j = Math.max(0, first);
+    while (j <= end) {
+      const k = this.runBefore(j);
+      const inRun = k >= 0 && this.runs[k].last >= j;
+      if ((inRun ? this.runs[k].size : this.defaultSize) <= 0) return true;
+      const next = k + 1 < this.runs.length ? this.runs[k + 1].first : this.count;
+      j = inRun ? Math.min(this.runs[k].last + 1, next) : next;
+    }
+    return false;
+  }
+
   /** The last index ≤ `i` with a size, or -1 (as {@link visibleFrom}, backwards). */
   private visibleTo(i: number): number {
     let j = Math.min(i, this.count - 1);

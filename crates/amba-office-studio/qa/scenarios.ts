@@ -32,6 +32,7 @@ export const SCENARIOS: ScenarioTable = {
   "x-grid-styles": () => import("amba-office-qa/scenarios/x-grid-styles"),
   "x-grid-text": () => import("amba-office-qa/scenarios/x-grid-text"),
   "x-half-emoji": () => import("amba-office-qa/scenarios/x-half-emoji"),
+  "x-hide-lines": () => import("amba-office-qa/scenarios/x-hide-lines"),
   "x-kiemso": () => import("amba-office-qa/scenarios/x-kiemso"),
   "x-large-find": () => import("amba-office-qa/scenarios/x-large-find"),
   "x-large-head": () => import("amba-office-qa/scenarios/x-large-head"),

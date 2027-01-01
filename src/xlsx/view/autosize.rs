@@ -34,8 +34,8 @@
 //!   count from the column width (see `wrapped_lines`). Where the file stores an
 //!   `ht`, Excel shows that height and does not refit wrapped text on open, so neither do we.
 //! - A row never shrinks below the sheet default, custom heights and `ht="0"` rows are
-//!   kept, hidden rows stay hidden, and in a `zeroHeight` sheet rows without their own
-//!   `<row>` attributes stay hidden.
+//!   kept, hidden rows stay hidden, and in a `zeroHeight` sheet rows without a
+//!   `<row>` stay hidden.
 //! - Wrapped text in a hidden or zero-width column is not measured (its width would make
 //!   every character a line), and hidden rows are not measured at all.
 //! - Like Excel's AutoFit, cells in a merge that spans rows are ignored, and merged cells

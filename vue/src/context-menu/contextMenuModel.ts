@@ -134,6 +134,8 @@ export function groupCellMenu(items: ContextMenuItem[], l: CellMenuLabels): Cont
     // Inside a table: its Table Design submenu.
     ...take(["table-design-menu"]),
     ...take(["clear-contents"]),
+    // Of selected rows or columns.
+    ...take(["hide-lines", "show-rows", "show-cols"]),
   ];
   const numbers = sub("number-menu", l.numberFormat, "mdi:numeric", take(["fmt-general", "fmt-number", "fmt-accounting", "fmt-accounting2", "fmt-percent", "fmt-currency-vnd", "fmt-currency-usd", "fmt-date", "fmt-text"]));
   const styles = startsGroup(hint(take(["fmt-bold", "fmt-italic", "fmt-underline"]), { "fmt-bold": `${mod}B`, "fmt-italic": `${mod}I`, "fmt-underline": `${mod}U` }), "fmt-bold");

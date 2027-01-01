@@ -60,7 +60,7 @@ type At = { x: number; y: number };
 /** Tools the host plugs in. Every member may be missing. */
 export interface SheetTools {
   /** Keys, asked in the order of `useSheetKeys`. Without `editOps` the paste keys still work. */
-  keys?: { validation?: Keys & Partial<Pick<ListValidation, "follow">>; sortFilter?: Keys; drawings?: Keys; spill?: Keys & Partial<Pick<SheetSpill, "ranges">>; cellActions?: Keys; editOps?: Keys };
+  keys?: { hideLines?: Keys; validation?: Keys & Partial<Pick<ListValidation, "follow">>; sortFilter?: Keys; drawings?: Keys; spill?: Keys & Partial<Pick<SheetSpill, "ranges">>; cellActions?: Keys; editOps?: Keys };
   /** The replace row; while it is open the find box searches through it. */
   replace?: CellReplacePort & { key: Readonly<Ref<string>>; search: (query: string) => Promise<FindAnswer> };
   validate?: SheetEditorOptions["validate"];
@@ -484,6 +484,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
       ports,
       sortFilter: k.sortFilter ?? NO_KEYS,
       calculate: calculation,
+      hideLines: k.hideLines,
       zoom,
       editOps: k.editOps ?? paste,
       spill: k.spill,

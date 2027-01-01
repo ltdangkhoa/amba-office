@@ -11,6 +11,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 ### Added
 
 - `delimited::to_xlsx_named` converts a delimited file to a workbook whose sheet has the name given.
+- `Op::SetLinesHidden` (`{"op": "set_lines_hidden", "sheet": "Data", "rows": "4:6", "hidden": true}`, or `"cols": "B:C"`) hides
+  rows and columns and shows them again with the size they had. Formulas with `SUBTOTAL` or `AGGREGATE` are calculated again.
 - `delimited::to_ods` makes a new `.ods` file of a delimited file: values, percentages, dates, texts and column widths.
 - `Op::Calculate` (`{"op": "calculate"}`) calculates every formula of a workbook. `ViewWorkbook::values_wait` and
   `RecalcStats::values_wait` say that a workbook is calculated by hand and that formulas may have an old value.
@@ -51,6 +53,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- In a sheet whose rows are hidden by default (`zeroHeight`), a row that is listed without a size was shown by Excel and hidden
+  by the view.
 - An edit through `edit_cells_fast` left the old value of a formula that reads more than its text names:
   `SUMIF(A1:A9,1,B1)` when `B5` changed, and `SUM(A1:INDEX(B1:B9,5))`. One over several sheets (`Jan:Mar!A1`) was not marked
   as out of date.

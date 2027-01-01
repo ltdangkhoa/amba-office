@@ -601,7 +601,9 @@ impl ViewSheet {
                 .read_event_into(&mut buf)
                 .map_err(|e| format!("<row>: {e}"))?
             {
-                Event::Start(e) | Event::Empty(e) => row_meta(&e),
+                Event::Start(e) | Event::Empty(e) => {
+                    row_meta(&e).or_else(|| s.rows_hidden_by_default.then(RowMeta::default))
+                }
                 _ => return Err("not a <row> tag".into()),
             };
             let row = r.checked_sub(1).ok_or("row 0")?;
@@ -1415,7 +1417,9 @@ impl<R: BufRead> Parser<R> {
                         row = r;
                     }
                     next_col = 0;
-                    if let Some(m) = meta {
+                    // A row that is listed shows, unless it says otherwise, where the others are hidden.
+                    let listed = || self.sheet.rows_hidden_by_default.then(RowMeta::default);
+                    if let Some(m) = meta.or_else(listed) {
                         self.sheet.rows.push((row, m));
                     }
                     if empty {

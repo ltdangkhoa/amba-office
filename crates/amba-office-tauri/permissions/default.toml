@@ -50,6 +50,7 @@ permissions = [
   "allow-format",
   "allow-freeze",
   "allow-has-password",
+  "allow-hide-lines",
   "allow-layout",
   "allow-licences",
   "allow-locale",

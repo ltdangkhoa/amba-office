@@ -10,6 +10,7 @@ use amba_office_session::plan_format::{
 use amba_office_session::plan_sizes::{
     check_sizes, default_size_op, plan_default_size, shown_heights, ColSize, RowSize,
 };
+use amba_office_session::plan_structure::StructureAxis;
 use amba_office_session::{Actor, CellArea, SessionError, Stage, Version, WriteMeta};
 use serde::{Deserialize, Serialize};
 
@@ -276,6 +277,41 @@ pub async fn default_size_command(
     base: String,
 ) -> Result<Saved> {
     blocking(app, move |s| default_size(s, &id, &sheet, size, &base)).await
+}
+
+/// Rows or columns to hide or show.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HideLines {
+    pub axis: StructureAxis,
+    /// The first one, from 0.
+    pub at: u32,
+    pub count: u32,
+    pub hidden: bool,
+}
+
+/// Hides rows or columns, or shows them with the height or width they had.
+pub fn hide_lines(s: &Office, id: &str, sheet: &str, to: HideLines, base: &str) -> Result<Saved> {
+    let t = s.files.writable(id)?;
+    let base = Version::from(base);
+    let (at, count) = (to.at, to.count);
+    let done = writing(s, &t, &base, || {
+        let meta = WriteMeta::new(&Actor::Owner, TOOL);
+        let lines = (at, count);
+        (s.session).hide_lines(&t, sheet, to.axis, lines, to.hidden, &base, &meta)
+    })?;
+    Ok(Saved::from(&done))
+}
+
+#[tauri::command(async, rename = "hide_lines")]
+pub async fn hide_lines_command(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    lines: HideLines,
+    base: String,
+) -> Result<Saved> {
+    blocking(app, move |s| hide_lines(s, &id, &sheet, lines, &base)).await
 }
 
 // ─── Calculation ───

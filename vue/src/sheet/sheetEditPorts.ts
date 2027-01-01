@@ -36,7 +36,7 @@ import type {
   PivotRefreshTipKey,
   PivotRefusalKey,
 } from "amba-office-render";
-import type { CellFormatLabelKey, CellFormatNoticeKey, FreezeMenuKey, FreezeNoticeKey, SpreadsheetArea, SpreadsheetSelectionStats } from "amba-office-render";
+import type { CellFormatLabelKey, CellFormatNoticeKey, FreezeMenuKey, FreezeNoticeKey, HideLinesMenuKey, HideLinesNoticeKey, SpreadsheetArea, SpreadsheetSelectionStats } from "amba-office-render";
 import type { MaybeRefOrGetter } from "vue";
 import type { OfficeViewer } from "../document/viewer";
 import type { ToolbarSetup } from "../tool-tabs";
@@ -150,6 +150,8 @@ export type SheetTextKey =
   | CellFormatNoticeKey
   | FreezeMenuKey
   | FreezeNoticeKey
+  | HideLinesMenuKey
+  | HideLinesNoticeKey
   | "canvas_resize_height"
   | "canvas_resize_width"
   | "fmt_align"
@@ -381,8 +383,8 @@ export type SheetEditTransport = Required<
   Partial<Pick<EditTransport, "changeStructure" | "shiftCells" | "readSpills" | "clearContents">> &
   /** For `useSheetSort`, `useSheetFilter`, `useSheetReplace` and `useSheetNumberCheck`. A host without the calls of a tool does not show it. */
   Pick<EditTransport, "planSort" | "sort" | "readFilters" | "readFilterValues" | "filter" | "replaceFind" | "replace" | "numberCheck" | "acceptRecalculated"> &
-  /** For `useSheetFormat`, `useSheetFreeze`, `useSheetResize` and `useSheetStats`. In the same way. */
-  Pick<EditTransport, "readCellFormat" | "previewNumberFormat" | "format" | "freeze" | "resize" | "resizeDefault"> &
+  /** For `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetResize` and `useSheetStats`. In the same way. */
+  Pick<EditTransport, "readCellFormat" | "previewNumberFormat" | "format" | "freeze" | "hideLines" | "resize" | "resizeDefault"> &
   /** For `useSheetDrawings` and `useSheetCellActions`. In the same way. */
   Pick<EditTransport, "moveDrawing" | "deleteDrawing" | "setDrawingLink" | "editChart" | "readNotes" | "editNote"> &
   /** For `useSheetPivot`, `useSheetPivotCreate` and `useSheetPivotFields`. In the same way. */

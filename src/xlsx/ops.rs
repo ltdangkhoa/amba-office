@@ -523,6 +523,20 @@ pub enum Op {
     /// Calculates every formula of the workbook (the owner's F9 in a workbook that is calculated by hand;
     /// not in the agents' op table).
     Calculate {},
+    /// Hides rows or columns of a sheet, or shows them again with the height or width they had (the
+    /// owner's Hide and Unhide; not in the agents' op table). A size of 0 hides too, and forgets the size.
+    SetLinesHidden {
+        /// Target sheet.
+        sheet: String,
+        /// Rows, such as `3:5` or `3`.
+        #[serde(default)]
+        rows: Option<String>,
+        /// Columns, such as `B:D` or `B`.
+        #[serde(default)]
+        cols: Option<String>,
+        /// `true` hides, `false` shows.
+        hidden: bool,
+    },
     /// Freezes the first `rows` rows and `cols` columns of a sheet, or unfreezes with `0, 0`
     /// (the owner's freeze in the viewer, not in the agents' op table).
     SetFreeze {

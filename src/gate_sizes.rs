@@ -14,6 +14,9 @@
 //! - **rows**: outside the row start tags nothing changed; a changed tag is a declared row,
 //!   well-formed, and differs from the original only in `ht`, `customHeight` and `hidden` as
 //!   the declared height asks.
+//!
+//! [`verify_hidden_patch`] checks in the same way that rows or columns were hidden or shown
+//! ([`crate::xlsx::hide_lines`]): there only `hidden` may change, and a size of 0 may go.
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
@@ -22,6 +25,7 @@ use zip::ZipArchive;
 
 use crate::gate::GateReport;
 use crate::verifier::wellformed;
+use crate::xlsx::hide_lines::HiddenLines;
 use crate::xlsx::size_patch::{find_tag, sheet_head, tag_attrs, tag_end};
 
 type Attrs = BTreeMap<Vec<u8>, Vec<u8>>;
@@ -38,13 +42,84 @@ pub fn verify_size_patch(
     cols: &[(u32, f64)],
     rows: &[(u32, Option<f64>)],
 ) -> GateReport {
+    let declared: BTreeMap<u32, f64> = cols.iter().map(|&(c, w)| (c + 1, w)).collect();
+    let heights: BTreeMap<u32, Option<f64>> = rows.iter().map(|&(r, h)| (r + 1, h)).collect();
+    let col = |col: u32, a: &Attrs, b: &Attrs| match declared.get(&col) {
+        Some(w) => check_width(col, a, b, *w),
+        None => same_col(col, a, b),
+    };
+    let want = Want {
+        cols: (!cols.is_empty()).then_some(&col),
+        row: &|r, a, b| match heights.get(&r) {
+            Some(h) => check_height(r, a, b, *h),
+            None => Err(format!("row {r} changed")),
+        },
+    };
+    verify(orig_zip, out_zip, part, orig_xml, out_xml, &want)
+}
+
+/// Checks that the patch hid (`hidden`) or showed `lines` and did nothing else; the other arguments as
+/// for [`verify_size_patch`].
+pub fn verify_hidden_patch(
+    orig_zip: &[u8],
+    out_zip: &[u8],
+    part: &str,
+    orig_xml: &[u8],
+    out_xml: &[u8],
+    lines: &HiddenLines,
+    hidden: bool,
+) -> GateReport {
+    let (cols, rows) = match lines {
+        HiddenLines::Cols(c) => (Some(c), None),
+        HiddenLines::Rows(r) => (None, Some(r)),
+    };
+    let col = |col: u32, a: &Attrs, b: &Attrs| match cols.is_some_and(|c| c.contains(&(col - 1))) {
+        true => check_hidden(
+            &format!("column {col}"),
+            a,
+            b,
+            b"width",
+            b"customWidth",
+            hidden,
+        ),
+        false => same_col(col, a, b),
+    };
+    let want = Want {
+        cols: cols.is_some().then_some(&col),
+        row: &|r, a, b| match rows.is_some_and(|rows| r > 0 && rows.contains(&(r - 1))) {
+            true => check_hidden(&format!("row {r}"), a, b, b"ht", b"customHeight", hidden),
+            false => Err(format!("row {r} changed")),
+        },
+    };
+    verify(orig_zip, out_zip, part, orig_xml, out_xml, &want)
+}
+
+/// Checks one column or row: its number from 1, its attributes before and after.
+type Check<'a> = &'a dyn Fn(u32, &Attrs, &Attrs) -> Result<(), String>;
+
+/// What may have changed.
+struct Want<'a> {
+    /// Asked for every column; absent: `<cols>` is unchanged.
+    cols: Option<Check<'a>>,
+    /// Asked for every row tag that changed.
+    row: Check<'a>,
+}
+
+fn verify(
+    orig_zip: &[u8],
+    out_zip: &[u8],
+    part: &str,
+    orig_xml: &[u8],
+    out_xml: &[u8],
+    want: &Want<'_>,
+) -> GateReport {
     let mut r = GateReport::default();
     if let Err(e) = check_package(orig_zip, out_zip, part, out_xml, &mut r) {
         r.problems.push(format!("package: {e}"));
     }
     if r.problems.is_empty() {
         let sheet = wellformed::no_new_characters(out_xml, Some(orig_xml))
-            .and_then(|()| check_sheet(orig_xml, out_xml, cols, rows));
+            .and_then(|()| check_sheet(orig_xml, out_xml, want));
         if let Err(e) = sheet {
             r.problems
                 .push(format!("outside the requested change: {e}"));
@@ -170,7 +245,7 @@ fn attrs_at(spans: &[(u32, u32, Attrs)], col: u32) -> Option<&Attrs> {
         .map(|s| &s.2)
 }
 
-fn check_cols(old: &[u8], new: &[u8], cols: &[(u32, f64)]) -> Result<(), String> {
+fn check_cols(old: &[u8], new: &[u8], check: Check<'_>) -> Result<(), String> {
     let before = col_attrs(old)?;
     let after = col_attrs(new)?;
     if after
@@ -179,40 +254,76 @@ fn check_cols(old: &[u8], new: &[u8], cols: &[(u32, f64)]) -> Result<(), String>
     {
         return Err("overlapping <col> spans".into());
     }
-    let declared: BTreeMap<u32, f64> = cols.iter().map(|&(c, w)| (c + 1, w)).collect();
     let empty = Attrs::new();
     for col in 1..=16_384u32 {
         let a = attrs_at(&before, col).unwrap_or(&empty);
         let b = attrs_at(&after, col).unwrap_or(&empty);
-        match declared.get(&col) {
-            None if a != b => return Err(format!("column {col} changed")),
-            None => {}
-            Some(&w) => {
-                let width = b
-                    .get(b"width".as_slice())
-                    .and_then(|v| std::str::from_utf8(v).ok()?.parse::<f64>().ok());
-                if width != Some(w)
-                    || b.get(b"customWidth".as_slice()).map(Vec::as_slice) != Some(b"1")
-                {
-                    return Err(format!("column {col} does not have width {w}"));
-                }
-                let hidden = b.get(b"hidden".as_slice()).map(Vec::as_slice);
-                if (w == 0.0) != matches!(hidden, Some(b"1" | b"true")) {
-                    return Err(format!("column {col} hidden flag does not match width {w}"));
-                }
-                let rest = |m: &Attrs| -> Attrs {
-                    m.iter()
-                        .filter(|(k, _)| {
-                            !matches!(k.as_slice(), b"width" | b"customWidth" | b"hidden")
-                        })
-                        .map(|(k, v)| (k.clone(), v.clone()))
-                        .collect()
-                };
-                if rest(a) != rest(b) {
-                    return Err(format!("column {col} changed more than its width"));
-                }
-            }
-        }
+        check(col, a, b)?;
+    }
+    Ok(())
+}
+
+fn same_col(col: u32, a: &Attrs, b: &Attrs) -> Result<(), String> {
+    (a == b)
+        .then_some(())
+        .ok_or(format!("column {col} changed"))
+}
+
+/// The attributes other than `names`.
+fn without(m: &Attrs, names: &[&[u8]]) -> Attrs {
+    m.iter()
+        .filter(|(k, _)| !names.contains(&k.as_slice()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+fn number(m: &Attrs, k: &[u8]) -> Option<f64> {
+    std::str::from_utf8(m.get(k)?).ok()?.trim().parse().ok()
+}
+
+fn check_width(col: u32, a: &Attrs, b: &Attrs, w: f64) -> Result<(), String> {
+    if number(b, b"width") != Some(w)
+        || b.get(b"customWidth".as_slice()).map(Vec::as_slice) != Some(b"1")
+    {
+        return Err(format!("column {col} does not have width {w}"));
+    }
+    let hidden = b.get(b"hidden".as_slice()).map(Vec::as_slice);
+    if (w == 0.0) != matches!(hidden, Some(b"1" | b"true")) {
+        return Err(format!("column {col} hidden flag does not match width {w}"));
+    }
+    let names: [&[u8]; 3] = [b"width", b"customWidth", b"hidden"];
+    if without(a, &names) != without(b, &names) {
+        return Err(format!("column {col} changed more than its width"));
+    }
+    Ok(())
+}
+
+/// A row or column that was hidden or shown: `size` and `custom` are the attributes of its size.
+fn check_hidden(
+    what: &str,
+    a: &Attrs,
+    b: &Attrs,
+    size: &[u8],
+    custom: &[u8],
+    hidden: bool,
+) -> Result<(), String> {
+    let is = b.get(b"hidden".as_slice()).map(Vec::as_slice);
+    if matches!(is, Some(b"1" | b"true")) != hidden {
+        return Err(format!(
+            "{what} is not {}",
+            if hidden { "hidden" } else { "shown" }
+        ));
+    }
+    // A column that said nothing gets the width it was shown with, and a size of 0 is none.
+    let new = a.is_empty() && number(b, size).is_some_and(|w| w > 0.0);
+    let was_zero = !hidden && number(a, size) == Some(0.0) && number(b, size) != Some(0.0);
+    let names: &[&[u8]] = match (new, was_zero) {
+        (true, _) => &[b"hidden", size],
+        (_, true) => &[b"hidden", size, custom],
+        _ => &[b"hidden"],
+    };
+    if without(a, names) != without(b, names) {
+        return Err(format!("{what} changed more than whether it is hidden"));
     }
     Ok(())
 }
@@ -227,7 +338,7 @@ fn row_tag_attrs(tag: &[u8]) -> Result<(Attrs, bool), String> {
     Ok((map, empty))
 }
 
-fn check_row(old: &[u8], new: &[u8], rows: &BTreeMap<u32, Option<f64>>) -> Result<(), String> {
+fn check_row(old: &[u8], new: &[u8], check: Check<'_>) -> Result<(), String> {
     let (a, ea) = row_tag_attrs(old)?;
     let (b, eb) = row_tag_attrs(new)?;
     if ea != eb {
@@ -237,16 +348,12 @@ fn check_row(old: &[u8], new: &[u8], rows: &BTreeMap<u32, Option<f64>>) -> Resul
         .get(b"r".as_slice())
         .and_then(|v| std::str::from_utf8(v).ok()?.trim().parse::<u32>().ok())
         .ok_or("a changed <row> without r")?;
-    let Some(&h) = rows.get(&r) else {
-        return Err(format!("row {r} changed"));
-    };
-    let rest = |m: &Attrs| -> Attrs {
-        m.iter()
-            .filter(|(k, _)| !matches!(k.as_slice(), b"ht" | b"customHeight" | b"hidden"))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect()
-    };
-    if rest(&a) != rest(&b) {
+    check(r, &a, &b)
+}
+
+fn check_height(r: u32, a: &Attrs, b: &Attrs, h: Option<f64>) -> Result<(), String> {
+    let names: [&[u8]; 3] = [b"ht", b"customHeight", b"hidden"];
+    if without(a, &names) != without(b, &names) {
         return Err(format!("row {r} changed more than its height"));
     }
     let get = |k: &[u8]| b.get(k).map(Vec::as_slice);
@@ -340,12 +447,7 @@ fn row_pieces(body: &[u8]) -> Result<RowPieces<'_>, String> {
     Ok((lead, out))
 }
 
-fn check_sheet(
-    orig: &[u8],
-    out: &[u8],
-    cols: &[(u32, f64)],
-    rows: &[(u32, Option<f64>)],
-) -> Result<(), String> {
+fn check_sheet(orig: &[u8], out: &[u8], want: &Want<'_>) -> Result<(), String> {
     let a = sheet_head(orig).ok_or("the original sheet has no <sheetData>")?;
     let b = sheet_head(out).ok_or("the patched sheet has no <sheetData>")?;
     if orig[..a.cols.start] != out[..b.cols.start]
@@ -354,12 +456,12 @@ fn check_sheet(
         return Err("the sheet head changed outside <cols>".into());
     }
     let (old_cols, new_cols) = (&orig[a.cols.clone()], &out[b.cols.clone()]);
-    if cols.is_empty() {
-        if old_cols != new_cols {
-            return Err("<cols> changed but no column was resized".into());
+    match want.cols {
+        Some(check) => check_cols(old_cols, new_cols, check)?,
+        None if old_cols != new_cols => {
+            return Err("<cols> changed but no column was to".into());
         }
-    } else {
-        check_cols(old_cols, new_cols, cols)?;
+        None => {}
     }
 
     // Rows: the first and last differing bytes bound the window; widened to whole tags,
@@ -388,7 +490,6 @@ fn check_sheet(
     };
     let ex = end_of(x, x.len() - suf)?;
     let ey = end_of(y, y.len() - suf)?;
-    let declared: BTreeMap<u32, Option<f64>> = rows.iter().map(|&(r, h)| (r + 1, h)).collect();
     let (la, pa) = row_pieces(&x[start..ex])?;
     let (lb, pb) = row_pieces(&y[start..ey])?;
     if la != lb || pa.len() != pb.len() {
@@ -399,7 +500,7 @@ fn check_sheet(
             return Err("cells changed".into());
         }
         if ta != tb {
-            check_row(ta, tb, &declared)?;
+            check_row(ta, tb, want.row)?;
         }
     }
     if x[ex..] != y[ey..] {
