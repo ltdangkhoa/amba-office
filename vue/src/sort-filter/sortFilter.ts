@@ -46,7 +46,9 @@ export interface FilterColumn extends FilterRule {
   blank: boolean;
   /** The dates that pass too. */
   dates?: FilterDateGroup[];
-  /** A criterion the editor does not change (colour, icon). */
+  /** The colour of the fill (`cell`) or the text, as `FFEB9C` or `none`, instead of the values. */
+  color?: { cell: boolean; color?: string };
+  /** A criterion the editor does not change (icon). */
   other: boolean;
 }
 
@@ -58,6 +60,9 @@ export interface FilterValues {
   items: string[];
   /** The days of the cells that hold dates, the earliest first: the list shows them by year and month. */
   days?: FilterDay[];
+  /** The colours of the fills and of the texts, as `FFEB9C` or `none`; empty when there is no choice. */
+  fills?: string[];
+  inks?: string[];
   blank: boolean;
   /** Only the first values are listed. */
   truncated: boolean;
@@ -220,6 +225,8 @@ export interface AutoFilterPort {
   apply(values: string[], blank: boolean, all: boolean, days?: string[]): unknown;
   /** The rule form's OK. */
   applyRule(rule: FilterRule): unknown;
+  /** Rows pass by a colour of `values.fills` (`cell`) or `values.inks`; without it no colours are offered. */
+  applyColor?(cell: boolean, color: string): unknown;
   /** Clears the open column's filter. */
   clear(): unknown;
   /** A→Z / Z→A over the filter's rows by the open column. */

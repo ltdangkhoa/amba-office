@@ -199,6 +199,39 @@ fn dates_are_listed_as_days_and_pass_by_month() {
 }
 
 #[test]
+fn colours_are_offered_and_filter() {
+    let mut wb = Workbook::new();
+    let s = wb.add_worksheet().set_name("Data").unwrap();
+    let yellow = Format::new().set_background_color(0xFFFF00);
+    for (r, name) in ["Name", "a", "b", "c"].iter().enumerate() {
+        s.write_string(r as u32, 0, *name).unwrap();
+        s.write_string(r as u32, 1, *name).unwrap();
+    }
+    s.write_string_with_format(2, 0, "b", &yellow).unwrap();
+    s.autofilter(0, 0, 3, 1).unwrap();
+    let wb = ViewWorkbook::from_bytes(wb.save_to_buffer().unwrap()).unwrap();
+    let found = values(&wb, "Data", None, 0);
+    assert_eq!(
+        (found.fills, found.inks),
+        (vec!["none".to_string(), "FFFF00".into()], vec![])
+    );
+    assert!(
+        values(&wb, "Data", None, 1).fills.is_empty(),
+        "one colour is no choice"
+    );
+    let action = serde_json::from_str(r#"{"kind":"color","col":0,"cell":true,"color":"FFFF00"}"#);
+    let op = filter_op(&wb, "Data", None, &action.unwrap(), Locale::ViVn, TODAY).unwrap();
+    let Op::SetAutoFilter { hide, set, .. } = op else {
+        panic!()
+    };
+    assert_eq!(hide, [2, 4]);
+    assert_eq!(
+        set[0].color.as_ref().unwrap().color.as_deref(),
+        Some("FFFF00")
+    );
+}
+
+#[test]
 fn a_cells_value_filters_and_all_criteria_go_at_once() {
     let plain = ViewWorkbook::from_bytes(book()).unwrap();
     for (sheet, table) in [("Data", None), ("Table", Some("Sales"))] {

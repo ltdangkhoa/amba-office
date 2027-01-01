@@ -11,6 +11,7 @@ may break the API.
 ### Added
 
 - Filters by dates: `FilterAction::Set { dates }` takes whole years, months and days.
+- Filters by colour: `FilterValues::fills` and `inks` list the colours of a column, `FilterAction::Color` filters by one.
 - `FilterAction::ClearAll`, `Reapply` and `CellValue`: a filter is cleared whole, applied again, and set by what a cell shows.
 - `Session::document_pdf` makes a PDF of a document, page for page as its viewer shows it.
 - `SheetInfo::values_wait`: the workbook is calculated by hand and formulas may show an old value until `Op::Calculate`.

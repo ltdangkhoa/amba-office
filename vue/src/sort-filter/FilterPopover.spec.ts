@@ -72,6 +72,21 @@ describe("FilterPopover", () => {
     w.unmount();
   });
 
+  it("offers the colours of the fills and texts, and marks the one it filters by", async () => {
+    const colored = values({ fills: ["none", "FFFF00"], inks: [] });
+    const w = mountPop({ values: colored, colors: true, column: { col: 1, values: [], blank: false, other: false, color: { cell: true, color: "FFFF00" } } });
+    const swatches = w.findAll('[data-testid="canvas-filter-color"]');
+    expect(swatches.map((b) => [b.attributes("title"), b.attributes("aria-pressed")])).toEqual([["No fill", "false"], ["#FFFF00", "true"]]);
+    expect(w.find('[data-testid="canvas-filter-rule-active"]').exists()).toBe(true);
+    await swatches[0].trigger("click");
+    expect(w.emitted("color")).toEqual([[true, "none"]]);
+    await w.setProps({ values: values({ inks: ["none", "FF0000"] }) });
+    expect(w.findAll('[data-testid="canvas-filter-color"]').map((b) => b.attributes("data-cell"))).toEqual(["false", "false"]);
+    await w.setProps({ colors: false });
+    expect(w.find('[data-testid="canvas-filter-color"]').exists()).toBe(false);
+    w.unmount();
+  });
+
   it("opens and closes a year with the arrow keys", async () => {
     const w = mountPop({ values: values({ items: [], days: [{ day: "2026-10-03", text: "03/10/2026" }], blank: false }), checked: [], checkedDays: [] });
     const list = w.get('[role="listbox"]');
@@ -143,7 +158,7 @@ describe("FilterPopover", () => {
   it("notes a criterion it does not change, with the host's text or its own", () => {
     const own = mountPop({ other: true, filtered: true });
     expect(own.get('[data-testid="canvas-filter-other"]').text()).toBe(
-      "This column has a filter this editor cannot change (by colour or icon). Pick values to replace it, or clear it.",
+      "This column has a filter this editor cannot change (by icon). Pick values to replace it, or clear it.",
     );
     own.unmount();
     const host = mountPop({ other: true, otherNote: "Host note" });

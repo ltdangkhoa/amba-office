@@ -109,10 +109,12 @@ const btnClass = (filtered: boolean, open: boolean) => [
     :filtered="pop.filtered"
     :column="pop.column"
     :rules="filter.rules"
+    :colors="!!filter.applyColor"
     @ok="(v: string[], blank: boolean, all: boolean, days: string[]) => run(filter.apply(v, blank, all, days))"
     @cancel="close"
     @sort="(desc: boolean) => run(filter.sortBy(desc))"
     @clear="run(filter.clear())"
     @rule="(r: FilterRule) => run(filter.applyRule(r))"
+    @color="(cell: boolean, color: string) => run(filter.applyColor?.(cell, color))"
   />
 </template>

@@ -278,7 +278,7 @@ fn reapply_refuses_a_criterion_it_cannot_evaluate() {
         filter: Some(&f),
     };
     let e = plan(&target, &sheet, &styles, ctx, &SheetFilterChange::Reapply).unwrap_err();
-    assert!(e.contains("colour"), "{e}");
+    assert!(e.contains("icon"), "{e}");
     // Clear all still removes it.
     let op = plan(&target, &sheet, &styles, ctx, &SheetFilterChange::ClearAll).unwrap();
     let Op::SetAutoFilter { clear, .. } = op else {
@@ -385,6 +385,138 @@ fn a_time_counts_by_the_cell_only_where_it_is_shown() {
         let b = done(&wb.save_to_buffer().unwrap(), false, &by_cell);
         assert_eq!(3 - state(&b, false).1.len(), want, "{format}");
     }
+}
+
+/// `A1:B7` on "Data": yellow in row 2, yellow by a conditional format in row 3 (over 50), green with a
+/// red text in row 4, plain in rows 5 and 6, an empty yellow cell in row 7.
+fn colored() -> Vec<u8> {
+    let mut wb = Writer::new();
+    let s = wb.add_worksheet().set_name("Data").unwrap();
+    let yellow = Format::new().set_background_color(0xFFFF00);
+    let green = Format::new()
+        .set_background_color(0x00B050)
+        .set_font_color(0xFF0000);
+    s.write_string(0, 0, "Amount").unwrap();
+    s.write_string(0, 1, "Name").unwrap();
+    for r in 1..7 {
+        s.write_string(r, 1, format!("n{r}")).unwrap();
+    }
+    s.write_number_with_format(1, 0, 10, &yellow).unwrap();
+    s.write_number(2, 0, 60).unwrap();
+    s.write_number_with_format(3, 0, 20, &green).unwrap();
+    s.write_number(4, 0, 30).unwrap();
+    s.write_number(5, 0, 40).unwrap();
+    s.write_blank(6, 0, &yellow).unwrap();
+    let over = rust_xlsxwriter::ConditionalFormatCell::new()
+        .set_rule(rust_xlsxwriter::ConditionalFormatCellRule::GreaterThan(50))
+        .set_format(yellow);
+    s.add_conditional_format(1, 0, 5, 0, &over).unwrap();
+    let b = wb.save_to_buffer().unwrap();
+    let range = Rect::parse("A1:B7").unwrap();
+    done(&b, false, &SheetFilterChange::On { range })
+}
+
+fn by_color(cell: bool, color: &str) -> SheetFilterChange {
+    SheetFilterChange::Color {
+        col: 0,
+        cell,
+        color: color.into(),
+    }
+}
+
+/// The colour criterion of column A as the styles of `b` tell it.
+fn kept_color(b: &[u8]) -> ColorFilter {
+    let wb = ViewWorkbook::from_bytes(b.to_vec()).unwrap();
+    let styles = wb.style_table(Locale::from_tag("en")).unwrap();
+    let f = with_colors(&wb.auto_filter("Data").unwrap().unwrap(), &styles);
+    assert!(!f.columns[0].other);
+    f.columns[0].color.clone().unwrap()
+}
+
+#[test]
+fn rows_pass_by_the_colour_they_show() {
+    let b = colored();
+    for (cell, color, hidden) in [
+        (true, "FFFF00", vec![4, 5, 6]),
+        (true, "00B050", vec![2, 3, 5, 6, 7]),
+        (true, "none", vec![2, 3, 4, 7]),
+        (false, "FF0000", vec![2, 3, 5, 6, 7]),
+        (false, "none", vec![4]),
+    ] {
+        let out = done(&b, false, &by_color(cell, color));
+        assert_eq!(state(&out, false).1, hidden, "{cell} {color}");
+        let k = kept_color(&out);
+        assert_eq!((k.cell, k.color.as_deref()), (cell, Some(color)));
+        // Applied again it hides the same; another column's rule keeps it in force.
+        let again = done(&out, false, &SheetFilterChange::Reapply);
+        assert_eq!(state(&again, false).1, hidden);
+        let both = done(&out, false, &rule(1, false, &[(CustomOp::Equal, "n*")]));
+        assert_eq!(state(&both, false).1, hidden);
+        assert_eq!(kept_color(&both), k);
+    }
+    assert!(plan_on(&b, false, 3, &by_color(true, "yellow")).is_err());
+}
+
+#[test]
+fn a_colour_has_one_format_in_the_styles() {
+    let count = |b: &[u8]| {
+        let wb = ViewWorkbook::from_bytes(b.to_vec()).unwrap();
+        wb.style_table(Locale::EnUs).unwrap().dxfs.len()
+    };
+    let b = colored();
+    let first = done(&b, false, &by_color(true, "FFFF00"));
+    // Beside the conditional format's own, which has its colour at the back.
+    assert_eq!(count(&first), count(&b) + 1);
+    let green = done(&first, false, &by_color(true, "00B050"));
+    let yellow = done(&green, false, &by_color(true, "FFFF00"));
+    assert_eq!(count(&yellow), count(&first) + 1);
+    // The splice of a large sheet leaves a new colour to the engine.
+    let op = plan_on(&b, false, 3, &by_color(true, "FFFF00")).unwrap();
+    assert!(crate::xlsx::filter_patch::edit_filter_spliced(&b, &[op])
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn the_colour_of_a_filter_format_is_in_front() {
+    let read = |format: &str| {
+        let xml = format!("<styleSheet><fonts><font><color theme=\"1\"/></font></fonts><dxfs><dxf>{format}</dxf></dxfs></styleSheet>");
+        let styles = StyleTable::parse(xml.as_bytes(), None, Locale::EnUs).unwrap();
+        let mut f = AutoFilter {
+            range: block(),
+            columns: vec![FilterColumn::default()],
+        };
+        let cell = format.contains("fill");
+        f.columns[0].color = Some(ColorFilter {
+            cell,
+            color: None,
+            dxf: Some(0),
+        });
+        let c = with_colors(&f, &styles).columns.remove(0);
+        (c.other, c.color.unwrap().color)
+    };
+    let solid = |front: &str, back: &str| {
+        format!("<fill><patternFill patternType=\"solid\"><fgColor {front}/><bgColor {back}/></patternFill></fill>")
+    };
+    let some = |c: &str| (false, Some(c.to_string()));
+    assert_eq!(
+        read(&solid("rgb=\"FFFFFF00\"", "rgb=\"FF000000\"")),
+        some("FFFF00")
+    );
+    assert_eq!(
+        read(&solid("indexed=\"64\"", "rgb=\"FFFFFF00\"")),
+        some("FFFF00")
+    );
+    assert_eq!(
+        read("<fill><patternFill patternType=\"none\"/></fill>"),
+        some("none")
+    );
+    assert_eq!(read("<font><color theme=\"1\"/></font>"), some("none"));
+    assert_eq!(
+        read("<font><color rgb=\"FFFF0000\"/></font>"),
+        some("FF0000")
+    );
+    assert!(read("<alignment fill=\"1\"/>").0, "no fill is told");
 }
 
 #[test]

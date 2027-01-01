@@ -121,6 +121,11 @@ fn spec(ops: &[Op]) -> Option<Spec<'_>> {
     else {
         return None;
     };
+    // A new colour is written in the styles too.
+    let new_color = |c: &FilterColumn| c.color.as_ref().is_some_and(|k| k.dxf.is_none());
+    if set.iter().any(new_color) {
+        return None;
+    }
     Some(Spec {
         sheet,
         range: range.as_deref(),

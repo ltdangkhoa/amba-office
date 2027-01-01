@@ -17,6 +17,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   In code: `SortSpec::keys`, `sort::sort_order_by`. A table keeps them all in its sort state.
 - Filters by dates: `FilterColumn::dates` and `SheetFilterChange::Set { dates }` hold whole years, months, days and times
   (`filter_criteria::DateGroup`), which were kept and not evaluated before. A filter by a cell with a date keeps the date, not its text.
+- Filters by the colour of the fill or text: `FilterColumn::color` and `SheetFilterChange::Color`. Cells pass by the colour they
+  show, a conditional format's too, not a table style's. `filter_plan::with_colors` looks up the colours that a file names.
 - A filter is cleared whole, applied again on the values the cells have now, and set by what a cell shows:
   `filter_plan::SheetFilterChange::ClearAll`, `Reapply` and `CellValue`, which turns a filter on where there is none.
   `filter_plan::plan_table_filter` plans every change for the filter of a table.
@@ -45,7 +47,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   it writes and those without a value. The others keep theirs until `Op::Calculate`. Every edit calculated them before.
 - **Breaking:** `Op::SortRange` has the new field `then`. `SortSpec` has `keys` in place of `key_col` and `descending`, and is no
   longer `Copy`.
-- **Breaking:** `FilterColumn` and `SheetFilterChange::Set` have the new field `dates`.
+- **Breaking:** `FilterColumn` and `SheetFilterChange::Set` have the new field `dates`, `FilterColumn` also `color`, `FilterCell` `fill` and `ink`.
 - **Breaking:** `SheetFilterChange` has new variants and is `#[non_exhaustive]`.
 - **Breaking:** `RecalcStats` has the new field `values_wait` and is `#[non_exhaustive]`: read its fields, or start from
   `RecalcStats::default()`.

@@ -24,6 +24,8 @@ may break the API. Changes up to 0.3.0 are in the
 - Filters by dates: `FilterValues.days` lists the days of a column, `filterDateGroups` turns ticked days into whole years, months
   and days, and `apply` takes them as its fourth argument. **Dates are no longer in `FilterValues.items`**: a page with a filter
   list of its own shows `days` too. The open filter has `checkedDays`.
+- Filters by colour: `FilterValues.fills` and `inks`, `FilterColumn.color`, and `applyColor` of `createAutoFilter`, which sends the new
+  kind `color` of `FilterAction`.
 - `createAutoFilter` has `clearAll`, `reapply` and `filterByCell`, with an entry each in `menu()`, and sends the new kinds
   `clearAll`, `reapply` and `cellValue` of `FilterAction`. **A transport that reads the kinds itself must know them.** New label
   keys: `canvas_filter_by_cell`, `canvas_filter_reapply`, `canvas_filter_clear_all`; new notices: `canvas_filter_reapplied`,

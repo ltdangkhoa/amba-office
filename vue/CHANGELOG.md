@@ -34,6 +34,8 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
   `sort_add_level`, `sort_remove_level`.
 - Sheets: the filter list shows dates by year, month and day. `FilterPopover` has the optional prop `checkedDays` and gives the
   ticked days as the fourth argument of `ok`. New texts: `filter_date_open`, `filter_date_close`.
+- Sheets: the filter list offers the colours of a column, of the fills and of the texts. `FilterPopover` has the optional prop
+  `colors` and the event `color`. New texts: `filter_color_fill`, `filter_color_text`, `filter_color_none`, `filter_color_auto`.
 - Sheets: a text column has "Text filters…" (contains, begins with, ends with and their opposites), and number and date filters
   have "Between". The menu of the cells filters by the cell's value, applies the filter again and clears all of it, one undo step
   each. `FilterRuleModel` has the optional `textOps`. New texts: `filter_text`, `filter_mode_between`, `filter_rule_from`,

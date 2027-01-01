@@ -301,7 +301,9 @@ export interface FilterColumn extends FilterRule {
   blank: boolean;
   /** The dates that pass too. */
   dates?: FilterDateGroup[];
-  /** A criterion the editor does not change (colour, icon): kept as it is. */
+  /** The colour of the fill (`cell`) or the text, as `FFEB9C` or `none`, instead of the values. */
+  color?: { cell: boolean; color?: string };
+  /** A criterion the editor does not change (icon): kept as it is. */
   other: boolean;
 }
 
@@ -335,6 +337,9 @@ export interface FilterValues {
   items: string[];
   /** The days of the cells that hold dates, the earliest first. */
   days?: FilterDay[];
+  /** The colours of the fills and of the texts, as `FFEB9C` or `none`; empty when there is no choice. */
+  fills?: string[];
+  inks?: string[];
   blank: boolean;
   truncated: boolean;
   kind?: FilterColumnKind;
@@ -345,6 +350,7 @@ export type FilterAction =
   | { kind: "on"; selection: SheetRange; row: number; col: number }
   | { kind: "off" }
   | { kind: "set"; col: number; values: string[]; blank: boolean; dates?: FilterDateGroup[] }
+  | { kind: "color"; col: number; cell: boolean; color: string }
   | { kind: "clear"; col: number }
   | ({ kind: "rule"; col: number } & FilterRule)
   /** No column filters any more; the filter stays on. */

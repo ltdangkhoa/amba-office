@@ -8,18 +8,18 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use amba_office::color::Rgba;
 use amba_office::numfmt::Locale;
 use amba_office::xlsx::auto_filter::AutoFilter;
 use amba_office::xlsx::filter_criteria::{
-    CustomFilters, DateGroup, DynamicFilter, EvalContext, Top10,
+    CustomFilters, DateGroup, DynamicFilter, EvalContext, Top10, NO_COLOR,
 };
 use amba_office::xlsx::ops::Op;
-use amba_office::xlsx::paint::paint_cell;
 use amba_office::xlsx::sort::{compare_values, Rect, SortValue};
 use amba_office::xlsx::style_table::StyleTable;
 use amba_office::xlsx::view::filter_plan::{
-    filter_cell, filter_day, plan_sheet_filter, plan_table_filter, sheet_evaluator,
-    SheetFilterChange,
+    color_text, filter_cell, filter_day, plan_sheet_filter, plan_table_filter, sheet_evaluator,
+    with_colors, SheetFilterChange,
 };
 use amba_office::xlsx::view::{CellValue, SheetTable, ViewWorkbook};
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,9 @@ pub const MAX_FILTER_VALUES: usize = 1000;
 
 /// Most days a column's checklist lists.
 pub const MAX_FILTER_DAYS: usize = 20_000;
+
+/// Most colours a column offers, of the fills and of the texts.
+pub const MAX_FILTER_COLORS: usize = 60;
 
 /// A calendar day, as the person at the screen has it. A day that does not exist, such as the
 /// 31st of June, is refused with the code `bad_date` where it is used.
@@ -74,6 +77,15 @@ pub enum FilterAction {
         /// The dates that pass too: whole years, months, days.
         #[serde(default)]
         dates: Vec<DateGroup>,
+    },
+    /// Rows pass by the colour that column `col` shows.
+    Color {
+        /// The column, from 0 on the sheet.
+        col: u32,
+        /// The colour of the fill; otherwise that of the text.
+        cell: bool,
+        /// One of [`FilterValues::fills`] or [`FilterValues::inks`].
+        color: String,
     },
     /// Column `col` no longer filters.
     Clear {
@@ -150,6 +162,10 @@ pub struct FilterValues {
     pub blank: bool,
     /// More than [`MAX_FILTER_VALUES`] distinct values or [`MAX_FILTER_DAYS`] days; the rest are not listed.
     pub truncated: bool,
+    /// The colours of the fills, as `FFEB9C`, and `none` for cells without one; empty when all are the same.
+    pub fills: Vec<String>,
+    /// The colours of the texts, with `none` for the automatic one; empty when all are the same.
+    pub inks: Vec<String>,
     /// Numbers or dates offer their own criteria form.
     pub kind: ColumnKind,
 }
@@ -219,10 +235,44 @@ fn current_filter(
 /// The sheet's AutoFilter and its tables.
 pub fn sheet_filters(wb: &ViewWorkbook, sheet: &str) -> Result<SheetFilters, SessionError> {
     sheet_of(wb, sheet)?;
-    Ok(SheetFilters {
+    let mut found = SheetFilters {
         sheet: wb.auto_filter(sheet).map_err(unreadable)?,
         tables: wb.tables(sheet).map_err(unreadable)?,
-    })
+    };
+    let filters = || {
+        let tables = found.tables.iter().filter_map(|t| t.filter.as_ref());
+        found.sheet.iter().chain(tables)
+    };
+    // The styles are read only for a colour criterion.
+    if filters().any(|f| f.columns.iter().any(|c| c.color.is_some())) {
+        let styles = wb.style_table(Locale::EnUs).map_err(unreadable)?;
+        let tables = found.tables.iter_mut().filter_map(|t| t.filter.as_mut());
+        for f in found.sheet.iter_mut().chain(tables) {
+            *f = with_colors(f, &styles);
+        }
+    }
+    Ok(found)
+}
+
+/// The colours met in a column, in order.
+#[derive(Default)]
+struct Colors(Vec<Option<Rgba>>);
+
+impl Colors {
+    fn add(&mut self, c: Option<Rgba>) {
+        if !self.0.contains(&c) && self.0.len() < MAX_FILTER_COLORS {
+            self.0.push(c);
+        }
+    }
+
+    /// Their names; none when there is no choice, unless the column filters by them (`used`).
+    fn listed(self, used: bool) -> Vec<String> {
+        if self.0.len() < 2 && !used {
+            return vec![];
+        }
+        let name = |c: Option<Rgba>| c.map_or_else(|| NO_COLOR.to_string(), color_text);
+        self.0.into_iter().map(name).collect()
+    }
 }
 
 /// The shown values of column `col` (from 0 on the sheet) in the rows that the other columns of
@@ -245,7 +295,9 @@ pub fn filter_values(
     }
     let table = wb.style_table(locale).map_err(unreadable)?;
     let ctx = context(&table, today)?;
+    let f = with_colors(&f, &table);
     let eval = sheet_evaluator(&f, &s, ctx);
+    let (mut fills, mut inks) = (Colors::default(), Colors::default());
     let hides_unseen = f.columns.iter().any(|c| c.col != col && c.other);
     let mut days = BTreeMap::new();
     let others = f.columns.iter().any(|c| c.col != col);
@@ -259,21 +311,21 @@ pub fn filter_values(
         // longer in the column) still lists what Excel listed from the rows it showed.
         if others && s.row_hidden(r) {
             let cell = |c| filter_cell(&table, &s, r, c);
-            // Hidden though it passes all that is evaluated: by a colour or icon.
+            // Hidden though it passes all that is evaluated: by an icon.
             if !eval.passes_except(col, cell) || (hides_unseen && eval.passes(cell)) {
                 continue;
             }
         }
         rows += 1;
+        let cell = filter_cell(&table, &s, r, col);
+        fills.add(cell.fill);
         let Some(c) = s.cell(r, col) else { continue };
-        let text = paint_cell(&table, &s, &c)
-            .formatted
-            .map(|x| x.text)
-            .unwrap_or_default();
+        let text = cell.text;
         if text.trim().is_empty() {
             continue;
         }
         filled += 1;
+        inks.add(cell.ink);
         match c.value {
             CellValue::Number(_) if table.num_format(c.style).is_date_time() => dates += 1,
             CellValue::Number(_) => numbers += 1,
@@ -296,6 +348,7 @@ pub fn filter_values(
     found.sort_by(|a, b| compare_values(&a.0, &b.0, false));
     let truncated = found.len() > MAX_FILTER_VALUES || days.len() > MAX_FILTER_DAYS;
     found.truncate(MAX_FILTER_VALUES);
+    let own = f.column(col).and_then(|c| c.color.as_ref());
     let kind = if numbers + dates <= texts {
         ColumnKind::Text
     } else if dates > numbers {
@@ -305,6 +358,8 @@ pub fn filter_values(
     };
     Ok(FilterValues {
         items: found.into_iter().map(|(_, t)| t).collect(),
+        fills: fills.listed(own.is_some_and(|k| k.cell)),
+        inks: inks.listed(own.is_some_and(|k| !k.cell)),
         days: days
             .into_iter()
             .take(MAX_FILTER_DAYS)
@@ -394,6 +449,11 @@ pub fn filter_op(
             values: values.clone(),
             blank: *blank,
             dates: dates.clone(),
+        },
+        FilterAction::Color { col, cell, color } => SheetFilterChange::Color {
+            col: *col,
+            cell: *cell,
+            color: color.clone(),
         },
         FilterAction::Clear { col } => SheetFilterChange::Clear { col: *col },
         FilterAction::Rule {

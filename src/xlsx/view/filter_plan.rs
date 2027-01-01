@@ -12,15 +12,17 @@
 use serde::Deserialize;
 
 use super::{CellValue, SheetTable, ViewSheet};
+use crate::color::Rgba;
 use crate::numfmt::Value;
 use crate::xlsx::auto_filter::{AutoFilter, FilterColumn};
 use crate::xlsx::filter_criteria::{
-    CustomFilters, DateGroup, DynamicFilter, EvalContext, FilterCell, FilterEval, Top10,
+    ColorFilter, CustomFilters, DateGroup, DynamicFilter, EvalContext, FilterCell, FilterEval,
+    Top10, NO_COLOR,
 };
 use crate::xlsx::ops::Op;
-use crate::xlsx::paint::paint_cell;
+use crate::xlsx::paint::paint_own;
 use crate::xlsx::sort::Rect;
-use crate::xlsx::style_table::StyleTable;
+use crate::xlsx::style_table::{Pattern, StyleTable};
 use crate::xlsx::EResult;
 
 /// A change of a sheet's own AutoFilter, or of an Excel table's.
@@ -46,6 +48,15 @@ pub enum SheetFilterChange {
         /// The dates that pass too.
         #[serde(default)]
         dates: Vec<DateGroup>,
+    },
+    /// Rows pass by the colour that column `col` shows.
+    Color {
+        /// The column, 0-based on the sheet.
+        col: u32,
+        /// The colour of the fill; otherwise that of the text.
+        cell: bool,
+        /// The colour as `FFEB9C`, or `none` for no fill or the automatic text colour.
+        color: String,
     },
     /// Column `col` no longer filters.
     Clear {
@@ -91,17 +102,59 @@ pub enum SheetFilterChange {
 /// Cell (`row`, `col`) of `sheet` as a criterion sees it: its shown text and its number.
 pub fn filter_cell(styles: &StyleTable, sheet: &ViewSheet, row: u32, col: u32) -> FilterCell {
     let Some(c) = sheet.cell(row, col) else {
-        return FilterCell::default();
+        // An empty cell is painted as its row, else its column.
+        let style = sheet.row_meta(row).and_then(|m| m.style);
+        let style = style.or_else(|| sheet.col_span(col)?.style);
+        return FilterCell {
+            fill: style.and_then(|s| styles.style(s).fill.color),
+            ..Default::default()
+        };
     };
     let number = match c.value {
         CellValue::Number(n) => Some(n),
         _ => None,
     };
-    let text = paint_cell(styles, sheet, &c)
-        .formatted
-        .map(|f| f.text)
-        .unwrap_or_default();
-    FilterCell { text, number }
+    // The bands of a table style are no colours to filter by, nor are the shades of a colour scale.
+    let painted = paint_own(styles, sheet, &c);
+    let automatic = |c: Rgba| c == styles.normal_font().color.unwrap_or(Rgba::BLACK);
+    FilterCell {
+        fill: painted.style.fill.color.filter(|_| !painted.scaled),
+        ink: painted.style.font.color.filter(|c| !automatic(*c)),
+        text: painted.formatted.map(|f| f.text).unwrap_or_default(),
+        number,
+    }
+}
+
+/// `f` with the colours its colour criteria name in `styles`. One whose colour is not found there
+/// becomes [`FilterColumn::other`].
+pub fn with_colors(f: &AutoFilter, styles: &StyleTable) -> AutoFilter {
+    let mut f = f.clone();
+    for c in &mut f.columns {
+        let Some(k) = c.color.as_mut().filter(|k| k.color.is_none()) else {
+            continue;
+        };
+        let dxf = k.dxf.and_then(|d| styles.dxfs.get(d as usize));
+        let color = if k.cell {
+            dxf.and_then(|d| d.fill.as_ref()).map(|f| match f.pattern {
+                // A filter's format has its colour in front, unlike a conditional format's.
+                Pattern::Solid => f.fg.or(f.bg),
+                _ => f.color,
+            })
+        } else {
+            let automatic = styles.normal_font().color.unwrap_or(Rgba::BLACK);
+            dxf.map(|d| d.font.color.filter(|c| *c != automatic))
+        };
+        match color {
+            Some(c) => k.color = Some(c.map_or_else(|| NO_COLOR.into(), color_text)),
+            None => c.other = true,
+        }
+    }
+    f
+}
+
+/// `c` as a colour criterion names it: `FFEB9C`.
+pub fn color_text(c: Rgba) -> String {
+    format!("{:06X}", c.0 >> 8)
 }
 
 /// `n` when a value list takes a cell with this number and a date format for a date: not a time of
@@ -111,7 +164,7 @@ pub fn filter_day(n: f64, ctx: &EvalContext) -> Option<f64> {
 }
 
 /// `f` prepared over the data rows of `sheet` (the numbers top-N and average criteria
-/// need are read from them).
+/// need are read from them). Colours are looked up before, by [`with_colors`].
 pub fn sheet_evaluator(f: &AutoFilter, sheet: &ViewSheet, ctx: EvalContext) -> FilterEval {
     let rows = (f.range.first_row + 1)..f.range.last_row.saturating_add(1);
     f.evaluator(ctx, |col| {
@@ -165,10 +218,11 @@ pub fn plan_sheet_filter(
     ctx: EvalContext,
     change: &SheetFilterChange,
 ) -> EResult<Op> {
+    let filter = sheet.auto_filter().map(|f| with_colors(f, styles));
     let target = Target {
         name,
         table: None,
-        filter: sheet.auto_filter(),
+        filter: filter.as_ref(),
     };
     plan(&target, sheet, styles, ctx, change)
 }
@@ -183,10 +237,11 @@ pub fn plan_table_filter(
     ctx: EvalContext,
     change: &SheetFilterChange,
 ) -> EResult<Op> {
+    let filter = table.filter.as_ref().map(|f| with_colors(f, styles));
     let target = Target {
         name,
         table: Some(table),
-        filter: table.filter.as_ref(),
+        filter: filter.as_ref(),
     };
     plan(&target, sheet, styles, ctx, change)
 }
@@ -277,7 +332,7 @@ fn plan(
         SheetFilterChange::Reapply => {
             let f = target.filtering()?;
             if f.columns.iter().any(|c| c.other) {
-                return Err("a filter by colour or icon cannot be applied again".into());
+                return Err("a filter by icon cannot be applied again".into());
             }
             let (hide, show, eval) = rows_to_change(f, sheet, styles, ctx);
             // Only the criteria whose worked-out bounds moved are written again.
@@ -360,6 +415,22 @@ fn plan(
                 custom: custom.clone().filter(|c| (1..=2).contains(&c.conds.len())),
                 top10: top10.clone().filter(|t| t.val > 0.0),
                 dynamic: dynamic.clone(),
+                ..Default::default()
+            };
+            (target.current()?.clone(), *col, Some(c))
+        }
+        SheetFilterChange::Color { col, cell, color } => {
+            let k = ColorFilter {
+                cell: *cell,
+                color: Some(color.clone()),
+                dxf: None,
+            };
+            if !k.is_known() {
+                return Err(format!("'{color}' is not a colour"));
+            }
+            let c = FilterColumn {
+                col: *col,
+                color: Some(k),
                 ..Default::default()
             };
             (target.current()?.clone(), *col, Some(c))

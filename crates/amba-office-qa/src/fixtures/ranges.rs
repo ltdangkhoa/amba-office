@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use rust_xlsxwriter::{ExcelDateTime, Format, Formula, Note, Table, TableColumn, TableFunction, Url, Workbook, XlsxError};
+use rust_xlsxwriter::{ConditionalFormatCell, ConditionalFormatCellRule, ExcelDateTime, Format, Formula, Note, Table, TableColumn, TableFunction, Url, Workbook, XlsxError};
 
 /// Sort and AutoFilter (`x-sort-filter`). Sheet `BCTC`, header A1:F1 (Mã
 /// số, Chỉ tiêu, Nhóm, Năm nay, Năm trước, Chênh lệch), rows 2–6 with `Chênh lệch` =
@@ -73,6 +73,31 @@ pub fn sort_filter2_xlsx(path: &Path) -> Result<(), XlsxError> {
     s.set_column_width(1, 20)?;
     s.set_column_width(3, 12)?;
     s.set_column_width(4, 12)?;
+    wb.save(path)
+}
+
+/// Colours in a filter column (`x-filter-colors`). Sheet `Công nợ`, header A1:B1 (Khách, Nợ), rows
+/// 2-7: yellow in the rows 2 and 4, over 50 yellow by a conditional format (row 3), a red text in row
+/// 5, plain in the rows 6 and 7.
+pub fn filter_colors_xlsx(path: &Path) -> Result<(), XlsxError> {
+    let mut wb = Workbook::new();
+    let s = wb.add_worksheet().set_name("Công nợ")?;
+    let bold = Format::new().set_bold();
+    let plain = Format::new();
+    let yellow = Format::new().set_background_color(0xFFFF00);
+    let red = Format::new().set_font_color(0xFF0000);
+    s.write_string_with_format(0, 0, "Khách", &bold)?;
+    s.write_string_with_format(0, 1, "Nợ", &bold)?;
+    let rows = [(10.0, &yellow), (60.0, &plain), (20.0, &yellow), (30.0, &red), (40.0, &plain), (45.0, &plain)];
+    for (i, (amount, format)) in rows.into_iter().enumerate() {
+        let r = i as u32 + 1;
+        s.write_string(r, 0, format!("K{r}"))?;
+        s.write_number_with_format(r, 1, amount, format)?;
+    }
+    let over = ConditionalFormatCell::new()
+        .set_rule(ConditionalFormatCellRule::GreaterThan(50))
+        .set_format(&yellow);
+    s.add_conditional_format(1, 1, 6, 1, &over)?;
     wb.save(path)
 }
 

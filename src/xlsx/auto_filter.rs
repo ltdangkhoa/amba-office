@@ -4,7 +4,7 @@
 //! Excel writes them.
 //!
 //! Value filters, custom filters, top 10 and dynamic filters are evaluated
-//! ([`super::filter_criteria`]). A column with another kind of criterion (colour, icon) is
+//! ([`super::filter_criteria`]). A column with another kind of criterion (icon) is
 //! read as [`FilterColumn::other`], kept in the file as it is, and passes every
 //! row when hidden rows are worked out again.
 //!
@@ -15,7 +15,8 @@ use crate::verifier::xml::{El, Node};
 use serde::{Deserialize, Serialize};
 
 use super::filter_criteria::{
-    criterion_el, read_criterion, CustomFilters, DateGroup, DynamicFilter, Top10,
+    criterion_el, read_criterion, ColorFilter, CustomFilters, DateGroup, DynamicFilter, Top10,
+    NO_COLOR,
 };
 use super::objects::AFTER_CF;
 use super::sort::Rect;
@@ -44,7 +45,10 @@ pub struct FilterColumn {
     /// The dates that pass beside the values: whole years, months, days.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dates: Vec<DateGroup>,
-    /// A criterion that is not evaluated (colour, icon): kept, passes all.
+    /// The colour of the fill or text (`<colorFilter>`), instead of the value list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<ColorFilter>,
+    /// A criterion that is not evaluated (icon, a colour the file does not say): kept, passes all.
     #[serde(default)]
     pub other: bool,
     /// One or two comparisons (`<customFilters>`), instead of the value list.
@@ -59,9 +63,13 @@ pub struct FilterColumn {
 }
 
 impl FilterColumn {
-    /// Whether the column is a value list (not a custom, top 10 or dynamic criterion).
+    /// Whether the column is a value list (not a colour, custom, top 10 or dynamic criterion).
     pub fn is_value_list(&self) -> bool {
-        !self.other && self.custom.is_none() && self.top10.is_none() && self.dynamic.is_none()
+        !self.other
+            && self.color.is_none()
+            && self.custom.is_none()
+            && self.top10.is_none()
+            && self.dynamic.is_none()
     }
 
     /// Whether a cell showing `text` passes this column's value list. Its `dates` are asked by a number
@@ -225,6 +233,23 @@ pub(crate) fn write_filter(
 }
 
 impl Workbook {
+    /// `set` with each colour criterion naming a differential format of the file, added when none has
+    /// its colour yet.
+    fn with_color_formats(&mut self, set: &[FilterColumn]) -> EResult<Vec<FilterColumn>> {
+        let mut set = set.to_vec();
+        for k in set.iter_mut().filter_map(|c| c.color.as_mut()) {
+            if k.dxf.is_none() {
+                let color = k
+                    .color
+                    .as_deref()
+                    .ok_or("a colour criterion has no colour")?;
+                let color = (color != NO_COLOR).then_some(color);
+                k.dxf = Some(self.filter_dxf(k.cell, color)?);
+            }
+        }
+        Ok(set)
+    }
+
     /// Writes (`Some`) or removes (`None`) the hidden name [`FILTER_DATABASE`] of `sheet`.
     pub fn set_filter_database(&mut self, sheet: &str, range: Option<Rect>) -> EResult<()> {
         let local = self
@@ -315,6 +340,7 @@ impl Workbook {
             return Ok(());
         };
         self.check_sheet_filter(part, range, set)?;
+        let set = &self.with_color_formats(set)?;
         let d = self.doc(part)?;
         let mut before = AFTER_FILTER.to_vec();
         before.extend_from_slice(AFTER_CF);
@@ -376,6 +402,7 @@ impl Workbook {
                 return Err(format!("the filtered column is outside {}", range.to_a1()));
             }
         }
+        let set = &self.with_color_formats(set)?;
         let d = self.doc(&tpart)?;
         if on {
             write_filter(&mut d.root, range, set, clear, TABLE_AFTER_FILTER);

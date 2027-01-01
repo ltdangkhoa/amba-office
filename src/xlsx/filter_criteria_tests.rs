@@ -25,6 +25,7 @@ fn num(n: f64) -> FilterCell {
     FilterCell {
         text: n.to_string(),
         number: Some(n),
+        ..Default::default()
     }
 }
 
@@ -32,6 +33,7 @@ fn text(t: &str) -> FilterCell {
     FilterCell {
         text: t.into(),
         number: None,
+        ..Default::default()
     }
 }
 
@@ -466,8 +468,8 @@ fn criteria_xml_round_trips() {
             .kind,
         "aboveAverage"
     );
-    // An unknown dynamic type or a colour filter is kept as "other".
-    let other = br#"<worksheet><autoFilter ref="A1:B5"><filterColumn colId="0"><dynamicFilter type="nextDecade"/></filterColumn><filterColumn colId="1"><colorFilter dxfId="1"/></filterColumn></autoFilter></worksheet>"#;
+    // An unknown dynamic type or an icon filter is kept as "other".
+    let other = br#"<worksheet><autoFilter ref="A1:B5"><filterColumn colId="0"><dynamicFilter type="nextDecade"/></filterColumn><filterColumn colId="1"><iconFilter iconSet="3Arrows" iconId="1"/></filterColumn></autoFilter></worksheet>"#;
     let o = parse_auto_filter(other).unwrap();
     assert!(o.columns.iter().all(|c| c.other));
 }
@@ -478,6 +480,7 @@ fn a_small_or_a_large_number_is_equal_to_itself_only() {
         let cell = FilterCell {
             text: n.to_string(),
             number: Some(n),
+            ..Default::default()
         };
         cond(CustomOp::Equal, val).passes(&cell)
     };

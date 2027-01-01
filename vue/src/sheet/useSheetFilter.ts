@@ -153,6 +153,7 @@ export function useSheetFilter(o: SheetFilterOptions) {
     close: core.close,
     apply: core.apply,
     applyRule: core.applyRule,
+    applyColor: core.applyColor,
     clear: core.clear,
     clearAll: core.clearAll,
     reapply: core.reapply,

@@ -8,6 +8,7 @@
 //! statistics a criterion needs (the top-N threshold, the average) and an injected "today"
 //! ([`EvalContext`]), so date buckets are testable.
 
+use crate::color::Rgba;
 use crate::evaluator::decimal::same_number;
 use crate::verifier::xml::El;
 use chrono::{Datelike, Duration, NaiveDate};
@@ -160,6 +161,39 @@ pub struct DynamicFilter {
     pub max_val: Option<f64>,
 }
 
+/// The [`ColorFilter::color`] of cells without a fill, or with a text in the automatic colour.
+pub const NO_COLOR: &str = "none";
+
+/// Cells pass by the colour they show (`<colorFilter>`), a conditional format's too, not a table style's.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorFilter {
+    /// The colour of the fill; otherwise that of the text.
+    pub cell: bool,
+    /// The colour as `FFEB9C`, or [`NO_COLOR`]. The file keeps it in its styles, so it is `None` where
+    /// those were not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// The differential format of the file that holds the colour; `None` until it is written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dxf: Option<u32>,
+}
+
+impl ColorFilter {
+    /// The colour a cell must have (`Some(None)`: none), when it is known.
+    fn wanted(&self) -> Option<Option<Rgba>> {
+        match self.color.as_deref()? {
+            NO_COLOR => Some(None),
+            hex => Some(Some(Rgba::from_hex(hex)?)),
+        }
+    }
+
+    /// Whether its colour is one that can be looked for.
+    pub fn is_known(&self) -> bool {
+        self.wanted().is_some()
+    }
+}
+
 /// A stretch of dates that passes a value list (`<dateGroupItem>`): a year, a month of it, and so on
 /// down to a second. The parts from the first `None` on are open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,6 +337,10 @@ pub struct FilterCell {
     pub text: String,
     /// Its number, when it holds one.
     pub number: Option<f64>,
+    /// The colour of its fill, when it has one.
+    pub fill: Option<Rgba>,
+    /// The colour of its text, when that is not the automatic one.
+    pub ink: Option<Rgba>,
 }
 
 /// `pattern` (Excel wildcards: `*` any run, `?` one character, `~` escapes) against `text`,
@@ -439,6 +477,8 @@ pub enum Prepared {
     Average(Option<f64>),
     /// Dates in `[from, to)`, as serials.
     Range(f64, f64),
+    /// The colour that passes (`None`: cells without one).
+    Color(Option<Rgba>),
     /// Dates in these months (bit `m - 1`), of any year.
     Months(u16),
 }
@@ -551,6 +591,8 @@ impl AutoFilter {
             .map(|c| {
                 let p = if c.other {
                     Prepared::None
+                } else if let Some(k) = &c.color {
+                    k.wanted().map_or(Prepared::None, Prepared::Color)
                 } else if let Some(t) = &c.top10 {
                     Prepared::Threshold(top10_threshold(t, &numbers_of(c.col)))
                 } else if let Some(d) = &c.dynamic {
@@ -571,6 +613,12 @@ impl FilterEval {
     fn column_passes(&self, c: &FilterColumn, p: &Prepared, cell: &FilterCell) -> bool {
         if c.other {
             return true;
+        }
+        if let Some(k) = &c.color {
+            return match p {
+                Prepared::Color(want) => *want == if k.cell { cell.fill } else { cell.ink },
+                _ => true,
+            };
         }
         if let Some(cf) = &c.custom {
             return cf.passes(cell);
@@ -692,6 +740,17 @@ pub fn read_criterion(e: &El, c: &mut FilterColumn) -> bool {
             });
             true
         }
+        "colorFilter" => {
+            let Some(dxf) = e.get("dxfId").and_then(|v| v.parse().ok()) else {
+                return false;
+            };
+            c.color = Some(ColorFilter {
+                cell: flag(e, "cellColor").unwrap_or(true),
+                color: None,
+                dxf: Some(dxf),
+            });
+            true
+        }
         "top10" => {
             let Some(val) = e.get("val").and_then(parse_num) else {
                 return false;
@@ -721,6 +780,16 @@ pub fn read_criterion(e: &El, c: &mut FilterColumn) -> bool {
 
 /// The criterion element of `c` when it is not a value list.
 pub fn criterion_el(c: &FilterColumn) -> Option<El> {
+    if let Some(k) = &c.color {
+        let mut e = El::new("colorFilter");
+        if let Some(dxf) = k.dxf {
+            e.set("dxfId", &dxf.to_string());
+        }
+        if !k.cell {
+            e.set("cellColor", "0");
+        }
+        return Some(e);
+    }
     if let Some(cf) = &c.custom {
         let mut e = El::new("customFilters");
         if cf.and {

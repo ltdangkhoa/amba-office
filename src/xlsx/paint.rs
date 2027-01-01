@@ -82,7 +82,11 @@ pub fn paint_cell<'t>(
 }
 
 /// [`paint_cell`] without table styles.
-fn paint_own<'t>(table: &'t StyleTable, sheet: &ViewSheet, cell: &TileCell<'_>) -> PaintedCell<'t> {
+pub(crate) fn paint_own<'t>(
+    table: &'t StyleTable,
+    sheet: &ViewSheet,
+    cell: &TileCell<'_>,
+) -> PaintedCell<'t> {
     let formats = sheet.conditional_formats();
     let m = if formats.is_empty() {
         CellMatch::default()

@@ -734,12 +734,12 @@ impl ViewSheet {
         col_width_px(self.col_width(col), self.mdw)
     }
 
-    fn col_span(&self, col: u32) -> Option<&ColSpan> {
+    pub(super) fn col_span(&self, col: u32) -> Option<&ColSpan> {
         let i = self.cols.partition_point(|c| c.max < col);
         self.cols.get(i).filter(|c| c.min <= col)
     }
 
-    fn row_meta(&self, row: u32) -> Option<&RowMeta> {
+    pub(super) fn row_meta(&self, row: u32) -> Option<&RowMeta> {
         self.rows
             .binary_search_by_key(&row, |r| r.0)
             .ok()

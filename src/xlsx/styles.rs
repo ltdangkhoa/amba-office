@@ -484,6 +484,58 @@ impl Workbook {
                 El::new("patternFill").with_child(El::new("bgColor").with_attr("rgb", &argb(c)?)),
             )));
         }
+        self.push_dxf(dxf)
+    }
+
+    /// The differential format of a filter by the colour `color` (`RRGGBB`) of the fill (`cell`) or the
+    /// text; `None` is no fill, or the text colour of a plain cell. One that is there already is used.
+    pub(crate) fn filter_dxf(&mut self, cell: bool, color: Option<&str>) -> EResult<u32> {
+        let rgb = color.map(argb).transpose()?;
+        let part = if cell {
+            let mut p = El::new("patternFill");
+            // Unlike a conditional format's, this fill has its colour in front, as a cell's does.
+            let (pattern, front) = match &rgb {
+                Some(c) => ("solid", El::new("fgColor").with_attr("rgb", c)),
+                None => ("none", El::new("fgColor").with_attr("indexed", "64")),
+            };
+            p.set("patternType", pattern);
+            let back = match &rgb {
+                Some(c) => El::new("bgColor").with_attr("rgb", c),
+                None => El::new("bgColor").with_attr("indexed", "65"),
+            };
+            El::new("fill").with_child(p.with_child(front).with_child(back))
+        } else {
+            let color = match &rgb {
+                Some(c) => El::new("color").with_attr("rgb", c),
+                None => self
+                    .doc(STYLES)?
+                    .root
+                    .child("fonts")
+                    .and_then(|f| f.els().next()?.child("color").cloned())
+                    .unwrap_or_else(|| El::new("color").with_attr("auto", "1")),
+            };
+            El::new("font").with_child(color)
+        };
+        let dxf = El::new("dxf").with_child(part);
+        let text = |e: &El| {
+            let mut s = String::new();
+            crate::verifier::xml::write_el(e, &mut s);
+            s
+        };
+        let want = text(&dxf);
+        let same = self
+            .doc(STYLES)?
+            .root
+            .child("dxfs")
+            .and_then(|d| d.els().position(|e| text(e) == want));
+        let at = match same {
+            Some(at) => at,
+            None => self.push_dxf(dxf)?,
+        };
+        u32::try_from(at).map_err(|e| e.to_string())
+    }
+
+    fn push_dxf(&mut self, dxf: El) -> EResult<usize> {
         let d = self.doc(STYLES)?;
         if d.root.child("dxfs").is_none() {
             insert_ordered(

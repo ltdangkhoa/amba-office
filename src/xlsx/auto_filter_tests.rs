@@ -163,6 +163,7 @@ fn values_match_ignoring_case_and_other_criteria_pass() {
     let cell = |t: &str| crate::xlsx::filter_criteria::FilterCell {
         text: t.into(),
         number: None,
+        ..Default::default()
     };
     assert!(eval.passes(|c| if c == 1 { cell(" thu ") } else { cell("x") }));
     assert!(!eval.passes(|c| if c == 1 { cell("Chi") } else { cell("") }));
