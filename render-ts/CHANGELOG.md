@@ -26,6 +26,9 @@ may break the API. Changes up to 0.3.0 are in the
   list of its own shows `days` too. The open filter has `checkedDays`.
 - Filters by colour: `FilterValues.fills` and `inks`, `FilterColumn.color`, and `applyColor` of `createAutoFilter`, which sends the new
   kind `color` of `FilterAction`.
+- Conditional formats: `createCondFormat` reads and changes the rules of a sheet, and `newCondDraft`, `condDraftOf` and `condKindOf` are
+  the form of one. The transport has the optional `condFormats` and `editCondFormats`. `ICON_SETS` and `paintGraphic` draw the icons.
+- `TileCell.bar`: the data bar of a cell that has an icon too, drawn under it.
 - `createAutoFilter` has `clearAll`, `reapply` and `filterByCell`, with an entry each in `menu()`, and sends the new kinds
   `clearAll`, `reapply` and `cellValue` of `FilterAction`. **A transport that reads the kinds itself must know them.** New label
   keys: `canvas_filter_by_cell`, `canvas_filter_reapply`, `canvas_filter_clear_all`; new notices: `canvas_filter_reapplied`,

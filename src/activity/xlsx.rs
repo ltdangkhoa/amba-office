@@ -516,6 +516,12 @@ fn intent_one(run: &mut Run, op: &Op) {
             tg.ranges = ranges::normalize_list(range);
             run.push(tg);
         }
+        Op::EditConditionalFormats { sheet, change } => {
+            let sheet = run.name(sheet);
+            let mut tg = t(K::ConditionalFormat).sheet(&sheet);
+            tg.ranges = ranges::normalize_list(change.range().unwrap_or_default());
+            run.push(tg);
+        }
         Op::SetCfRange { sheet, from, to } => {
             let sheet = run.name(sheet);
             let mut tg = t(K::ConditionalFormat).sheet(&sheet).arg("moved", true);

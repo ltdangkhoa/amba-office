@@ -19,6 +19,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   (`filter_criteria::DateGroup`), which were kept and not evaluated before. A filter by a cell with a date keeps the date, not its text.
 - Filters by the colour of the fill or text: `FilterColumn::color` and `SheetFilterChange::Color`. Cells pass by the colour they
   show, a conditional format's too, not a table style's. `filter_plan::with_colors` looks up the colours that a file names.
+- `Op::EditConditionalFormats` (`{"op": "edit_conditional_formats", "sheet": "Data", "change": "add", "range": "B2:B40", ...}`) adds,
+  changes, deletes and reorders the conditional formats of a sheet, and clears those of a range or of all of it. It writes every
+  kind that is shown, icon sets and data bars too. In code: `cf_edit::CfChange`.
 - A filter is cleared whole, applied again on the values the cells have now, and set by what a cell shows:
   `filter_plan::SheetFilterChange::ClearAll`, `Reapply` and `CellValue`, which turns a filter on where there is none.
   `filter_plan::plan_table_filter` plans every change for the filter of a table.
@@ -79,6 +82,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A cell with data bars and icons by conditional formats shows both, and a colour scale that counts before another rule's fill is
+  shown in its place. `CellMatch` and `PaintedCell` have the new field `bar`, `CellMatch` also `before_fill`.
+- Conditional formats for dates of yesterday, the last 7 days, last week or last month are shown.
 - Changing one criterion of a filter showed rows again that a criterion by colour or icon hides. They stay hidden until that
   criterion is cleared.
 - A text criterion of a filter with `*` or `?`, such as "contains 5", took numbers for texts. It leaves them out now, as a

@@ -27,7 +27,7 @@
 //! - **Planning.** What a person does to a sheet as operations for
 //!   [`Session::apply_ops`]: a paste or a cut and paste ([`plan_paste`]), the
 //!   fill handle ([`plan_fill`]), cells that are emptied ([`plan_clear`]),
-//!   numbers stored as text ([`plan_number_text`]), rows, columns and cells
+//!   numbers stored as text ([`plan_number_text`]), conditional formats ([`plan_cond_formats`]), rows, columns and cells
 //!   that come and go ([`plan_structure`]), changes of the sheet tabs ([`plan_sheets`]), sorting
 //!   ([`plan_sort`]), filters ([`plan_filter`]), tables ([`plan_tables`]), pivot tables
 //!   ([`plan_pivots`]), charts, pictures and shapes ([`plan_objects`]), and notes and links
@@ -120,6 +120,7 @@ mod page_update;
 #[cfg_attr(not(feature = "pdf"), path = "pdf_left_out.rs")]
 pub mod pdf;
 pub mod plan_clear;
+pub mod plan_cond_formats;
 pub mod plan_fill;
 pub mod plan_paste;
 pub mod plan_sheets;

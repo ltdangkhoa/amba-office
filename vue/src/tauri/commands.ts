@@ -4,6 +4,8 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
   CellShift,
   ChartEditRequest,
+  CondFormatChange,
+  CondRule,
   DrawingLinkInput,
   DrawingPlacement,
   FilterAction,
@@ -310,6 +312,9 @@ export const commands = {
     office<SpreadsheetStructureResult>("hide_lines", { id, sheet, lines, base }),
   numberText: (id: string, sheet: string, areas: SheetRange[], to: NumberTextAction, base: string, locale: OfficeLocale) =>
     office<SpreadsheetStructureResult>("number_text", { id, sheet, areas, to, base, locale }),
+  condFormats: (id: string, sheet: string, locale: OfficeLocale) => office<CondRule[]>("cond_formats", { id, sheet, locale }),
+  editCondFormats: (id: string, sheet: string, change: CondFormatChange, base: string, locale: OfficeLocale) =>
+    office<SpreadsheetStructureResult>("edit_cond_formats", { id, sheet, change, base, locale }),
   shiftCells: (id: string, sheet: string, area: SheetRange, shift: CellShift, base: string) => office<SpreadsheetStructureResult>("shift_cells", { id, sheet, area, shift, base }),
   clear: (id: string, sheet: string, areas: SheetRange[], base: string) => office<SpreadsheetStructureResult>("clear", { id, sheet, areas, base }),
   format: (id: string, sheet: string, areas: SheetRange[], action: FormatAction, base: string) => office<SpreadsheetFormatResult>("format", { id, sheet, areas, action, base }),

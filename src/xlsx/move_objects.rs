@@ -77,7 +77,7 @@ fn fresh_ids(mut copy: El) -> El {
 
 /// Renumbers the conditional-format rules of a sheet 1, 2, … by (priority, document order):
 /// a copy that kept its original's priority ranks right after it, the rest keep their order.
-fn renumber_priorities(root: &mut El) {
+pub(super) fn renumber_priorities(root: &mut El) {
     let mut ps = Vec::new();
     root.walk(&mut |e| {
         if e.local() == "cfRule" {

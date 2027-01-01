@@ -464,7 +464,8 @@ fn rule(r: &El, x14: bool) -> CfRule {
                     && formulas.iter().all(|f| simple(f, false))
             }
             CfKind::Expression { formula } => simple(formula, true),
-            CfKind::TimePeriod { period } => period_days(period, NaiveDate::MIN).is_some(),
+            // Any day will do, but for the first: there is none before it.
+            CfKind::TimePeriod { period } => period_days(period, NaiveDate::default()).is_some(),
             CfKind::Other { .. } => false,
             _ => true,
         };

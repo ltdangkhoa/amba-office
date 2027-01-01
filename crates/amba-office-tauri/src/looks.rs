@@ -1,9 +1,11 @@
 //! How the sheet looks: formats, merged cells, the sizes of rows and columns, frozen panes.
 
 use amba_office::numfmt::Locale;
+use amba_office::xlsx::cf_edit::CfChange;
 use amba_office::xlsx::format::{CellFormat, NumberPreview};
 use amba_office::xlsx::ops::Op;
 use amba_office::xlsx::view::{SpillRange, ViewWorkbook};
+use amba_office_session::plan_cond_formats::{cond_format_op, cond_rules, CondRule};
 use amba_office_session::plan_format::{
     check_format, plan_format, preview_code, read_format, FormatAction,
 };
@@ -322,6 +324,54 @@ pub async fn number_text_command(
 ) -> Result<Saved> {
     blocking(app, move |s| {
         number_text(s, &id, &sheet, &areas, (to, locale), &base)
+    })
+    .await
+}
+
+/// The conditional formats of a sheet, in the order in which they count, with values as they are typed by
+/// the signs of `locale`.
+pub fn cond_formats(s: &Office, id: &str, sheet: &str, locale: Locale) -> Result<Vec<CondRule>> {
+    s.session.with_workbook(&s.files.target(id)?, |wb| {
+        Ok(cond_rules(wb, sheet, locale)?)
+    })
+}
+
+#[tauri::command(async, rename = "cond_formats")]
+pub async fn cond_formats_command(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    locale: Option<Locale>,
+) -> Result<Vec<CondRule>> {
+    blocking(app, move |s| cond_formats(s, &id, &sheet, s.locale(locale))).await
+}
+
+/// Adds, changes, deletes, clears or reorders the conditional formats of a sheet.
+pub fn edit_cond_formats(
+    s: &Office,
+    id: &str,
+    sheet: &str,
+    to: CfChange,
+    locale: Locale,
+    base: &str,
+) -> Result<Saved> {
+    let done = change(s, id, base, |wb| {
+        Ok((vec![cond_format_op(wb, sheet, to, locale)?], ()))
+    })?;
+    Ok(done.0)
+}
+
+#[tauri::command(async, rename = "edit_cond_formats")]
+pub async fn edit_cond_formats_command(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    change: CfChange,
+    base: String,
+    locale: Option<Locale>,
+) -> Result<Saved> {
+    blocking(app, move |s| {
+        edit_cond_formats(s, &id, &sheet, change, s.locale(locale), &base)
     })
     .await
 }

@@ -16,7 +16,9 @@ pub(crate) fn keep_all_values(wb: &mut Workbook, ops: &[Op]) -> EResult<bool> {
     let (mut names, mut rows_hide) = (vec![], false);
     for op in ops {
         match op {
-            Op::SetFreeze { .. } | Op::IgnoreNumberText { .. } => {}
+            Op::SetFreeze { .. }
+            | Op::IgnoreNumberText { .. }
+            | Op::EditConditionalFormats { .. } => {}
             // `CELL("width")` is only as new as the last calculation in a spreadsheet too.
             Op::SetLinesHidden { rows, .. } => rows_hide |= rows.is_some(),
             Op::RenameSheet { to, .. } => {

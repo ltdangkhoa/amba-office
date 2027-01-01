@@ -17,6 +17,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-check-numbers`
 - `allow-clear`
 - `allow-close`
+- `allow-cond-formats`
 - `allow-convert-text`
 - `allow-copy-as-newer`
 - `allow-copy-as-ods`
@@ -34,6 +35,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-default-size`
 - `allow-edit-cells`
 - `allow-edit-chart`
+- `allow-edit-cond-formats`
 - `allow-edit-note`
 - `allow-edit-pivot`
 - `allow-export-pdf`
@@ -397,6 +399,32 @@ Enables the close command without any pre-configured scope.
 <td>
 
 Denies the close command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-cond-formats`
+
+</td>
+<td>
+
+Enables the cond_formats command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-cond-formats`
+
+</td>
+<td>
+
+Denies the cond_formats command without any pre-configured scope.
 
 </td>
 </tr>
@@ -839,6 +867,32 @@ Enables the edit_chart command without any pre-configured scope.
 <td>
 
 Denies the edit_chart command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-edit-cond-formats`
+
+</td>
+<td>
+
+Enables the edit_cond_formats command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-edit-cond-formats`
+
+</td>
+<td>
+
+Denies the edit_cond_formats command without any pre-configured scope.
 
 </td>
 </tr>

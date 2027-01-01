@@ -23,6 +23,8 @@ It goes with the next `amba-office-vue`: update both together.
 - The command `hide_lines` hides rows or columns, or shows them again. Its permission is `allow-hide-lines`.
 - The command `number_text` turns numbers that are stored as text into numbers, or has them marked no more. Its permission is
   `allow-number-text`.
+- The commands `cond_formats` and `edit_cond_formats` read and change the conditional formats of a sheet. Their permissions are
+  `allow-cond-formats` and `allow-edit-cond-formats`.
 - The command `sort` also takes further columns, `then`, for the rows that are equal in the first.
 - The command `copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file. Its permission is `allow-copy-as-ods`.
 

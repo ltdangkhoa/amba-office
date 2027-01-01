@@ -516,7 +516,69 @@ impl Workbook {
             };
             El::new("font").with_child(color)
         };
-        let dxf = El::new("dxf").with_child(part);
+        self.same_dxf(El::new("dxf").with_child(part))
+    }
+
+    /// The differential format of a conditional format that looks like `style`. One that is there already
+    /// is used. What a look does not tell (borders, a number format) is taken from the one it replaces, `old`.
+    pub(crate) fn cf_dxf(
+        &mut self,
+        style: &super::cf_edit::CfStyle,
+        old: Option<usize>,
+    ) -> EResult<u32> {
+        let mut font = El::new("font");
+        let flags = [
+            ("b", style.bold),
+            ("i", style.italic),
+            ("strike", style.strike),
+        ];
+        for (name, _) in flags.iter().filter(|f| f.1) {
+            font.children.push(Node::El(El::new(name)));
+        }
+        if style.underline {
+            font.children.push(Node::El(El::new("u")));
+        }
+        if let Some(c) = &style.font_color {
+            let color = El::new("color").with_attr("rgb", &argb(c)?);
+            font.children.push(Node::El(color));
+        }
+        let mut dxf = El::new("dxf");
+        if font.els().next().is_some() {
+            dxf.children.push(Node::El(font));
+        }
+        if let Some(c) = &style.fill {
+            let back = El::new("bgColor").with_attr("rgb", &argb(c)?);
+            let fill = El::new("fill").with_child(El::new("patternFill").with_child(back));
+            dxf.children.push(Node::El(fill));
+        }
+        let old = match old {
+            Some(i) => (self.doc(STYLES)?.root.child("dxfs")).and_then(|d| d.els().nth(i).cloned()),
+            None => None,
+        };
+        if let Some(old) = old {
+            let kept = old.els().filter(|e| !matches!(e.local(), "font" | "fill"));
+            dxf.children.extend(kept.cloned().map(Node::El));
+            const ORDER: [&str; 6] = [
+                "font",
+                "numFmt",
+                "fill",
+                "alignment",
+                "border",
+                "protection",
+            ];
+            dxf.children.sort_by_key(|n| match n {
+                Node::El(e) => ORDER
+                    .iter()
+                    .position(|o| *o == e.local())
+                    .unwrap_or(ORDER.len()),
+                _ => ORDER.len(),
+            });
+        }
+        self.same_dxf(dxf)
+    }
+
+    /// The place of `dxf` among the differential formats, added when none is the same.
+    fn same_dxf(&mut self, dxf: El) -> EResult<u32> {
         let text = |e: &El| {
             let mut s = String::new();
             crate::verifier::xml::write_el(e, &mut s);

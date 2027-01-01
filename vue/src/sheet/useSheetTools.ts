@@ -11,6 +11,7 @@ import { useOfficeI18n } from "../i18n";
 import { grouped, type ToolCommand, type ToolTab } from "../tool-tabs";
 import type { SheetMenuItem, SheetTextKey } from "./sheetEditPorts";
 import type { SheetChartTools } from "./useSheetChartTools";
+import type { SheetCondFormat } from "./useSheetCondFormat";
 import type { SheetFilter } from "./useSheetFilter";
 import type { SheetFormat } from "./useSheetFormat";
 import type { SheetNumberCheck } from "./useSheetNumberCheck";
@@ -26,6 +27,7 @@ export interface SheetToolsOptions {
   format?: Pick<SheetFormat, "controls" | "visible" | "painter" | "run">;
   /** The entries of the cell menu, as given to `shell.attach`: rows and cells, table, pivot, comment, link, freeze. */
   menuItems?: () => SheetMenuItem[];
+  condFormat?: Pick<SheetCondFormat, "offered" | "menu" | "runBar">;
   sort?: SheetSort;
   filter?: SheetFilter;
   chart?: Pick<SheetChartTools, "barControls" | "runBar">;
@@ -117,6 +119,7 @@ export function useSheetTools(o: SheetToolsOptions) {
       ...pick([["painter", 50]]),
     ],
     ...FORMATS.map(pick),
+    o.condFormat?.offered() ? [{ kind: "menu", id: "condFormat", icon: "mdi:table-star", label: office("cf_title"), options: o.condFormat.menu(office), disabled: off.value, fold: 35 }] : [],
     [...pick([["cellStyle", 20], ["clear", 10]]), ...entry("clearContents", 10)],
   ];
   const insert = (): ToolCommand[][] => [
@@ -174,6 +177,7 @@ export function useSheetTools(o: SheetToolsOptions) {
     if (busy.value && !(id === "painter" && o.format?.painter.value)) return shell.showNotice(t("canvas_edit_busy_notice"), "warn", 4000);
     if (id in LISTS) return runEntry(LISTS[id as keyof typeof LISTS], value);
     if (ENTRIES[id]) return runEntry(ENTRIES[id], value);
+    if (o.condFormat?.runBar(id, value)) return;
     if (!o.chart?.runBar(id, value) && !sortFilter?.runBar(id, value)) void o.format?.run(id, value);
   }
 

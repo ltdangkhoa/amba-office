@@ -94,7 +94,7 @@ fn prune_empty_sqref(e: &mut El) {
 /// The worksheet's x14 extensions after a deletion pruned their objects: containers left
 /// without objects go (Excel rejects an empty `x14:conditionalFormattings`), then empty
 /// `ext` elements and an empty `extLst`. Counts follow.
-fn prune_empty_ext(root: &mut El) {
+pub(super) fn prune_empty_ext(root: &mut El) {
     fn prune(e: &mut El) {
         for c in e.els_mut() {
             prune(c);

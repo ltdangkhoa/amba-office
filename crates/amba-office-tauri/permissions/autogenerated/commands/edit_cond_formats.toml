@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-edit-cond-formats"
+description = "Enables the edit_cond_formats command without any pre-configured scope."
+commands.allow = ["edit_cond_formats"]
+
+[[permission]]
+identifier = "deny-edit-cond-formats"
+description = "Denies the edit_cond_formats command without any pre-configured scope."
+commands.deny = ["edit_cond_formats"]

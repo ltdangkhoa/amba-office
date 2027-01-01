@@ -176,6 +176,7 @@ export function paintRegion(ctx: Ctx2D, reg: Region, o: PaintOptions, stats: Pai
       const y0 = Y(m ? m.firstRow : r);
       const w = (m ? X(m.lastCol + 1) : X(ref.cell.col + 1)) - x0;
       const h = (m ? Y(m.lastRow + 1) : Y(r + 1)) - y0;
+      if (ref.cell.bar) paintGraphic(ctx, ref.cell.bar, x0, y0, w, h);
       paintGraphic(ctx, g, x0, y0, w, h);
     });
   }

@@ -46,8 +46,10 @@ pub struct PaintedCell<'t> {
     pub area: bool,
     /// A colour scale chose the fill (the style is resolved for this cell alone).
     pub scaled: bool,
-    /// A data bar or icon of a conditional format.
+    /// A data bar or icon of a conditional format; the icon when the cell has both.
     pub graphic: Option<Graphic>,
+    /// The data bar under the icon of `graphic`.
+    pub bar: Option<Graphic>,
 }
 
 /// A view cell value as a number-format input.
@@ -103,8 +105,7 @@ pub(crate) fn paint_own<'t>(
     };
     let mut p = paint_dxfs(table, sheet, cell, m.dxfs);
     if let Some(color) = m.fill {
-        if !p
-            .dxfs
+        if !p.dxfs[..m.before_fill]
             .iter()
             .any(|&d| table.dxfs.get(d as usize).is_some_and(|x| x.fill.is_some()))
         {
@@ -127,6 +128,7 @@ pub(crate) fn paint_own<'t>(
         }
     }
     p.graphic = m.graphic;
+    p.bar = m.bar;
     p
 }
 
@@ -154,6 +156,7 @@ fn paint_dxfs<'t>(
             area: false,
             scaled: false,
             graphic: None,
+            bar: None,
         };
     }
     let (formatted, style) = table.format_cell_with_fit(cell.style, value, &dxfs, &fits);
@@ -164,6 +167,7 @@ fn paint_dxfs<'t>(
         area: false,
         scaled: false,
         graphic: None,
+        bar: None,
     }
 }
 

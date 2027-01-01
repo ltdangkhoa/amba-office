@@ -19,6 +19,8 @@ may break the API.
   stay hidden; when there are only those it is refused with `filtered_rows`.
 - `plan_sort::sort_op_by` sorts by several columns.
 - `plan_number_text`: numbers that are stored as text become numbers, or are noted in the file as meant so.
+- `plan_cond_formats`: the conditional formats of a sheet in the order in which they count, with their values and formulas as
+  typed in a locale, and the change of them as an edit.
 - `Session::copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file.
 
 ### Changed

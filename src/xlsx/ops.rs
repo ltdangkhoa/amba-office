@@ -717,6 +717,15 @@ pub enum Op {
         #[serde(default)]
         color: Option<String>,
     },
+    /// Adds, changes, deletes, clears or reorders conditional formats as a person does (the owner's; not in
+    /// the agents' op table).
+    EditConditionalFormats {
+        /// Target sheet.
+        sheet: String,
+        /// The change, its fields beside `op` and `sheet`.
+        #[serde(flatten)]
+        change: super::cf_edit::CfChange,
+    },
     /// Moves the conditional format whose range is exactly `from` to range `to`.
     SetCfRange {
         /// Target sheet.

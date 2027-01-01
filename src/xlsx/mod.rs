@@ -22,6 +22,7 @@ pub mod cell_patch;
 pub mod cells;
 // Byte-level sheet reading and formula dependencies of the cell-edit fast path.
 pub(crate) mod cell_scan;
+pub mod cf_edit;
 pub mod cf_graphics;
 mod chart_cache;
 pub mod chart_edit;

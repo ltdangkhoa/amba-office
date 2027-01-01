@@ -5,7 +5,7 @@
  * charts, pivot tables, the number check, frozen panes, the PDF and cleaning. Made after the shell, for its `attach`.
  */
 import { createEditOps, type SheetTab } from "amba-office-render";
-import { sheetQuestions, sheetTableItems, useSheetCellActions, useSheetFilter, useSheetFreeze, useSheetHideLines, useSheetNumberCheck, useSheetNumberText, useSheetReplace, useSheetResize, useSheetSort, useSheetSortFilter, useSheetSpill, useSheetStructure, useSheetTableDesign, useSheetValidation, type SheetFrozenView, type SheetMenuItem, type SheetShell, type SheetTextKey, type SheetTools } from "../sheet";
+import { sheetQuestions, sheetTableItems, useSheetCellActions, useSheetCondFormat, useSheetFilter, useSheetFreeze, useSheetHideLines, useSheetNumberCheck, useSheetNumberText, useSheetReplace, useSheetResize, useSheetSort, useSheetSortFilter, useSheetSpill, useSheetStructure, useSheetTableDesign, useSheetValidation, type SheetFrozenView, type SheetMenuItem, type SheetShell, type SheetTextKey, type SheetTools } from "../sheet";
 import { computed, getCurrentInstance } from "vue";
 import { useFileTools } from "./fileTools";
 import { useFormatBar } from "./formatBar";
@@ -57,6 +57,8 @@ export function useCellTools(office: Office, shell: SheetShell<SheetTab>, frozen
   const hideLines = useSheetHideLines({ editor, edit, geometry: grid.geometry, sheetName: sheet, selection: () => sel.range.value, text: sheetT, notify });
 
   const numberText = useSheetNumberText({ editor, edit, sheetName: sheet, canIgnore: () => ["xlsx", "xlsm"].includes(office.file.format), ranges: () => sel.usedRanges.value, cellAt: grid.cellAt, text: sheetT, notify });
+
+  const condFormat = useSheetCondFormat({ editor, edit, sheetName: sheet, file: shell.host.file, selections: () => sel.ranges.value, notify });
 
   // ─── Sort and filter ───
   const place = {
@@ -199,5 +201,5 @@ export function useCellTools(office: Office, shell: SheetShell<SheetTab>, frozen
     objectMenu: objects.objectMenu,
     menuItems,
   };
-  return { tools, validation, spill, cutBoxes, structure, hideLines, numberText, cells, sort, filter, replace, tableDesign, numberCheck, bar, resize, freeze, drawings, drawing, pivots, pdf: whole.pdf, tidy: whole.tidy };
+  return { tools, validation, spill, cutBoxes, structure, hideLines, numberText, condFormat, cells, sort, filter, replace, tableDesign, numberCheck, bar, resize, freeze, drawings, drawing, pivots, pdf: whole.pdf, tidy: whole.tidy };
 }

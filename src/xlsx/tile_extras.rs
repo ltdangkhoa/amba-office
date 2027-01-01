@@ -19,6 +19,8 @@
 //!      width, `u32` bar colour;
 //!    - kind 2, icon: `u32` icon set code (the order of [`crate::xlsx::cf_graphics::ICON_SETS`]),
 //!      `u32` icon index (0 = the lowest band), `u32` 0.
+//!
+//!    A cell with both has two entries, the bar first.
 //! 10. **Cell pads** (optional, only when a display text has one): `u32` count, then per
 //!     cell `u32` row, `u32` column (sheet coordinates), `u8` pad count `k` and `k` × (`u32`
 //!     position in the display text in UTF-16 code units, `u32` code point). Each position

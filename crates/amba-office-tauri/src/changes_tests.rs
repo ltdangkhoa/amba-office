@@ -19,8 +19,8 @@ use crate::edits::{edit_cells, undo};
 use crate::edits_tests::Desk;
 use crate::error::Kind;
 use crate::looks::{
-    calculate, cell_format, default_size, format, freeze, hide_lines, number_preview, number_text,
-    resize, HideLines, NumberText, Resized, Sizes,
+    calculate, cell_format, default_size, edit_cond_formats, format, freeze, hide_lines,
+    number_preview, number_text, resize, HideLines, NumberText, Resized, Sizes,
 };
 use crate::views::{region, stats, Cell};
 use crate::Result;
@@ -215,6 +215,13 @@ const KINDS: &[(&str, Change)] = &[
     ("ignore numbers stored as text", |d, id, base| {
         let to = (NumberText::Ignore, Locale::EnUs);
         number_text(&d.office, id, "Data", &[area(0, 0, 1, 0)], to, base)
+    }),
+    ("a conditional format", |d, id, base| {
+        let change = json!({ "change": "add", "range": "A:B",
+            "rule": { "type": "cellIs", "operator": "greaterThan", "formulas": ["1,5"] },
+            "style": { "fill": "FFC7CE" } });
+        let change = serde_json::from_value(change).unwrap();
+        edit_cond_formats(&d.office, id, "Data", change, Locale::ViVn, base)
     }),
     ("calculate", |d, id, base| calculate(&d.office, id, base)),
     ("freeze", |d, id, base| {

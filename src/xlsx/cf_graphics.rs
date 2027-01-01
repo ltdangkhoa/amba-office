@@ -412,8 +412,12 @@ pub struct CellMatch {
     pub dxfs: Vec<u32>,
     /// A colour-scale fill.
     pub fill: Option<Rgba>,
-    /// A data bar or icon.
+    /// How many of `dxfs` count before the colour scale: a fill of theirs hides its own.
+    pub before_fill: usize,
+    /// A data bar or icon; the icon when the cell has both.
     pub graphic: Option<Graphic>,
+    /// The data bar under the icon of `graphic`.
+    pub bar: Option<Graphic>,
     /// The bar or icon replaces the cell text (`showValue="0"`).
     pub hide_value: bool,
 }
@@ -447,6 +451,7 @@ pub fn cell_match(
     }
     rules.sort_by_key(|(r, _)| r.priority);
     let mut out = CellMatch::default();
+    let mut bar = None;
     for (r, i) in rules {
         let f = &formats[i];
         let anchor = f.anchor();
@@ -463,16 +468,22 @@ pub fn cell_match(
                 if out.fill.is_none() {
                     out.fill = scale_value()
                         .and_then(|v| scale_color(scale, v, &s(), anchor, cells, theme));
+                    out.before_fill = out.dxfs.len();
                 }
                 continue;
             }
-            CfKind::DataBar { scale } | CfKind::IconSet { scale } => {
+            CfKind::DataBar { scale } => {
+                if bar.is_none() {
+                    bar =
+                        scale_value().and_then(|v| data_bar(scale, v, &s(), anchor, cells, theme));
+                    out.hide_value |= bar.is_some() && !scale.show_value;
+                }
+                continue;
+            }
+            CfKind::IconSet { scale } => {
                 if out.graphic.is_none() {
-                    out.graphic = scale_value().and_then(|v| match &r.kind {
-                        CfKind::DataBar { .. } => data_bar(scale, v, &s(), anchor, cells, theme),
-                        _ => icon(scale, v, &s(), anchor, cells),
-                    });
-                    out.hide_value = out.graphic.is_some() && !scale.show_value;
+                    out.graphic = scale_value().and_then(|v| icon(scale, v, &s(), anchor, cells));
+                    out.hide_value |= out.graphic.is_some() && !scale.show_value;
                 }
                 continue;
             }
@@ -487,6 +498,11 @@ pub fn cell_match(
                 break;
             }
         }
+    }
+    if out.graphic.is_some() {
+        out.bar = bar;
+    } else {
+        out.graphic = bar;
     }
     out
 }

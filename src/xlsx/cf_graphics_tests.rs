@@ -59,11 +59,15 @@ fn data_bars_and_icons() {
         r#"<conditionalFormatting sqref="A1:A3"><cfRule type="dataBar" priority="1"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar></cfRule></conditionalFormatting>{ARROWS}"#
     ));
     let m = nums(&[0.0, 5.0, 10.0]);
-    let bar = |row| match run(&bars, &m, row).graphic {
+    let bar = |row| match run(&bars, &m, row).bar {
         Some(Graphic::DataBar { start, end, color }) => (start, end, color),
         g => panic!("{g:?}"),
     };
-    // The bar has the higher priority, so the arrows are not drawn.
+    // The arrows lie over the bar, whichever counts first.
+    assert_eq!(
+        run(&bars, &m, 3).graphic,
+        Some(Graphic::Icon { set: 0, index: 2 })
+    );
     assert_eq!(bar(1), (0.0, 0.1, Rgba(0x638E_C6FF)));
     assert!((bar(2).1 - 0.5).abs() < 1e-6);
     assert!((bar(3).1 - 0.9).abs() < 1e-6);
@@ -141,6 +145,40 @@ fn text_blank_and_error_rules() {
     assert_eq!(run(&f, &m, 2).dxfs, vec![2, 4]);
     assert_eq!(run(&f, &m, 3).dxfs, vec![3, 4]);
     assert_eq!(run(&f, &m, 4).dxfs, vec![4]);
+}
+
+/// Of a colour scale and a fill, the rule that counts first paints the cell.
+#[test]
+fn a_colour_scale_and_a_fill() {
+    use crate::xlsx::paint::paint_cell;
+    use rust_xlsxwriter::ConditionalFormat2ColorScale;
+    let fill = |scale_first: bool| {
+        let mut wb = Writer::new();
+        let ws = wb.add_worksheet();
+        ws.write_number(0, 0, 10.0).unwrap();
+        ws.write_number(1, 0, 30.0).unwrap();
+        let scale = ConditionalFormat2ColorScale::new()
+            .set_minimum_color(0xFFFFFF)
+            .set_maximum_color(0x0000FF);
+        let red = ConditionalFormatCell::new()
+            .set_rule(ConditionalFormatCellRule::GreaterThan(5))
+            .set_format(Format::new().set_background_color(0xFF0000));
+        if scale_first {
+            ws.add_conditional_format(0, 0, 1, 0, &scale).unwrap();
+        }
+        ws.add_conditional_format(0, 0, 1, 0, &red).unwrap();
+        if !scale_first {
+            ws.add_conditional_format(0, 0, 1, 0, &scale).unwrap();
+        }
+        let wb = ViewWorkbook::from_bytes(wb.save_to_buffer().unwrap()).unwrap();
+        let table = wb.style_table(Locale::EnUs).unwrap();
+        let sheet = wb.sheet_at(0).unwrap();
+        let cell = sheet.cells_in(1..2, 0..1).next().unwrap();
+        let painted = paint_cell(&table, &sheet, &cell);
+        painted.style.fill.color.map(|c| c.0 >> 8)
+    };
+    assert_eq!(fill(true), Some(0x0000FF));
+    assert_eq!(fill(false), Some(0xFF0000));
 }
 
 fn workbook(value: f64) -> Vec<u8> {

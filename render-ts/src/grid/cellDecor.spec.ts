@@ -1,6 +1,6 @@
 // Specs run against the package's own modules (`.js` imports; no formula view, tile client, charts or host-computed marks).
 import { describe, expect, it } from "vitest";
-import { decodeTile } from "./tileCodec.js";
+import { decodeTile, decodeTileSoA } from "./tileCodec.js";
 import { fillCell, paintGraphic, patternBit } from "./cellDecor.js";
 import { encodeTile } from "./tileEncoder.testkit.js";
 import type { Ctx2D } from "./paintCells.js";
@@ -67,5 +67,12 @@ describe("cell decorations", () => {
     expect(t.styles[1].pattern).toEqual({ name: "gray125", fg: 0x000000ff, bg: 0xffffffff });
     expect(t.styles[0].pattern).toBeUndefined();
     expect(t.cells[1].graphic).toEqual({ kind: "dataBar", start: 0, end: 0.25, color: 0x638ec6ff });
+  });
+
+  it("gives a cell with both its icon and the bar under it", () => {
+    const bar = { kind: "dataBar", start: 0, end: 0.25, color: 0x638ec6ff } as const;
+    const graphic = { kind: "icon", set: 3, index: 2 } as const;
+    const bytes = encodeTile({ row0: 0, col0: 0, rowCount: 1, colCount: 1, styles: [{}], cells: [{ row: 0, col: 0, value: 5, bar, graphic }] });
+    for (const cell of [decodeTile(bytes).cells[0], decodeTileSoA(bytes).cell(0)]) expect({ bar: cell.bar, graphic: cell.graphic }).toEqual({ bar, graphic });
   });
 });

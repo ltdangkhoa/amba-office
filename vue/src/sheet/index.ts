@@ -33,6 +33,8 @@ export { sheetFormatControls } from "./sheetFormatControls";
 export { useSheetFormat, type SheetFormat, type SheetFormatOptions } from "./useSheetFormat";
 export { useSheetCalculate } from "./useSheetCalculate";
 export { useSheetNumberText, type SheetNumberText, type SheetNumberTextOptions } from "./useSheetNumberText";
+export * from "./cond-format";
+export { useSheetCondFormat, type SheetCondFormat, type SheetCondFormatOptions } from "./useSheetCondFormat";
 export { useSheetHideLines, type SheetHideLines, type SheetHideLinesOptions } from "./useSheetHideLines";
 export { useSheetFreeze, useSheetFrozenView, type SheetFreeze, type SheetFreezeOptions, type SheetFrozenView } from "./useSheetFreeze";
 export { useSheetResize, type SheetResize, type SheetResizeOptions } from "./useSheetResize";

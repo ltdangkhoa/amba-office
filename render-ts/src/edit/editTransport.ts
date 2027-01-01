@@ -7,6 +7,7 @@
  * Every call takes the base version (the file version the caller last read or wrote) and
  * resolves with the new `fileVersion`, or rejects with a `SpreadsheetCellEditError`.
  */
+import type { CondFormatChange, CondRule } from "./condFormat.js";
 import type { NumberLocale, OfficeLocale } from "./numberLocale.js";
 import type { SheetCellPoint } from "../grid/sheetDrawings.js";
 import type { PasteStyle, SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
@@ -851,6 +852,10 @@ export interface EditTransport {
    * that they are meant so (op `ignore_number_text`).
    */
   numberText?(sheet: string, areas: SpreadsheetArea[], to: NumberTextAction, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /** The conditional formats of `sheet`, the first to count first. */
+  condFormats?(sheet: string): Promise<CondRule[]>;
+  /** Adds, changes, deletes, clears or reorders conditional formats (op `edit_conditional_formats`). */
+  editCondFormats?(sheet: string, change: CondFormatChange, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /**
    * Excel's Insert Cells (`shift` right or down) or Delete Cells (left or up) on `range` of
    * `sheet` (the xlsx ops `insert_cells` / `delete_cells`); a refusal's message names its reason

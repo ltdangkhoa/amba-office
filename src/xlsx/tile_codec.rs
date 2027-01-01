@@ -228,7 +228,8 @@ pub fn encode_tile(
         let p = paint_cell(table, sheet, &cell);
         let key = (cell.style, p.dxfs.clone());
         let record = (p.area || p.scaled).then(|| style_record(&p.style, &mut strings));
-        if let Some(graphic) = p.graphic {
+        // The icon last: a renderer that knows only one for a cell shows that.
+        for graphic in p.bar.into_iter().chain(p.graphic) {
             extras.graphics.push(CellGraphic {
                 row: cell.row,
                 col: cell.col,

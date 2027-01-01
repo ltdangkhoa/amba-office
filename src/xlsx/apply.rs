@@ -912,6 +912,13 @@ impl Workbook {
                 scope.object(&name, Obj::CondFormats);
                 Ok(format!("{name}: conditional format on {range}"))
             }
+            Op::EditConditionalFormats { sheet, change } => {
+                let name = self.sheet(sheet)?.name;
+                let part = self.sheet_part(&name)?;
+                self.edit_conditional_formats(&part, change)?;
+                scope.object(&name, Obj::CondFormats);
+                Ok(format!("{name}: {}", change.done()))
+            }
             Op::SetCfRange { sheet, from, to } => {
                 let name = self.sheet(sheet)?.name;
                 let part = self.sheet_part(&name)?;

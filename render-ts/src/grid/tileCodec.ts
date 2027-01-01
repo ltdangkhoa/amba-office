@@ -146,8 +146,10 @@ export interface TileCell {
   edit?: string | null;
   /** What the crate knows about the value this formula shows (tile section 7). */
   amba?: TileComputed;
-  /** A data bar or icon of a conditional format (tile section 9). */
+  /** A data bar or icon of a conditional format (tile section 9); the icon when the cell has both. */
   graphic?: TileGraphic;
+  /** The data bar under the icon of `graphic`. */
+  bar?: TileGraphic;
 }
 
 export interface TileMerge {
@@ -366,7 +368,7 @@ export function decodeTile(input: ArrayBuffer | Uint8Array): Tile {
         u32();
       } else throw new Error(`bad cell graphic kind ${kind}`);
       const cell = byPos.get((r - row0) * colCount + (c - col0));
-      if (cell) cell.graphic = graphic;
+      if (cell) addGraphic(cell, graphic);
     }
   }
   // Section 10 (optional): blanks of `_x` and `?` in display texts.
@@ -396,7 +398,14 @@ export function decodeTile(input: ArrayBuffer | Uint8Array): Tile {
 export interface TileCellExtra {
   amba?: TileComputed;
   graphic?: TileGraphic;
+  bar?: TileGraphic;
   pads?: TilePad[];
+}
+
+/** Gives a cell a graphic of section 9. Of two entries the bar lies under the icon. */
+function addGraphic(cell: Pick<TileCellExtra, "graphic" | "bar">, graphic: TileGraphic): void {
+  if (cell.graphic?.kind === "dataBar" && graphic.kind === "icon") cell.bar = cell.graphic;
+  cell.graphic = graphic;
 }
 
 /**
@@ -575,6 +584,7 @@ export class TileSoA {
       const x = this.extra.get(i);
       if (x?.amba) cell.amba = { ...x.amba };
       if (x?.graphic) cell.graphic = { ...x.graphic };
+      if (x?.bar) cell.bar = { ...x.bar };
       if (x?.pads) cell.pads = x.pads.map((p) => ({ ...p }));
     }
     this.views[i] = cell;
@@ -841,7 +851,7 @@ export function decodeTileSoAData(input: ArrayBuffer | Uint8Array): TileSoAData 
         u32();
       } else throw new Error(`bad cell graphic kind ${kind}`);
       const ci = cellAtPos(r, c);
-      if (ci !== undefined) extraOf(ci).graphic = graphic;
+      if (ci !== undefined) addGraphic(extraOf(ci), graphic);
     }
   }
   // Section 10 (optional): blanks of `_x` and `?` in display texts.

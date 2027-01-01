@@ -30,6 +30,7 @@ export interface EncCell {
   numberText?: boolean;
   /** A data bar or icon (section 9). */
   graphic?: TileGraphic;
+  bar?: TileGraphic;
   /** Blanks of `_x` and `?` (section 10). */
   pads?: Array<{ at: number; ch: string }>;
 }
@@ -207,7 +208,7 @@ export function encodeTile(t: EncTile): ArrayBuffer {
   for (let i = 0; i < t.colCount; i++) w.f32(t.colWidth?.(t.col0 + i) ?? t.defaultColWidth ?? 9.140625);
   w.bits(t.colCount, (i) => t.colHidden?.(t.col0 + i) ?? false);
   const patterns = styles.flatMap((s, i) => (s.pattern ? [{ i, p: s.pattern }] : []));
-  const graphics = cells.filter((c) => c.graphic);
+  const graphics = cells.flatMap((c) => [c.bar, c.graphic].flatMap((graphic) => (graphic ? [{ row: c.row, col: c.col, graphic }] : [])));
   const padded = cells.filter((c) => c.pads?.length);
   const extras = patterns.length > 0 || graphics.length > 0 || padded.length > 0;
   if (computed.length || extras) {

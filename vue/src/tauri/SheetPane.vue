@@ -5,7 +5,7 @@
  */
 import { cellA1, numberCodeProblem, statText, type SheetTab, type StatKey, type StatsResult } from "amba-office-render";
 import { AutoFilterLayer, CellReplaceBar, ContextMenu, NoteDialog, NoteLayer, NumberFormatDialog, PivotCreateDialog, PivotFieldPanel, ResizeGuide, SelectionStatsBar, SortDialog, StructureDialog } from "..";
-import { ComputedValueChip, delayedFlag, SheetDrawingLinkDialog, SheetEditor, SheetNumberCheckBar, SheetPdfDialog, SheetSpillOutline, SheetTidyDialog, SheetTidyProgress, SheetToolbar, SheetValidationList, useSheetComputedNote, useSheetFrozenView, useSheetShell, useSheetStats, useSheetTools, type SheetMenuRequest } from "../sheet";
+import { ComputedValueChip, CondFormatDialog, delayedFlag, SheetDrawingLinkDialog, SheetEditor, SheetNumberCheckBar, SheetPdfDialog, SheetSpillOutline, SheetTidyDialog, SheetTidyProgress, SheetToolbar, SheetValidationList, useSheetComputedNote, useSheetFrozenView, useSheetShell, useSheetStats, useSheetTools, type SheetMenuRequest } from "../sheet";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useCellTools } from "./cellTools";
 import { commands } from "./commands";
@@ -103,7 +103,7 @@ const shell = useSheetShell<SheetTab>({
 shownSheet.value = () => shell.currentSheet.value?.name;
 const cellTools = useCellTools(office, shell, frozenView);
 typing.guard(shell, cellTools);
-const { tools, validation, spill, cutBoxes, structure, sort, filter, replace, numberCheck, bar, resize, drawings, cells, pivots, pdf, tidy } = cellTools;
+const { tools, validation, spill, cutBoxes, structure, condFormat, sort, filter, replace, numberCheck, bar, resize, drawings, cells, pivots, pdf, tidy } = cellTools;
 watch(tidy.running, (on) => (cleaning.value = on), { flush: "sync" });
 shell.attach(tools);
 const note = useSheetComputedNote(shell);
@@ -112,7 +112,7 @@ const { grid, sel, editor } = shell;
 /** The sheets that print: those with cells that are shown. */
 const pdfSheets = computed(() => shell.tabs.tabs.value.filter((s) => s.state === "visible" && !s.chart).map((s) => s.name));
 const toolbar = useSheetTools({
-  shell, sort, filter, numberCheck, pdf, tidy,
+  shell, condFormat, sort, filter, numberCheck, pdf, tidy,
   menuItems: tools.menuItems, format: bar.format, chart: drawings.chart, refreshPivots: pivots.refreshAll,
   testids: { find: "studio-find", checkNumbers: "studio-check-numbers", exportPdf: "studio-export-pdf", tidy: "studio-tidy", refreshPivots: "studio-refresh-pivots" },
 });
@@ -210,6 +210,7 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
         <SheetNumberCheckBar v-if="numberCheck.open.value" :check="numberCheck" :editable="editor.editable.value" :text="sheetT" @done="shell.focusGrid()" />
         <p v-if="empty && !shut" class="pane-state" role="alert">{{ empty }}</p>
         <StructureDialog v-if="structure.dialog.value" :structure="structure" @done="shell.focusGrid()" />
+        <CondFormatDialog v-if="condFormat.dialog.view.value" :cond="condFormat.dialog" :disabled="!condFormat.canEdit()" @done="shell.focusGrid()" />
         <SortDialog v-if="sort.dialog.value" :sort="sort" @done="shell.focusGrid()" />
         <NoteDialog
           v-if="cells.dialog.value"

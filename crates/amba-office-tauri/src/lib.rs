@@ -284,6 +284,8 @@ impl Builder {
                 looks::default_size_command,
                 looks::hide_lines_command,
                 looks::number_text_command,
+                looks::cond_formats_command,
+                looks::edit_cond_formats_command,
                 looks::calculate_command,
                 looks::freeze_command,
                 sort_filter::sort_plan_command,
