@@ -8,8 +8,9 @@ import { menuItem } from "../cellMenu";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes } from "../files";
 import { clickCell, clickColumnHeader, clickRowHeader, displayed, dragCells, grid, gridKey, nextVersion, rowHeaderPoint, version, type SheetFile } from "../grid";
 import type { Harness } from "../harness";
+import { host } from "../host";
 import type { Scenario } from "../scenario";
-import { onTop } from "../xls";
+import { notice, onTop } from "../xls";
 
 const BOOK = "desk/An-hien.xlsx";
 const sizes = (axis: "rows" | "cols", from: number, count: number) => Array.from({ length: count }, (_, i) => Math.round(grid().geometry.value![axis].size(from + i)));
@@ -27,6 +28,13 @@ async function written(what: string, act: () => Promise<unknown>): Promise<void>
   await act();
   await nextVersion(before, what, 20_000);
   await frames(3);
+}
+
+async function showSheet(name: string): Promise<void> {
+  const tab = () => onTop("[data-testid='sheet-tab']").find((t) => t.dataset.sheet === name);
+  click(tab()!);
+  await waitFor(() => tab()?.getAttribute("aria-selected") === "true", `the sheet ${name}`, 10_000);
+  await sleep(300);
 }
 
 async function ctrl(key: string, shift = false): Promise<void> {
@@ -99,16 +107,30 @@ const scenario: Scenario = {
     });
 
     await h.step("x-hide-lines-5", "The first rows of a sheet", "On Đầu ẩn the rows 1 and 2 are hidden. Right-click the header of row 3, Unhide rows: both are there.", async (s) => {
-      const tab = () => onTop("[data-testid='sheet-tab']").find((t) => t.dataset.sheet === "Đầu ẩn");
-      click(tab()!);
-      await waitFor(() => tab()?.getAttribute("aria-selected") === "true", "the sheet", 10_000);
-      await sleep(300);
+      await showSheet("Đầu ẩn");
       await shows(() => sizes("rows", 0, 3).join().startsWith("0,0,"), "the two hidden rows");
       await clickRowHeader(2);
       await written("the rows to be shown", () => fromMenu(2, "show-rows"));
       await shows(() => sizes("rows", 0, 2).every((x) => x > 0), "the rows 1 and 2");
       s.check(sizes("rows", 0, 3).every((x, _, all) => x === all[2]), "they are as high as row 3");
       await s.shot("first rows");
+    });
+
+    await h.step("x-hide-lines-6", "Rows that a filter hides", "On Lọc the filter hides the rows 3 and 5, and row 8 is hidden by hand. Select the rows 2 to 6, Unhide rows: a notice says that the filter hides them, nothing is written. Select the rows 2 to 9, Unhide rows: row 8 is there, 3 and 5 are not.", async (s) => {
+      await showSheet("Lọc");
+      const gone = () => sizes("rows", 0, 9).flatMap((x, i) => (x ? [] : [i + 1])).join();
+      await shows(() => gone() === "3,5,8", "the rows 3, 5 and 8 to be hidden");
+      const before = version();
+      await clickRowHeader(1);
+      await clickRowHeader(5, true);
+      await fromMenu(1, "show-rows");
+      await waitFor(() => host().texts("canvas_unhide_filtered").includes(notice()?.textContent?.trim() ?? "") || null, "the notice about the filter", 10_000);
+      s.check(version() === before && gone() === "3,5,8", "nothing was written");
+      await s.shot("filtered");
+      await clickRowHeader(1);
+      await clickRowHeader(8, true);
+      await written("row 8 to be shown", () => fromMenu(1, "show-rows"));
+      await shows(() => gone() === "3,5", "row 8, and not the filtered ones");
     });
   },
 };

@@ -10,7 +10,9 @@
  *   they are shown again (`hideLinesKey`; ⌃ on a Mac too, ⌘0 stays the zoom's).
  *
  * Each is one owner write (`transport.hideLines`) with one undo step: undo reverts the revision,
- * redo writes again. Rows and columns come back with the size they had.
+ * redo writes again. Rows and columns come back with the size they had. Rows that a filter hides stay
+ * hidden; a host that refuses to show those alone says "hidden by a filter" in its message, and the
+ * person is told to clear the filter (`canvas_unhide_filtered`).
  */
 import { busyNow } from "./busyNow.js";
 import type { Axis } from "../grid/axis.js";
@@ -31,7 +33,10 @@ export interface LinesChange {
 /** The menu labels' keys. */
 export type HideLinesMenuKey = "canvas_menu_hide" | "canvas_menu_unhide_rows" | "canvas_menu_unhide_cols";
 /** The notices hiding reports (warnings). */
-export type HideLinesNoticeKey = "canvas_edit_busy_notice" | "canvas_edit_conflict";
+export type HideLinesNoticeKey = "canvas_edit_busy_notice" | "canvas_edit_conflict" | "canvas_unhide_filtered";
+
+/** Whether the host refused to show rows because a filter hides them. */
+export const isFilteredRowsRefusal = (message: string): boolean => /hidden by a filter/.test(message);
 
 /** One right-click entry; the host translates `labelKey`, with `whatKey` and `n` as its `{what}`. */
 export interface HideLinesMenuEntry {
@@ -144,7 +149,12 @@ export function createHideLines(o: HideLinesOptions): HideLines {
       if (at || busyNow(o)) o.notify("canvas_edit_busy_notice");
       return false;
     }
-    const send = () => o.writer.send((base) => o.transport.hideLines(sheet, c.axis, c.at, c.count, c.hidden, base));
+    const filtered = (message: string) => {
+      const yes = isFilteredRowsRefusal(message);
+      if (yes) o.notify("canvas_unhide_filtered");
+      return yes;
+    };
+    const send = () => o.writer.send((base) => o.transport.hideLines(sheet, c.axis, c.at, c.count, c.hidden, base), undefined, filtered);
     const res = await send();
     if (!res) return false;
     let revision = res.revisionId;

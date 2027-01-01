@@ -121,6 +121,14 @@ describe("createHideLines", () => {
     expect(hide.menu()).toEqual([]);
   });
 
+  it("tells that a filter hides the rows", async () => {
+    const message = "the rows are hidden by a filter";
+    const { hide, history, notices } = setup({ transport: { hideLines: () => Promise.reject({ kind: "invalid", message }), revertOwnerEdit: () => Promise.reject(new Error("not used")) } });
+    expect(await hide.run({ axis: "rows", at: 1, count: 2, hidden: false })).toBe(false);
+    expect(notices).toEqual(["canvas_unhide_filtered"]);
+    expect(history.state().undoStack).toHaveLength(0);
+  });
+
   it("says so when the file is busy or became another one, and never hides all of a sheet", async () => {
     const { hide, calls, g, notices } = setup();
     const at = hide.here();

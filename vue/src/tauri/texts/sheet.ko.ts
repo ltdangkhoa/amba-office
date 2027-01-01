@@ -157,6 +157,7 @@ export const sheet: SheetMessages = {
   canvas_resize_height: "높이: {size} ({px} 픽셀)",
   canvas_resize_width: "너비: {size} ({px} 픽셀)",
   canvas_unfreeze: "틀 고정 취소",
+  canvas_unhide_filtered: "이 행들은 필터로 숨겨져 있습니다. 보려면 필터를 지우세요.",
   fmt_align: "가로 맞춤",
   fmt_align_center: "가운데 맞춤",
   fmt_align_left: "왼쪽 맞춤",

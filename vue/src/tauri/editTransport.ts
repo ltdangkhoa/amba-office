@@ -2,7 +2,7 @@
  * The writes of one open file, as `amba-office-render`'s edit history calls them. A refused or
  * failed write rejects with `{ kind, message, … }`; the file is then unchanged.
  */
-import { cutRefusalKey, isBinarySaveRefusal, shiftRefusalKey, sortFilterRefusalKey, type OfficeLocale, type SheetRange } from "amba-office-render";
+import { cutRefusalKey, isBinarySaveRefusal, isFilteredRowsRefusal, shiftRefusalKey, sortFilterRefusalKey, type OfficeLocale, type SheetRange } from "amba-office-render";
 import { badLinkReason, type SheetEditTransport, type SheetTableCall } from "../sheet";
 import { commands, type ObjectChange, type Reader, type TableChange } from "./commands";
 import type { Office } from "./office";
@@ -11,7 +11,7 @@ import { isOfficeError } from "./words";
 
 /** The editor reads these reasons itself, and words them. */
 const knownToEditor = (reason: string) =>
-  isBinarySaveRefusal(reason) || !!cutRefusalKey(reason) || !!shiftRefusalKey(reason) || !!sortFilterRefusalKey(reason) || /\bpackage_too_large\b/.test(reason);
+  isBinarySaveRefusal(reason) || !!cutRefusalKey(reason) || !!shiftRefusalKey(reason) || !!sortFilterRefusalKey(reason) || isFilteredRowsRefusal(reason) || /\bpackage_too_large\b/.test(reason);
 
 /** The same error with its reason in the person's language. `known`: a reason the caller reads itself. */
 type Worded = <T>(call: Promise<T>, known?: (reason: string) => boolean) => Promise<T>;

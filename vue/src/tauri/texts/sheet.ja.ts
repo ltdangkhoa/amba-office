@@ -157,6 +157,7 @@ export const sheet: SheetMessages = {
   canvas_resize_height: "高さ: {size} ({px} ピクセル)",
   canvas_resize_width: "幅: {size} ({px} ピクセル)",
   canvas_unfreeze: "ウィンドウ枠の固定を解除",
+  canvas_unhide_filtered: "これらの行はフィルターで非表示になっています。表示するにはフィルターをクリアしてください。",
   fmt_align: "横位置",
   fmt_align_center: "中央揃え",
   fmt_align_left: "左揃え",

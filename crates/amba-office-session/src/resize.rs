@@ -12,6 +12,7 @@
 //! are hidden or shown.
 
 use std::io::{Cursor, Read, Write};
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use amba_office::activity::intent_xlsx;
@@ -24,6 +25,7 @@ use amba_office::xlsx::ops::Op;
 use amba_office::xlsx::recalc::RecalcStats;
 use amba_office::xlsx::scope::{EditScope, Obj};
 use amba_office::xlsx::size_patch::{patch_sheet_sizes, PatchedSheet};
+use amba_office::xlsx::sort::Rect;
 use amba_office::xlsx::view::ViewWorkbook;
 use amba_office::xlsx::Workbook;
 use zip::write::SimpleFileOptions;
@@ -33,7 +35,9 @@ use crate::cell_area::{MAX_COLS, MAX_ROWS};
 use crate::cells::keep;
 use crate::edit::{converted, edit, refused, Format};
 use crate::error::read_error;
+use crate::plan_filter::sheet_filters;
 use crate::plan_sizes::{check_sizes, plan_sizes, ColSize, RowSize};
+use crate::plan_sort::sheet_of;
 use crate::plan_structure::StructureAxis;
 use crate::write::{same_version, Made, Writing};
 use crate::{
@@ -224,6 +228,9 @@ fn summary(sheet: &str, cols: usize, rows: usize) -> Vec<String> {
 impl Session {
     /// Hides `count` rows or columns of `sheet` from `at` (from 0), or shows them again with the height
     /// or width they had, and saves the file, as one step to undo. `base` as in [`resize`](Self::resize).
+    ///
+    /// Rows that a filter hides stay hidden: as in Excel, they come back when the filter is cleared. When
+    /// only such rows would be shown, the call is refused (`filtered_rows`).
     #[allow(clippy::too_many_arguments)]
     pub fn hide_lines(
         &self,
@@ -236,6 +243,7 @@ impl Session {
         m: &WriteMeta<'_>,
     ) -> Result<WriteOutcome, SessionError> {
         let (op, lines) = hide_op(sheet, axis, at, count, hidden)?;
+        let (mut ops, mut lines) = (vec![op], Some(lines));
         let (w, wb, format) = self.begin_lines(t, base, sheet, m)?;
         if wb.sheet_index(sheet).is_none() {
             return Err(SessionError::invalid(
@@ -243,10 +251,24 @@ impl Session {
                 format!("no sheet named {sheet}"),
             ));
         }
+        if let (false, StructureAxis::Rows) = (hidden, axis) {
+            if let Some(parts) = not_filtered(&wb, sheet, at..=at + count - 1)? {
+                let made = parts.iter().map(|r| {
+                    let count = r.end() - r.start() + 1;
+                    hide_op(sheet, axis, *r.start(), count, false)
+                });
+                let made: Vec<_> = made.collect::<Result<_, _>>()?;
+                lines = match &made[..] {
+                    [(_, one)] => Some(one.clone()),
+                    _ => None,
+                };
+                ops = made.into_iter().map(|(op, _)| op).collect();
+            }
+        }
         let did = if hidden { "hid" } else { "showed" };
-        let what = match lines {
-            HiddenLines::Rows(_) => format!("rows {}:{}", at + 1, at + count),
-            HiddenLines::Cols(_) => format!(
+        let what = match axis {
+            StructureAxis::Rows => format!("rows {}:{}", at + 1, at + count),
+            StructureAxis::Cols => format!(
                 "columns {}:{}",
                 col_to_letters(at),
                 col_to_letters(at + count - 1)
@@ -254,7 +276,8 @@ impl Session {
         };
         let done = vec![format!("{sheet}: {did} {what}")];
         let rows = axis == StructureAxis::Rows;
-        let what = (&[op][..], Lines::Hidden(&lines, hidden), rows, done);
+        let lines = lines.as_ref().map(|l| Lines::Hidden(l, hidden));
+        let what = (&ops[..], lines, rows, done);
         self.write_lines(w, t, format, (&wb, sheet), what)
     }
 
@@ -281,7 +304,12 @@ impl Session {
         };
         let rows_hide = rows.iter().zip(&plan.previous_rows).any(shows);
         let done = summary(sheet, cols.len(), rows.len());
-        let what = (&plan.ops[..], Lines::Sizes(cols, rows), rows_hide, done);
+        let what = (
+            &plan.ops[..],
+            Some(Lines::Sizes(cols, rows)),
+            rows_hide,
+            done,
+        );
         let write = self.write_lines(w, t, format, (&wb, sheet), what)?;
         Ok(ResizeOutcome {
             write,
@@ -314,14 +342,14 @@ impl Session {
     }
 
     /// Writes `lines` of `sheet`: into the text of the sheet where that is enough, else with the engine,
-    /// which applies `ops`. `rows_hide`: rows are hidden or shown, which some formulas count.
+    /// which applies `ops`; without `lines` always with the engine. `rows_hide`: rows are hidden or shown, which some formulas count.
     fn write_lines(
         &self,
         mut w: Writing<'_>,
         t: &Target,
         format: Format,
         (wb, sheet): (&ViewWorkbook, &str),
-        (ops, lines, rows_hide, done): (&[Op], Lines<'_>, bool, Vec<String>),
+        (ops, lines, rows_hide, done): (&[Op], Option<Lines<'_>>, bool, Vec<String>),
     ) -> Result<WriteOutcome, SessionError> {
         let entry = wb
             .sheets()
@@ -348,9 +376,10 @@ impl Session {
         let (made, patch) = if let Some(made) = recalculated {
             (made, None)
         } else {
-            let spliced = match entry.and_then(|(i, s)| Some((i, s.part.as_deref()?))) {
-                Some((i, part)) if plain => {
-                    splice(now, (sheet, part), &lines, done)?.map(|(m, p)| (m, i, p))
+            let at = entry.and_then(|(i, s)| Some((i, s.part.as_deref()?)));
+            let spliced = match at.zip(lines.as_ref()) {
+                Some(((i, part), lines)) if plain => {
+                    splice(now, (sheet, part), lines, done)?.map(|(m, p)| (m, i, p))
                 }
                 _ => None,
             };
@@ -372,6 +401,45 @@ impl Session {
 }
 
 /// The operation that hides or shows `count` rows or columns from `at`, and the lines themselves.
+/// `rows` of `sheet` without the data rows of the filters that are at work, or `None` when there is no
+/// such filter among them.
+fn not_filtered(
+    wb: &ViewWorkbook,
+    sheet: &str,
+    rows: RangeInclusive<u32>,
+) -> Result<Option<Vec<RangeInclusive<u32>>>, SessionError> {
+    let found = sheet_filters(wb, sheet)?;
+    let tables = found.tables.into_iter().filter_map(|t| t.filter);
+    let mut filters: Vec<Rect> = (found.sheet.into_iter().chain(tables))
+        .filter(|f| !f.columns.is_empty() && f.range.first_row < f.range.last_row)
+        .map(|f| f.range)
+        .filter(|r| r.first_row < *rows.end() && r.last_row >= *rows.start())
+        .collect();
+    if filters.is_empty() {
+        return Ok(None);
+    }
+    filters.sort_by_key(|r| r.first_row);
+    let (mut parts, mut next) = (vec![], *rows.start());
+    for f in filters {
+        if next <= f.first_row {
+            parts.push(next..=f.first_row);
+        }
+        next = next.max(f.last_row + 1);
+    }
+    if next <= *rows.end() {
+        parts.push(next..=*rows.end());
+    }
+    let s = sheet_of(wb, sheet)?;
+    let hides = |r: &RangeInclusive<u32>| r.clone().any(|r| s.row_hidden(r));
+    if !parts.iter().any(hides) {
+        return Err(SessionError::invalid(
+            "filtered_rows",
+            "the rows are hidden by a filter",
+        ));
+    }
+    Ok(Some(parts))
+}
+
 fn hide_op(
     sheet: &str,
     axis: StructureAxis,

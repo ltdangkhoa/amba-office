@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use amba_office::xlsx::view::{CellValue, ViewWorkbook};
-use rust_xlsxwriter::{Formula, Workbook};
+use rust_xlsxwriter::{FilterCondition, Formula, Workbook};
 
 use super::*;
 use crate::atomic::fault;
@@ -200,6 +200,42 @@ fn hidden_rows_leave_the_visible_sum_and_undo_is_byte_for_byte() {
         .undo(&d.target, rev, &d.version(), &grid())
         .unwrap();
     assert!(d.bytes() == d.original, "byte for byte");
+}
+
+#[test]
+fn rows_that_a_filter_hides_stay_hidden() {
+    let mut wb = Workbook::new();
+    let s = wb.add_worksheet().set_name("Data").unwrap();
+    for r in 0..8 {
+        s.write_number(r, 0, f64::from(r % 2)).unwrap();
+    }
+    // Rows 2 to 6 are filtered, which hides 3 and 5; 1 and 8 are hidden by hand.
+    s.autofilter(1, 0, 5, 0).unwrap();
+    s.filter_column(0, &FilterCondition::new().add_list_filter(1))
+        .unwrap();
+    for r in [0, 7] {
+        s.set_row_hidden(r).unwrap();
+    }
+    let d = Desk::new("a.xlsx", wb.save_to_buffer().unwrap());
+    let gone = || {
+        let s = d.view().sheet("Data").unwrap();
+        (0..9).filter(|&r| s.row_hidden(r)).collect::<Vec<u32>>()
+    };
+    let show = |lines| {
+        let rows = StructureAxis::Rows;
+        (d.session).hide_lines(&d.target, "Data", rows, lines, false, &d.version(), &grid())
+    };
+    let filtered = gone();
+    assert!(filtered.len() > 3 && filtered.contains(&0) && filtered.contains(&7));
+    assert_eq!(refusal(show((2, 3))).0, "filtered_rows");
+    assert!(d.bytes() == d.original);
+    show((0, 9)).unwrap();
+    d.check(1);
+    let left: Vec<u32> = filtered
+        .into_iter()
+        .filter(|r| *r != 0 && *r != 7)
+        .collect();
+    assert_eq!(gone(), left);
 }
 
 #[test]

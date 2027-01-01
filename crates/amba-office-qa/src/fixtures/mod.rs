@@ -311,7 +311,7 @@ mod tests {
             ("table-design-xlsx", vec!["Opts", "Plain"]),
             ("bctc-roundtrip-xlsx", vec!["CĐKT", "KQKD", "LCTT", "Data"]),
             ("uncached-xlsx", vec![uncached::SHEET, "Hoá đơn", "Tờ khai"]),
-            ("hide-lines-xlsx", vec!["Bảng", "Đầu ẩn"]),
+            ("hide-lines-xlsx", vec!["Bảng", "Đầu ẩn", "Lọc"]),
             ("linked-xlsx", vec!["Nhập", "Tồn", "Giá"]),
             ("linked-manual-xlsx", vec!["Nhập", "Tồn", "Giá"]),
         ] {

@@ -25,7 +25,7 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
 - Sheets: rows and columns are hidden and shown again from the menu of their headers, and with Ctrl+9 and Ctrl+0 (with Shift to
   show them; ⌃ on a Mac), one undo step each. In a file that can be edited Ctrl+0 no longer sets the zoom to 100% on Windows
   and Linux; ⌘0 on a Mac still does. A host of its own gives `edit.hideLines` and uses `useSheetHideLines`. New texts:
-  `canvas_menu_hide`, `canvas_menu_unhide_rows`, `canvas_menu_unhide_cols`.
+  `canvas_menu_hide`, `canvas_menu_unhide_rows`, `canvas_menu_unhide_cols`, `canvas_unhide_filtered`.
 - Sheets: in a workbook that is set to manual calculation the footer says when values are not calculated yet, and F9 or its
   button calculates them, as an undo step of its own. A host of its own gives `edit.calculate` and `valuesWait` in the layout. New texts:
   `canvas_calculate`, `canvas_calculate_tip`, `canvas_values_wait`.

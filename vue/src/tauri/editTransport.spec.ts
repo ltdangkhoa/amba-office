@@ -51,7 +51,7 @@ describe("editTransport", () => {
       invoke.mockRejectedValue({ kind: "invalid", code, message, currentVersion: null });
       return edit.writeCells("Data", [], "1:2").catch((e: { message: string }) => e.message);
     };
-    for (const known of ["cut refused [table]: part of 'T1'", "inserting cells (shift down) cuts through merged cells", "package_too_large: 300 MB", "ops[0]: sort refused [merged]: A1:B2", "filter refused [table]: T1"]) expect(await said(known, "edit")).toBe(known);
+    for (const known of ["cut refused [table]: part of 'T1'", "inserting cells (shift down) cuts through merged cells", "package_too_large: 300 MB", "ops[0]: sort refused [merged]: A1:B2", "filter refused [table]: T1", "the rows are hidden by a filter"]) expect(await said(known, "edit")).toBe(known);
     expect(await said("english words", "merged_part")).toBe(t("error_merged_part"));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await said("english words", "a_new_code")).toBe(t("error_invalid"));

@@ -944,6 +944,7 @@ export {
   createHideLines,
   hideLinesKey,
   hideLinesMenu,
+  isFilteredRowsRefusal,
   showChange,
   type HideLines,
   type HideLinesKey,

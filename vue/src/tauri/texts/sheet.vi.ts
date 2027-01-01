@@ -157,6 +157,7 @@ export const sheet: SheetMessages = {
   canvas_resize_height: "Cao: {size} ({px} pixel)",
   canvas_resize_width: "Rộng: {size} ({px} pixel)",
   canvas_unfreeze: "Bỏ cố định",
+  canvas_unhide_filtered: "Các hàng này đang bị bộ lọc ẩn. Xóa bộ lọc để thấy lại.",
   fmt_align: "Căn ngang",
   fmt_align_center: "Căn giữa",
   fmt_align_left: "Căn trái",

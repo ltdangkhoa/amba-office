@@ -164,6 +164,7 @@ export const sheetMessages: SheetMessages = {
   canvas_resize_height: "Height: {size} ({px} pixels)",
   canvas_resize_width: "Width: {size} ({px} pixels)",
   canvas_unfreeze: "Unfreeze panes",
+  canvas_unhide_filtered: "These rows are hidden by the filter. Clear the filter to see them.",
   fmt_align: "Horizontal alignment",
   fmt_align_center: "Center",
   fmt_align_left: "Align left",
