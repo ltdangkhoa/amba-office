@@ -116,6 +116,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A view reads the values of a filter up to 4 MB of them. Of a larger filter it tells the range and the columns
+  (`FilterColumn::other`), and no longer takes gigabytes.
 - A PNG of more than 100 million pixels is left out of a rendered page and of a PDF, as large JPEGs are: a small file could take
   gigabytes with one.
 - A slide that the file names and that cannot be read was left out of the deck, and the slides after it took other numbers

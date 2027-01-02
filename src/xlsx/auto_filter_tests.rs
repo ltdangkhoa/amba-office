@@ -239,3 +239,28 @@ fn the_hidden_filter_database_name_follows_the_filter() {
         "{wb}"
     );
 }
+
+#[test]
+fn a_filter_of_very_many_values_is_told_without_them() {
+    let values: String = (0..200_000)
+        .map(|i| format!(r#"<filter val="value {i}"/>"#))
+        .collect();
+    let xml = format!(
+        r#"<worksheet><sheetData/><autoFilter ref="B1:D9"><filterColumn colId="1"><filters>{values}</filters></filterColumn><filterColumn colId="2"><filters blank="1"/></filterColumn></autoFilter></worksheet>"#
+    );
+    let f = parse_auto_filter(xml.as_bytes()).unwrap();
+    assert_eq!(f.range, Rect::parse("B1:D9").unwrap());
+    let told: Vec<_> = f
+        .columns
+        .iter()
+        .map(|c| (c.col, c.other, c.values.len()))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (f.range.first_col + 1, true, 0),
+            (f.range.first_col + 2, true, 0)
+        ]
+    );
+    assert!(f.columns[0].passes("anything"));
+}
