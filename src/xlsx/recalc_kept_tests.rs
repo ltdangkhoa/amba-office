@@ -237,6 +237,7 @@ fn a_deleted_cell_of_a_sheet_is_not_kept() {
         ("D4", "><f>'My Sheet'!#REF!+A4</f><v>4</v>"),
         ("D5", "><f>IFERROR('My Sheet'!#REF!,A5)</f><v>5</v>"),
     ]);
+    let input = crate::xlsx::test_support::as_written(input);
     let out = set(&input, "A5", 7);
     assert_eq!(saved(&out, &["D3", "D4", "D5"]), ["#REF!", "#REF!", "7"]);
     let xml = part_text(&out, SHEET);

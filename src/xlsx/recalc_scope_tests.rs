@@ -34,13 +34,7 @@ fn assert_current(book: &[u8], what: &str) {
 /// The workbook with the values of all formulas, as a spreadsheet saves it.
 fn calculated(mut wb: Writer) -> Vec<u8> {
     let book = recalc_package(wb.save_to_buffer().unwrap()).unwrap().0;
-    let mut p = Package::open(book).unwrap();
-    let xml = p.read_str("xl/workbook.xml").unwrap();
-    let library = r#"calcId="124519""#;
-    assert!(xml.contains(library), "{xml}");
-    let xml = xml.replace(library, r#"calcId="191029""#);
-    p.write("xl/workbook.xml", xml.into_bytes());
-    p.save().unwrap()
+    crate::xlsx::test_support::as_saved(book)
 }
 
 /// A workbook of ten sheets that read each other, its number of rows divided by `part`: a small list,
@@ -489,4 +483,41 @@ fn times_of_a_linked_workbook() {
         let n = out.recalc.evaluated;
         println!("{sheet}!{cell}: edit {edited:?}, check {checked:?}, {n} formulas");
     }
+}
+
+/// A library stores 0 for every formula and says so. The first edit gives all of them their value.
+#[test]
+fn a_calculated_column_of_a_library_gets_all_its_values() {
+    let mut wb = Writer::new();
+    wb.add_worksheet().set_name("Other").unwrap();
+    let ws = wb.add_worksheet().set_name("Calc").unwrap();
+    for r in 1..=3u32 {
+        ws.write(r, 0, r).unwrap();
+        ws.write(r, 1, 10).unwrap();
+    }
+    let amount = rust_xlsxwriter::TableColumn::new()
+        .set_header("Amount")
+        .set_formula("[@Qty]*[@[Unit price]]");
+    let column = |h: &str| rust_xlsxwriter::TableColumn::new().set_header(h);
+    let table = Table::new().set_name("CalcTbl").set_columns(&[
+        column("Qty"),
+        column("Unit price"),
+        amount,
+    ]);
+    ws.add_table(0, 0, 3, 2, &table).unwrap();
+    let book = wb.save_to_buffer().unwrap();
+    let after = edit(&book, set("Calc", "A2", json!(7)));
+    let values = |bytes: &[u8]| {
+        ["C2", "C3", "C4"]
+            .map(|at| crate::xlsx::test_support::saved_value(bytes, "xl/worksheets/sheet2.xml", at))
+    };
+    assert_eq!(values(&after.bytes), ["70", "20", "30"]);
+
+    // The fast edit leaves the first one to the engine, and takes the next.
+    let ops = |v: u32| parse_ops(&set("Calc", "A3", json!(v))).unwrap();
+    let fast = crate::xlsx::cell_patch::edit_linked_cells_fast;
+    assert!(fast(&book, &ops(5), None).unwrap().is_none());
+    let next = fast(&after.bytes, &ops(5), None).unwrap().unwrap();
+    assert_eq!(values(&next.bytes), ["70", "50", "30"]);
+    assert!(fast(&next.bytes, &ops(6), None).unwrap().is_some());
 }

@@ -116,6 +116,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- The first edit of a workbook that was never calculated, as libraries write them with 0 for every formula,
+  calculates all its formulas. Only those that read the edited cell were, and the others stayed 0. The file then
+  says that it is calculated (`calcCompleted="1"`), so that the next edits are as fast as in any other workbook.
 - A view reads the values of a filter up to 4 MB of them. Of a larger filter it tells the range and the columns
   (`FilterColumn::other`), and no longer takes gigabytes.
 - A PNG of more than 100 million pixels is left out of a rendered page and of a PDF, as large JPEGs are: a small file could take

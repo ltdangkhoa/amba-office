@@ -228,7 +228,7 @@ fn a_clock_that_never_stands_still() {
 /// Rows that were in order stay a change of nothing, although the days are new.
 #[test]
 fn a_sort_of_rows_in_order_writes_nothing() {
-    let d = desk(bills(), &Wall::at(15));
+    let d = desk(crate::test_store::as_saved(bills()), &Wall::at(15));
     let sort = |desc| {
         json!([{ "op": "sort_range", "sheet": "Bills", "range": "A1:B2",
             "key": "B", "descending": desc }])

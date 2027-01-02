@@ -189,6 +189,29 @@ pub fn saved_value(bytes: &[u8], part: &str, at: &str) -> String {
     v.unwrap_or_default().to_string()
 }
 
+/// The workbook of the test writer with the number of a spreadsheet that calculates. The writer's own
+/// says that no formula was calculated, and then an edit calculates all of them.
+pub fn as_saved(book: Vec<u8>) -> Vec<u8> {
+    with_calc_id(book, "124519", "191029")
+}
+
+/// The opposite of [`as_saved`].
+pub fn as_written(book: Vec<u8>) -> Vec<u8> {
+    with_calc_id(book, "191029", "124519")
+}
+
+fn with_calc_id(book: Vec<u8>, from: &str, to: &str) -> Vec<u8> {
+    let mut p = crate::verifier::package::Package::open(book).unwrap();
+    let xml = p.read_str("xl/workbook.xml").unwrap();
+    let id = |n: &str| format!("calcId=\"{n}\"");
+    assert!(xml.contains(&id(from)), "{xml}");
+    p.write(
+        "xl/workbook.xml",
+        xml.replace(&id(from), &id(to)).into_bytes(),
+    );
+    p.save().unwrap()
+}
+
 pub fn parts(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
     read_all(bytes).unwrap()
 }

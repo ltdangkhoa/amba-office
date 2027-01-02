@@ -16,7 +16,10 @@ pub(super) const SHEET: &str = "xl/worksheets/sheet1.xml";
 pub(super) fn book(cells: &[(&str, &str)]) -> Vec<u8> {
     let mut wb = rust_xlsxwriter::Workbook::new();
     wb.add_worksheet().set_name("S").unwrap();
-    let mut p = Package::open(wb.save_to_buffer().unwrap()).unwrap();
+    let mut p = Package::open(crate::xlsx::test_support::as_saved(
+        wb.save_to_buffer().unwrap(),
+    ))
+    .unwrap();
     let mut rows = String::new();
     for r in 1..=12 {
         let mut own: Vec<_> = cells

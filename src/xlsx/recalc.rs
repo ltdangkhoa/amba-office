@@ -31,7 +31,7 @@ use crate::evaluator::{
 };
 
 /// Beyond this many cells the evaluation is skipped (`fullCalcOnLoad` still applies).
-const MAX_CELLS: usize = 2_000_000;
+pub(super) const MAX_CELLS: usize = 2_000_000;
 /// Cells named in [`RecalcStats::unresolved`].
 const MAX_UNRESOLVED: usize = 5;
 /// Cells named when formulas are refused.
@@ -427,22 +427,31 @@ fn affected(names: &[String], dirty: &[bool], cells: &[SheetCells]) -> Vec<bool>
 /// In a workbook that is calculated by hand (`calcMode="manual"`) only formulas without a value are
 /// calculated, those that the edit wrote among them, until [`Op::Calculate`](super::ops::Op::Calculate).
 /// [`RecalcStats::values_wait`] says that others may have another value.
+///
+/// Every formula of the workbook is calculated when the file says that this was never done: a library
+/// that writes workbooks stores 0 for each of them.
 pub fn recalc(wb: &mut Workbook) -> EResult<RecalcStats> {
-    let by_hand = !wb.calculate && wb.calculates_by_hand()?;
+    let hand = wb.calculates_by_hand()?;
+    let by_hand = !wb.calculate && hand;
     let all = wb.calculate;
-    let stats = recalc_with(wb, false, by_hand)?;
+    let edited = !hand && wb.dirty.iter().any(|p| p.starts_with("xl/worksheets/"));
+    let first = edited && scope::never_calculated(wb)?;
+    let stats = recalc_with(wb, false, first, by_hand)?;
     if by_hand || all {
         wb.set_values_wait(stats.values_wait)?;
+    }
+    if first && !stats.skipped && !stats.out_of_time {
+        wb.say_calculated()?;
     }
     wb.calculate = false;
     Ok(stats)
 }
 
 /// `whole`: every sheet counts as changed, and every formula left without a value is
-/// reported (not only those the batch wrote).
-fn recalc_with(wb: &mut Workbook, whole: bool, by_hand: bool) -> EResult<RecalcStats> {
+/// reported (not only those the batch wrote). `first`: every sheet counts as changed.
+fn recalc_with(wb: &mut Workbook, whole: bool, first: bool, by_hand: bool) -> EResult<RecalcStats> {
     // Every formula, for one reason or the other.
-    let all = whole || wb.calculate;
+    let all = whole || first || wb.calculate;
     let mut wait = by_hand && wb.values_wait()?;
     // Only these may become arrays. Any other formula is what the file says, moved or filled as well.
     let mut typed_of = wb.take_typed()?;
@@ -1224,9 +1233,13 @@ pub(super) fn mark_kept(
 /// `stats.unresolved_cells` report every formula left without a value.
 pub fn recalc_package(bytes: Vec<u8>) -> EResult<(Vec<u8>, RecalcStats)> {
     let mut wb = Workbook::open(bytes)?;
-    let stats = recalc_with(&mut wb, true, false)?;
+    let first = !wb.calculates_by_hand()? && scope::never_calculated(&mut wb)?;
+    let stats = recalc_with(&mut wb, true, false, false)?;
     if !stats.skipped {
         wb.set_values_wait(false)?;
+        if first && stats.updated > 0 && !stats.out_of_time {
+            wb.say_calculated()?;
+        }
     }
     Ok((wb.save()?, stats))
 }

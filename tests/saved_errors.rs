@@ -35,6 +35,12 @@ fn book(formulas: &[(&str, &str, &str)]) -> Vec<u8> {
         format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#)
             .into_bytes(),
     );
+    // As a spreadsheet saves it: the writer says that nothing was calculated.
+    let x = p.read_str("xl/workbook.xml").unwrap();
+    p.write(
+        "xl/workbook.xml",
+        x.replace("124519", "191029").into_bytes(),
+    );
     p.save().unwrap()
 }
 
@@ -282,7 +288,18 @@ fn iferror_does_not_answer_for_a_gap() {
         // The splice leaves formulas alone that do not depend on the edit.
         assert!(got[5..].iter().all(|v| v == "0" || v == "7"), "{got:?}");
     }
-    let whole = &edited(&input, &json!({ "ref": "H40", "value": 5 }))[0];
+    // In a file that was never calculated all of them are.
+    let mut p = Package::open(input).unwrap();
+    let x = p.read_str("xl/workbook.xml").unwrap();
+    p.write(
+        "xl/workbook.xml",
+        x.replace("191029", "124519").into_bytes(),
+    );
+    let ops =
+        json!([{ "op": "set_cells", "sheet": "Data", "cells": [{ "ref": "H40", "value": 5 }] }]);
+    let whole = &edit_xlsx_bytes(&p.save().unwrap(), &parse_ops(&ops).unwrap())
+        .unwrap()
+        .bytes;
     assert_eq!(column(whole, 8)[5..], ["0", "0", "0"]);
 }
 
@@ -436,15 +453,18 @@ fn a_spilled_error_is_not_sure() {
 #[test]
 fn a_circular_reference_in_another_sheet_leaves_the_saved_value() {
     // `Other` does not depend on the edit and is not calculated again: its saved 6 and the 2 make 8.
-    assert_eq!(beside_a_circle("=Other!B1+A1", "=B1+1"), ["8"]);
-    // Here it does, and 1/0 in it is a sure error but for the circle of its A1 and B1.
-    assert_eq!(beside_a_circle("=Other!C1+A1", "=B1+Data!A1"), ["7"]);
-    assert_eq!(beside_a_circle("=Other!C1+A1", "=Data!A1"), ["!#DIV/0!"]);
+    assert_eq!(beside_a_circle(true, "=Other!B1+A1", "=B1+1"), ["8"]);
+    // Here all is calculated, and 1/0 in it is a sure error but for the circle of its A1 and B1.
+    assert_eq!(beside_a_circle(false, "=Other!C1+A1", "=B1+Data!A1"), ["7"]);
+    assert_eq!(
+        beside_a_circle(false, "=Other!C1+A1", "=Data!A1"),
+        ["!#DIV/0!"]
+    );
 }
 
 /// `Data!B1`, a `formula` saved with 7, after 2 is written into `Data!A1`. In `Other`, A1 is `first`, B1
-/// reads it, C1 is 1/0, each saved with 6.
-fn beside_a_circle(formula: &str, first: &str) -> Vec<String> {
+/// reads it, C1 is 1/0, each saved with 6. `calculated`: the file says that these are the values.
+fn beside_a_circle(calculated: bool, formula: &str, first: &str) -> Vec<String> {
     use rust_xlsxwriter::Formula;
     let mut wb = rust_xlsxwriter::Workbook::new();
     let s = wb.add_worksheet().set_name("Data").unwrap();
@@ -456,7 +476,11 @@ fn beside_a_circle(formula: &str, first: &str) -> Vec<String> {
         s.write_formula(0, c as u16, Formula::new(*f).set_result("6"))
             .unwrap();
     }
-    let input = wb.save_to_buffer().unwrap();
+    let mut p = Package::open(wb.save_to_buffer().unwrap()).unwrap();
+    let x = p.read_str("xl/workbook.xml").unwrap();
+    let id = if calculated { "191029" } else { "124519" };
+    p.write("xl/workbook.xml", x.replace("124519", id).into_bytes());
+    let input = p.save().unwrap();
     let cell = json!({ "ref": "A1", "value": 2 });
     let ops = json!([{ "op": "set_cells", "sheet": "Data", "cells": [cell] }]);
     let out = edit_xlsx_bytes(&input, &parse_ops(&ops).unwrap()).unwrap();

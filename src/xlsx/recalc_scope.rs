@@ -142,19 +142,30 @@ pub(super) fn saved_values_hold(wb: &mut Workbook) -> EResult<bool> {
         return Ok(false);
     }
     let doc = original(wb, super::super::WORKBOOK)?;
-    let Some(calc) = doc.root.child("calcPr") else {
-        return Ok(true);
-    };
-    let is = |name: &str, values: [&str; 2]| calc.get(name).is_some_and(|v| values.contains(&v));
-    if is("calcOnSave", ["0", "false"]) || is("calcCompleted", ["0", "false"]) {
-        return Ok(false);
-    }
-    Ok(match calc.get("calcId") {
-        Some(NOT_CALCULATED) => false,
+    Ok(doc.root.child("calcPr").is_none_or(|calc| {
         // This engine asks for a calculation too, and leaves the number of the program.
-        None | Some("0") => !is("fullCalcOnLoad", ["1", "true"]),
-        Some(_) => true,
-    })
+        let asks = matches!(calc.get("fullCalcOnLoad"), Some("1" | "true"));
+        !(is_open(calc)
+            || (asks && matches!(calc.get("calcId"), None | Some("0")) && !is_done(calc)))
+    }))
+}
+
+/// Whether the file says that its formulas were not calculated, all or some.
+pub(in crate::xlsx) fn never_calculated(wb: &mut Workbook) -> EResult<bool> {
+    let doc = original(wb, super::super::WORKBOOK)?;
+    Ok(doc.root.child("calcPr").is_some_and(is_open))
+}
+
+/// Written by this engine once it had calculated everything ([`Workbook::say_calculated`]). It is the
+/// default, which other programs leave out.
+fn is_done(calc: &El) -> bool {
+    matches!(calc.get("calcCompleted"), Some("1" | "true"))
+}
+
+fn is_open(calc: &El) -> bool {
+    let off = |name: &str| matches!(calc.get(name), Some("0" | "false"));
+    !is_done(calc)
+        && (calc.get("calcId") == Some(NOT_CALCULATED) || off("calcOnSave") || off("calcCompleted"))
 }
 
 /// Whether nothing but its filter changed in the table: that hides rows, which only `SUBTOTAL` and

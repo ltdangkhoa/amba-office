@@ -189,6 +189,19 @@ pub(crate) fn host_session(limits: Limits) -> (Session, Arc<Host>) {
     (Session::new(ports, limits), host)
 }
 
+/// The workbook of the test writer with the number of a spreadsheet that calculates. The writer's own
+/// says that no formula was calculated, and then the first edit calculates all of them.
+pub(crate) fn as_saved(book: Vec<u8>) -> Vec<u8> {
+    let mut p = amba_office::verifier::package::Package::open(book).unwrap();
+    let xml = p.read_str("xl/workbook.xml").unwrap();
+    assert!(xml.contains("124519"), "{xml}");
+    p.write(
+        "xl/workbook.xml",
+        xml.replace("124519", "191029").into_bytes(),
+    );
+    p.save().unwrap()
+}
+
 /// A file of a scratch folder under a session that records everything.
 pub(crate) struct Desk {
     pub dir: TestDir,

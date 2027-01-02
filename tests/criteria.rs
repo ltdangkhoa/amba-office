@@ -164,6 +164,8 @@ fn a_workbook_that_counts_from_1904() {
         amba_office::verifier::package::Package::open(wb.save_to_buffer().unwrap()).unwrap();
     let x = String::from_utf8(p.read("xl/workbook.xml").unwrap()).unwrap();
     let x = x.replacen("<workbookPr", "<workbookPr date1904=\"1\"", 1);
+    // As a spreadsheet saves it: the writer says that nothing was calculated.
+    let x = x.replace("124519", "191029");
     p.write("xl/workbook.xml", x.into_bytes());
     let input = p.save().unwrap();
     let ops =

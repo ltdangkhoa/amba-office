@@ -18,12 +18,14 @@ pub(crate) fn by_hand(calc: Option<&El>) -> bool {
 }
 
 /// Whether the only difference of the two is what an edit may change: that the workbook is calculated
-/// when it is opened, and in one calculated by hand, that values wait.
+/// when it is opened, and in one calculated by hand, that values wait; else that they are complete.
 pub(crate) fn same_settings(old: &El, new: &El) -> bool {
     let hand = by_hand(Some(old));
     let rest = |e: &El| {
         let mut e = e.clone();
-        (e.attrs).retain(|(k, _)| k != "fullCalcOnLoad" && !(hand && k == "calcCompleted"));
+        (e.attrs).retain(|(k, v)| {
+            k != "fullCalcOnLoad" && !(k == "calcCompleted" && (hand || v == "1"))
+        });
         let mut out = String::new();
         xml::write_el(&e, &mut out);
         out
@@ -41,6 +43,19 @@ impl Workbook {
     pub(super) fn values_wait(&mut self) -> EResult<bool> {
         let calc = self.doc(WORKBOOK)?.root.child("calcPr");
         Ok(calc.is_some_and(|c| is_off(c, "calcCompleted")))
+    }
+
+    /// Says in the file that all its values are those of its cells. A file of a library that does not
+    /// calculate has to say so, or every edit would calculate the whole workbook again.
+    pub(super) fn say_calculated(&mut self) -> EResult<()> {
+        self.set_full_calc_on_load()?;
+        if let Some(calc) = self.doc(WORKBOOK)?.root.child_mut("calcPr") {
+            if calc.get("calcCompleted") != Some("1") {
+                calc.set("calcCompleted", "1");
+                self.touch(WORKBOOK);
+            }
+        }
+        Ok(())
     }
 
     /// Says in the file whether values wait.

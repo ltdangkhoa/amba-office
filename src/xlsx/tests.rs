@@ -6,7 +6,7 @@ use super::test_support::*;
 
 #[test]
 fn set_cells_keeps_formats_and_leaves_other_parts_byte_identical() {
-    let input = small_book();
+    let input = as_saved(small_book());
     let (out, gate) = run(
         &input,
         json!([{ "op": "set_cells", "sheet": "Data", "cells": [

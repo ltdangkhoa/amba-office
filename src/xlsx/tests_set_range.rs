@@ -7,7 +7,7 @@ use super::test_support::*;
 
 #[test]
 fn set_range_patches_a_block_and_keeps_the_rest() {
-    let input = small_book();
+    let input = as_saved(small_book());
     let (out, gate) = run(
         &input,
         json!([{ "op": "set_range", "sheet": "Data", "start": "B2", "rows": [

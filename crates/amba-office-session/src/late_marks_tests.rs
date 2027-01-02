@@ -42,7 +42,7 @@ fn book(rows: u32, far: u32, first: &str, table: bool) -> Vec<u8> {
     }
     let ws = wb.add_worksheet().set_name("Small").unwrap();
     formula(ws, 0, 0, "Other!B1");
-    wb.save_to_buffer().unwrap()
+    crate::test_store::as_saved(wb.save_to_buffer().unwrap())
 }
 
 const UNKNOWN: &str = "PROB(1,A1:A2)";
@@ -62,7 +62,7 @@ fn long_book(own: u32, far: u32) -> Vec<u8> {
     for r in 1..far {
         formula(ws, r, 1, &format!("$B$1*{r}"));
     }
-    wb.save_to_buffer().unwrap()
+    crate::test_store::as_saved(wb.save_to_buffer().unwrap())
 }
 
 type Ready = (Version, u32, Box<SheetInfo>);

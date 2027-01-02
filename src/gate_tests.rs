@@ -52,7 +52,7 @@ fn book20() -> Vec<u8> {
                 .unwrap();
         }
     }
-    wb.save_to_buffer().unwrap()
+    crate::xlsx::test_support::as_saved(wb.save_to_buffer().unwrap())
 }
 
 fn xlsx_edit(input: &[u8]) -> Edited {

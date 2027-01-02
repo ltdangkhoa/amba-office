@@ -38,7 +38,10 @@ fn book(error: &str, cached: bool) -> Vec<u8> {
     let mut wb = rust_xlsxwriter::Workbook::new();
     let s = wb.add_worksheet().set_name("Data").unwrap();
     s.write_string(0, 0, "text").unwrap();
-    let mut p = Package::open(wb.save_to_buffer().unwrap()).unwrap();
+    let mut p = Package::open(crate::xlsx::test_support::as_saved(
+        wb.save_to_buffer().unwrap(),
+    ))
+    .unwrap();
     let mut rows = String::new();
     for (i, (f, t, v)) in formulas(error).into_iter().enumerate() {
         let a = match i {

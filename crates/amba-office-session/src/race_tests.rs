@@ -29,7 +29,7 @@ pub(super) fn book() -> Vec<u8> {
     }
     let sum = rust_xlsxwriter::Formula::new("SUM(A2:A5)").set_result("10");
     ws.write_formula(0, 5, sum).unwrap();
-    wb.save_to_buffer().unwrap()
+    crate::test_store::as_saved(wb.save_to_buffer().unwrap())
 }
 
 pub(super) fn agent() -> Actor {

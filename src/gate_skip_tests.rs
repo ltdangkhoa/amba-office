@@ -36,11 +36,11 @@ fn book() -> Vec<u8> {
     }
     let c = wb.add_worksheet().set_name("C").unwrap();
     for r in 0..40u32 {
-        c.write_formula(r, 0, format!("=A!A{0}*3", r + 1).as_str())
+        c.write_formula(r, 0, format!("=A!B{0}*3", r + 1).as_str())
             .unwrap();
     }
     wb.define_name("Total", "=B!$B$1:$B$10").unwrap();
-    wb.save_to_buffer().unwrap()
+    crate::xlsx::test_support::as_saved(wb.save_to_buffer().unwrap())
 }
 
 /// One number set on sheet A: no new shared string, no new style.
@@ -97,9 +97,9 @@ fn a_plain_edit_skips_the_untouched_sheets_only() {
 fn a_change_beside_new_results_is_refused() {
     let input = book();
     let e = edit(&input);
-    let formula = tamper(&e.bytes, C, "<f>A!A7*3</f>", "<f>A!A7*4</f>");
+    let formula = tamper(&e.bytes, C, "<f>A!B7*3</f>", "<f>A!B7*4</f>");
     refused(&input, &e, &formula, "C!A7");
-    let number = tamper(&e.bytes, C, "<f>A!A7*3</f>", "");
+    let number = tamper(&e.bytes, C, "<f>A!B7*3</f>", "");
     refused(&input, &e, &number, "C!A7");
 }
 
@@ -182,7 +182,7 @@ fn a_formula_changed_outside_the_scope_is_refused() {
     let e = edit(&input);
     let out = tamper(&e.bytes, B, "<f>B2*2</f>", "<f>B2*3</f>");
     refused(&input, &e, &out, "B!C2");
-    let out = tamper(&e.bytes, C, "<f>A!A2*3</f>", "<f>A!A2*4</f>");
+    let out = tamper(&e.bytes, C, "<f>A!B2*3</f>", "<f>A!B2*4</f>");
     refused(&input, &e, &out, "C!A2");
 }
 

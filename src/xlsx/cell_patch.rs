@@ -24,6 +24,8 @@
 //!   volatile function;
 //! - a formula of another sheet reads a cell that may change, has no cached value or has unknown
 //!   precedents;
+//! - the file says that its formulas were never calculated (`recalc::scope::never_calculated`): the
+//!   engine does it once, unless the sheet has more cells than it calculates;
 //! - more than 100 formulas wait for a calculation (`ca="1"`): the engine does it once;
 //! - a formula to evaluate reads another sheet or uses `SUBTOTAL`/`AGGREGATE`, more than
 //!   [`MAX_DEPENDENTS`] formulas depend on the written cells, the grid would pass
@@ -545,6 +547,11 @@ pub(super) fn mini_cells(root: &El) -> BTreeMap<(u32, u32), Vec<u8>> {
     out
 }
 
+/// How many cells a sheet has.
+fn cell_count(xml: &[u8]) -> usize {
+    xml.windows(3).filter(|w| *w == b"<c ").count()
+}
+
 /// A serialised row with its location in its own buffer.
 fn own_row(bytes: Vec<u8>, r: u32) -> Option<(Vec<u8>, RowLoc)> {
     let oe = tag_end(&bytes, 0)?;
@@ -704,6 +711,16 @@ fn edit(
     let Some((read, marked)) = found else {
         return Ok(None);
     };
+    // The values in the file are none: the engine calculates all of them, once.
+    let formulas_here =
+        formulas.recs.len() + sides.iter().map(|s| s.formulas.recs.len()).sum::<usize>();
+    if formulas_here + read.len() > 0
+        && !by_hand
+        && recalc::scope::never_calculated(&mut wb)?
+        && cell_count(&xml) <= recalc::MAX_CELLS
+    {
+        return Ok(None);
+    }
     #[cfg(not(test))]
     let most = MAX_MARKED;
     #[cfg(test)]

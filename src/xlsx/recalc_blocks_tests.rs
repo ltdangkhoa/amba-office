@@ -50,6 +50,7 @@ fn the_saved_values_of_an_older_array_are_read_while_they_hold() {
 #[test]
 fn an_older_array_that_is_not_calculated_here_has_no_readers() {
     let input = with_block("NOSUCH($A$2:$A$4)", ["4", "6", "8"]);
+    let input = crate::xlsx::test_support::as_written(input);
     let out = after(&input, json!([{ "ref": "A9", "value": 7 }]));
     assert_eq!(saved(&out, &READERS), ["15", "27", "13", "14"]);
     let xml = part_text(&out, SHEET);

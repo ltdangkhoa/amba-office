@@ -83,7 +83,7 @@ fn an_edit_writes_the_values_of_its_moment() {
 
 #[test]
 fn without_a_clock_nothing_is_different() {
-    let input = invoices();
+    let input = crate::xlsx::test_support::as_saved(invoices());
     let ops = set("U", "A1", json!(5));
     let plain = edit_xlsx_bytes(&input, &parse_ops(&ops).unwrap()).unwrap();
     let out = edited(&input, ops, None);

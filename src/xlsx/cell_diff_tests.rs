@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::xlsx::test_support::{run, small_book};
+use crate::xlsx::test_support::{as_saved, run, small_book};
 
 fn change<'a>(d: &'a CellDiff, sheet: &str, row: u32, col: u32) -> Option<&'a CellChange> {
     d.cells
@@ -97,7 +97,7 @@ fn a_new_cell_has_an_empty_old_side() {
 
 #[test]
 fn sheets_added_and_renamed_are_sheet_level_changes() {
-    let pre = small_book();
+    let pre = as_saved(small_book());
     let (added, _) = run(&pre, json!([{ "op": "add_sheet", "name": "Extra" }]));
     let d = cell_diff(&pre, &added.bytes).unwrap();
     assert_eq!(

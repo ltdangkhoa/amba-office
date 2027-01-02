@@ -227,7 +227,12 @@ fn workbook_rest(root: &El, index: usize) -> (El, Vec<El>) {
     for n in root.children.iter_mut() {
         let Node::El(e) = n else { continue };
         match e.local() {
-            "calcPr" => e.remove("fullCalcOnLoad"),
+            "calcPr" => {
+                e.remove("fullCalcOnLoad");
+                if e.get("calcCompleted") == Some("1") {
+                    e.remove("calcCompleted");
+                }
+            }
             "definedNames" => {
                 e.children.retain(|n| match n {
                     Node::El(d)
