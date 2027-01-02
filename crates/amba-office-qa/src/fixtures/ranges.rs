@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use rust_xlsxwriter::{ConditionalFormatCell, ConditionalFormatCellRule, ExcelDateTime, Format, Formula, Note, Table, TableColumn, TableFunction, Url, Workbook, XlsxError};
+use rust_xlsxwriter::{ConditionalFormatCell, ConditionalFormatCellRule, ConditionalFormatIconSet, ConditionalFormatIconType, ExcelDateTime, Format, Formula, Note, Table, TableColumn, TableFunction, Url, Workbook, XlsxError};
 
 /// Sort and AutoFilter (`x-sort-filter`). Sheet `BCTC`, header A1:F1 (Mã
 /// số, Chỉ tiêu, Nhóm, Năm nay, Năm trước, Chênh lệch), rows 2–6 with `Chênh lệch` =
@@ -98,6 +98,24 @@ pub fn filter_colors_xlsx(path: &Path) -> Result<(), XlsxError> {
         .set_rule(ConditionalFormatCellRule::GreaterThan(50))
         .set_format(&yellow);
     s.add_conditional_format(1, 1, 6, 1, &over)?;
+    wb.save(path)
+}
+
+/// Icons in a filter column (`x-filter-colors`). Sheet `Điểm`, header A1:B1 (Khách, Điểm), rows 2-7 with a
+/// traffic light by each Điểm: green in the rows 4 and 7, under a filter.
+pub fn filter_icons_xlsx(path: &Path) -> Result<(), XlsxError> {
+    let mut wb = Workbook::new();
+    let s = wb.add_worksheet().set_name("Điểm")?;
+    let bold = Format::new().set_bold();
+    s.write_string_with_format(0, 0, "Khách", &bold)?;
+    s.write_string_with_format(0, 1, "Điểm", &bold)?;
+    for (r, score) in (1..).zip([10.0, 50.0, 90.0, 20.0, 60.0, 95.0]) {
+        s.write_string(r, 0, format!("K{r}"))?;
+        s.write_number(r, 1, score)?;
+    }
+    let lights = ConditionalFormatIconSet::new().set_icon_type(ConditionalFormatIconType::ThreeTrafficLights);
+    s.add_conditional_format(1, 1, 6, 1, &lights)?;
+    s.autofilter(0, 0, 6, 1)?;
     wb.save(path)
 }
 

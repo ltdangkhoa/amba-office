@@ -23,7 +23,7 @@
 import type { OfficeLocale } from "./numberLocale.js";
 import { busyNow } from "./busyNow.js";
 import type { Box, CellRect, ViewState } from "../grid/geometry.js";
-import type { AutoFilterState, AutoFilterTransport, FilterAction, FilterColumn, FilterDateGroup, FilterDay, FilterRule, FilterValues, SheetFiltersState, SheetRange } from "./editTransport.js";
+import type { AutoFilterState, AutoFilterTransport, FilterAction, FilterColumn, FilterDateGroup, FilterDay, FilterIcon, FilterRule, FilterValues, SheetFiltersState, SheetRange } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
 import { sortFilterRefusalKey, type SortFilterRefusalKey, type SortSpec } from "./sortRange.js";
 import { cellsPlace, placeHolds, placeLostKey, type PlaceLostKey, type WritePlace } from "./writePlace.js";
@@ -174,7 +174,7 @@ export function filterButtons(geo: FilterGeometry | null, view: ViewState, filte
  * or with a rule ticks everything. Values compare trimmed and case-insensitively.
  */
 export function filterChecks(values: FilterValues, own: FilterColumn | null | undefined): { checked: string[]; checkedDays: string[]; blankChecked: boolean } {
-  const rule = !!(own?.color || own?.custom || own?.top10 || own?.dynamic);
+  const rule = !!(own?.color || own?.icon || own?.custom || own?.top10 || own?.dynamic);
   const pass = (v: string) => !own || own.other || rule || own.values.some((x) => x.trim().toLowerCase() === v.trim().toLowerCase());
   const dayPasses = ({ day, text }: FilterDay) => pass(text) || !!own?.dates?.some((g) => inGroup(day, g));
   return { checked: values.items.filter(pass), checkedDays: (values.days ?? []).filter(dayPasses).map((d) => d.day), blankChecked: !own || own.other || rule || own.blank };
@@ -309,6 +309,8 @@ export interface AutoFilter {
   applyRule(rule: FilterRule): Promise<boolean>;
   /** Rows pass by a colour of the popover's `values.fills` (`cell`) or `values.inks`. */
   applyColor(cell: boolean, color: string): Promise<boolean>;
+  /** Rows pass by an icon of the popover's `values.icons`. */
+  applyIcon(icon: FilterIcon): Promise<boolean>;
   /** Clears the popover column's filter. */
   clear(): Promise<boolean>;
   /** Clears every column of the target filter; the filter stays on. */
@@ -500,6 +502,11 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
     return p ? write({ kind: "color", col: p.col, cell, color }, "canvas_filter_applied", p.table, p.at) : false;
   }
 
+  async function applyIcon({ set, index }: FilterIcon): Promise<boolean> {
+    const p = take();
+    return p ? write({ kind: "icon", col: p.col, set, index }, "canvas_filter_applied", p.table, p.at) : false;
+  }
+
   async function clear(): Promise<boolean> {
     const p = take();
     return p ? write({ kind: "clear", col: p.col }, "canvas_filter_cleared", p.table, p.at) : false;
@@ -573,6 +580,7 @@ export function createAutoFilter(o: AutoFilterOptions): AutoFilter {
     apply,
     applyRule,
     applyColor,
+    applyIcon,
     clear,
     clearAll,
     reapply,

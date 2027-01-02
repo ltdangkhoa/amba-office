@@ -9,7 +9,7 @@ import { computed } from "vue";
 import { Icon } from "../icon";
 import { useOfficeI18n } from "../i18n";
 import FilterPopover from "./FilterPopover.vue";
-import { colLetters, type AutoFilterPort, type FilterBox, type FilterRule } from "./sortFilter";
+import { colLetters, type AutoFilterPort, type FilterBox, type FilterIcon, type FilterRule } from "./sortFilter";
 
 const props = defineProps<{
   filter: AutoFilterPort;
@@ -110,11 +110,13 @@ const btnClass = (filtered: boolean, open: boolean) => [
     :column="pop.column"
     :rules="filter.rules"
     :colors="!!filter.applyColor"
+    :draw-icon="filter.applyIcon && filter.drawIcon"
     @ok="(v: string[], blank: boolean, all: boolean, days: string[]) => run(filter.apply(v, blank, all, days))"
     @cancel="close"
     @sort="(desc: boolean) => run(filter.sortBy(desc))"
     @clear="run(filter.clear())"
     @rule="(r: FilterRule) => run(filter.applyRule(r))"
     @color="(cell: boolean, color: string) => run(filter.applyColor?.(cell, color))"
+    @icon="(icon: FilterIcon) => run(filter.applyIcon?.(icon))"
   />
 </template>

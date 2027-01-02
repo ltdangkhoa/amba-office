@@ -322,8 +322,16 @@ export interface FilterColumn extends FilterRule {
   dates?: FilterDateGroup[];
   /** The colour of the fill (`cell`) or the text, as `FFEB9C` or `none`, instead of the values. */
   color?: { cell: boolean; color?: string };
-  /** A criterion the editor does not change (icon): kept as it is. */
+  /** The icon of a conditional format, instead of the values. */
+  icon?: FilterIcon;
+  /** A criterion the editor does not change: kept as it is. */
   other: boolean;
+}
+
+/** An icon of a conditional format: its set, such as `3Arrows`, and its number in it, from 0 for the lowest band. */
+export interface FilterIcon {
+  set: string;
+  index: number;
 }
 
 /** A sheet's AutoFilter: its range (header row first) and filtered columns. */
@@ -359,6 +367,8 @@ export interface FilterValues {
   /** The colours of the fills and of the texts, as `FFEB9C` or `none`; empty when there is no choice. */
   fills?: string[];
   inks?: string[];
+  /** The icons of conditional formats; empty when there is no choice. */
+  icons?: FilterIcon[];
   blank: boolean;
   truncated: boolean;
   kind?: FilterColumnKind;
@@ -370,6 +380,7 @@ export type FilterAction =
   | { kind: "off" }
   | { kind: "set"; col: number; values: string[]; blank: boolean; dates?: FilterDateGroup[] }
   | { kind: "color"; col: number; cell: boolean; color: string }
+  | { kind: "icon"; col: number; set: string; index: number }
   | { kind: "clear"; col: number }
   | ({ kind: "rule"; col: number } & FilterRule)
   /** No column filters any more; the filter stays on. */

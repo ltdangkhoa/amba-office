@@ -36,6 +36,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   (`filter_criteria::DateGroup`), which were kept and not evaluated before. A filter by a cell with a date keeps the date, not its text.
 - Filters by the colour of the fill or text: `FilterColumn::color` and `SheetFilterChange::Color`. Cells pass by the colour they
   show, a conditional format's too, not a table style's. `filter_plan::with_colors` looks up the colours that a file names.
+- Filters by the icon of a conditional format: `FilterColumn::icon` and `SheetFilterChange::Icon`. One whose icon no cell shows is
+  kept with the rows it hides, and not applied again.
 - `Op::EditConditionalFormats` (`{"op": "edit_conditional_formats", "sheet": "Data", "change": "add", "range": "B2:B40", ...}`) adds,
   changes, deletes and reorders the conditional formats of a sheet, and clears those of a range or of all of it. It writes every
   kind that is shown, icon sets and data bars too. In code: `cf_edit::CfChange`.

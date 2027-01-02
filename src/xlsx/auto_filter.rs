@@ -4,7 +4,7 @@
 //! Excel writes them.
 //!
 //! Value filters, custom filters, top 10 and dynamic filters are evaluated
-//! ([`super::filter_criteria`]). A column with another kind of criterion (icon) is
+//! ([`super::filter_criteria`]). A column with another kind of criterion is
 //! read as [`FilterColumn::other`], kept in the file as it is, and passes every
 //! row when hidden rows are worked out again.
 //!
@@ -15,8 +15,8 @@ use crate::verifier::xml::{El, Node};
 use serde::{Deserialize, Serialize};
 
 use super::filter_criteria::{
-    criterion_el, read_criterion, ColorFilter, CustomFilters, DateGroup, DynamicFilter, Top10,
-    NO_COLOR,
+    criterion_el, read_criterion, ColorFilter, CustomFilters, DateGroup, DynamicFilter, IconFilter,
+    Top10, NO_COLOR,
 };
 use super::objects::AFTER_CF;
 use super::sort::Rect;
@@ -48,7 +48,10 @@ pub struct FilterColumn {
     /// The colour of the fill or text (`<colorFilter>`), instead of the value list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<ColorFilter>,
-    /// A criterion that is not evaluated (icon, a colour the file does not say): kept, passes all.
+    /// The icon of a conditional format (`<iconFilter>`), instead of the value list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<IconFilter>,
+    /// A criterion that is not evaluated (an icon no cell shows, a colour the file does not say): kept, passes all.
     #[serde(default)]
     pub other: bool,
     /// One or two comparisons (`<customFilters>`), instead of the value list.
@@ -63,10 +66,11 @@ pub struct FilterColumn {
 }
 
 impl FilterColumn {
-    /// Whether the column is a value list (not a colour, custom, top 10 or dynamic criterion).
+    /// Whether the column is a value list (not a colour, icon, custom, top 10 or dynamic criterion).
     pub fn is_value_list(&self) -> bool {
         !self.other
             && self.color.is_none()
+            && self.icon.is_none()
             && self.custom.is_none()
             && self.top10.is_none()
             && self.dynamic.is_none()

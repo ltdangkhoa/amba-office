@@ -1,7 +1,7 @@
 // The filter column popover: the checklist with "(Select all)" and "(Blanks)", search (tones and
 // đ ignored), keyboard, sort and clear, the loading and truncated notes, the note of a criterion
 // the editor does not change (the host's text or the package's), and vi strings.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import { provideOfficeI18n } from "../i18n";
@@ -87,6 +87,20 @@ describe("FilterPopover", () => {
     w.unmount();
   });
 
+  it("offers the icons of conditional formats where the host draws them", async () => {
+    const icons = [{ set: "3Arrows", index: 2 }, { set: "3Arrows", index: 0 }];
+    const drawIcon = vi.fn();
+    const w = mountPop({ values: values({ icons }), column: { col: 1, values: [], blank: false, other: false, icon: { set: "3Arrows", index: 0 } } });
+    const shown = () => w.findAll('[data-testid="canvas-filter-icon"]');
+    expect(shown()).toHaveLength(0);
+    await w.setProps({ drawIcon });
+    expect(shown().map((b) => [b.attributes("aria-label"), b.attributes("aria-pressed")])).toEqual([["Icon 3", "false"], ["Icon 1", "true"]]);
+    expect(drawIcon.mock.calls.map(([, icon]) => icon)).toEqual(icons);
+    await shown()[0].trigger("click");
+    expect(w.emitted("icon")).toEqual([[icons[0]]]);
+    w.unmount();
+  });
+
   it("opens and closes a year with the arrow keys", async () => {
     const w = mountPop({ values: values({ items: [], days: [{ day: "2026-10-03", text: "03/10/2026" }], blank: false }), checked: [], checkedDays: [] });
     const list = w.get('[role="listbox"]');
@@ -158,7 +172,7 @@ describe("FilterPopover", () => {
   it("notes a criterion it does not change, with the host's text or its own", () => {
     const own = mountPop({ other: true, filtered: true });
     expect(own.get('[data-testid="canvas-filter-other"]').text()).toBe(
-      "This column has a filter this editor cannot change (by icon). Pick values to replace it, or clear it.",
+      "This column has a filter this editor cannot change. Pick values to replace it, or clear it.",
     );
     own.unmount();
     const host = mountPop({ other: true, otherNote: "Host note" });

@@ -234,7 +234,7 @@ fn the_filters_are_read_with_their_tables_and_the_values_of_a_column() {
         let v = values(s, &id, sheet, table, col, &reader()).unwrap();
         serde_json::to_value(v).unwrap()
     };
-    let names = json!({ "items": ["ink", "pad", "pen"], "days": [], "fills": [], "inks": [], "blank": false, "truncated": false, "kind": "text" });
+    let names = json!({ "items": ["ink", "pad", "pen"], "days": [], "fills": [], "inks": [], "icons": [], "blank": false, "truncated": false, "kind": "text" });
     assert_eq!(items("Filtered", None, 0), names);
     assert_eq!(items("Listed", Some("Stock"), 0), names);
     assert_eq!(items("Filtered", None, 2)["kind"], json!("date"));

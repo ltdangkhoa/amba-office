@@ -6,20 +6,21 @@
 //! language. The date buckets ("this month") count from the [`Day`] the caller gives: nothing
 //! here asks the clock.
 
-use std::collections::{BTreeMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use amba_office::color::Rgba;
 use amba_office::numfmt::Locale;
 use amba_office::xlsx::auto_filter::AutoFilter;
 use amba_office::xlsx::filter_criteria::{
-    CustomFilters, DateGroup, DynamicFilter, EvalContext, Top10, NO_COLOR,
+    CustomFilters, DateGroup, DynamicFilter, EvalContext, IconFilter, Top10, NO_COLOR,
 };
 use amba_office::xlsx::ops::Op;
 use amba_office::xlsx::sort::{compare_values, Rect, SortValue};
 use amba_office::xlsx::style_table::StyleTable;
 use amba_office::xlsx::view::filter_plan::{
     color_text, filter_cell, filter_day, plan_sheet_filter, plan_table_filter, sheet_evaluator,
-    with_colors, SheetFilterChange,
+    with_colors, with_icons, SheetFilterChange,
 };
 use amba_office::xlsx::view::{CellValue, SheetTable, ViewWorkbook};
 use serde::{Deserialize, Serialize};
@@ -87,6 +88,14 @@ pub enum FilterAction {
         /// One of [`FilterValues::fills`] or [`FilterValues::inks`].
         color: String,
     },
+    /// Rows pass by the icon that a conditional format shows in column `col`.
+    Icon {
+        /// The column, from 0 on the sheet.
+        col: u32,
+        /// One of [`FilterValues::icons`].
+        #[serde(flatten)]
+        icon: IconFilter,
+    },
     /// Column `col` no longer filters.
     Clear {
         /// The column, from 0 on the sheet.
@@ -111,7 +120,7 @@ pub enum FilterAction {
     /// No column filters any more; the filter stays on and every row of it is shown.
     ClearAll,
     /// The criteria are evaluated again on the values the cells have now, and on the day given.
-    /// Refused for a filter with a criterion that is not evaluated (colour, icon).
+    /// Refused for a filter with a criterion that is not evaluated.
     Reapply,
     /// Rows pass when they show, in the cell's column, what the cell shows. Without a filter one is
     /// turned on first, over the cell's table or current region, in the same change.
@@ -166,6 +175,8 @@ pub struct FilterValues {
     pub fills: Vec<String>,
     /// The colours of the texts, with `none` for the automatic one; empty when all are the same.
     pub inks: Vec<String>,
+    /// The icons that conditional formats show; empty when there is no choice.
+    pub icons: Vec<IconFilter>,
     /// Numbers or dates offer their own criteria form.
     pub kind: ColumnKind,
 }
@@ -295,9 +306,10 @@ pub fn filter_values(
     }
     let table = wb.style_table(locale).map_err(unreadable)?;
     let ctx = context(&table, today)?;
-    let f = with_colors(&f, &table);
+    let f = with_icons(with_colors(&f, &table), &s, &table);
     let eval = sheet_evaluator(&f, &s, ctx);
     let (mut fills, mut inks) = (Colors::default(), Colors::default());
+    let mut icons = BTreeSet::new();
     let hides_unseen = f.columns.iter().any(|c| c.col != col && c.other);
     let mut days = BTreeMap::new();
     let others = f.columns.iter().any(|c| c.col != col);
@@ -319,6 +331,7 @@ pub fn filter_values(
         rows += 1;
         let cell = filter_cell(&table, &s, r, col);
         fills.add(cell.fill);
+        icons.insert(cell.icon.map(|(set, index)| (set, Reverse(index))));
         let Some(c) = s.cell(r, col) else { continue };
         let text = cell.text;
         if text.trim().is_empty() {
@@ -359,6 +372,14 @@ pub fn filter_values(
     Ok(FilterValues {
         items: found.into_iter().map(|(_, t)| t).collect(),
         fills: fills.listed(own.is_some_and(|k| k.cell)),
+        icons: if icons.len() > 1 || f.column(col).is_some_and(|c| c.icon.is_some()) {
+            let codes = icons.into_iter().flatten();
+            codes
+                .filter_map(|(set, Reverse(index))| IconFilter::of_code((set, index)))
+                .collect()
+        } else {
+            vec![]
+        },
         inks: inks.listed(own.is_some_and(|k| !k.cell)),
         days: days
             .into_iter()
@@ -449,6 +470,11 @@ pub fn filter_op(
             values: values.clone(),
             blank: *blank,
             dates: dates.clone(),
+        },
+        FilterAction::Icon { col, icon } => SheetFilterChange::Icon {
+            col: *col,
+            set: icon.set.clone(),
+            index: icon.index,
         },
         FilterAction::Color { col, cell, color } => SheetFilterChange::Color {
             col: *col,

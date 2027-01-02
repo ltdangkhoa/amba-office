@@ -44,6 +44,7 @@ import {
   type ViewState,
   type OfficeLocale,
 } from "amba-office-render";
+import { ICON_SETS, paintGraphic, type FilterIcon } from "amba-office-render";
 import type { FilterRuleModel } from "../sort-filter";
 import type { SheetEditTransport, SheetFileInfo, SheetMenuItem, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import type { SheetSort } from "./useSheetSort";
@@ -88,6 +89,18 @@ export interface SheetFilterOptions {
   tables?: () => readonly LayoutFilterTable[] | null | undefined;
   text: (key: SheetTextKey, params?: SheetTextParams) => string;
   notify: (key: SheetTextKey, params?: SheetTextParams, warn?: boolean) => void;
+}
+
+/** Draws an icon of a conditional format as a cell shows it, `size` pixels high and wide. */
+function drawIcon(canvas: HTMLCanvasElement, icon: FilterIcon, size: number) {
+  const ctx = canvas.getContext("2d");
+  const set = ICON_SETS.findIndex(([name]) => name === icon.set);
+  if (!ctx || set < 0) return;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.height = size * dpr;
+  canvas.style.width = canvas.style.height = `${size}px`;
+  ctx.scale(dpr, dpr);
+  paintGraphic(ctx, { kind: "icon", set, index: icon.index }, -1, 0, size, size);
 }
 
 export function useSheetFilter(o: SheetFilterOptions) {
@@ -154,6 +167,8 @@ export function useSheetFilter(o: SheetFilterOptions) {
     apply: core.apply,
     applyRule: core.applyRule,
     applyColor: core.applyColor,
+    applyIcon: core.applyIcon,
+    drawIcon,
     clear: core.clear,
     clearAll: core.clearAll,
     reapply: core.reapply,

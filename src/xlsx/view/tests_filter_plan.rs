@@ -8,6 +8,7 @@ use super::*;
 use crate::numfmt::Locale;
 use crate::xlsx::apply::apply_ops;
 use crate::xlsx::filter_criteria::{CustomCond, CustomOp};
+use crate::xlsx::test_support::{part_replaced, part_text};
 use crate::xlsx::view::ViewWorkbook;
 use crate::xlsx::Workbook;
 
@@ -563,4 +564,70 @@ fn the_new_changes_read_from_json() {
             range: None
         }
     );
+}
+
+/// Sheet `Data`: a filter on A1:B7; A2:A7 with the numbers 1, 5, 9, 2, 6 and a text, and arrows by them.
+fn with_arrows() -> Vec<u8> {
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    let s = wb.add_worksheet().set_name("Data").unwrap();
+    s.write_string(0, 0, "Score").unwrap();
+    s.write_string(0, 1, "Name").unwrap();
+    for (r, n) in (1..).zip([1.0, 5.0, 9.0, 2.0, 6.0]) {
+        s.write_number(r, 0, n).unwrap();
+        s.write_string(r, 1, format!("n{r}")).unwrap();
+    }
+    s.write_string(6, 0, "none").unwrap();
+    s.write_string(6, 1, "n6").unwrap();
+    let arrows = rust_xlsxwriter::ConditionalFormatIconSet::new()
+        .set_icon_type(rust_xlsxwriter::ConditionalFormatIconType::ThreeArrows);
+    s.add_conditional_format(1, 0, 6, 0, &arrows).unwrap();
+    let b = wb.save_to_buffer().unwrap();
+    let range = Rect::parse("A1:B7").unwrap();
+    done(&b, false, &SheetFilterChange::On { range })
+}
+
+fn by_icon(set: &str, index: u32) -> SheetFilterChange {
+    SheetFilterChange::Icon {
+        col: 0,
+        set: set.into(),
+        index,
+    }
+}
+
+#[test]
+fn rows_pass_by_the_icon_they_show() {
+    let b = with_arrows();
+    for (index, hidden) in [
+        (0, vec![3, 4, 6, 7]),
+        (1, vec![2, 4, 5, 7]),
+        (2, vec![2, 3, 5, 6, 7]),
+    ] {
+        let out = done(&b, false, &by_icon("3Arrows", index));
+        assert_eq!(state(&out, false).1, hidden, "{index}");
+        let xml = part_text(&out, "xl/worksheets/sheet1.xml");
+        let kept = format!(r#"<iconFilter iconSet="3Arrows" iconId="{index}"/>"#);
+        assert!(xml.contains(&kept), "{xml}");
+        let again = done(&out, false, &SheetFilterChange::Reapply);
+        assert_eq!(state(&again, false).1, hidden);
+    }
+    for (set, index) in [("3Arrows", 3), ("3Ducks", 0)] {
+        assert!(plan_on(&b, false, 3, &by_icon(set, index)).is_err());
+    }
+}
+
+/// The file may show it by a rule of a later version, which is not painted.
+#[test]
+fn a_filter_by_an_icon_that_no_cell_shows_keeps_its_rows() {
+    let out = done(&with_arrows(), false, &by_icon("3Arrows", 2));
+    let part = "xl/worksheets/sheet1.xml";
+    let out = part_replaced(
+        out,
+        part,
+        r#"iconFilter iconSet="3Arrows""#,
+        r#"iconFilter iconSet="3Flags""#,
+    );
+    let hidden = state(&out, false).1;
+    assert!(plan_on(&out, false, 3, &SheetFilterChange::Reapply).is_err());
+    let both = done(&out, false, &rule(1, false, &[(CustomOp::Equal, "n*")]));
+    assert_eq!(state(&both, false).1, hidden);
 }

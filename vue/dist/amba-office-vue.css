@@ -976,6 +976,9 @@
 .ao\:p-\[6px\] {
   padding: 6px;
 }
+.ao\:p-px {
+  padding: 1px;
+}
 .ao\:px-0 {
   padding-inline: 0px;
 }

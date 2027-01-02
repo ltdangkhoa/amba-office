@@ -39,6 +39,12 @@ export interface FilterDay {
   text: string;
 }
 
+/** An icon of a conditional format: its set, such as `3Arrows`, and its number in it, from 0 for the lowest band. */
+export interface FilterIcon {
+  set: string;
+  index: number;
+}
+
 /** One filtered column: the shown values that pass, `blank` for empty cells, or a rule. */
 export interface FilterColumn extends FilterRule {
   col: number;
@@ -48,7 +54,9 @@ export interface FilterColumn extends FilterRule {
   dates?: FilterDateGroup[];
   /** The colour of the fill (`cell`) or the text, as `FFEB9C` or `none`, instead of the values. */
   color?: { cell: boolean; color?: string };
-  /** A criterion the editor does not change (icon). */
+  /** The icon of a conditional format, instead of the values. */
+  icon?: FilterIcon;
+  /** A criterion the editor does not change. */
   other: boolean;
 }
 
@@ -63,6 +71,8 @@ export interface FilterValues {
   /** The colours of the fills and of the texts, as `FFEB9C` or `none`; empty when there is no choice. */
   fills?: string[];
   inks?: string[];
+  /** The icons of conditional formats; empty when there is no choice. */
+  icons?: FilterIcon[];
   blank: boolean;
   /** Only the first values are listed. */
   truncated: boolean;
@@ -227,6 +237,10 @@ export interface AutoFilterPort {
   applyRule(rule: FilterRule): unknown;
   /** Rows pass by a colour of `values.fills` (`cell`) or `values.inks`; without it no colours are offered. */
   applyColor?(cell: boolean, color: string): unknown;
+  /** Rows pass by an icon of `values.icons`. Without it or `drawIcon` no icons are offered. */
+  applyIcon?(icon: FilterIcon): unknown;
+  /** Draws the icon as a cell shows it, `size` pixels high and wide. */
+  drawIcon?(canvas: HTMLCanvasElement, icon: FilterIcon, size: number): void;
   /** Clears the open column's filter. */
   clear(): unknown;
   /** A→Z / Z→A over the filter's rows by the open column. */

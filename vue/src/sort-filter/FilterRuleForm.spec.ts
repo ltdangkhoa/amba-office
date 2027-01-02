@@ -194,7 +194,7 @@ describe("FilterPopover rule entry", () => {
   it("offers Date filters on a date column, Text filters when the model has them, nothing without a model, and notes an active rule", async () => {
     const d = mountPop("date", col({ dynamic: { type: "thisMonth" } }));
     expect(d.get('[data-testid="canvas-filter-rule-open"]').text()).toBe("Date filters…");
-    expect(d.get('[data-testid="canvas-filter-rule-active"]').text()).toBe("This column filters by a rule or colour. Pick values to replace it, or clear it.");
+    expect(d.get('[data-testid="canvas-filter-rule-active"]').text()).toBe("This column filters by a rule, colour or icon. Pick values to replace it, or clear it.");
     await d.get('[data-testid="canvas-filter-rule-open"]').trigger("click");
     expect((d.get('[data-testid="canvas-filter-rule-mode"]').element as HTMLSelectElement).value).toBe("thisMonth");
     d.unmount();

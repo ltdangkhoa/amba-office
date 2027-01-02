@@ -17,12 +17,13 @@ use crate::numfmt::Value;
 use crate::xlsx::auto_filter::{AutoFilter, FilterColumn};
 use crate::xlsx::filter_criteria::{
     ColorFilter, CustomFilters, DateGroup, DynamicFilter, EvalContext, FilterCell, FilterEval,
-    Top10, NO_COLOR,
+    IconFilter, Top10, NO_COLOR,
 };
 use crate::xlsx::ops::Op;
 use crate::xlsx::paint::paint_own;
 use crate::xlsx::sort::Rect;
 use crate::xlsx::style_table::{Pattern, StyleTable};
+use crate::xlsx::tile_extras::Graphic;
 use crate::xlsx::EResult;
 
 /// A change of a sheet's own AutoFilter, or of an Excel table's.
@@ -58,6 +59,15 @@ pub enum SheetFilterChange {
         /// The colour as `FFEB9C`, or `none` for no fill or the automatic text colour.
         color: String,
     },
+    /// Rows pass by the icon that a conditional format shows in column `col`.
+    Icon {
+        /// The column, 0-based on the sheet.
+        col: u32,
+        /// The set of icons, such as `3Arrows`.
+        set: String,
+        /// The icon of it, from 0 for the lowest band.
+        index: u32,
+    },
     /// Column `col` no longer filters.
     Clear {
         /// The column, 0-based on the sheet.
@@ -83,7 +93,7 @@ pub enum SheetFilterChange {
     /// The saved criteria are evaluated again on the current values (and the current day):
     /// rows are hidden and shown to match, and the bounds, average or threshold a criterion
     /// was written with are brought up to date. Refused for a filter with a criterion that
-    /// is not evaluated (colour, icon), whose rows it would show again.
+    /// is not evaluated, whose rows it would show again.
     Reapply,
     /// Rows pass when they show, in column `col`, what cell (`row`, `col`) shows (empty
     /// cells when it is empty). Without a filter one is turned on over `range` in the same
@@ -117,7 +127,12 @@ pub fn filter_cell(styles: &StyleTable, sheet: &ViewSheet, row: u32, col: u32) -
     // The bands of a table style are no colours to filter by, nor are the shades of a colour scale.
     let painted = paint_own(styles, sheet, &c);
     let automatic = |c: Rgba| c == styles.normal_font().color.unwrap_or(Rgba::BLACK);
+    let icon = match painted.graphic {
+        Some(Graphic::Icon { set, index }) => Some((set, index)),
+        _ => None,
+    };
     FilterCell {
+        icon,
         fill: painted.style.fill.color.filter(|_| !painted.scaled),
         ink: painted.style.font.color.filter(|c| !automatic(*c)),
         text: painted.formatted.map(|f| f.text).unwrap_or_default(),
@@ -148,6 +163,21 @@ pub fn with_colors(f: &AutoFilter, styles: &StyleTable) -> AutoFilter {
             Some(c) => k.color = Some(c.map_or_else(|| NO_COLOR.into(), color_text)),
             None => c.other = true,
         }
+    }
+    f
+}
+
+/// `f` with each criterion by an icon that no cell of its column shows as [`FilterColumn::other`]: the
+/// file may show it by a rule that is not painted, and its rows are to stay as they are.
+pub fn with_icons(f: AutoFilter, sheet: &ViewSheet, styles: &StyleTable) -> AutoFilter {
+    let mut f = f;
+    let rows = (f.range.first_row + 1)..=f.range.last_row;
+    for c in &mut f.columns {
+        let Some(icon) = c.icon.as_ref().map(IconFilter::code) else {
+            continue;
+        };
+        let shows = |r| filter_cell(styles, sheet, r, c.col).icon == icon;
+        c.other = icon.is_none() || !rows.clone().any(shows);
     }
     f
 }
@@ -218,7 +248,9 @@ pub fn plan_sheet_filter(
     ctx: EvalContext,
     change: &SheetFilterChange,
 ) -> EResult<Op> {
-    let filter = sheet.auto_filter().map(|f| with_colors(f, styles));
+    let filter = sheet
+        .auto_filter()
+        .map(|f| with_icons(with_colors(f, styles), sheet, styles));
     let target = Target {
         name,
         table: None,
@@ -237,7 +269,10 @@ pub fn plan_table_filter(
     ctx: EvalContext,
     change: &SheetFilterChange,
 ) -> EResult<Op> {
-    let filter = table.filter.as_ref().map(|f| with_colors(f, styles));
+    let filter = table
+        .filter
+        .as_ref()
+        .map(|f| with_icons(with_colors(f, styles), sheet, styles));
     let target = Target {
         name,
         table: Some(table),
@@ -332,7 +367,9 @@ fn plan(
         SheetFilterChange::Reapply => {
             let f = target.filtering()?;
             if f.columns.iter().any(|c| c.other) {
-                return Err("a filter by icon cannot be applied again".into());
+                return Err(
+                    "a filter by an icon that no cell shows cannot be applied again".into(),
+                );
             }
             let (hide, show, eval) = rows_to_change(f, sheet, styles, ctx);
             // Only the criteria whose worked-out bounds moved are written again.
@@ -415,6 +452,21 @@ fn plan(
                 custom: custom.clone().filter(|c| (1..=2).contains(&c.conds.len())),
                 top10: top10.clone().filter(|t| t.val > 0.0),
                 dynamic: dynamic.clone(),
+                ..Default::default()
+            };
+            (target.current()?.clone(), *col, Some(c))
+        }
+        SheetFilterChange::Icon { col, set, index } => {
+            let k = IconFilter {
+                set: set.clone(),
+                index: *index,
+            };
+            if k.code().is_none() {
+                return Err(format!("there is no icon {index} of '{set}'"));
+            }
+            let c = FilterColumn {
+                col: *col,
+                icon: Some(k),
                 ..Default::default()
             };
             (target.current()?.clone(), *col, Some(c))

@@ -11,6 +11,7 @@
 use crate::color::Rgba;
 use crate::evaluator::decimal::same_number;
 use crate::verifier::xml::El;
+use crate::xlsx::cf_graphics::ICON_SETS;
 use chrono::{Datelike, Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 
@@ -194,6 +195,33 @@ impl ColorFilter {
     }
 }
 
+/// Cells pass by the icon that a conditional format shows in them (`<iconFilter>`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IconFilter {
+    /// The set of icons, one of [`ICON_SETS`].
+    pub set: String,
+    /// The icon of it, from 0 for the lowest band.
+    pub index: u32,
+}
+
+impl IconFilter {
+    /// The icon as a cell shows it; `None` when there is none such.
+    pub fn code(&self) -> Option<(u32, u32)> {
+        let set = ICON_SETS.iter().position(|(name, _)| *name == self.set)?;
+        (self.index < ICON_SETS[set].1).then_some((set as u32, self.index))
+    }
+
+    /// The icon `index` of the set with the number `set`, as a cell shows it.
+    pub fn of_code((set, index): (u32, u32)) -> Option<Self> {
+        let (name, _) = ICON_SETS.get(set as usize)?;
+        Some(Self {
+            set: name.to_string(),
+            index,
+        })
+    }
+}
+
 /// A stretch of dates that passes a value list (`<dateGroupItem>`): a year, a month of it, and so on
 /// down to a second. The parts from the first `None` on are open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -341,6 +369,8 @@ pub struct FilterCell {
     pub fill: Option<Rgba>,
     /// The colour of its text, when that is not the automatic one.
     pub ink: Option<Rgba>,
+    /// The icon a conditional format shows in it: the number of its set and of the icon.
+    pub icon: Option<(u32, u32)>,
 }
 
 /// `pattern` (Excel wildcards: `*` any run, `?` one character, `~` escapes) against `text`,
@@ -620,6 +650,9 @@ impl FilterEval {
                 _ => true,
             };
         }
+        if let Some(k) = &c.icon {
+            return k.code() == cell.icon;
+        }
         if let Some(cf) = &c.custom {
             return cf.passes(cell);
         }
@@ -751,6 +784,20 @@ pub fn read_criterion(e: &El, c: &mut FilterColumn) -> bool {
             });
             true
         }
+        "iconFilter" => {
+            let icon = IconFilter {
+                set: e.get("iconSet").unwrap_or_default().to_string(),
+                index: e
+                    .get("iconId")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(u32::MAX),
+            };
+            if icon.code().is_none() {
+                return false;
+            }
+            c.icon = Some(icon);
+            true
+        }
         "top10" => {
             let Some(val) = e.get("val").and_then(parse_num) else {
                 return false;
@@ -789,6 +836,10 @@ pub fn criterion_el(c: &FilterColumn) -> Option<El> {
             e.set("cellColor", "0");
         }
         return Some(e);
+    }
+    if let Some(k) = &c.icon {
+        let e = El::new("iconFilter").with_attr("iconSet", &k.set);
+        return Some(e.with_attr("iconId", &k.index.to_string()));
     }
     if let Some(cf) = &c.custom {
         let mut e = El::new("customFilters");

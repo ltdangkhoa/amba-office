@@ -2,7 +2,9 @@
 //! given day, and what is refused.
 
 use amba_office::xlsx::filter_criteria::{CustomCond, CustomOp};
-use rust_xlsxwriter::{ExcelDateTime, Format, Table, Workbook};
+use rust_xlsxwriter::{
+    ConditionalFormatIconSet, ConditionalFormatIconType, ExcelDateTime, Format, Table, Workbook,
+};
 
 use super::*;
 use crate::test_store::{refusal, Desk};
@@ -229,6 +231,38 @@ fn colours_are_offered_and_filter() {
         set[0].color.as_ref().unwrap().color.as_deref(),
         Some("FFFF00")
     );
+}
+
+#[test]
+fn icons_are_offered_and_filter() {
+    let mut wb = Workbook::new();
+    let s = wb.add_worksheet().set_name("Data").unwrap();
+    for (c, name) in ["Score", "Name"].iter().enumerate() {
+        s.write_string(0, c as u16, *name).unwrap();
+    }
+    for (r, n) in (1..).zip([1.0, 5.0, 9.0]) {
+        s.write_number(r, 0, n).unwrap();
+        s.write_number(r, 1, n).unwrap();
+    }
+    let arrows =
+        ConditionalFormatIconSet::new().set_icon_type(ConditionalFormatIconType::ThreeArrows);
+    s.add_conditional_format(1, 0, 3, 0, &arrows).unwrap();
+    s.autofilter(0, 0, 3, 1).unwrap();
+    let wb = ViewWorkbook::from_bytes(wb.save_to_buffer().unwrap()).unwrap();
+    let icons = values(&wb, "Data", None, 0).icons;
+    // The best first.
+    let icon = |index| IconFilter {
+        set: "3Arrows".into(),
+        index,
+    };
+    assert_eq!(icons, [icon(2), icon(1), icon(0)]);
+    assert!(values(&wb, "Data", None, 1).icons.is_empty());
+    let action = serde_json::from_str(r#"{"kind":"icon","col":0,"set":"3Arrows","index":1}"#);
+    let op = filter_op(&wb, "Data", None, &action.unwrap(), Locale::ViVn, TODAY).unwrap();
+    let Op::SetAutoFilter { hide, set, .. } = op else {
+        panic!()
+    };
+    assert_eq!((hide, set[0].icon.clone()), (vec![2, 4], Some(icon(1))));
 }
 
 #[test]

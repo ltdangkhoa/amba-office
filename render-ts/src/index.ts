@@ -478,6 +478,7 @@ export {
   type FilterAction,
   type FilterDateGroup,
   type FilterDay,
+  type FilterIcon,
   type FilterColumn,
   type FilterColumnKind,
   type FilterRule,

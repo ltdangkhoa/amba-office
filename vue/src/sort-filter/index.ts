@@ -15,6 +15,7 @@ export {
   type FilterCondDraft,
   type FilterDateGroup,
   type FilterDay,
+  type FilterIcon,
   type FilterModeOption,
   type FilterOpOption,
   type FilterPopoverState,

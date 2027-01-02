@@ -28,6 +28,8 @@ may break the API. Changes up to 0.3.0 are in the
   list of its own shows `days` too. The open filter has `checkedDays`.
 - Filters by colour: `FilterValues.fills` and `inks`, `FilterColumn.color`, and `applyColor` of `createAutoFilter`, which sends the new
   kind `color` of `FilterAction`.
+- Filters by the icon of a conditional format: `FilterValues.icons`, `FilterColumn.icon`, and `applyIcon` of `createAutoFilter`, which
+  sends the new kind `icon` of `FilterAction`.
 - Conditional formats: `createCondFormat` reads and changes the rules of a sheet, and `newCondDraft`, `condDraftOf` and `condKindOf` are
   the form of one. The transport has the optional `condFormats` and `editCondFormats`. `ICON_SETS` and `paintGraphic` draw the icons.
 - Data validation: `createDataValidation` reads the rule of a cell and gives a range another one or none. `createListValidation` checks

@@ -13,7 +13,8 @@ import { Icon } from "../icon";
 import { useOfficeI18n } from "../i18n";
 import FilterRuleForm from "./FilterRuleForm.vue";
 import ColorSwatch from "./ColorSwatch.vue";
-import type { FilterColumn, FilterRule, FilterRuleModel, FilterValues } from "./sortFilter";
+import IconSwatch from "./IconSwatch.vue";
+import type { AutoFilterPort, FilterIcon, FilterColumn, FilterRule, FilterRuleModel, FilterValues } from "./sortFilter";
 
 const props = defineProps<{
   title: string;
@@ -28,6 +29,8 @@ const props = defineProps<{
   otherNote?: string;
   /** Offers the colours of `values`. */
   colors?: boolean;
+  /** Draws an icon of `values`; without it none are offered. */
+  drawIcon?: AutoFilterPort["drawIcon"];
   /** The column filters now (Clear is offered). */
   filtered?: boolean;
   /** The column's current filter, if any (the rule form starts from its rule). */
@@ -39,6 +42,7 @@ const emit = defineEmits<{
   (e: "ok", values: string[], blank: boolean, all: boolean, days: string[]): void;
   (e: "cancel"): void;
   (e: "color", cell: boolean, color: string): void;
+  (e: "icon", icon: FilterIcon): void;
   (e: "sort", descending: boolean): void;
   (e: "clear"): void;
   (e: "rule", rule: FilterRule): void;
@@ -66,9 +70,12 @@ const colorRows = computed(() => {
   const row = (cell: boolean, colors: string[] = []) => ({ cell, label: t(cell ? "filter_color_fill" : "filter_color_text"), colors });
   return [row(true, props.values?.fills), row(false, props.values?.inks)].filter((r) => r.colors.length);
 });
+/** The icons to filter by. */
+const icons = computed(() => (props.drawIcon && props.values?.icons) || []);
+const isOwnIcon = (icon: FilterIcon) => props.column?.icon?.set === icon.set && props.column.icon.index === icon.index;
 const isOwnColor = (cell: boolean, color: string) => props.column?.color?.cell === cell && props.column.color.color === color;
 
-const hasRule = computed(() => !!(props.column?.color || props.column?.custom || props.column?.top10 || props.column?.dynamic));
+const hasRule = computed(() => !!(props.column?.color || props.column?.icon || props.column?.custom || props.column?.top10 || props.column?.dynamic));
 
 watch(
   () => [props.values, props.checked, props.checkedDays, props.blankChecked] as const,
@@ -300,6 +307,12 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
             data-testid="canvas-filter-color"
             @click="emit('color', row.cell, c)"
           />
+        </div>
+      </div>
+      <div v-if="icons.length && drawIcon" class="ao:flex ao:items-start ao:gap-[6px] ao:py-[3px] ao:px-[4px]" role="group" :aria-label="t('filter_icon')">
+        <Icon icon="mdi:shape-outline" width="16" :title="t('filter_icon')" />
+        <div class="ao:flex ao:flex-wrap ao:gap-[4px]">
+          <IconSwatch v-for="icon in icons" :key="`${icon.set} ${icon.index}`" :icon="icon" :chosen="isOwnIcon(icon)" :draw="drawIcon" data-testid="canvas-filter-icon" @click="emit('icon', icon)" />
         </div>
       </div>
       <div v-if="other" :class="NOTE" data-testid="canvas-filter-other">{{ otherNote ?? t("filter_other") }}</div>

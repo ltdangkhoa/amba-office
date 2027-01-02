@@ -468,8 +468,8 @@ fn criteria_xml_round_trips() {
             .kind,
         "aboveAverage"
     );
-    // An unknown dynamic type or an icon filter is kept as "other".
-    let other = br#"<worksheet><autoFilter ref="A1:B5"><filterColumn colId="0"><dynamicFilter type="nextDecade"/></filterColumn><filterColumn colId="1"><iconFilter iconSet="3Arrows" iconId="1"/></filterColumn></autoFilter></worksheet>"#;
+    // An unknown dynamic type or an icon the set does not have is kept as "other".
+    let other = br#"<worksheet><autoFilter ref="A1:B5"><filterColumn colId="0"><dynamicFilter type="nextDecade"/></filterColumn><filterColumn colId="1"><iconFilter iconSet="3Arrows" iconId="3"/></filterColumn></autoFilter></worksheet>"#;
     let o = parse_auto_filter(other).unwrap();
     assert!(o.columns.iter().all(|c| c.other));
 }

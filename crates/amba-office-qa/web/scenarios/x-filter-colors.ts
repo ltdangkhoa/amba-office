@@ -11,12 +11,14 @@ import type { Harness, StepContext } from "../harness";
 import type { Scenario } from "../scenario";
 
 const FILE = "desk/Cong-no.xlsx";
+/** Sheet "Điểm": Khách, Điểm with traffic lights, under a filter. */
+const ICONS = "desk/Diem.xlsx";
 
 const scenario: Scenario = {
   ref: "x-filter-colors",
-  title: "Filter and sort by colour",
+  title: "Filter and sort by colour, filter by icon",
   async run(h: Harness) {
-    const p = await projectWith(h, "Filter colours QA", [["filter-colors-xlsx", FILE]]);
+    const p = await projectWith(h, "Filter colours QA", [["filter-colors-xlsx", FILE], ["filter-icons-xlsx", ICONS]]);
     const abs = p.abs(FILE);
     const root = () => viewerRoot() as HTMLElement;
     const xml = async () => (await zipPart(abs, "xl/worksheets/sheet1.xml")) ?? "";
@@ -128,6 +130,33 @@ const scenario: Scenario = {
       press("Escape", {}, document.activeElement as HTMLElement);
       await waitFor(() => byTestId("canvas-note-popover", root()), "the bubble again", 5000);
       s.check(!byTestId("canvas-filter-popover", root()), "the list is closed");
+    });
+
+    await h.step("x-filter-colors-5", "Filter by icon", "Open Diem.xlsx and press the button of Điểm: three traffic lights are offered, green first. Press green: the rows 4 and 7 stay. Press the button again: green is marked.", async (s) => {
+      const icons = () => [...root().querySelectorAll<HTMLElement>('[data-testid="canvas-filter-icon"]')];
+      const openIcons = async () => {
+        const b = await waitFor(() => root().querySelector<HTMLElement>('[data-testid="canvas-filter-btn"][data-col="1"]'), "the button of Điểm", 8000);
+        const r = b.getBoundingClientRect();
+        clickAt(r.left + r.width / 2, r.top + r.height / 2);
+        await waitFor(() => icons().length > 0, "the icons", 8000);
+      };
+      const shown = version();
+      await openFromTree(ICONS);
+      await waitFor(() => version() && version() !== shown, "the other file", 30_000);
+      await openIcons();
+      const names = icons().map((e) => `${e.dataset.set} ${e.dataset.index}`).join(", ");
+      s.check(names === "3TrafficLights1 2, 3TrafficLights1 1, 3TrafficLights1 0", `the icons are ${names}`);
+      await s.shot("icons");
+      await written("the filter", () => click(icons()[0]));
+      const part = (await zipPart(p.abs(ICONS), "xl/worksheets/sheet1.xml")) ?? "";
+      const hiddenRows = [...part.matchAll(/<row\b[^>]*>/g)].filter(([tag]) => /\bhidden="(1|true)"/.test(tag)).map(([tag]) => /\br="(\d+)"/.exec(tag)![1]).join(",");
+      s.check(hiddenRows === "2,3,5,6", `the hidden rows are ${hiddenRows || "none"}`);
+      const v = await officeVerify(p.abs(ICONS));
+      s.check(v.problems.length === 0, `the file is sound${v.problems.length ? ` (${v.problems.join("; ")})` : ""}`);
+      s.check(part.includes('<iconFilter iconSet="3TrafficLights1" iconId="2"/>'), "the file keeps the icon");
+      await openIcons();
+      s.check(icons()[0].getAttribute("aria-pressed") === "true", "green is marked");
+      press("Escape", {}, document.activeElement as HTMLElement);
     });
   },
 };
