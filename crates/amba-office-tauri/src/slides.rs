@@ -1,33 +1,28 @@
 //! What the page reads of a deck: its slides, the format of a text, its layouts, a chart's data
-//! and a table's grid, and the PDF of its slides or notes; and a new deck.
+//! and a table's grid, and the PDF of its slides or notes.
 //!
 //! The slides are counted from 0 where they are drawn and from 1 everywhere else, as in
 //! `amba_office_session`.
 
 use std::path::Path;
 
-use amba_office::edit_pptx::edit_pptx_bytes;
 use amba_office::numfmt::{Locale, NumberLocale};
-use amba_office::pptx::{apply::Inputs, neutral};
 use amba_office_session::deck_objects::{ChartRead, TableGrid};
-use amba_office_session::deck_slides::{apply_slide_ops, SlideEditOp, SlideLayouts};
+use amba_office_session::deck_slides::SlideLayouts;
 use amba_office_session::deck_text::{is_text_refusal, FormatReadout, TextTarget};
 use amba_office_session::deck_view::DeckLayout;
 use amba_office_session::pdf::{collect_missing_scripts, DeckPdfOptions, PdfOptions};
-use amba_office_session::{
-    Actor, DeckLocale, DeckOptions, EditedDeck, Precondition, SessionError, Version, WriteMeta,
-};
+use amba_office_session::{DeckLocale, SessionError, Version};
 use serde::Deserialize;
 use tauri::ipc::Response;
 use tauri::{Runtime, WebviewWindow};
 
-use crate::edits::TOOL;
 use crate::error::{Kind, OfficeError};
 use crate::files::{name_of, FileInfo};
+use crate::new_file::new_file;
 use crate::pages::Page;
 use crate::printing::{save_pdf, Pdf};
 use crate::views::shown;
-use crate::xlsx_copy::{not_made, place};
 use crate::{blocking, dialogs, App, Office, Result};
 
 /// A paragraph of a slide.
@@ -209,30 +204,6 @@ pub fn export<'a>(
     })
 }
 
-/// Makes the deck `to` with one empty slide, no title and no author, and opens it. A file that exists is never written
-/// over.
-pub fn new_deck(s: &Office, to: &Path) -> Result<FileInfo> {
-    let to = place(to, "pptx")?;
-    let _running = s.writes.begin();
-    let failed = |m: String| OfficeError::failed("internal", m);
-    let template = neutral::template_bytes().map_err(failed)?;
-    let empty = edit_pptx_bytes(&template, &[], &Inputs::default(), true).map_err(failed)?;
-    let meta = WriteMeta::new(&Actor::Owner, TOOL);
-    let new = Precondition::MustNotExist;
-    // Not those of the template, nor its program.
-    let options = DeckOptions::default().with_title_and_author("", "");
-    let write = |deck: &[u8]| -> std::result::Result<EditedDeck, SessionError> {
-        let first = apply_slide_ops(deck, &[SlideEditOp::Add { after: 0 }]);
-        let first = first.map_err(|m| SessionError::invalid("edit", m))?;
-        Ok(first.deck)
-    };
-    let done = s
-        .session
-        .write_deck_from(&to, &empty.bytes, &new, options, &meta, write);
-    done.map_err(not_made)?;
-    s.files.add_any(&to.path)
-}
-
 #[tauri::command(async, rename = "deck_layout")]
 pub async fn deck_layout_command(
     app: App<'_>,
@@ -334,7 +305,8 @@ pub async fn new_deck_command<R: Runtime>(
         // A name, whatever the page sends: never a folder.
         let name = name_of(Some(Path::new(&name)));
         let to = dialogs::save_new(&window, &name, "pptx")?;
-        to.map(|to| s.hold(&page, new_deck(s, &to)?)).transpose()
+        to.map(|to| s.hold(&page, new_file(s, &to, "pptx")?))
+            .transpose()
     })
     .await
 }

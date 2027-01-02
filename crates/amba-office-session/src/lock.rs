@@ -101,6 +101,14 @@ pub struct FileLock {
     _this_thread: PhantomData<*const ()>,
 }
 
+impl FileLock {
+    /// The path by which the file is known here. It stays the same while the file is made or replaced,
+    /// when the system may not answer for it.
+    pub(crate) fn path(&self) -> &Path {
+        &self.entry.key
+    }
+}
+
 impl fmt::Debug for FileLock {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("FileLock").field(&self.entry.key).finish()

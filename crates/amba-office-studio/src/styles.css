@@ -63,6 +63,51 @@ textarea {
   background: var(--ao-color-card);
 }
 
+.new-file {
+  position: relative;
+}
+
+.new-file .menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--ao-color-border);
+  border-radius: 8px;
+  background: var(--ao-color-card);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+
+.new-file .item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 8px;
+  text-align: left;
+  white-space: nowrap;
+  border-radius: 5px;
+}
+
+.new-file .item:is(:hover, :focus-visible) {
+  background: var(--ao-color-muted);
+}
+
+.new-file .ending {
+  color: var(--ao-color-muted-foreground);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+}
+
 .author {
   width: 130px;
 }

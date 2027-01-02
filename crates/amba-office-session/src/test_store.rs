@@ -297,7 +297,8 @@ impl Desk {
         for e in &events {
             match e {
                 SessionEvent::Intent { seq, .. } => {
-                    assert!(open.is_none() && *seq > last, "one write at a time");
+                    assert!(open.is_none(), "one write at a time: {seq} in {open:?}");
+                    assert!(*seq > last, "{seq} after {last}");
                     (open, last) = (Some(*seq), *seq);
                 }
                 SessionEvent::Dropped { seq, .. } => assert_eq!(open.take(), Some(*seq)),

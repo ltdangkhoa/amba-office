@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use crate::edits::{save_copy, undo, Written, MAX_PICTURE};
 use crate::edits_tests::Desk;
 use crate::error::{Kind, OfficeError};
+use crate::new_file::new_file;
 use crate::newer_copy::copy_as_newer;
 use crate::slide_edits::{edit, insert_picture, SlideEdit};
 use crate::slides::{self, DeckJob, Paragraph};
@@ -341,7 +342,7 @@ fn a_deck_becomes_a_pdf_of_its_slides_or_notes() {
 fn a_new_deck_has_one_slide_to_type_in() {
     let d = Desk::new();
     let to = d.dir.path().join("New");
-    let info = slides::new_deck(&d.office, &to).unwrap();
+    let info = new_file(&d.office, &to, "pptx").unwrap();
     assert_eq!((&*info.name, &*info.format), ("New.pptx", "pptx"));
     let deck = slides::layout(&d.office, &info.id, "en").unwrap();
     assert_eq!(deck.slide_count, 1);
@@ -364,10 +365,10 @@ fn a_new_deck_has_one_slide_to_type_in() {
         app.contains(">amba-office</Application>") && !app.contains("AMBA"),
         "{app}"
     );
-    let again = slides::new_deck(&d.office, &to).unwrap_err();
+    let again = new_file(&d.office, &to, "pptx").unwrap_err();
     assert_eq!(again.code, "exists");
     assert!(read(&d.dir.path().join("New.pptx")) == made);
-    let nowhere = slides::new_deck(&d.office, &d.dir.path().join("none/New.pptx"));
+    let nowhere = new_file(&d.office, &d.dir.path().join("none/New.pptx"), "pptx");
     assert_eq!(nowhere.unwrap_err().code, "write");
 }
 

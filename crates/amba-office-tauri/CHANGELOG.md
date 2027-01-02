@@ -15,6 +15,8 @@ It goes with the next `amba-office-vue`: update both together.
 
 - `.doc` and `.ppt` files are opened and edited, and saved in their own type. What such a file cannot hold is refused, and
   the page can save a `.docx` or `.pptx` copy.
+- The command `new_file` asks where, makes an empty `.xlsx`, `.docx` or `.pptx` file there and opens it. Its permission is
+  `allow-new-file`.
 - The command `pick_picture`: the system's dialog for a PNG, JPEG or GIF picture of up to 20 MB. The page gets its bytes, not
   its path. An app that lists the permissions of the plugin one by one adds `allow-pick-picture`.
 - The command `word_export_pdf` saves a document as a PDF, with the feature `pdf`. Its permission is `allow-word-export-pdf`.

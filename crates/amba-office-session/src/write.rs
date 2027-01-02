@@ -350,7 +350,7 @@ impl Session {
             Actor::Agent { .. } => lock(path)?,
         };
         free(BusyPhase::InsideLock)?;
-        let file = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let file = held.path().to_path_buf();
         if let Precondition::Version(want) = base {
             // Before the whole file is read for nothing.
             check_base(&file, &Version::of_file(&file).map_err(read_error)?, want)?;

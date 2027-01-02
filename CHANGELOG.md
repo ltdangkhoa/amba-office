@@ -10,6 +10,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Added
 
+- `new_file::workbook`, `new_file::document` and `new_file::deck` make an empty `.xlsx`, `.docx` or `.pptx` file, without a title
+  or an author.
 - `delimited::to_xlsx_named` converts a delimited file to a workbook whose sheet has the name given.
 - `Op::SetLinesHidden` (`{"op": "set_lines_hidden", "sheet": "Data", "rows": "4:6", "hidden": true}`, or `"cols": "B:C"`) hides
   rows and columns and shows them again with the size they had. Formulas with `SUBTOTAL` or `AGGREGATE` are calculated again.

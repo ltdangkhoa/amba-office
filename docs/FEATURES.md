@@ -194,6 +194,7 @@ They are read into an in-memory xlsx, and saved back in their own format.
 
 | Feature | Status | Where | Tests |
 |---|---|---|---|
+| New files: an empty workbook, document or deck | ✅ | [`new_file`](../src/new_file.rs) | [`new_file_tests.rs`](../src/new_file_tests.rs) |
 | OPC part store (raw copy of untouched parts) | ✅ | [`opc`](../src/opc.rs) | [`opc.rs`](../src/opc.rs) |
 | A1 references within the grid limits of xlsx | ✅ | [`a1`](../src/a1.rs) | indirectly, through the xlsx and view tests; no direct tests yet |
 | Previews without a host: thumbnails, pages, sheets as tiles, find, document properties; limits, deadline and cancel on every call | ✅ | [`preview`](../src/preview/mod.rs) | [`tests.rs`](../src/preview/tests.rs), [`tests_page.rs`](../src/preview/tests_page.rs), [`tests_display.rs`](../src/preview/tests_display.rs), [`tests_grid.rs`](../src/preview/tests_grid.rs), [`tests_cancel.rs`](../src/preview/tests_cancel.rs), [`tests_broken.rs`](../src/preview/tests_broken.rs) |

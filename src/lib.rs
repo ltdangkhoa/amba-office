@@ -144,6 +144,7 @@ mod let_vars;
 pub mod location;
 pub mod markdown;
 pub mod metafile;
+pub mod new_file;
 pub mod numfmt;
 #[cfg(feature = "legacy")]
 pub mod odraw;

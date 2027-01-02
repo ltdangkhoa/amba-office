@@ -385,3 +385,24 @@ fn case_9_two_hundred_rounds_lose_nothing() {
     }
     d.check(2 * ROUNDS as usize);
 }
+
+/// A file that is made has the same numbers as one that is there, however its path is spelled.
+#[test]
+fn the_numbers_of_the_writes_go_on_after_the_file_is_made() {
+    let d = Desk::new("a.xlsx", book());
+    std::fs::create_dir(d.dir.path().join("sub")).unwrap();
+    let t = Target::new(d.dir.path().join("sub/../new.xlsx"), "new.xlsx");
+    let meta = WriteMeta::new(&Actor::Owner, "test");
+    let made = d
+        .session
+        .create(&t, book(), &[], OpsOptions::default(), &meta);
+    made.unwrap();
+    agent_sets(&d.session, &t, "C2", 1.0).unwrap();
+    agent_sets(&d.session, &t, "C3", 2.0).unwrap();
+    let events = d.host.events.lock().unwrap();
+    let seqs = events.iter().filter_map(|e| match e {
+        SessionEvent::Intent { seq, .. } => Some(*seq),
+        _ => None,
+    });
+    assert_eq!(seqs.collect::<Vec<_>>(), [1, 2, 3]);
+}

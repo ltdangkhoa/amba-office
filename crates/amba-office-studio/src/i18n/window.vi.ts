@@ -2,6 +2,13 @@ import type { Texts } from ".";
 
 export const vi: Texts = {
   open: "Mở",
+  new_file: "Tạo mới",
+  new_xlsx: "Bảng tính",
+  new_docx: "Văn bản",
+  new_pptx: "Bài trình chiếu",
+  new_xlsx_name: "Bảng tính mới",
+  new_docx_name: "Văn bản mới",
+  new_pptx_name: "Bài trình chiếu mới",
   save_copy: "Lưu bản sao",
   language: "Ngôn ngữ",
   author: "Tên của bạn trên ghi chú",
@@ -17,7 +24,7 @@ export const vi: Texts = {
   close: "Đóng",
   close_file: "Đóng {name}",
   open_files: "Các file đang mở",
-  empty_line: "Mở một file để bắt đầu.",
+  empty_line: "Mở một file hoặc tạo file mới.",
   empty_tip: "Mở được file .docx, .pptx, .xlsx, .xlsm, .xls, .xlsb, .ods, .csv và .tsv.",
   has_password: "File này có mật khẩu. Lưu vẫn giữ mật khẩu.",
 };

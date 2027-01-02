@@ -36,6 +36,7 @@ mod lean_memory;
 mod links;
 mod looks;
 mod network_path;
+mod new_file;
 mod newer_copy;
 mod notes;
 mod numbers;
@@ -329,6 +330,7 @@ impl Builder {
                 text::read_text_as_command,
                 text::convert_text_command,
                 xlsx_copy::repaired_command,
+                new_file::new_file_command,
                 newer_copy::copy_as_newer_command,
                 pictures::pick_picture_command,
                 word::word_export_pdf_command,

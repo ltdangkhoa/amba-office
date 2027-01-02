@@ -5,8 +5,9 @@ import { fontLicences, OfficeEditor } from "amba-office-vue/tauri";
 import { useWords } from "amba-office-vue/tauri/internal";
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import FileTabs from "./FileTabs.vue";
+import NewFileMenu from "./NewFileMenu.vue";
 import { author, AUTHOR_LENGTH, signature } from "./host/author";
-import { activeFile, activeId, app, debug, files, notice, openFiles, saveCopy, sayError, setEditor, start, started, viewers } from "./host/files";
+import { activeFile, activeId, app, debug, files, newFile, notice, openFiles, saveCopy, sayError, setEditor, start, started, viewers } from "./host/files";
 import { theme, THEMES } from "./host/theme";
 import { chooseLanguage, language, LANGUAGES, locale, t, type Language } from "./i18n";
 
@@ -30,6 +31,8 @@ async function ask(action: () => Promise<void>) {
 /** The window takes the page's title. */
 watch(activeFile, (file) => (document.title = file?.name ?? "Office Studio"), { immediate: true });
 watch(language, (code) => (document.documentElement.lang = code), { immediate: true });
+
+const NEW_FORMATS = ["xlsx", "docx", "pptx"] as const;
 
 const state = computed(() => {
   const file = activeFile.value;
@@ -56,6 +59,7 @@ async function showAbout() {
 <template>
   <header class="bar">
     <button type="button" class="button primary" :disabled="asking || !started" data-testid="studio-open" @click="ask(openFiles)">{{ t("open") }}</button>
+    <NewFileMenu :disabled="asking || !started" @make="(format) => ask(() => newFile(format))" />
     <button type="button" class="button" :disabled="asking || !activeFile || activeFile.details.unread" data-testid="studio-save-copy" @click="activeFile && ask(() => saveCopy(activeFile!.id))">
       {{ t("save_copy") }}
     </button>
@@ -96,7 +100,10 @@ async function showAbout() {
     />
     <div v-if="!files.length" class="empty">
       <p>{{ t("empty_line") }} <HelpTip :text="t('empty_tip')" /></p>
-      <button type="button" class="button primary" :disabled="asking || !started" @click="ask(openFiles)">{{ t("open") }}</button>
+      <p class="choices">
+        <button type="button" class="button primary" :disabled="asking || !started" @click="ask(openFiles)">{{ t("open") }}</button>
+        <button v-for="format in NEW_FORMATS" :key="format" type="button" class="button" :disabled="asking || !started" :data-testid="`studio-empty-new-${format}`" @click="ask(() => newFile(format))">{{ t(`new_${format}_name`) }}</button>
+      </p>
     </div>
   </main>
   <dialog ref="about" class="about" :aria-label="t('about')">

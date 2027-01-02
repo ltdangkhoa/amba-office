@@ -9,6 +9,7 @@ import { showsText } from "../steps";
 const FILE = "desk/book.xlsx";
 const BUTTONS: [string, TextKey][] = [
   ["studio-open", "open"],
+  ["studio-new", "new_file"],
   ["studio-save-copy", "save_copy"],
   ["studio-about", "about"],
 ];

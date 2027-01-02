@@ -211,6 +211,7 @@ export const SCENARIOS: ScenarioTable = {
   formats: () => import("./scenarios/formats"),
   "sort-filter": () => import("./scenarios/sort-filter"),
   "theme-languages": () => import("./scenarios/theme-languages"),
+  "new-files": () => import("./scenarios/new-files"),
   "first-look": () => import("./scenarios/first-look"),
   "word-fling": () => import("./scenarios/word-fling"),
   "word-everyday": () => import("./scenarios/word-everyday"),

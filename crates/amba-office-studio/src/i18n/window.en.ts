@@ -1,6 +1,13 @@
 /** The texts of the window. Those of the editors come with `amba-office-vue/tauri`. */
 export const en = {
   open: "Open",
+  new_file: "New",
+  new_xlsx: "Spreadsheet",
+  new_docx: "Document",
+  new_pptx: "Presentation",
+  new_xlsx_name: "New spreadsheet",
+  new_docx_name: "New document",
+  new_pptx_name: "New presentation",
   save_copy: "Save a copy",
   language: "Language",
   author: "Your name on notes",
@@ -16,7 +23,7 @@ export const en = {
   close: "Close",
   close_file: "Close {name}",
   open_files: "Open files",
-  empty_line: "Open a file to begin.",
+  empty_line: "Open a file or make a new one.",
   empty_tip: "Opens .docx, .pptx, .xlsx, .xlsm, .xls, .xlsb, .ods, .csv and .tsv files.",
   has_password: "This file has a password. Saving keeps it.",
 };

@@ -33,7 +33,7 @@ Spreadsheets:
 | Export `.xlsx` and `.xlsm` files as PDF, with a preview and page settings that can be saved in the file | Printing |
 | Clean a bloated `.xlsx` or `.xlsm` file: empty formatted cells and unused styles go, as one step to undo | |
 | Open a file that has a password, in all three editors (`.xls`, `.xlsx`, `.xlsm`, `.xlsb`, `.docx`, `.pptx`); a save keeps it, and a lock on the tab says so | Set, change or remove a password; files that open with a certificate |
-| Save a copy of the same type; save an `.xls`, `.xlsb` or `.ods` file as `.xlsx` | Other types to save as, a new file |
+| Make a new, empty file; save a copy of the same type; save an `.xls`, `.xlsb` or `.ods` file as `.xlsx` | Other types to save as |
 
 Word documents:
 
@@ -46,7 +46,7 @@ Word documents:
 | Pictures: insert from a file, paste, resize and remove them | |
 | Page size and margins, page breaks, page numbers, headers and footers, footnotes and endnotes, a table of contents | |
 | Accept and reject tracked changes; write, answer, resolve and delete comments | Record changes as you type |
-| Save a copy; edit a `.doc` as it is, or save it as `.docx` | |
+| Make a new, empty document; save a copy; edit a `.doc` as it is, or save it as `.docx` | |
 
 Slide decks:
 
@@ -59,7 +59,7 @@ Slide decks:
 | Insert tables and charts, change their rows, columns and numbers; insert or replace a picture | |
 | Speaker notes | |
 | Find in every slide; zoom; a sidebar with the slides | Export as PDF, printing, a full-screen show |
-| Save a copy | |
+| Make a new, empty deck; save a copy | |
 
 ## Start
 

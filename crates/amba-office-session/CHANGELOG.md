@@ -34,6 +34,11 @@ may break the API.
 - `Session::resize` that hides a row or shows it again also calculates the formulas with `SUBTOTAL` or `AGGREGATE`.
 - Typing in a workbook whose sheets read each other, or that asks for the time, no longer calculates and writes all of it.
 
+### Fixed
+
+- The numbers of a file's writes, `seq` of `SessionEvent`, go on after a write that makes the file through a path such as `a/../b.xlsx`
+  or a link to its folder, and on Windows after one during which the system did not answer for the file. They began again at 1.
+
 ## [0.4.0] - 2026-12-28
 
 ### Breaking

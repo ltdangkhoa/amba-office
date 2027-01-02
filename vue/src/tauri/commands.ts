@@ -258,12 +258,17 @@ export interface TextFormat {
   cutsColumns: boolean;
 }
 
+/** What a new file can be. */
+export type NewFileFormat = "xlsx" | "docx" | "pptx";
+
 export const commands = {
   /** Opens the file at an absolute path, where the app allows it. */
   openPath: (path: string) => office<OfficeFile>("open_path", { path }),
   /** How the person writes numbers and dates, as the app or the computer says. */
   locale: () => office<OfficeLocale>("locale"),
   openDialog: () => office<OpenedFiles>("open_dialog"),
+  /** An empty file where the person chose; null when they cancelled. `name`: what the dialog offers, without an ending. */
+  newFile: (format: NewFileFormat, name: string) => office<OfficeFile | null>("new_file", { format, name }),
   /** Null when the person cancelled. */
   saveCopy: (id: string) => office<OfficeFile | null>("save_copy", { id }),
   /** The `.xlsx` copy of an older file; null when the person cancelled. `unprotected`: they agreed that it has no password. */

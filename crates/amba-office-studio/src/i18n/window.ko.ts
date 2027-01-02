@@ -2,6 +2,13 @@ import type { Texts } from ".";
 
 export const ko: Texts = {
   open: "열기",
+  new_file: "새로 만들기",
+  new_xlsx: "스프레드시트",
+  new_docx: "문서",
+  new_pptx: "프레젠테이션",
+  new_xlsx_name: "새 스프레드시트",
+  new_docx_name: "새 문서",
+  new_pptx_name: "새 프레젠테이션",
   save_copy: "사본 저장",
   language: "언어",
   author: "메모에 표시할 이름",
@@ -17,7 +24,7 @@ export const ko: Texts = {
   close: "닫기",
   close_file: "{name} 닫기",
   open_files: "열린 파일",
-  empty_line: "파일을 열어 시작하세요.",
+  empty_line: "파일을 열거나 새로 만드세요.",
   empty_tip: ".docx, .pptx, .xlsx, .xlsm, .xls, .xlsb, .ods, .csv, .tsv 파일을 열 수 있습니다.",
   has_password: "이 파일에는 암호가 있습니다. 저장해도 유지됩니다.",
 };

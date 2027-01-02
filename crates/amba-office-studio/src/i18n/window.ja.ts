@@ -2,6 +2,13 @@ import type { Texts } from ".";
 
 export const ja: Texts = {
   open: "開く",
+  new_file: "新規作成",
+  new_xlsx: "スプレッドシート",
+  new_docx: "文書",
+  new_pptx: "プレゼンテーション",
+  new_xlsx_name: "新しいスプレッドシート",
+  new_docx_name: "新しい文書",
+  new_pptx_name: "新しいプレゼンテーション",
   save_copy: "コピーを保存",
   language: "言語",
   author: "メモに付ける名前",
@@ -17,7 +24,7 @@ export const ja: Texts = {
   close: "閉じる",
   close_file: "{name} を閉じる",
   open_files: "開いているファイル",
-  empty_line: "ファイルを開いて始めましょう。",
+  empty_line: "ファイルを開くか、新しく作成してください。",
   empty_tip: ".docx、.pptx、.xlsx、.xlsm、.xls、.xlsb、.ods、.csv、.tsv ファイルを開けます。",
   has_password: "このファイルにはパスワードがあります。保存しても残ります。",
 };

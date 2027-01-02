@@ -13,6 +13,7 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
 
 ### Added
 
+- `amba-office-vue/tauri`: `newFile("xlsx" | "docx" | "pptx", name)` asks the person where, makes an empty file there and opens it.
 - `amba-office-vue/tauri`: `.doc` and `.ppt` files open in the editors for documents and slides. An edit they cannot hold
   offers a `.docx` or `.pptx` copy.
 - `amba-office-vue/tauri`: a picture from a file is put into a document or a slide, and takes the place of another one on a

@@ -6,6 +6,7 @@ import type { Harness } from "amba-office-qa/harness";
 import type { QaDocument, QaFile, QaFixture, QaHost, QaLayout, QaPlace } from "amba-office-qa/host";
 import type { Scenario } from "amba-office-qa/scenario";
 import { wordView } from "amba-office-qa/word";
+import type { NewFileFormat } from "amba-office-vue/tauri";
 import { defaultMessages, type OfficeMessageKey } from "amba-office-vue";
 import { sheetMessages, sheetText, type SheetTextKey } from "amba-office-vue/sheet";
 import { slideMessages, slideText, type SlideTextKey } from "amba-office-vue/slides";
@@ -55,7 +56,7 @@ async function soon(ok: () => boolean, what: string, timeout: number) {
 }
 
 /** Clicks a button that shows a dialog, and answers it: `chosen`, or `null` for Cancel. */
-export async function answer(id: "studio-open" | "studio-save-copy", chosen: string[] | null) {
+export async function answer(id: "studio-open" | "studio-save-copy" | `studio-new-${NewFileFormat}` | `studio-empty-new-${NewFileFormat}`, chosen: string[] | null) {
   const asks = await button(id);
   await willChoose(chosen);
   click(asks);

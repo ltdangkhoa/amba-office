@@ -1,9 +1,9 @@
 /** The open files and the notice line. Each file has an `OfficeEditor`, which saves it and says how it is. */
 import { listen } from "@tauri-apps/api/event";
-import { canCloseAll, officeErrorText, openFiles as chooseFiles, type CellPlace, type OfficeApp, type OfficeFile, type OfficeNotice, type OfficeState, type OfficeStateDetails, type OfficeView, type OfficeViewer, type OpenedFiles } from "amba-office-vue/tauri";
+import { canCloseAll, newFile as makeFile, officeErrorText, openFiles as chooseFiles, type CellPlace, type NewFileFormat, type OfficeApp, type OfficeFile, type OfficeNotice, type OfficeState, type OfficeStateDetails, type OfficeView, type OfficeViewer, type OpenedFiles } from "amba-office-vue/tauri";
 import type { OfficeDebug } from "amba-office-vue/tauri/internal";
 import { computed, nextTick, reactive, ref, shallowRef } from "vue";
-import { language, startLanguage, startNumbers } from "../i18n";
+import { language, startLanguage, startNumbers, t } from "../i18n";
 import { closeReady, startup } from "./window";
 
 export interface OpenFile extends OfficeFile {
@@ -71,6 +71,17 @@ async function showAll(opened: OpenedFiles) {
 export async function openFiles() {
   try {
     await showAll(await chooseFiles());
+  } catch (e) {
+    await sayError(e);
+  }
+}
+
+export async function newFile(format: NewFileFormat) {
+  try {
+    const made = await makeFile(format, t(`new_${format}_name`));
+    if (!made) return;
+    notice.value = null;
+    show(made);
   } catch (e) {
     await sayError(e);
   }
