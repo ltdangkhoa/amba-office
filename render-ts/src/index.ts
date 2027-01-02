@@ -37,6 +37,7 @@ export {
   type PaintOptions,
   type PaintStats,
 } from "./paint.js";
+export { decodePicture, pictureSize, type PictureSize } from "./pictures.js";
 export { releaseCanvas } from "./releaseCanvas.js";
 export { FramedPageError, splitFramedPage, type FramedPage } from "./framedPage.js";
 export {

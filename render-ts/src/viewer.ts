@@ -43,6 +43,9 @@ interface Slot {
   overlay: HTMLDivElement;
 }
 
+/** A page is shown without its pictures when they take longer to decode. */
+const PICTURES_WAIT_MS = 150;
+
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
 export class PageViewer extends EventTarget {
@@ -315,12 +318,27 @@ export class PageViewer extends EventTarget {
         return;
       }
       const list = decodeDisplayList(bytes);
-      await loadDisplayListImages(list, this.opts.decodeImage);
+      // The page does not wait long for its pictures: it is painted again when they are there.
+      let late = true;
+      const pictures = loadDisplayListImages(list, this.opts.decodeImage).then(() => (late = false));
+      if (list.images.length) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([pictures, new Promise((go) => (timer = setTimeout(go, PICTURES_WAIT_MS)))]);
+        clearTimeout(timer);
+      }
       if (stale()) {
         releaseDisplayListImages([list]);
         return;
       }
       this.accept(i, list);
+      if (list.images.length && late) {
+        void pictures.then(() => {
+          const slot = this.slots.get(i);
+          if (!slot || this.cache.get(i) !== list) return;
+          slot.painted = "";
+          this.paint(slot, list);
+        });
+      }
     } catch (e) {
       if (!stale()) this.fail(i, e);
     } finally {

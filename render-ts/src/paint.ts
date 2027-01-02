@@ -24,6 +24,7 @@
  */
 import { cssFont, type Affine, type DisplayList, type FontRecord, type GlyphRunItem, type Item, type PathCmd, type Rect, type Stroke } from "./ambd.js";
 import { drawRunText, kernedFont } from "./glyphRun.js";
+import { decodePicture, keptSizes, pictureSize, type PictureSize } from "./pictures.js";
 
 /**
  * `0xRRGGBBAA` as CSS: `#RRGGBB` when opaque, else `#RRGGBBAA` (the same as
@@ -91,12 +92,11 @@ const affine = (t: Affine): M => [t.a, t.b, t.c, t.d, t.e, t.f];
 // ─── Images ───
 
 export type DecodedImage = CanvasImageSource & { width: number; height: number };
-export type ImageDecoder = (data: Uint8Array, mime: string) => Promise<DecodedImage>;
+/** `kept`: the size to decode a picture at that is larger than a page can keep (`decodePicture` heeds it). */
+export type ImageDecoder = (data: Uint8Array, mime: string, kept?: PictureSize | null) => Promise<DecodedImage>;
 
 const decoded = new WeakMap<DisplayList, Map<number, DecodedImage | null>>();
 const loading = new WeakMap<DisplayList, Promise<void>>();
-
-const defaultDecoder: ImageDecoder = (data, mime) => createImageBitmap(new Blob([data as BlobPart], { type: mime }));
 
 /** Decoded images held for this list (memory readout); 0 until its images load. */
 export function decodedImageCount(list: DisplayList): number {
@@ -124,13 +124,14 @@ export function releaseDisplayListImages(lists: Iterable<DisplayList>): void {
  * Decodes the list's images once (cached per list object); images that fail to decode are
  * skipped by the painter, as in Rust. Paint after it resolves to include images.
  */
-export function loadDisplayListImages(list: DisplayList, decode: ImageDecoder = defaultDecoder): Promise<void> {
+export function loadDisplayListImages(list: DisplayList, decode: ImageDecoder = decodePicture): Promise<void> {
   let p = loading.get(list);
   if (!p) {
     const out = new Map<number, DecodedImage | null>();
+    const kept = keptSizes(list.images.map((img) => pictureSize(img.data)));
     p = Promise.all(
       list.images.map((img, i) =>
-        decode(img.data, img.mime).then(
+        decode(img.data, img.mime, kept[i]).then(
           (bmp) => void out.set(i, bmp),
           () => void out.set(i, null),
         ),

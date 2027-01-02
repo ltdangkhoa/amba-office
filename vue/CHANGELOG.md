@@ -73,6 +73,8 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
 
 ### Fixed
 
+- A small file can no longer take gigabytes with its pictures: very large ones are kept smaller, and one of more than 210 million
+  pixels is left out.
 - A Word document with thousands of comments no longer hangs: beyond 200 threads, the margin has only the cards near the view in the page.
 - Find in a document or a deck with very many matches no longer hangs: a page marks at most 2,000, the ones around the current match.
   The count, the steps and Replace all still take every match.

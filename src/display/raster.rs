@@ -351,7 +351,7 @@ impl<'a> Painter<'a> {
             let img = list.images.get(id as usize)?;
             // PNG and JPEG are decoded here; other types are skipped (a canvas decodes them).
             match img.mime.as_str() {
-                "image/png" => sk::Pixmap::decode_png(&img.data).ok(),
+                "image/png" => super::png::decode_png(&img.data, super::png::MAX_PNG_PIXELS),
                 "image/jpeg" | "image/jpg" => decode_jpeg(&img.data),
                 _ => None,
             }

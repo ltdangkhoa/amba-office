@@ -11,9 +11,16 @@ interface Listed {
   images: readonly unknown[];
 }
 
-/** `load` and `release`: how the pictures of a list are decoded and freed (`amba-office-render`). */
+interface Size {
+  width: number;
+  height: number;
+}
+type Decode = (data: Uint8Array, mime: string, kept?: Size | null) => Promise<ImageBitmap>;
+
+/** `load`, `decode` and `release`: how the pictures of a list are decoded and freed (`amba-office-render`). */
 export function pictureStore<L extends Listed>(o: {
-  load: (list: L, decode: (data: Uint8Array, mime: string) => Promise<ImageBitmap>) => Promise<void>;
+  load: (list: L, decode: Decode) => Promise<void>;
+  decode: Decode;
   release: (lists: L[]) => void;
 }) {
   /** How many views show a list; the ones left longest ago come first. */
@@ -45,8 +52,8 @@ export function pictureStore<L extends Listed>(o: {
     if (!list.images.length) return;
     let sum = 0;
     try {
-      await o.load(list, async (data, mime) => {
-        const picture = await createImageBitmap(new Blob([data as BlobPart], { type: mime }));
+      await o.load(list, async (data, mime, kept) => {
+        const picture = await o.decode(data, mime, kept);
         sum += picture.width * picture.height;
         return picture;
       });

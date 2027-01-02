@@ -57,6 +57,10 @@ may break the API. Changes up to 0.3.0 are in the
 
 ### Fixed
 
+- A small file can no longer take gigabytes with its pictures. Their size is read before they are decoded (`pictureSize`): one of more
+  than 210 million pixels is left out, one of more than 32 million is kept smaller, and so are those of a page with more than
+  64 million together. `decodePicture` decodes one, and an `ImageDecoder` is told the size to keep as its third argument.
+- `PageViewer` shows a page whose pictures take longer than 150 ms without them, and paints it again when they are there.
 - Thousands of merges as high as the sheet no longer hold up the grid or fill the memory: only their rows in view are read.
 
 ## [0.6.1] - 2026-12-28

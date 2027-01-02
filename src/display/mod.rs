@@ -91,6 +91,7 @@ pub(crate) mod jpeg;
 mod model;
 #[cfg(feature = "pdf")]
 pub mod pdf;
+pub(crate) mod png;
 pub(crate) mod raster;
 pub(crate) mod repeats;
 mod shadow;

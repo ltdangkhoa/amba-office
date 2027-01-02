@@ -116,6 +116,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A PNG of more than 100 million pixels is left out of a rendered page and of a PDF, as large JPEGs are: a small file could take
+  gigabytes with one.
 - A slide that the file names and that cannot be read was left out of the deck, and the slides after it took other numbers
   than an edit has for them. An empty slide keeps its place now, and `Slide::unreadable` says so.
 - A file whose XML is nested thousands of elements deep ended the stack of the thread that read or edited it, and with

@@ -110,15 +110,7 @@ fn decode(data: &[u8]) -> Option<sk::Pixmap> {
         let size = sk::IntSize::from_wh(img.width(), img.height())?;
         return sk::Pixmap::from_vec(img.into_raw(), size);
     }
-    if data.len() >= 24 && data.starts_with(b"\x89PNG\r\n\x1a\n") && &data[12..16] == b"IHDR" {
-        let w = u32::from_be_bytes([data[16], data[17], data[18], data[19]]);
-        let h = u32::from_be_bytes([data[20], data[21], data[22], data[23]]);
-        if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_EMBEDDED_PIXELS {
-            return None;
-        }
-        return sk::Pixmap::decode_png(data).ok();
-    }
-    None
+    crate::display::png::decode_png(data, MAX_EMBEDDED_PIXELS)
 }
 
 /// The pixel size of a `width` × `height` box scaled so its long side is `max_px`, each side

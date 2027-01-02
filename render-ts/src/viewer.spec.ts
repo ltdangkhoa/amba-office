@@ -321,6 +321,18 @@ describe("PageViewer", () => {
     expect(close).toHaveBeenCalledTimes(fetched);
   });
 
+  it("shows a page before pictures that take long, and paints it again with them", async () => {
+    const { fetchPage } = auto(() => [600, 800], true);
+    const arrive: Array<() => void> = [];
+    const decodeImage = vi.fn(() => new Promise<ImageBitmap>((yes) => arrive.push(() => yes({ width: 1, height: 1, close() {} } as unknown as ImageBitmap))));
+    mount({ fetchPage, decodeImage, pageCount: 1 });
+    await settle();
+    expect(paints).toBe(0);
+    await vi.waitFor(() => expect(paints).toBe(1));
+    for (const go of arrive) go();
+    await vi.waitFor(() => expect(paints).toBe(2));
+  });
+
   it("schedules at most one frame per burst of scroll events and nothing while idle", async () => {
     const { fetchPage } = auto(() => [600, 800]);
     const { scroll } = mount({ fetchPage });

@@ -35,7 +35,7 @@ pub(super) fn decode_image(mime: &str, data: &[u8]) -> Option<PdfImage> {
 }
 
 fn decode_png(data: &[u8]) -> Option<PdfImage> {
-    let pm = tiny_skia::Pixmap::decode_png(data).ok()?;
+    let pm = crate::display::png::decode_png(data, crate::display::png::MAX_PNG_PIXELS)?;
     let mut rgb = Vec::with_capacity(pm.pixels().len() * 3);
     let mut alpha = Vec::with_capacity(pm.pixels().len());
     for p in pm.pixels() {
