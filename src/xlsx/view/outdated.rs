@@ -218,7 +218,7 @@ pub(super) struct Formulas {
 /// What the text of a formula is resolved with.
 pub(super) struct Known<'a> {
     pub tables: &'a AllTables<'a>,
-    pub names: &'a Names,
+    pub names: &'a Arc<Names>,
     /// The defined names that are not resolved, when the view knows the time.
     pub open: &'a OpenNames,
 }
@@ -287,7 +287,7 @@ impl ViewWorkbook {
         let index_of = |name: &String| keys.iter().position(|k| *k == sheet_key(name));
         let mut functions = Functions::of(self.clock());
         let tables = AllTables::of(self);
-        let names = self.names(&tables);
+        let names = Arc::new(self.names(&tables));
         let open = self.open_names(&names);
         let known = Known {
             tables: &tables,

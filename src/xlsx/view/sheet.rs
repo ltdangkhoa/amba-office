@@ -271,6 +271,8 @@ pub struct ViewSheet {
     cf_stats: OnceLock<StatsCache>,
     /// The cells their formulas have read.
     rule_cells: RuleCells,
+    /// What they need beside the sheet, set when the workbook gives the sheet out.
+    pub(super) outside: OnceLock<Option<Arc<super::outside::Outside>>>,
     /// Tables and pivot tables with a style (X2P-F3), set when the workbook loads the sheet.
     pub(super) areas: Vec<crate::xlsx::table_style::StyleArea>,
     /// The Excel tables of the sheet, set when the workbook loads the sheet.
@@ -327,6 +329,7 @@ impl ViewSheet {
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
             rule_cells: RuleCells::default(),
+            outside: OnceLock::new(),
             areas: Vec::new(),
             tables: Vec::new(),
             print_xml: Vec::new(),
@@ -416,6 +419,9 @@ impl ViewSheet {
     /// `x14` ones in `extLst` are not read, they are unsupported by
     /// [`crate::xlsx::cond_format`] anyway), parsed on first use.
     pub fn conditional_formats(&self) -> &[ConditionalFormat] {
+        if let Some(Some(outside)) = self.outside.get() {
+            return &outside.formats;
+        }
         self.cf.get_or_init(|| {
             if self.cf_xml.is_empty() {
                 Vec::new()
@@ -575,6 +581,7 @@ impl ViewSheet {
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
             rule_cells: RuleCells::default(),
+            outside: self.outside.clone(),
             areas: self.areas.clone(),
             tables: self.tables.clone(),
             print_xml: self.print_xml.clone(),
@@ -1049,6 +1056,18 @@ impl CellLookup for ViewSheet {
                 CellValue::Empty => continue,
             };
             f(c.row + 1, c.col + 1, cell);
+        }
+    }
+
+    fn for_each_outside(
+        &self,
+        sheet: &str,
+        r: &crate::xlsx::cond_format::CellRange,
+        f: &mut dyn FnMut(u32, u32, RuleCell),
+    ) -> bool {
+        match self.outside.get() {
+            Some(Some(outside)) => outside.for_each(self, sheet, r, f),
+            _ => false,
         }
     }
 

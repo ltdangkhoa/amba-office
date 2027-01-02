@@ -67,16 +67,18 @@ impl ViewWorkbook {
                 fresh.loaded.filled(p.index);
             }
         }
-        match self.patched_sheet(&fresh, patch, held) {
+        let done = match self.patched_sheet(&fresh, patch, held) {
             Ok(sheet) => {
                 if let Some(mut slot) = fresh.loaded.slot(patch.index) {
                     *slot = Some(Arc::new(sheet));
                 }
                 fresh.loaded.filled(patch.index);
-                Ok((fresh, SheetRefresh::Patched))
+                SheetRefresh::Patched
             }
-            Err(why) => Ok((fresh, SheetRefresh::Reread(why))),
-        }
+            Err(why) => SheetRefresh::Reread(why),
+        };
+        fresh.forget_outside(self, &edited);
+        Ok((fresh, done))
     }
 
     /// The held sheet with `patch` applied, for the reopened view `fresh`.

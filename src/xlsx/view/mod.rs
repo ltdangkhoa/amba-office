@@ -32,6 +32,7 @@ pub(in crate::xlsx) mod live;
 mod named;
 mod notes;
 mod outdated;
+mod outside;
 mod parsed;
 mod print_setup;
 mod range;
@@ -447,6 +448,7 @@ impl ViewWorkbook {
     pub fn sheet_at(&self, index: usize) -> EResult<Arc<ViewSheet>> {
         let sheet = self.loaded_sheet(index)?;
         let _whole = crate::preview::guard::whole();
+        self.tell_outside(index, &sheet);
         self.calculate_time(index, &sheet);
         if sheet.uncached > 0 && sheet.computed.get().is_none() && !sheet.is_calculated() {
             self.compute_values(index);
@@ -462,6 +464,10 @@ impl ViewWorkbook {
     /// outside the scope, so the sheet kept is always whole.
     pub(crate) fn sheet_at_stoppable(&self, index: usize) -> EResult<Arc<ViewSheet>> {
         let sheet = self.loaded_sheet_with(index, true)?;
+        {
+            let _whole = crate::preview::guard::unguarded();
+            self.tell_outside(index, &sheet);
+        }
         if sheet.uncached > 0 && sheet.computed.get().is_none() {
             let _whole = crate::preview::guard::unguarded();
             self.compute_values(index);
@@ -667,6 +673,7 @@ impl ViewWorkbook {
             }
         }
         fresh.loaded = loaded;
+        fresh.forget_outside(self, edited);
         // A name for a part of a table may stand for other cells now.
         let fixed = |n: &DefinedName| !crate::xlsx::names::in_table(&n.value);
         if fresh.defined_names == self.defined_names && fresh.defined_names.iter().all(fixed) {

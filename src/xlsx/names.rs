@@ -109,6 +109,19 @@ impl Names {
         }
     }
 
+    /// The text of the cells that `name` stands for in a formula on `sheet`. It may have its own sheet before it
+    /// (`Sheet2!Rate`).
+    pub(crate) fn cells_of(&self, name: &str, sheet: &str) -> Option<&str> {
+        match &words(name)[..] {
+            [w] if (w.from, w.to) == (0, name.len()) => {
+                let text = self.find(w, &sheet_key(sheet))?;
+                let inner = text.strip_prefix('(').and_then(|t| t.strip_suffix(')'));
+                Some(inner.unwrap_or(text))
+            }
+            _ => None,
+        }
+    }
+
     fn put_in<'a>(&self, formula: &'a str, sheet: &str) -> Cow<'a, str> {
         if self.list.is_empty() {
             return Cow::Borrowed(formula);

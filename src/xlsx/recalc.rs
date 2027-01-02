@@ -15,6 +15,7 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::verifier::refs;
 use crate::verifier::xml::{Doc, El, Node};
@@ -550,6 +551,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool, by_hand: bool) -> EResult<RecalcS
     }
     // Defined names become what they stand for, as they are after the edit.
     let defined = Names::of_workbook_with(&wb.doc(super::WORKBOOK)?.root, &tables, clock.is_some());
+    let defined = Arc::new(defined);
     for (i, c) in cells.iter_mut().enumerate() {
         for (_, f, ..) in c.formulas.iter_mut() {
             let resolved = match defined.resolve(f, &names[i]) {
@@ -667,6 +669,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool, by_hand: bool) -> EResult<RecalcS
             let mut g = SheetGrid::named(&names[i]);
             g.date1904 = date1904;
             g.set_clock(clock);
+            g.names = Some(defined.clone());
             g.hidden_rows
                 .extend(s.hidden.iter().map(|r| *r as usize + 1));
             for &(first, last) in &s.filtered {

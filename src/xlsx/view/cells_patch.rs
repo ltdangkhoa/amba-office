@@ -177,6 +177,7 @@ impl ViewSheet {
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
             rule_cells: Default::default(),
+            outside: self.outside.clone(),
             areas: self.areas.clone(),
             tables: self.tables.clone(),
             // A cell splice never changes the sheet's <autoFilter>.

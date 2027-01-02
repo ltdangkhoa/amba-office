@@ -78,6 +78,7 @@ impl ViewSheet {
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
             rule_cells: Default::default(),
+            outside: self.outside.clone(),
             areas: self.areas.clone(),
             tables: self.tables.clone(),
             auto_filter: filter,

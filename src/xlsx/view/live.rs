@@ -521,7 +521,7 @@ impl ViewWorkbook {
     /// The values of the sheet at `index` and of all sheets its formulas reach.
     fn live_values(&self, index: usize, first: &Arc<ViewSheet>) -> HashMap<usize, Arc<Live>> {
         let tables = AllTables::of(self);
-        let names = self.names(&tables);
+        let names = Arc::new(self.names(&tables));
         let open = self.open_names(&names);
         let known = Known {
             tables: &tables,
@@ -803,6 +803,7 @@ impl ViewWorkbook {
         let mut g = SheetGrid::named(name);
         g.date1904 = self.date1904;
         g.set_clock(self.clock());
+        g.names = Some(known.names.clone());
         g.hidden_rows.extend(
             sheet
                 .row_metas()

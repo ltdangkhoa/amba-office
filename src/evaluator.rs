@@ -255,6 +255,8 @@ pub struct SheetGrid {
     pub date1904: bool,
     /// The moment of `TODAY()` and `NOW()`; `None`: they are not known.
     pub(crate) clock: Option<crate::clock::LocalTime>,
+    /// The defined names of the workbook, which `INDIRECT` finds by a text.
+    pub(crate) names: Option<Arc<crate::xlsx::names::Names>>,
     budget: EvalBudget,
     /// The columns that lookups ask often, while an evaluation runs.
     index: index::Indexes,

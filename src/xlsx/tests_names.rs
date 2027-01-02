@@ -297,6 +297,41 @@ fn asks_to_be_calculated(bytes: &[u8]) -> bool {
     part_text(bytes, "xl/workbook.xml").contains(r#"fullCalcOnLoad="1""#)
 }
 
+/// `INDIRECT` finds the name by its text.
+#[test]
+fn indirect_reads_the_cells_of_a_name() {
+    let names = [
+        RATE,
+        ("North_1", "=Inputs!$B$3:$B$5"),
+        ("All", "=Inputs!$B:$B"),
+        ("Inputs!Mine", "=Inputs!$B$5"),
+        ("Fixed", "=0.5"),
+        ("Moving", "=OFFSET(Inputs!$B$3,0,0,2,1)"),
+    ];
+    for (formula, expected) in [
+        ("=INDIRECT(\"rate\")*20", "2"),
+        ("=SUM(INDIRECT(\"North_\"&1))", "6"),
+        ("=MAX(INDIRECT(\"All\"))", "3"),
+        ("=SUM(OFFSET(INDIRECT(\"North_1\"),1,0,2))", "5"),
+        ("=INDIRECT(\"Inputs!Mine\")", "3"),
+        // Not a name here, no cells, or a formula: the saved value stays.
+        ("=INDIRECT(\"Mine\")", "777"),
+        ("=INDIRECT(\"Fixed\")", "777"),
+        ("=SUM(INDIRECT(\"Moving\"))", "777"),
+        ("=INDIRECT(\"Nothing\")", "777"),
+        ("=INDIRECT(\"Rate+1\")", "777"),
+    ] {
+        assert_eq!(calculated(&names, formula), expected, "{formula}");
+    }
+    // Another place for the name, and another value there.
+    let before = book(&[RATE], &["=INDIRECT(\"Rate\")*20"]);
+    let (moved, _) = run(&before, set_name("=Inputs!$B$5"));
+    assert_eq!(report(&moved.bytes, "A1"), "60");
+    let set = json!([{"op": "set_cells", "sheet": "Inputs", "cells": [{"ref": "B5", "value": 4}]}]);
+    let (edited, _) = run(&moved.bytes, set);
+    assert_eq!(report(&edited.bytes, "A1"), "80");
+}
+
 /// A formula reaches the name through another one, a variable or a text. It keeps its value, is
 /// marked with what reads it, and a spreadsheet calculates it on opening.
 #[test]

@@ -5,8 +5,9 @@
 //! [`CfRule::supported`]:
 //!
 //! - `cellIs` with any operator and `expression`, when their formulas have only what
-//!   [`crate::evaluator`] calculates from the cells of this sheet: no names, no other sheets, no
-//!   `OFFSET`, `INDIRECT`, `SUBTOTAL` or `RAND`. Ranges are read as arrays, and a formula without a
+//!   [`crate::evaluator`] calculates from the cells of this sheet: no `OFFSET`, `INDIRECT`, `SUBTOTAL`
+//!   or `RAND`, and no names or other sheets, which only a sheet of a
+//!   [`ViewWorkbook`](crate::xlsx::view::ViewWorkbook) knows. Ranges are read as arrays, and a formula without a
 //!   certain value formats nothing;
 //! - `containsText`, `notContainsText`, `beginsWith`, `endsWith`, `containsBlanks`,
 //!   `notContainsBlanks`, `containsErrors`, `notContainsErrors` and `timePeriod`;
@@ -475,29 +476,7 @@ fn rule(r: &El, x14: bool) -> CfRule {
         },
         _ => CfKind::Other { rule_type },
     };
-    let supported = !x14
-        && match &kind {
-            CfKind::CellIs { operator, formulas } => {
-                let need = if matches!(operator, CfOperator::Between | CfOperator::NotBetween) {
-                    2
-                } else {
-                    1
-                };
-                !matches!(
-                    operator,
-                    CfOperator::ContainsText
-                        | CfOperator::NotContains
-                        | CfOperator::BeginsWith
-                        | CfOperator::EndsWith
-                ) && formulas.len() >= need
-                    && formulas.iter().all(|f| is_read(f, false))
-            }
-            CfKind::Expression { formula } => is_read(formula, false),
-            // Any day will do, but for the first: there is none before it.
-            CfKind::TimePeriod { period } => period_days(period, NaiveDate::default()).is_some(),
-            CfKind::Other { .. } => false,
-            _ => true,
-        };
+    let supported = !x14 && can_be_read(&kind, false);
     CfRule {
         priority: r
             .get("priority")
@@ -507,6 +486,32 @@ fn rule(r: &El, x14: bool) -> CfRule {
         dxf_id: r.get("dxfId").and_then(|d| d.parse().ok()),
         kind,
         supported,
+    }
+}
+
+/// Whether a rule of this kind can be decided here; `outside`: also one that reads other sheets.
+pub(crate) fn can_be_read(kind: &CfKind, outside: bool) -> bool {
+    match kind {
+        CfKind::CellIs { operator, formulas } => {
+            let need = if matches!(operator, CfOperator::Between | CfOperator::NotBetween) {
+                2
+            } else {
+                1
+            };
+            !matches!(
+                operator,
+                CfOperator::ContainsText
+                    | CfOperator::NotContains
+                    | CfOperator::BeginsWith
+                    | CfOperator::EndsWith
+            ) && formulas.len() >= need
+                && formulas.iter().all(|f| is_read(f, outside))
+        }
+        CfKind::Expression { formula } => is_read(formula, outside),
+        // Any day will do, but for the first: there is none before it.
+        CfKind::TimePeriod { period } => period_days(period, NaiveDate::default()).is_some(),
+        CfKind::Other { .. } => false,
+        _ => true,
     }
 }
 

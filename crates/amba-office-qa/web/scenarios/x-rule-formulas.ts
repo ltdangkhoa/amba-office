@@ -1,6 +1,6 @@
 /**
  * Rules with formulas over ranges: a conditional format that finds the values that occur twice, one for what is over the
- * average, a data validation that refuses a second one, and a list that another cell chooses. Against the real app, on the synthetic
+ * average, a data validation that refuses a second one, a list that another cell chooses, and a limit on another sheet. Against the real app, on the synthetic
  * `filter-colors-xlsx` (sheet "Công nợ": B2:B7 = 10, 60, 20, 30, 40, 45; the cells B2 and B4 are yellow, and a rule makes
  * what is over 50 yellow). Every check reads the tile that the grid paints or the file on disk.
  */
@@ -134,6 +134,31 @@ const scenario: Scenario = {
       s.check(then === "30 40", `the list is ${then}`);
       for (let i = writes; i > 0; i--) await written(`undo ${i}`, () => gridKey("z", { meta: true }));
       s.check(sameBytes(await fileBytes(abs), first), "the file is as it was opened");
+    });
+
+    await h.step("x-rule-formulas-5", "A limit on another sheet", "Add a sheet and type 35 in its A1. Give B2:B7 of Công nợ a rule that reads it: what is over 35 turns red. Type 42 there and go back: 40 is not red any more.", async (s) => {
+      const tabs = () => [...root().querySelectorAll<HTMLElement>('[data-testid="sheet-tab"]')];
+      const names = () => tabs().map((t) => t.dataset.sheet ?? "");
+      const go = async (name: string) => {
+        click(tabs().find((t) => t.dataset.sheet === name) as HTMLElement);
+        await frames(10);
+      };
+      const before = names();
+      await written("the sheet", async () => click(await testId("sheet-add", root(), 8000)));
+      const other = (await waitFor(() => names().find((n) => !before.includes(n)), "the new tab", 8000)) as string;
+      await go(other);
+      await written("35", () => type(0, "35", 0));
+      await go("Công nợ");
+      await addRule(`=$B2>'${other}'!$A$1`);
+      await sees(s, `${YELLOW} ${RED} ${YELLOW} - ${RED} ${RED}`, "over 35");
+      await frames(10);
+      await s.shot("over-35");
+      await go(other);
+      await written("42", () => type(0, "42", 0));
+      await go("Công nợ");
+      await sees(s, `${YELLOW} ${RED} ${YELLOW} - - ${RED}`, "over 42");
+      await frames(20);
+      await s.shot("over-42");
     });
   },
 };

@@ -4,7 +4,7 @@
 //! other reference, and a plain formula its own row of it.
 //!
 //! A call whose reference is not certain stays, and the part of the formula that needs it has no value:
-//! a distance that is no whole number, a text that is no reference (it may be a defined name), one in the
+//! a distance that is no whole number, a text that is neither a reference nor a defined name for cells, one in the
 //! other style (`R1C1`), distances that are an array. A call with an error in an argument gives way to
 //! that argument, which has the error.
 
@@ -289,7 +289,12 @@ impl Reader<'_> {
         if text.trim() != text {
             return None;
         }
-        Block::of(&tokenize(&text).ok()?)?.tokens()
+        if let Some(block) = Block::of(&tokenize(&text).ok()?) {
+            return block.tokens();
+        }
+        let sheet = self.grid.name.as_deref().unwrap_or("");
+        let cells = self.grid.names.as_ref()?.cells_of(&text, sheet)?;
+        Block::of(&tokenize(cells).ok()?)?.tokens()
     }
 }
 

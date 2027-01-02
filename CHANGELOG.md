@@ -12,10 +12,10 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 - Calculated: `KURT`, `TRIMMEAN`, `PERCENTRANK`, `PERCENTRANK.INC`, `PERCENTRANK.EXC`, and `TREND` at one place.
 - Calculated: `OFFSET` and `INDIRECT`. What they read is known only when they are calculated, so they are
-  calculated at every edit, after the cells they may read. A name in the text of `INDIRECT`, its `R1C1` style
-  and distances that are an array have no value.
+  calculated at every edit, after the cells they may read. The text of `INDIRECT` may be a defined name for cells; its
+  `R1C1` style and distances that are an array have no value.
 - Formulas of conditional formats and data validation take ranges and every function that is calculated
-  (`COUNTIF($A$2:$A$90,$A2)>1`, `$B2>AVERAGE($B:$B)`, `MOD(ROW(),2)=0`, `$C2<TODAY()`), those of data validation other sheets and names as well.
+  (`COUNTIF($A$2:$A$90,$A2)>1`, `$B2>AVERAGE($B:$B)`, `MOD(ROW(),2)=0`, `$C2<TODAY()`), defined names and cells of other sheets (`$B2>Limit`).
   A number alone is an answer too. Without a certain value, and with `OFFSET`, `INDIRECT`, `SUBTOTAL` or `RAND`, a conditional format shows nothing and a
   value is not checked. A sheet keeps the cells its rules have read until a value changes; other implementors of
   `cond_format::CellLookup` can do the same (`rule_cells`) and say which cells have a formula without a value (`for_each_cell`).

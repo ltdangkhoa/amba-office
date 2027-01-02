@@ -185,6 +185,7 @@ impl ViewWorkbook {
         }
         self.lay_out(&mut archive, part, &mut parsed);
         if read.is_some() {
+            self.tell_outside(index, &parsed);
             return Ok(SheetHead {
                 sheet: Arc::new(parsed),
                 rows_read: read,

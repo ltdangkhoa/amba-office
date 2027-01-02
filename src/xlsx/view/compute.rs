@@ -166,7 +166,7 @@ impl ViewWorkbook {
         }
         let keys: Vec<String> = self.sheets.iter().map(|s| sheet_key(&s.name)).collect();
         let tables = AllTables::of(self);
-        let names = self.names(&tables);
+        let names = Arc::new(self.names(&tables));
         // The sheets the uncomputed formulas need, transitively.
         let mut order: Vec<(usize, Arc<ViewSheet>)> = Vec::new();
         let mut queue = VecDeque::from([index]);
@@ -220,6 +220,7 @@ impl ViewWorkbook {
             }
             g.date1904 = self.date1904;
             g.set_clock(self.clock());
+            g.names = Some(names.clone());
         }
         evaluate_workbook(&mut grids);
         for ((_, sheet), grid) in order.iter().zip(&grids) {

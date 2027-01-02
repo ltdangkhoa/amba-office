@@ -23,7 +23,7 @@ use crate::xlsx::cond_format::{CellLookup, CellRange};
 use crate::xlsx::deps::{self, Area};
 
 /// Cells with a value that one sheet keeps for its rules. A formula that reads more has no value.
-const MAX_CELLS: usize = 1_000_000;
+pub(crate) const MAX_CELLS: usize = 1_000_000;
 /// The rows that are read at once.
 const BLOCK: u32 = 1024;
 /// Results kept for formulas that read a range.
@@ -131,6 +131,8 @@ struct Kept {
     grid: SheetGrid,
     /// Blocks of [`BLOCK`] rows of a column that are in the grid.
     blocks: HashSet<(u32, u32)>,
+    /// Columns of other sheets that are in the grid, from 0.
+    outside: HashSet<(String, u32)>,
     formulas: HashMap<String, Option<Arc<Read>>>,
     results: HashMap<String, Option<Val>>,
     /// The time the slow cells of a formula took.
@@ -157,6 +159,12 @@ pub(crate) fn is_read(formula: &str, outside: bool) -> bool {
     }
     evaluator::evaluate_rule(formula, (1, 1), &mut grid, true);
     grid.unsupported.is_empty()
+}
+
+/// The cells of other sheets that a formula which [`is_read`] names, each with the name of its sheet.
+pub(crate) fn sheets_read(formula: &str) -> Vec<(String, CellRange)> {
+    let read = read(bare(formula)).map(|r| r.outside).unwrap_or_default();
+    read.into_iter().map(|(s, a)| (s, range(&a))).collect()
 }
 
 fn bare(formula: &str) -> &str {
@@ -252,10 +260,9 @@ fn totals(formula: &str) -> Vec<Range<usize>> {
                 let still = |c: &Range<usize>| {
                     let text = &formula[c.clone()];
                     let info = deps::analyze(text, "");
-                    let mut areas = info.areas.iter();
-                    areas.any(|a| a.r0 != a.r1)
-                        && info.areas.iter().all(|a| a.whole || (a.abs[0] && a.abs[2]))
-                        && info.outside.is_empty()
+                    let areas = || info.areas.iter().chain(info.outside.iter().map(|o| &o.1));
+                    areas().any(|a| a.r0 != a.r1)
+                        && areas().all(|a| a.whole || (a.abs[0] && a.abs[2]))
                         && !info.volatile
                         && !deps::calls(text, of_place)
                 };
@@ -458,8 +465,8 @@ impl Kept {
         cells: &dyn CellLookup,
     ) -> Option<Val> {
         if !self.formulas.contains_key(formula) {
-            let of = read(formula).filter(|r| r.outside.is_empty());
-            self.formulas.insert(formula.to_string(), of.map(Arc::new));
+            self.formulas
+                .insert(formula.to_string(), read(formula).map(Arc::new));
         }
         let read = self.formulas.get(formula)?.clone()?;
         if read.lasting {
@@ -476,6 +483,9 @@ impl Kept {
         self.asked += 1;
         for a in &read.areas {
             new |= self.load(&a.shifted(by.0, by.1)?, cells)?;
+        }
+        for (sheet, a) in &read.outside {
+            new |= self.load_outside(sheet, &a.shifted(by.0, by.1)?, cells)?;
         }
         if new {
             ready(&mut self.grid, cells);
@@ -532,6 +542,30 @@ impl Kept {
             out.push_str(&formula[done..]);
             moved(&out, by)
         })
+    }
+
+    /// [`Self::load`] of another sheet, each column as a whole; `None` also when they are not known.
+    fn load_outside(&mut self, sheet: &str, a: &Area, cells: &dyn CellLookup) -> Option<bool> {
+        let key = evaluator::sheet_key(sheet);
+        let mut new = false;
+        for col in a.c0..=a.c1 {
+            if self.outside.contains(&(key.clone(), col)) {
+                continue;
+            }
+            let column = CellRange {
+                first_row: 1,
+                first_col: col + 1,
+                last_row: crate::a1::EXCEL_MAX_ROW as u32,
+                last_col: col + 1,
+            };
+            let to = self.grid.external.entry(key.clone()).or_default();
+            if !put_outside(Arc::make_mut(to), sheet, &column, cells) {
+                return None;
+            }
+            self.outside.insert((key.clone(), col));
+            new = true;
+        }
+        Some(new)
     }
 
     /// Reads the cells of `a` that are not in the grid yet; whether there were any, and `None` when they
