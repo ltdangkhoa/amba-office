@@ -665,12 +665,27 @@ impl StyleTable {
         dxf_ids: &[u32],
         fits: &dyn Fn(&str) -> bool,
     ) -> (Formatted, CellStyle) {
+        let diffs = dxf_ids.iter().filter_map(|id| self.dxfs.get(*id as usize));
+        self.format_cell_with_diffs(xf, value, &diffs.collect::<Vec<_>>(), fits)
+    }
+
+    /// A `<dxf>` that a rule has itself.
+    pub(crate) fn own_diff(&self, dxf: &crate::verifier::xml::El) -> DiffStyle {
+        parse::own_diff(dxf, &self.theme, self.locale)
+    }
+
+    /// [`Self::format_cell_with_fit`] with the differential formats themselves.
+    pub(crate) fn format_cell_with_diffs(
+        &self,
+        xf: u32,
+        value: Value<'_>,
+        diffs: &[&DiffStyle],
+        fits: &dyn Fn(&str) -> bool,
+    ) -> (Formatted, CellStyle) {
         let mut style = self.style(xf).clone();
         // The highest-priority rule wins, so apply the others first.
-        for id in dxf_ids.iter().rev() {
-            if let Some(d) = self.dxfs.get(*id as usize) {
-                style = style.with_diff(d);
-            }
+        for d in diffs.iter().rev() {
+            style = style.with_diff(d);
         }
         let text = if style.num_fmt.code == self.style(xf).num_fmt.code {
             self.format_cell_fit(xf, value, fits)

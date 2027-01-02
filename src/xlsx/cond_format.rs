@@ -16,7 +16,7 @@
 //!   [`crate::xlsx::cf_graphics`].
 //!
 //! Other rule types and the `x14` extension rules in `extLst` are parsed and marked
-//! unsupported.
+//! unsupported; a sheet of a view shows those that have a formula and a format.
 //!
 //! [`matching_dxfs`] returns the differential formats (indexes into
 //! [`crate::xlsx::style_table::StyleTable::dxfs`]) that apply to one cell, highest priority
@@ -392,6 +392,47 @@ fn blocks(xml: &[u8]) -> Vec<&[u8]> {
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// The ids of [`CfRule::dxf_id`] from here on are formats that the rules of a sheet have themselves.
+pub(crate) const OWN_FORMATS: u32 = 1 << 24;
+
+/// An `x14` rule that has its format in it.
+pub(crate) struct OwnFormat {
+    pub dxf: El,
+    /// The formula that says where it applies, for a rule that is not `cellIs`.
+    pub formula: Option<String>,
+}
+
+/// Whether a block has such a rule.
+pub(crate) fn has_own_format(block: &[u8]) -> bool {
+    find(block, b"dxf>").is_some()
+}
+
+/// Of each rule of each block that [`parse_conditional_formats`] gives.
+pub(crate) fn own_formats(sheet_xml: &[u8]) -> Vec<Vec<Option<OwnFormat>>> {
+    let of_rule = |r: &El| {
+        let formula = || r.els().find(|e| e.local() == "f").map(|f| f.text());
+        Some(OwnFormat {
+            dxf: r.child("dxf")?.clone(),
+            formula: match r.get("type")? {
+                "cellIs" => None,
+                "expression" | "containsText" | "notContainsText" | "beginsWith" | "endsWith" => {
+                    Some(formula()?)
+                }
+                _ => return None,
+            },
+        })
+    };
+    blocks(sheet_xml)
+        .iter()
+        .filter_map(|b| parse(b).ok())
+        .filter(|d| block(&d.root).is_some())
+        .map(|d| {
+            let rules = d.root.els().filter(|e| e.local() == "cfRule");
+            rules.map(of_rule).collect()
+        })
+        .collect()
 }
 
 fn block(root: &El) -> Option<ConditionalFormat> {

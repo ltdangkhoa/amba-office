@@ -244,6 +244,36 @@ fn alignment(e: Option<&El>) -> Alignment {
     }
 }
 
+fn diff(d: &El, ctx: &Ctx, custom: &HashMap<u32, String>, locale: Locale) -> DiffStyle {
+    DiffStyle {
+        font: d
+            .child("font")
+            .map(|f| diff_font(f, ctx))
+            .unwrap_or_default(),
+        fill: d.child("fill").map(|f| fill(f, ctx, true)),
+        border: d.child("border").map(|b| border(b, ctx)),
+        num_fmt: d.child("numFmt").map(|n| {
+            let id = num(n, "numFmtId").unwrap_or(0);
+            match n.get("formatCode") {
+                Some(c) => NumFmt {
+                    id,
+                    code: c.to_string(),
+                },
+                None => num_fmt(id, custom, locale),
+            }
+        }),
+    }
+}
+
+/// A `<dxf>` that stands outside of the styles part.
+pub(super) fn own_diff(d: &El, theme: &Theme, locale: Locale) -> DiffStyle {
+    let ctx = Ctx {
+        theme,
+        indexed: (0..66).map(indexed).collect(),
+    };
+    diff(d, &ctx, &HashMap::new(), locale)
+}
+
 fn num_fmt(id: u32, custom: &HashMap<u32, String>, locale: Locale) -> NumFmt {
     let code = custom
         .get(&id)
@@ -369,24 +399,7 @@ pub(super) fn parse_styles(xml: &[u8], theme: &Theme, locale: Locale) -> Result<
     }
     let dxfs = list(root, "dxfs", "dxf")
         .into_iter()
-        .map(|d| DiffStyle {
-            font: d
-                .child("font")
-                .map(|f| diff_font(f, &ctx))
-                .unwrap_or_default(),
-            fill: d.child("fill").map(|f| fill(f, &ctx, true)),
-            border: d.child("border").map(|b| border(b, &ctx)),
-            num_fmt: d.child("numFmt").map(|n| {
-                let id = num(n, "numFmtId").unwrap_or(0);
-                match n.get("formatCode") {
-                    Some(c) => NumFmt {
-                        id,
-                        code: c.to_string(),
-                    },
-                    None => num_fmt(id, &custom, locale),
-                }
-            }),
-        })
+        .map(|d| diff(d, &ctx, &custom, locale))
         .collect();
     let (table_styles, default_table_style) = crate::xlsx::table_style::parse_custom_styles(root);
     Ok(Parsed {

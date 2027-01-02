@@ -214,6 +214,14 @@ pub fn changed_parts(a: &[u8], b: &[u8]) -> Vec<String> {
     out
 }
 
+pub fn part_replaced(bytes: Vec<u8>, part: &str, from: &str, to: &str) -> Vec<u8> {
+    let mut package = crate::verifier::package::Package::open(bytes).unwrap();
+    let text = String::from_utf8(package.read(part).unwrap()).unwrap();
+    assert!(text.contains(from), "{text}");
+    package.write(part, text.replace(from, to).into_bytes());
+    package.save().unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -2,13 +2,15 @@
  * A list validation stored in the worksheet `extLst` (`x14:dataValidations`, what Excel
  * writes for a list on another sheet), against the real app on the synthetic `dropdown-x14-xlsx`
  * (sheet "Nhập", B2:B20 take the values of `Lists!$A$1:$A$5`; a second ext holds an x14
- * conditional format). The dropdown works like a classic rule, and the save keeps the rule in
+ * data bar and a rule that goes by a cell of `Lists`). The dropdown works like a classic rule, and the save keeps the rule in
  * the extLst (not copied into a classic `<dataValidations>`) with the other ext untouched.
  */
+import { decodeTile } from "amba-office-render";
 import { frames, testId, waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes, zipPart } from "../files";
-import { clickCell, displayed, gridKey, settle, version, viewerRoot, type SheetFile } from "../grid";
+import { clickCell, displayed, gridKey, settle, typeAtFocus, version, viewerRoot, type SheetFile } from "../grid";
 import type { Harness } from "../harness";
+import { host } from "../host";
 import type { Scenario } from "../scenario";
 
 const FILE = "desk/DropdownX14.xlsx";
@@ -51,7 +53,7 @@ const scenario: Scenario = {
       s.check(!button(), "A1 has no rule and no button");
     });
     if (!opened) {
-      h.skip("x-dv-x14-2", "x-dv-x14-2", "", "skipped: step x-dv-x14-1 failed");
+      for (const id of ["x-dv-x14-2", "x-dv-x14-3"]) h.skip(id, id, "", "skipped: step x-dv-x14-1 failed");
       return;
     }
 
@@ -79,6 +81,33 @@ const scenario: Scenario = {
       await waitFor(() => button(), "the ▾ button of B2 after the save", 8000);
       s.check((await textAt(f, 1, 1)) === "Xanh", "B2 still reads Xanh");
       await s.shot("x14-saved");
+    });
+
+    await h.step("x-dv-x14-3", "A colour by a cell of another sheet, kept in the extLst", "B2 reads Xanh as Lists!A2 does, so the rule of the extLst makes it green. Type Lam into Lists!A2 and go back: B2 is not green any more.", async (s) => {
+      const fill = async () => {
+        const tile = decodeTile(await host().tile({ projectId: p.project.id, path: FILE, sheet: SHEET }, { row: 1, col: 1, rows: 1, cols: 1 }, "en"));
+        const c = tile.cells.find((x) => x.row === 1 && x.col === 1);
+        const color = c ? tile.styles[c.style]?.fill : null;
+        return color ? (color >>> 8).toString(16).padStart(6, "0").toUpperCase() : "-";
+      };
+      const go = async (name: string) => {
+        const tab = [...root().querySelectorAll<HTMLElement>('[data-testid="sheet-tab"]')].find((t) => t.dataset.sheet === name);
+        (tab as HTMLElement).click();
+        await frames(15);
+      };
+      s.check((await fill()) === "92D050", `B2 is ${await fill()}`);
+      await s.shot("green");
+      await go("Lists");
+      const prev = version();
+      await clickCell(1, 0);
+      await typeAtFocus("Lam");
+      await gridKey("Enter");
+      await settle(prev, "Lam");
+      await go(SHEET);
+      s.check((await fill()) === "-", `B2 is ${await fill()} after the edit`);
+      await s.shot("plain");
+      const v = await officeVerify(abs);
+      s.check(v.problems.length === 0, `the file is sound${v.problems.length ? ` (${v.problems.join("; ")})` : ""}`);
     });
   },
 };

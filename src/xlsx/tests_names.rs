@@ -396,14 +396,6 @@ fn a_name_for_a_range_is_the_cell_of_the_own_row_in_a_plain_formula() {
     assert_eq!(marks, [true, false, true, false, true]);
 }
 
-fn part_replaced(bytes: Vec<u8>, part: &str, from: &str, to: &str) -> Vec<u8> {
-    let mut package = crate::verifier::package::Package::open(bytes).unwrap();
-    let text = String::from_utf8(package.read(part).unwrap()).unwrap();
-    assert!(text.contains(from), "{text}");
-    package.write(part, text.replace(from, to).into_bytes());
-    package.save().unwrap()
-}
-
 #[test]
 fn the_name_is_read_as_it_is_after_the_edit() {
     let before = book(&[RATE], &["=Rate*20"]);

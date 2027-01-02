@@ -2,17 +2,22 @@
 //! `=COUNTIF(Lists!$A:$A,A2)`). The names are put in once per sheet, and the columns that are read of other
 //! sheets are copied into it, so that it draws on its own. A rule that reads more than that, or a sheet that
 //! is not there, stays one that is not decided.
+//!
+//! Spreadsheets write a rule that reads another sheet as an `x14` one, with its format in it.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use super::compute::AllTables;
 use super::{find_entry, ViewSheet, ViewWorkbook};
+use crate::verifier::xml::El;
 use crate::xlsx::cond_format::{
-    can_be_read, CellLookup, CellRange, CfKind, ConditionalFormat, RuleCell,
+    can_be_read, own_formats, CellLookup, CellRange, CfKind, ConditionalFormat, RuleCell,
+    OWN_FORMATS,
 };
 use crate::xlsx::rule_cells::{sheets_read, MAX_CELLS};
 use crate::xlsx::sheet_key;
+use crate::xlsx::style_table::{DiffStyle, StyleTable};
 
 /// The largest part of another sheet that is read for the rules when that sheet is not open.
 const MAX_PART: u64 = 32 * 1024 * 1024;
@@ -27,6 +32,9 @@ pub(super) struct Outside {
     sheets: HashMap<String, Columns>,
     /// The places of these sheets in the workbook.
     reads: BTreeSet<usize>,
+    /// The formats that rules have themselves, from [`OWN_FORMATS`] on.
+    own_formats: Vec<El>,
+    read_formats: OnceLock<Vec<DiffStyle>>,
 }
 
 /// Columns of another sheet.
@@ -72,7 +80,9 @@ impl ViewWorkbook {
         let mut open = Vec::new();
         for (i, format) in formats.iter_mut().enumerate() {
             for (k, rule) in format.rules.iter_mut().enumerate() {
-                if !rule.supported && !formulas(&mut rule.kind).is_empty() {
+                let by_formula = matches!(rule.kind, CfKind::Text { .. })
+                    || !formulas(&mut rule.kind).is_empty();
+                if !rule.supported && by_formula {
                     open.push((i, k));
                 }
             }
@@ -80,6 +90,8 @@ impl ViewWorkbook {
         if open.is_empty() {
             return None;
         }
+        let mut own_formats = own_formats(sheet.formats_xml());
+        let mut of_rules = Vec::new();
         let tables = AllTables::of(self);
         let names = self.names(&tables);
         let mut needed: HashMap<String, BTreeSet<u32>> = HashMap::new();
@@ -87,10 +99,15 @@ impl ViewWorkbook {
         for (i, k) in open {
             let rule = &mut formats[i].rules[k];
             let mut kind = rule.kind.clone();
+            let own_format = own_formats.get_mut(i).and_then(|f| f.get_mut(k)?.take());
+            if let Some(formula) = own_format.as_ref().and_then(|f| f.formula.clone()) {
+                kind = CfKind::Expression { formula };
+            }
             for f in formulas(&mut kind) {
                 *f = names.resolve(f, own).into_owned();
             }
-            if !can_be_read(&kind, true) {
+            // A text rule without a formula of its own says nothing here.
+            if matches!(kind, CfKind::Text { .. }) || !can_be_read(&kind, true) {
                 continue;
             }
             let mut of_rule = Vec::new();
@@ -103,6 +120,10 @@ impl ViewWorkbook {
                 }
             }
             formats[i].rules[k].kind = kind;
+            if let Some(format) = own_format {
+                formats[i].rules[k].dxf_id = Some(OWN_FORMATS + of_rules.len() as u32);
+                of_rules.push(format.dxf);
+            }
             decided.push((i, k, of_rule));
         }
         if decided.is_empty() {
@@ -114,6 +135,8 @@ impl ViewWorkbook {
             sheets: HashMap::new(),
             reads: BTreeSet::new(),
             own,
+            own_formats: of_rules,
+            read_formats: OnceLock::new(),
         };
         let mut left = MAX_CELLS;
         for (key, columns) in needed {
@@ -208,6 +231,13 @@ impl ViewWorkbook {
 }
 
 impl Outside {
+    /// The format `id` of a rule that has it itself. The theme is that of the workbook, which every table has.
+    pub(super) fn format(&self, table: &StyleTable, id: u32) -> Option<&DiffStyle> {
+        let at = id.checked_sub(OWN_FORMATS)? as usize;
+        let all = || self.own_formats.iter().map(|f| table.own_diff(f)).collect();
+        self.read_formats.get_or_init(all).get(at)
+    }
+
     /// See [`CellLookup::for_each_outside`], for the sheet `of`, whose rules these are.
     pub(super) fn for_each(
         &self,

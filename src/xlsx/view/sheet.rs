@@ -415,9 +415,8 @@ impl ViewSheet {
         Ok((s, stopped))
     }
 
-    /// The sheet's conditional formats (top-level `<conditionalFormatting>` blocks; the
-    /// `x14` ones in `extLst` are not read, they are unsupported by
-    /// [`crate::xlsx::cond_format`] anyway), parsed on first use.
+    /// The sheet's conditional formats, parsed on first use: the `<conditionalFormatting>` blocks, and of the
+    /// `x14` ones in `extLst` those with a rule that has its own format.
     pub fn conditional_formats(&self) -> &[ConditionalFormat] {
         if let Some(Some(outside)) = self.outside.get() {
             return &outside.formats;
@@ -429,6 +428,18 @@ impl ViewSheet {
                 parse_conditional_formats(&self.cf_xml)
             }
         })
+    }
+
+    /// The differential format `id` when it is one that a rule of this sheet has itself.
+    pub(crate) fn rule_format(
+        &self,
+        table: &crate::xlsx::style_table::StyleTable,
+        id: u32,
+    ) -> Option<&crate::xlsx::style_table::DiffStyle> {
+        match self.outside.get() {
+            Some(Some(outside)) => outside.format(table, id),
+            _ => None,
+        }
     }
 
     /// Range statistics of [`ViewSheet::conditional_formats`], one entry per block, each
@@ -944,6 +955,10 @@ impl ViewSheet {
         self.pool.text.as_bytes()
     }
 
+    pub(super) fn formats_xml(&self) -> &[u8] {
+        &self.cf_xml
+    }
+
     pub(super) fn has_formulas(&self) -> bool {
         !(self.formulas.is_empty() && self.shared.is_empty() && self.arrays.is_empty())
     }
@@ -1268,6 +1283,8 @@ enum Tag {
         meta: Option<RowMeta>,
     },
     Skip(Vec<u8>),
+    /// The qualified name of the `extLst` just opened.
+    Extensions(Vec<u8>),
     /// Raw start tag content and qualified name of an element kept as XML.
     Capture(Vec<u8>, Vec<u8>),
     /// Likewise, a print setting.
@@ -1492,9 +1509,8 @@ impl<R: BufRead> Parser<R> {
                     }
                 }
                 // Sections with no view data: skipped without tokenising their content.
-                b"extLst" | b"dataValidations" if !empty => {
-                    Tag::Skip(e.name().as_ref().as_bytes().to_vec())
-                }
+                b"extLst" if !empty => Tag::Extensions(e.name().as_ref().as_bytes().to_vec()),
+                b"dataValidations" if !empty => Tag::Skip(e.name().as_ref().as_bytes().to_vec()),
                 _ => Tag::Other,
             };
             match tag {
@@ -1534,6 +1550,7 @@ impl<R: BufRead> Parser<R> {
                         .map_err(|e| e.to_string())?;
                     self.inner.clear();
                 }
+                Tag::Extensions(name) => self.extensions(&name)?,
                 Tag::Capture(start, name) => {
                     let mut out = std::mem::take(&mut self.sheet.cf_xml);
                     let r = self.capture(&start, &name, &mut out);
@@ -1555,6 +1572,33 @@ impl<R: BufRead> Parser<R> {
             }
         }
         Ok(())
+    }
+
+    /// Reads the extensions up to the end of the element `name`: the conditional formats in them that go by a
+    /// formula are kept with the others. What they say of data bars and icons is not read.
+    fn extensions(&mut self, name: &[u8]) -> EResult<()> {
+        loop {
+            self.inner.clear();
+            let start = match self
+                .reader
+                .read_event_into(&mut self.inner)
+                .map_err(|e| e.to_string())?
+            {
+                Event::Start(e)
+                    if e.local_name().as_ref().as_bytes() == b"conditionalFormatting" =>
+                {
+                    (e.as_bytes().to_vec(), e.name().as_ref().as_bytes().to_vec())
+                }
+                Event::End(e) if e.name().as_ref().as_bytes() == name => return Ok(()),
+                Event::Eof => return Err("unexpected end inside <extLst>".into()),
+                _ => continue,
+            };
+            let mut block = Vec::new();
+            self.capture(&start.0, &start.1, &mut block)?;
+            if crate::xlsx::cond_format::has_own_format(&block) {
+                self.sheet.cf_xml.extend_from_slice(&block);
+            }
+        }
     }
 
     /// Copies the element just opened (`<start>`) up to its end tag into `out`.

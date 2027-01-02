@@ -128,7 +128,8 @@ pub fn dropdown_xlsx(path: &Path) -> Result<(), XlsxError> {
 
 /// A workbook whose list validation lives in the worksheet `extLst` (`x14:dataValidations`, what
 /// Excel writes for a list on another sheet): sheet `Nhập` (A1 `Loại`, B1 `Màu`; B2:B20 take the
-/// values of `Lists!$A$1:$A$5`, a second ext holds an x14 conditional format), sheet `Lists`.
+/// values of `Lists!$A$1:$A$5`, a second ext holds an x14 data bar and a
+/// rule that makes what equals `Lists!$A$2` green), sheet `Lists`.
 pub fn dropdown_x14_xlsx(path: &Path) -> Result<(), String> {
     let e = |e: XlsxError| e.to_string();
     let mut wb = Workbook::new();
@@ -146,7 +147,8 @@ pub fn dropdown_x14_xlsx(path: &Path) -> Result<(), String> {
         r#"<x14:dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="Giá trị không hợp lệ" error="Chỉ chọn màu trong danh sách">"#,
         r#"<x14:formula1><xm:f>Lists!$A$1:$A$5</xm:f></x14:formula1><xm:sqref>B2:B20</xm:sqref></x14:dataValidation></x14:dataValidations></ext>"#,
         r#"<ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">"#,
-        r#"<x14:conditionalFormatting><x14:cfRule type="dataBar" id="{00000000-0000-0000-0000-000000000001}"><x14:dataBar/></x14:cfRule><xm:sqref>D1:D5</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>"#
+        r#"<x14:conditionalFormatting><x14:cfRule type="dataBar" id="{00000000-0000-0000-0000-000000000001}"><x14:dataBar/></x14:cfRule><xm:sqref>D1:D5</xm:sqref></x14:conditionalFormatting>"#,
+        r#"<x14:conditionalFormatting><x14:cfRule type="expression" priority="1" id="{00000000-0000-0000-0000-000000000002}"><xm:f>$B2=Lists!$A$2</xm:f><x14:dxf><fill><patternFill><bgColor rgb="FF92D050"/></patternFill></fill></x14:dxf></x14:cfRule><xm:sqref>B2:B20</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>"#
     );
     patch_zip(path, |name, xml| {
         if name == "xl/worksheets/sheet1.xml" {

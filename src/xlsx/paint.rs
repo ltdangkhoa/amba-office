@@ -23,7 +23,7 @@ use std::cell::OnceCell;
 
 use crate::numfmt::{Formatted, Value};
 use crate::xlsx::cf_graphics::{cell_match, CellMatch};
-use crate::xlsx::style_table::{CellStyle, Fill, Pattern, StyleTable};
+use crate::xlsx::style_table::{CellStyle, DiffStyle, Fill, Pattern, StyleTable};
 use crate::xlsx::table_style::under;
 use crate::xlsx::tile_extras::Graphic;
 use crate::xlsx::view::{text_width_px, CellValue, TileCell, ViewSheet};
@@ -107,7 +107,7 @@ pub(crate) fn paint_own<'t>(
     if let Some(color) = m.fill {
         if !p.dxfs[..m.before_fill]
             .iter()
-            .any(|&d| table.dxfs.get(d as usize).is_some_and(|x| x.fill.is_some()))
+            .any(|&d| diff(table, sheet, d).is_some_and(|x| x.fill.is_some()))
         {
             let mut style = p.style.into_owned();
             style.fill = Fill {
@@ -130,6 +130,12 @@ pub(crate) fn paint_own<'t>(
     p.graphic = m.graphic;
     p.bar = m.bar;
     p
+}
+
+/// The differential format `id`, of the workbook or of a rule of the sheet.
+fn diff<'t>(table: &'t StyleTable, sheet: &'t ViewSheet, id: u32) -> Option<&'t DiffStyle> {
+    let of_workbook = table.dxfs.get(id as usize);
+    of_workbook.or_else(|| sheet.rule_format(table, id))
 }
 
 /// The cell's own style with the differential formats `dxfs` on top.
@@ -159,7 +165,8 @@ fn paint_dxfs<'t>(
             bar: None,
         };
     }
-    let (formatted, style) = table.format_cell_with_fit(cell.style, value, &dxfs, &fits);
+    let diffs: Vec<_> = dxfs.iter().filter_map(|d| diff(table, sheet, *d)).collect();
+    let (formatted, style) = table.format_cell_with_diffs(cell.style, value, &diffs, &fits);
     PaintedCell {
         formatted: (!cell.value.is_empty()).then_some(formatted),
         style: Cow::Owned(style),

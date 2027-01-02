@@ -5,7 +5,9 @@ use serde_json::json;
 
 use super::super::tests_cells_patch::Dir;
 use super::super::ViewWorkbook;
-use crate::xlsx::test_support::run;
+use crate::numfmt::Locale;
+use crate::xlsx::paint::paint_cell;
+use crate::xlsx::test_support::{part_replaced, run};
 
 /// `S`: 1, 2, 3, 4 in B2:B5, the format `rule` on B2:C5, written for B2. `My lists`: 2 and 4 in A1:A2, 3 in B1.
 /// `Limit` is B1 of it, `Even` its A1:A2, `Half` 0.5, `Own` B3 of `S`.
@@ -102,4 +104,69 @@ fn the_rules_follow_an_edit_elsewhere() {
     std::fs::write(&path, &out.bytes).unwrap();
     let renamed = again.with_sheet_cells_at(&path, 1).unwrap();
     assert_eq!(bold(&renamed), "34");
+}
+
+/// The fills of B2:B5 with the `x14` rules `rules` on them, after the rule `=$B2=1` that makes bold.
+fn fills(rules: &str) -> Vec<String> {
+    let ext = format!(
+        r#"<extLst><ext xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" uri="{{78C0D931-6437-407d-A8EE-F0AAD7539E65}}"><x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">{rules}<xm:sqref>B2:B5</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst></worksheet>"#
+    );
+    let bytes = part_replaced(
+        book("$B2=1"),
+        "xl/worksheets/sheet1.xml",
+        "</worksheet>",
+        &ext,
+    );
+    let wb = ViewWorkbook::from_bytes(bytes).unwrap();
+    let sheet = wb.sheet("S").unwrap();
+    let table = wb.style_table(Locale::default()).unwrap();
+    let fill = |row| {
+        let cell = sheet.cell(row, 1).unwrap();
+        let p = paint_cell(&table, &sheet, &cell);
+        assert_eq!(p.style.font.bold, row == 1);
+        let fill = p.style.fill.color;
+        fill.map_or("-".into(), |c| {
+            format!("{:02X}{:02X}{:02X}", c.r(), c.g(), c.b())
+        })
+    };
+    (1..5).map(fill).collect()
+}
+
+fn x14(attrs: &str, formulas: &str, color: &str) -> String {
+    format!(
+        r#"<x14:cfRule {attrs} id="{{1}}">{formulas}<x14:dxf><fill><patternFill><bgColor {color}/></patternFill></fill></x14:dxf></x14:cfRule>"#
+    )
+}
+
+#[test]
+fn rules_in_the_extensions() {
+    let red = r#"rgb="FFFF0000""#;
+    let over = "<xm:f>$B2&gt;'My lists'!$B$1</xm:f>";
+    let rule = x14(r#"type="expression" priority="3""#, over, red);
+    assert_eq!(fills(&rule), ["-", "-", "-", "FF0000"]);
+    // The one before it wins, and has its own format.
+    let is = "<xm:f>'My lists'!$A$1</xm:f>";
+    let cell_is = x14(
+        r#"type="cellIs" priority="2" operator="greaterThan""#,
+        is,
+        r#"indexed="5""#,
+    );
+    let both = format!("{rule}{cell_is}");
+    assert_eq!(fills(&both), ["-", "-", "FFFF00", "FFFF00"]);
+    let text = "<xm:f>NOT(ISERROR(SEARCH('My lists'!$A$1,B2)))</xm:f><xm:f>'My lists'!$A$1</xm:f>";
+    let text = x14(
+        r#"type="containsText" priority="2" operator="containsText""#,
+        text,
+        red,
+    );
+    assert_eq!(fills(&text), ["-", "FF0000", "-", "-"]);
+    // A bar or an icon of the extensions, and a rule that reads what is not there, change nothing.
+    let bar = r#"<x14:cfRule type="dataBar" id="{2}"><x14:dataBar/></x14:cfRule>"#;
+    assert_eq!(fills(bar), ["-"; 4]);
+    let gone = x14(
+        r#"type="expression" priority="3""#,
+        "<xm:f>$B2&gt;Gone!$B$1</xm:f>",
+        red,
+    );
+    assert_eq!(fills(&format!("{gone}{bar}")), ["-"; 4]);
 }
