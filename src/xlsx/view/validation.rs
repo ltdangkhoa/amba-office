@@ -1,7 +1,7 @@
 //! List data validation of a worksheet: `<dataValidation type="list">` rules read
 //! from the sheet XML, and the allowed values of the rule that covers one cell. The source is
-//! an inline list (`"A,B,C"`), a range on this or another sheet, or a defined name that points
-//! at a range; anything else (a function such as OFFSET) offers no list. The dropdown's values
+//! an inline list (`"A,B,C"`), a range on this or another sheet, a defined name that points
+//! at a range, or a formula that finds one ([`super::list_source`]); anything else offers no list. The dropdown's values
 //! are capped at [`MAX_LIST_ITEMS`]; [`ViewWorkbook::validation_list_contains`] checks a typed
 //! value against the whole source.
 
@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use quick_xml::events::Event;
 
+use super::print_setup::DefinedName;
 use super::sheet::CellRange;
 use super::xml::{attr, bool_attr, xml_reader};
 use super::{compute::AllTables, CellValue, ViewSheet, ViewWorkbook};
@@ -230,7 +231,7 @@ pub fn parse_data_rules(xml: &[u8]) -> Vec<SheetRule> {
 }
 
 /// The values of an inline list `"a,b,""c"""` (the quotes are part of `source`).
-fn inline_items(source: &str) -> Option<Vec<String>> {
+pub(super) fn inline_items(source: &str) -> Option<Vec<String>> {
     let s = source.trim();
     let inner = s.strip_prefix('"')?.strip_suffix('"')?;
     Some(
@@ -245,7 +246,7 @@ fn inline_items(source: &str) -> Option<Vec<String>> {
 
 /// `'My sheet'!$A$1:$A$9` → (`My sheet`, range); `$A$1:$A$9` has no sheet. A whole-column
 /// reference (`$A:$A`) reads as the column's full height.
-fn parse_ref(text: &str) -> Option<(Option<String>, CellRange)> {
+pub(super) fn parse_ref(text: &str) -> Option<(Option<String>, CellRange)> {
     let t = text.trim().trim_start_matches('=');
     let (sheet, area) = match t.rfind('!') {
         Some(i) => {
@@ -288,29 +289,40 @@ struct Items {
     values: Vec<String>,
 }
 
+/// What the defined name `text` stands for, one of sheet `index` first.
+pub(super) fn find_name<'a>(names: &'a [DefinedName], index: usize, text: &str) -> Option<&'a str> {
+    let low = text.to_lowercase();
+    let hit = |of: Option<usize>| {
+        let mut all = names.iter().filter(|n| n.local_sheet == of);
+        all.find(|n| n.name.to_lowercase() == low)
+    };
+    hit(Some(index))
+        .or_else(|| hit(None))
+        .map(|n| n.value.as_str())
+}
+
 /// The list rule that covers a cell.
-fn list_rule(rules: &[SheetRule], row: u32, col: u32) -> Option<&DataRule> {
+fn list_rule(rules: &[SheetRule], row: u32, col: u32) -> Option<&SheetRule> {
     let list = |r: &&SheetRule| r.rule.kind == DataKind::List && !r.rule.formula1.trim().is_empty();
     let mut all = rules.iter().filter(list).filter(|r| r.covers(row, col));
-    all.next().map(|r| &r.rule)
+    all.next()
 }
 
-/// A sheet in which one cell has the value that is typed into it.
-struct WithTyped<'a> {
-    workbook: &'a ViewWorkbook,
+/// A sheet in which one cell may have the value that is typed into it, and the sheets beside it.
+pub(super) struct Typed<'a> {
+    pub workbook: &'a ViewWorkbook,
     /// The place of the sheet in the workbook.
-    index: usize,
-    sheet: &'a ViewSheet,
-    /// 1-based.
-    at: (u32, u32),
-    value: Val,
+    pub index: usize,
+    pub sheet: &'a ViewSheet,
+    /// The cell, its row and column from 1, and the value.
+    pub typed: Option<((u32, u32), Val)>,
 }
 
-impl CellLookup for WithTyped<'_> {
+impl CellLookup for Typed<'_> {
     fn value(&self, row: u32, col: u32) -> Val {
-        match (row, col) == self.at {
-            true => self.value.clone(),
-            false => self.sheet.value(row, col),
+        match &self.typed {
+            Some((at, value)) if *at == (row, col) => value.clone(),
+            _ => self.sheet.value(row, col),
         }
     }
 
@@ -327,14 +339,17 @@ impl CellLookup for WithTyped<'_> {
         r: &crate::xlsx::cond_format::CellRange,
         f: &mut dyn FnMut(u32, u32, RuleCell),
     ) {
+        let Some((at, value)) = &self.typed else {
+            return self.sheet.for_each_cell(r, f);
+        };
         self.sheet.for_each_cell(r, &mut |row, col, cell| {
-            if (row, col) != self.at {
+            if (row, col) != *at {
                 f(row, col, cell);
             }
         });
-        if r.contains(self.at.0, self.at.1) {
-            if let Some(cell) = RuleCell::of(self.value.clone()) {
-                f(self.at.0, self.at.1, cell);
+        if r.contains(at.0, at.1) {
+            if let Some(cell) = RuleCell::of(value.clone()) {
+                f(at.0, at.1, cell);
             }
         }
     }
@@ -412,12 +427,11 @@ impl ViewWorkbook {
             None => Val::Text(typed.to_string()),
         };
         let view = self.sheet_at(index)?;
-        let cells = WithTyped {
+        let cells = Typed {
             workbook: self,
             index,
             sheet: &view,
-            at: (row + 1, col + 1),
-            value,
+            typed: Some(((row + 1, col + 1), value)),
         };
         let anchor = (ranges[0].first_row + 1, ranges[0].first_col + 1);
         let tables = AllTables::of(self);
@@ -531,19 +545,19 @@ impl ViewWorkbook {
             .sheet_index(sheet)
             .ok_or_else(|| format!("no sheet named '{sheet}'"))?;
         let rules = self.data_rules(index)?;
-        let Some(rule) = list_rule(&rules, row, col) else {
+        let Some(SheetRule { ranges, rule }) = list_rule(&rules, row, col) else {
             return Ok(None);
         };
+        let anchor = (ranges[0].first_row, ranges[0].first_col);
+        let source = self.source_for(index, &rule.formula1, anchor, (row, col))?;
         let as_text = self.is_text_cell(index, row, col)?;
-        let Some((items, truncated)) =
-            self.list_items(index, &rule.formula1, 0, locale, as_text)?
-        else {
+        let Some((items, truncated)) = self.list_items(index, &source, 0, locale, as_text)? else {
             return Ok(None);
         };
         if truncated {
             // The owner types into this cell next: read the whole source now, so the check of
             // a typed value (`validation_list_contains_in`) is a lookup.
-            self.list_set(index, &rule.formula1, locale)?;
+            self.list_set(index, &source, locale)?;
         }
         let some = |t: &str| Some(t.to_string()).filter(|t| !t.is_empty());
         Ok(Some(ValidationList {
@@ -635,20 +649,8 @@ impl ViewWorkbook {
         }
         // A defined name (local to the sheet first), looked through once or twice.
         if depth < 2 {
-            let low = text.to_lowercase();
-            let hit = |local: bool| {
-                self.defined_names.iter().find(|n| {
-                    n.name.to_lowercase() == low
-                        && if local {
-                            n.local_sheet == Some(index)
-                        } else {
-                            n.local_sheet.is_none()
-                        }
-                })
-            };
-            if let Some(n) = hit(true).or_else(|| hit(false)) {
-                let value = n.value.clone();
-                return self.each_source_value(index, &value, depth + 1, locale, f);
+            if let Some(value) = find_name(&self.defined_names, index, text) {
+                return self.each_source_value(index, value, depth + 1, locale, f);
             }
         }
         Ok(false)
@@ -738,10 +740,12 @@ impl ViewWorkbook {
             .sheet_index(sheet)
             .ok_or_else(|| format!("no sheet named '{sheet}'"))?;
         let rules = self.data_rules(index)?;
-        let Some(rule) = list_rule(&rules, row, col) else {
+        let Some(SheetRule { ranges, rule }) = list_rule(&rules, row, col) else {
             return Ok(None);
         };
-        let Some(set) = self.list_set(index, &rule.formula1, locale)? else {
+        let anchor = (ranges[0].first_row, ranges[0].first_col);
+        let source = self.source_for(index, &rule.formula1, anchor, (row, col))?;
+        let Some(set) = self.list_set(index, &source, locale)? else {
             return Ok(None);
         };
         let opts = FormatOptions {

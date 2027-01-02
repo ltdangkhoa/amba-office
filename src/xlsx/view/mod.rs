@@ -27,6 +27,7 @@ mod drawing_link;
 mod head;
 mod hit;
 mod layout;
+mod list_source;
 pub(in crate::xlsx) mod live;
 mod named;
 mod notes;

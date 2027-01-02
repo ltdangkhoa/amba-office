@@ -19,6 +19,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   A number alone is an answer too. Without a certain value, and with `OFFSET`, `INDIRECT`, `SUBTOTAL` or `RAND`, a conditional format shows nothing and a
   value is not checked. A sheet keeps the cells its rules have read until a value changes; other implementors of
   `cond_format::CellLookup` can do the same (`rule_cells`) and say which cells have a formula without a value (`for_each_cell`).
+- Lists of data validation that a formula finds: by another cell (`INDIRECT($A2)`, `IF`, `CHOOSE`), growing with their values (`OFFSET`, `INDEX`, also
+  behind a defined name), and the columns of a table by `INDIRECT`. They offer and check the cells they come to for the cell asked.
 - `new_file::workbook`, `new_file::document` and `new_file::deck` make an empty `.xlsx`, `.docx` or `.pptx` file, without a title
   or an author.
 - `delimited::to_xlsx_named` converts a delimited file to a workbook whose sheet has the name given.
@@ -106,6 +108,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A list of data validation whose range is not fixed (`A2:A9` and not `$A$2:$A$9`) moves with the cell that has it.
 - A conditional format that compares a cell with a value is not shown for a cell with an error, which counted as a text.
 - A shape that shows a cell and a form control that is linked to one follow it when rows, columns or cells are inserted, deleted
   or moved, when its sheet is renamed, and on a copy of their sheet. Before, they could show or write another cell.

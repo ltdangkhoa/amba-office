@@ -121,7 +121,7 @@ fn defined_name_global_and_local() {
 
 #[test]
 fn cell_without_a_rule_and_unsupported_sources() {
-    let body = format!("<sheetData/>{}", dv("", "A1", "OFFSET($A$1,0,0,3,1)"));
+    let body = format!("<sheetData/>{}", dv("", "A1", "UNIQUE($A$1:$A$3)"));
     let wb = book(&["S"], &[body], "");
     assert!(
         wb.validation_list("S", 5, 5).unwrap().is_none(),
@@ -129,7 +129,7 @@ fn cell_without_a_rule_and_unsupported_sources() {
     );
     assert!(
         wb.validation_list("S", 0, 0).unwrap().is_none(),
-        "a function offers no list"
+        "values that stand in no cells"
     );
     let wb = book(&["S"], &["<sheetData/>".to_string()], "");
     assert!(wb.validation_list("S", 0, 0).unwrap().is_none());

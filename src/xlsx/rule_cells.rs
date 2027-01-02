@@ -287,7 +287,7 @@ fn of_place(name: &str) -> bool {
         .any(|f| f.eq_ignore_ascii_case(name))
 }
 
-fn moved(formula: &str, (drow, dcol): (i64, i64)) -> String {
+pub(crate) fn moved(formula: &str, (drow, dcol): (i64, i64)) -> String {
     match (drow, dcol) {
         (0, 0) => formula.to_string(),
         _ => refs::edit_formula(formula, &RefEdit::Translate { drow, dcol }, None),

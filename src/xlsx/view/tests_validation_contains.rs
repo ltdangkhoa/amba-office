@@ -70,7 +70,7 @@ fn values_past_the_dropdown_cap_are_in_the_list() {
 fn inline_lists_names_and_other_sheets() {
     let first = format!(
         "<sheetData/>{}",
-        r#"<dataValidations count="3"><dataValidation type="list" sqref="A1"><formula1>&quot;Đỏ,Xanh, Vàng&quot;</formula1></dataValidation><dataValidation type="list" sqref="B1"><formula1>Mau</formula1></dataValidation><dataValidation type="list" sqref="C1"><formula1>OFFSET($A$1,0,0,3)</formula1></dataValidation></dataValidations>"#
+        r#"<dataValidations count="3"><dataValidation type="list" sqref="A1"><formula1>&quot;Đỏ,Xanh, Vàng&quot;</formula1></dataValidation><dataValidation type="list" sqref="B1"><formula1>Mau</formula1></dataValidation><dataValidation type="list" sqref="C1"><formula1>UNIQUE($A$1:$A$3)</formula1></dataValidation></dataValidations>"#
     );
     let second = format!("<sheetData>{}</sheetData>", column(3, |r| format!("T{r}")));
     let wb = book(
@@ -84,7 +84,7 @@ fn inline_lists_names_and_other_sheets() {
     assert_eq!(has(0, "Tím"), Some(false));
     assert_eq!(has(1, "t3"), Some(true), "a defined name on another sheet");
     assert_eq!(has(1, "T4"), Some(false));
-    assert_eq!(has(2, "T1"), None, "a function source offers no list");
+    assert_eq!(has(2, "T1"), None, "values that stand in no cells");
 }
 
 #[test]

@@ -1,11 +1,11 @@
 /**
  * Rules with formulas over ranges: a conditional format that finds the values that occur twice, one for what is over the
- * average, and a data validation that refuses a second one. Against the real app, on the synthetic
+ * average, a data validation that refuses a second one, and a list that another cell chooses. Against the real app, on the synthetic
  * `filter-colors-xlsx` (sheet "Công nợ": B2:B7 = 10, 60, 20, 30, 40, 45; the cells B2 and B4 are yellow, and a rule makes
  * what is over 50 yellow). Every check reads the tile that the grid paints or the file on disk.
  */
 import { decodeTile } from "amba-office-render";
-import { byTestId, click, frames, press, testId, typeInto, waitFor } from "../dom";
+import { byTestId, click, clickAt, frames, press, testId, typeInto, waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes } from "../files";
 import { clickCell, dragCells, gridKey, nextVersion, pickControl, pressControl, typeAtFocus, version, viewerRoot } from "../grid";
 import type { Harness, StepContext } from "../harness";
@@ -33,8 +33,8 @@ const scenario: Scenario = {
       await frames(3);
     };
     const gone = (id: string) => waitFor(() => !byTestId(id, root()), `${id} to close`, 8000);
-    const type = async (row: number, text: string) => {
-      await clickCell(row, 1);
+    const type = async (row: number, text: string, col = 1) => {
+      await clickCell(row, col);
       await typeAtFocus(text);
       await gridKey("Enter");
     };
@@ -81,7 +81,7 @@ const scenario: Scenario = {
       await sees(s, `${RED} ${YELLOW} ${YELLOW} ${RED} - ${RED}`, "200 is over it");
     });
 
-    await h.step("x-rule-formulas-3", "No value a second time", "Give B2:B7 the data validation =COUNTIF($B$2:$B$7,B2)=1. 60 in B4 is refused, 61 is written. Press ⌘Z until the file is as it was.", async (s) => {
+    await h.step("x-rule-formulas-3", "No value a second time", "Give B2:B7 the data validation =COUNTIF($B$2:$B$7,B2)=1. 60 in B4 is refused, 61 is written.", async (s) => {
       await dragCells(1, 1, 6, 1);
       await pressControl("dataValidation");
       const kind = (await testId("canvas-dv-kind", root(), 8000)) as HTMLSelectElement;
@@ -101,6 +101,37 @@ const scenario: Scenario = {
       await waitFor(() => !byTestId("canvas-cell-editor"), "the cell editor to close", 5000);
       s.check(version() === before, "60 is not written");
       await written("61", () => type(3, "61"));
+    });
+
+    await h.step("x-rule-formulas-4", "A list by another cell", "Type B2:B3 in D2 and give E2 the list =INDIRECT($D2): ▾ offers the two values. Type B5:B6 in D2: it offers those. Press ⌘Z until the file is as it was.", async (s) => {
+      const button = () => root().querySelector<HTMLElement>('[data-testid="canvas-validation-btn"]');
+      const offers = async () => {
+        await clickCell(1, 4);
+        const r = (await waitFor(button, "the ▾ button of E2", 8000)).getBoundingClientRect();
+        clickAt(r.left + r.width / 2, r.top + r.height / 2);
+        await testId("canvas-validation-list", root(), 8000);
+        const texts = [...root().querySelectorAll<HTMLElement>('[data-testid="canvas-validation-item"]')].map((e) => e.textContent?.trim());
+        await frames(2);
+        await s.shot("list");
+        await gridKey("Escape");
+        await waitFor(() => !byTestId("canvas-validation-list", root()), "the list to close", 5000);
+        return texts.join(" ");
+      };
+      await written("B2:B3", () => type(1, "B2:B3", 3));
+      await clickCell(1, 4);
+      await pressControl("dataValidation");
+      const kind = (await testId("canvas-dv-kind", root(), 8000)) as HTMLSelectElement;
+      kind.value = "list";
+      kind.dispatchEvent(new Event("change", { bubbles: true }));
+      await frames(2);
+      await input("canvas-dv-a", "=INDIRECT($D2)");
+      await written("the list", async () => click(await testId("canvas-dv-ok", root(), 8000)));
+      await gone("canvas-dv-dialog");
+      const before2 = await offers();
+      s.check(before2 === "200 60", `the list is ${before2}`);
+      await written("B5:B6", () => type(1, "B5:B6", 3));
+      const then = await offers();
+      s.check(then === "30 40", `the list is ${then}`);
       for (let i = writes; i > 0; i--) await written(`undo ${i}`, () => gridKey("z", { meta: true }));
       s.check(sameBytes(await fileBytes(abs), first), "the file is as it was opened");
     });
