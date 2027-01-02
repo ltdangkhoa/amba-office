@@ -14,6 +14,7 @@ use amba_office::xlsx::view::{SheetHead, ViewWorkbook};
 use crate::csv_view::{self, Choices, CsvView};
 use crate::error::read_error;
 use crate::held;
+use crate::held::there;
 use crate::reads::go_on;
 use crate::seen;
 use crate::{legacy_sheet, unlock, Clock, Limits, OpenError, SessionError, SheetCharts};
@@ -48,7 +49,7 @@ pub struct ViewCache {
 
 /// The grid reads the whole workbook into memory, so its size is limited.
 fn check_workbook_size(path: &Path, max: u64) -> Result<(), SessionError> {
-    let size = std::fs::metadata(path).map_err(read_error)?.len();
+    let size = there(|| std::fs::metadata(path)).map_err(read_error)?.len();
     if size > max {
         return Err(SessionError::over(
             "too_large",
@@ -79,7 +80,7 @@ fn open_workbook(path: &Path) -> Result<ViewWorkbook, SessionError> {
 /// The package in the encrypted file at `path`; `None` for any other file, which is not read.
 fn read_encrypted(path: &Path) -> Result<Option<Vec<u8>>, SessionError> {
     let mut head = [0; 4];
-    let read = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    let read = there(|| std::fs::File::open(path)).and_then(|mut f| f.read_exact(&mut head));
     if read.is_err() || !unlock::is_compound(&head) {
         return Ok(None);
     }
@@ -187,7 +188,7 @@ impl ViewCache {
     }
 
     fn key(path: &Path) -> Result<Key, SessionError> {
-        let meta = std::fs::metadata(path).map_err(read_error)?;
+        let meta = there(|| std::fs::metadata(path)).map_err(read_error)?;
         Ok(Key {
             path: path.to_path_buf(),
             mtime: meta.modified().ok(),

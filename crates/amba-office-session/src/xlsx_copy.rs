@@ -6,6 +6,7 @@ use amba_office::numfmt::{DateOrder, NumberLocale};
 
 use crate::csv_view;
 use crate::error::read_error;
+use crate::held::there;
 use crate::older;
 use crate::write::{exists, unprotected};
 use crate::{
@@ -83,7 +84,7 @@ pub(crate) fn source_of(
         return Err(exists(Version::of_file(&to.path).ok()));
     }
     // Without the lock: a writer replaces a file in one step, so this is one whole version.
-    let bytes = std::fs::read(&from.path).map_err(read_error)?;
+    let bytes = there(|| std::fs::read(&from.path)).map_err(read_error)?;
     older::readable(&bytes)?;
     if unlock::is_protected(&bytes) {
         if !o.unprotected && unlock::has_chosen_password(&bytes) {

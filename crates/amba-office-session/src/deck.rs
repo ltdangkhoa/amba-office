@@ -17,6 +17,7 @@ use amba_office::gate_pptx::verify_pptx_edit;
 use amba_office::pptx::ops::DeckScope;
 
 use crate::error::read_error;
+use crate::held::there;
 use crate::older::{self, edit_locked_ppt_with, edit_ppt_with};
 use crate::same_content::same_content;
 use crate::write::{port, Made, Writing};
@@ -351,12 +352,12 @@ impl Session {
     pub(crate) fn deck_file(&self, t: &Target) -> Result<Vec<u8>, SessionError> {
         self.check_deck_size(&t.path)?;
         Ok(unlock::package(
-            std::fs::read(&t.path).map_err(read_error)?,
+            there(|| std::fs::read(&t.path)).map_err(read_error)?,
         )?)
     }
 
     fn check_deck_size(&self, path: &Path) -> Result<(), SessionError> {
-        let size = std::fs::metadata(path).map_err(read_error)?.len();
+        let size = there(|| std::fs::metadata(path)).map_err(read_error)?.len();
         let max = self.limits().deck_bytes;
         if size <= max {
             return Ok(());

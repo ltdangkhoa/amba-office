@@ -13,6 +13,7 @@ use amba_office::gate::GateReport;
 use amba_office::gate_docx::verify_docx_edit;
 
 use crate::error::read_error;
+use crate::held::there;
 use crate::older::doc::{self, SaveError};
 use crate::older::gate_bin::{verify_doc_save, verify_relock};
 use crate::older::offcrypto;
@@ -362,7 +363,10 @@ impl Session {
     /// The file `t` as a `.docx` package, for reading.
     pub(crate) fn document_package(&self, t: &Target) -> Result<Vec<u8>, SessionError> {
         check_type(&t.path)?;
-        package_of(&t.path, std::fs::read(&t.path).map_err(read_error)?)
+        package_of(
+            &t.path,
+            there(|| std::fs::read(&t.path)).map_err(read_error)?,
+        )
     }
 
     /// [`document_package`](Session::document_package) of version `base`.
@@ -378,7 +382,7 @@ impl Session {
     }
 
     fn check_document_size(&self, path: &Path) -> Result<(), SessionError> {
-        let size = std::fs::metadata(path).map_err(read_error)?.len();
+        let size = there(|| std::fs::metadata(path)).map_err(read_error)?.len();
         let max = self.limits().document_bytes;
         if size <= max {
             return Ok(());

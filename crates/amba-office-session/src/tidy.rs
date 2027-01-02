@@ -30,6 +30,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::edit::Format;
 use crate::error::read_error;
+use crate::held::there;
 use crate::reads::go_on;
 use crate::sheet::unreadable;
 use crate::write::{port, same_version, Made};
@@ -406,7 +407,7 @@ impl Session {
                 }
             }
         }
-        let bytes = unlock::package(std::fs::read(path).map_err(read_error)?)?;
+        let bytes = unlock::package(there(|| std::fs::read(path)).map_err(read_error)?)?;
         let mut a = ZipArchive::new(Cursor::new(bytes.as_slice()))
             .map_err(|e| unreadable(e.to_string()))?;
         let (named, unused) = match read_entry(&mut a, STYLES_PART).map_err(unreadable)? {

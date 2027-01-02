@@ -16,6 +16,7 @@ pub use amba_office::delimited::{
 };
 
 use crate::error::read_error;
+use crate::held::there;
 use crate::{ReadTextAs, SessionError, Version};
 
 /// How the delimited files of a session are read.
@@ -124,7 +125,7 @@ pub(crate) fn open(path: &Path, max_bytes: u64, o: &ViewOptions) -> Result<CsvVi
 }
 
 pub(crate) fn check_size(path: &Path, max_bytes: u64) -> Result<(), SessionError> {
-    let size = std::fs::metadata(path).map_err(read_error)?.len();
+    let size = there(|| std::fs::metadata(path)).map_err(read_error)?.len();
     if size > max_bytes {
         return Err(SessionError::over(
             "too_large",

@@ -12,6 +12,7 @@
 //!   never end.
 //! - A panic while a lock is held releases it. Writes are atomic, so the file is whole.
 
+use crate::held::there;
 use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
@@ -179,7 +180,7 @@ fn acquire(path: &Path, limit: Option<Duration>) -> Result<FileLock, LockError> 
 /// The canonical path. For a file that does not exist: its nearest existing folder, canonical,
 /// and the rest of the path, so the key stays the same once the file is created.
 fn key_of(path: &Path) -> PathBuf {
-    if let Ok(p) = path.canonicalize() {
+    if let Ok(p) = there(|| path.canonicalize()) {
         return p;
     }
     let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());

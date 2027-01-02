@@ -25,6 +25,7 @@ use crate::document::twin;
 use crate::document_links::{Generations, KeptLinks};
 use crate::document_typed::{KeptTyped, TypedViews};
 use crate::error::read_error;
+use crate::held::there;
 use crate::kept_lines::KeptLines;
 use crate::reads::go_on;
 use crate::seen;
@@ -115,7 +116,7 @@ pub fn check_layable(path: &Path, max: u64) -> Result<(), SessionError> {
             ),
         ));
     }
-    let size = std::fs::metadata(path).map_err(read_error)?.len();
+    let size = there(|| std::fs::metadata(path)).map_err(read_error)?.len();
     if size > max {
         return Err(SessionError::over(
             "too_large",

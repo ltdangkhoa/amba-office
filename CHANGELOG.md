@@ -116,6 +116,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A file whose XML is nested thousands of elements deep ended the stack of the thread that read or edited it, and with
+  it the process. A part is read at most 256 elements deep now, as it was for a preview already, and is refused above.
 - A calculation whose time was over between two sheets did not say so, and its formulas without a value were not named as waiting.
 - A list of data validation whose range is not fixed (`A2:A9` and not `$A$2:$A$9`) moves with the cell that has it.
 - A conditional format that compares a cell with a value is not shown for a cell with an error, which counted as a text.

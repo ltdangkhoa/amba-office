@@ -1,3 +1,4 @@
+use crate::held::there;
 use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
@@ -31,7 +32,7 @@ pub struct Version(String);
 impl Version {
     /// The version of the file at `path` now.
     pub fn of_file(path: &Path) -> std::io::Result<Version> {
-        let meta = std::fs::metadata(path)?;
+        let meta = there(|| std::fs::metadata(path))?;
         let modified = meta
             .modified()
             .ok()

@@ -28,6 +28,7 @@ use amba_office::xlsx::scope::EditScope;
 use crate::document_links::{is_current, other_layout};
 use crate::error::read_error;
 use crate::held;
+use crate::held::there;
 use crate::lock::{lock, lock_within, FileLock};
 use crate::older;
 use crate::seen;
@@ -161,7 +162,7 @@ pub(crate) fn read_stable(
     wait: Duration,
 ) -> Result<Option<(Vec<u8>, Version)>, SessionError> {
     // A dangling link is there, and not readable.
-    if path.symlink_metadata().is_err() {
+    if there(|| path.symlink_metadata()).is_err() {
         return Ok(None);
     }
     let mut version = Version::of_file(path).map_err(read_error)?;
@@ -182,7 +183,7 @@ pub(crate) fn read_stable(
 fn read_when_free(path: &Path, wait: Duration) -> Result<Vec<u8>, SessionError> {
     let start = Instant::now();
     loop {
-        match std::fs::read(path) {
+        match there(|| std::fs::read(path)) {
             Err(e) if !held::in_use(&e, path) => return Err(read_error(e)),
             Err(_) if !held::freed(path, start, wait) => return Err(held::busy()),
             Err(_) => {}

@@ -15,6 +15,7 @@ use amba_office::pptx_layout::{layout_pptx, layout_pptx_first, SlideDeck, SlideO
 use crate::deck::package_of;
 use crate::deck_lines::slide_lines;
 use crate::error::read_error;
+use crate::held::there;
 use crate::reads::go_on;
 use crate::seen;
 use crate::{Limits, OpenError, Ports, SessionError, SessionEvent, Version};
@@ -150,7 +151,7 @@ pub fn check_drawable(path: &Path, max: u64) -> Result<(), SessionError> {
             ),
         ));
     }
-    let size = std::fs::metadata(path).map_err(read_error)?.len();
+    let size = there(|| std::fs::metadata(path)).map_err(read_error)?.len();
     if size > max {
         return Err(SessionError::over(
             "too_large",

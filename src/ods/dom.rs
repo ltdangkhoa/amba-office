@@ -2,6 +2,7 @@
 //! `settings.xml`, and the style sections of `content.xml`). The body of `content.xml` is
 //! streamed instead (`content.rs`).
 
+use crate::verifier::xml::MAX_DEPTH;
 use std::io::BufRead;
 
 use quick_xml::events::{BytesStart, Event};
@@ -100,11 +101,17 @@ pub(crate) fn read_subtree<R: BufRead>(
             matches!(event, Event::Text(_) | Event::GeneralRef(_)),
         );
         match event {
-            Event::Start(e) => stack.push(Element {
-                name: name_of(&e),
-                attrs: attributes(&e),
-                children: Vec::new(),
-            }),
+            Event::Start(e) => {
+                if stack.len() >= MAX_DEPTH {
+                    let deep = format!("elements nested deeper than {MAX_DEPTH}");
+                    return Err(std::io::Error::other(deep).into());
+                }
+                stack.push(Element {
+                    name: name_of(&e),
+                    attrs: attributes(&e),
+                    children: Vec::new(),
+                });
+            }
             Event::Empty(e) => {
                 if let Some(top) = stack.last_mut() {
                     top.children.push(Node::Element(Element {

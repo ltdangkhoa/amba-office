@@ -7,6 +7,10 @@ use quick_xml::Reader;
 
 use crate::xml_chars::{clean, cleaned, held};
 
+/// Deepest nesting of elements that is read; Office files rarely pass 60. What works on a tree calls itself for the
+/// elements in an element, and without a limit a small file would end the stack, and with it the process.
+pub(crate) const MAX_DEPTH: usize = 256;
+
 #[derive(Clone, Debug)]
 pub enum Node {
     El(El),
@@ -164,7 +168,7 @@ pub(crate) fn parse_split(
     let mut decl = None;
     let mut buf = Vec::new();
     let mut in_text = false;
-    // Set only inside a preview call (`crate::preview`): a depth cap.
+    // A preview call (`crate::preview`) has a depth cap of its own.
     let max_depth = crate::preview::guard::max_xml_depth();
     let can_stop = max_depth.is_some() || crate::preview::guard::can_stop();
     let mut events = 0u32;
@@ -199,11 +203,12 @@ pub(crate) fn parse_split(
                     ));
                 }
                 el.attrs.shrink_to_fit();
-                if let Some(cap) = max_depth {
-                    if stack.len() > cap {
+                let cap = max_depth.unwrap_or(MAX_DEPTH);
+                if stack.len() > cap {
+                    if max_depth.is_some() {
                         crate::preview::guard::note_too_deep();
-                        return Err(format!("xml: elements nested deeper than {cap}"));
                     }
+                    return Err(format!("xml: elements nested deeper than {cap}"));
                 }
                 if is_empty {
                     if let Some(el) = take(&stack, el) {
@@ -388,3 +393,7 @@ fn canon_el(e: &El, scopes: &mut Vec<Vec<(String, String)>>, out: &mut String) {
     out.push_str("</>");
     scopes.pop();
 }
+
+#[cfg(test)]
+#[path = "xml_depth_tests.rs"]
+mod depth_tests;

@@ -13,6 +13,7 @@ use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
+use crate::held::there;
 use crate::{Hash, Version};
 
 /// The files a process keeps notes of. Without its note a file is known by its version alone.
@@ -32,7 +33,7 @@ fn table() -> MutexGuard<'static, HashMap<PathBuf, (Version, Hash)>> {
 /// Reads the file at `path` for a view, and notes its content.
 pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     let version = Version::of_file(path).ok();
-    let bytes = std::fs::read(path)?;
+    let bytes = there(|| std::fs::read(path))?;
     if let Some(version) = version.filter(|v| is_at(path, v)) {
         note(path, &version, sign(&mut Cursor::new(&bytes)).ok());
     }
@@ -46,7 +47,7 @@ pub(crate) fn note_package(path: &Path) {
         return;
     };
     let sign = || -> std::io::Result<Option<Hash>> {
-        let mut file = std::fs::File::open(path)?;
+        let mut file = there(|| std::fs::File::open(path))?;
         let size = file.seek(SeekFrom::End(0))?;
         match parts_at(&mut file, size)? {
             Some(from) => hash_from(&mut file, from).map(Some),
@@ -66,7 +67,7 @@ fn is_at(path: &Path, version: &Version) -> bool {
 /// The first note of a version stays: a view made from it may still be on a screen when the file
 /// is read once more.
 fn note(path: &Path, version: &Version, sign: Option<Hash>) {
-    let (Ok(file), Some(sign)) = (path.canonicalize(), sign) else {
+    let (Ok(file), Some(sign)) = (there(|| path.canonicalize()), sign) else {
         return;
     };
     let mut table = table();

@@ -38,6 +38,8 @@ may break the API.
 
 ### Fixed
 
+- On Windows a file could seem to be missing for a moment while another write replaced it, and an edit was refused with
+  `NotFound`. It is looked for again.
 - The numbers of a file's writes, `seq` of `SessionEvent`, go on after a write that makes the file through a path such as `a/../b.xlsx`
   or a link to its folder, and on Windows after one during which the system did not answer for the file. They began again at 1.
 

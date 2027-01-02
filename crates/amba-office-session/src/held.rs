@@ -44,6 +44,24 @@ pub(crate) fn freed(path: &Path, since: Instant, limit: Duration) -> bool {
     false
 }
 
+/// What `look` finds at a path. On Windows a file that is being replaced can seem to be missing for a
+/// moment, so one that is not found is looked for again. A file that is missing costs 20 ms there.
+pub(crate) fn there<T>(look: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    found_within(if cfg!(windows) { 4 } else { 0 }, look)
+}
+
+fn found_within<T>(more: u32, look: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut found = look();
+    for _ in 0..more {
+        if !matches!(&found, Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        found = look();
+    }
+    found
+}
+
 /// Whether another program keeps the file at `path` from being read.
 pub(crate) fn unreadable(path: &Path) -> bool {
     cfg!(windows) && std::fs::File::open(path).is_err_and(|e| in_use(&e, path))
@@ -67,4 +85,51 @@ fn cannot_be_replaced(path: &Path) -> bool {
 #[cfg(not(windows))]
 fn cannot_be_replaced(_: &Path) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::io::ErrorKind;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_file_that_is_missing_for_a_moment_is_found() {
+        let asked = Cell::new(0);
+        let look = |missing: i32, kind: ErrorKind| {
+            asked.set(0);
+            found_within(4, || {
+                asked.set(asked.get() + 1);
+                if asked.get() <= missing {
+                    return Err(Error::from(kind));
+                }
+                Ok(())
+            })
+            .is_ok()
+        };
+        assert!(look(2, ErrorKind::NotFound) && asked.get() == 3);
+        assert!(!look(99, ErrorKind::NotFound) && asked.get() == 5);
+        assert!(!look(99, ErrorKind::PermissionDenied) && asked.get() == 1);
+    }
+
+    #[test]
+    fn a_file_that_is_being_replaced_is_there() {
+        let dir = crate::test_dir::TestDir::new();
+        let path = dir.file("a.xlsx", b"0");
+        let done = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                while !done.load(Ordering::SeqCst) {
+                    crate::Version::of_file(&path).unwrap();
+                    there(|| path.canonicalize()).unwrap();
+                }
+            });
+            for i in 0..300 {
+                // Another look at the file may keep it from being replaced for longer than it waits.
+                let _ = crate::atomic_write(&path, i.to_string().as_bytes());
+            }
+            done.store(true, Ordering::SeqCst);
+        });
+    }
 }

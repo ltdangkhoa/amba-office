@@ -14,6 +14,7 @@ use amba_office_view::{Area, Dir, NoAnswer, Page, PageLinks, Place, Range, Side,
 use serde::Serialize;
 
 use crate::error::read_error;
+use crate::held::there;
 use crate::text_page::text_page;
 use crate::write::{check_base, same_version};
 use crate::{DocumentPage, LaidDocument, Session, SessionError, ShownLayout, Target, Version};
@@ -68,7 +69,7 @@ fn current() -> MutexGuard<'static, ShownList> {
 }
 
 fn canonical(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    there(|| path.canonicalize()).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Whether the layout `generation` is the last one a viewer of `path` was answered with.

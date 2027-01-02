@@ -14,6 +14,7 @@ use amba_office::xlsx::{EResult, Workbook};
 
 use crate::cells::keep_styled;
 use crate::error::read_error;
+use crate::held::there;
 use crate::older::{self, xls::SaveError, EditedXls};
 use crate::same_content::same_content;
 use crate::sheet::{kind_of, Kind};
@@ -288,7 +289,7 @@ fn apply(
 impl Session {
     /// Workbooks are read into memory as a whole.
     pub(crate) fn check_size(&self, path: &Path) -> Result<(), SessionError> {
-        let size = std::fs::metadata(path).map_err(read_error)?.len();
+        let size = there(|| std::fs::metadata(path)).map_err(read_error)?.len();
         let max = self.limits().workbook_bytes;
         if size > max {
             return Err(SessionError::invalid(
@@ -505,7 +506,7 @@ impl Session {
             return Err(exists(Version::of_file(&to.path).ok()));
         }
         // Without the lock: a writer replaces a file in one step, so this is one whole version.
-        let bytes = std::fs::read(&from.path).map_err(read_error)?;
+        let bytes = there(|| std::fs::read(&from.path)).map_err(read_error)?;
         self.replace(to, bytes, &Precondition::MustNotExist, m)
     }
 
