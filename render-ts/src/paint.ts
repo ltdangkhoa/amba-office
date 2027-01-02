@@ -4,8 +4,9 @@
  * crate's raster output (`src/display/raster.rs`):
  *
  * - Push items map to `save()` + clip/transform and pop to `restore()`; clips intersect.
- * - An opacity group draws into an offscreen layer of the target's pixel size and is
+ * - An opacity group draws into an offscreen layer as large as what it draws and is
  *   composited once with `globalAlpha` at its pop (clipped by the clip in force at its push).
+ *   A group of one item that cannot overlap itself needs no layer: its alpha is that of the group.
  *   Like the raster output, at most {@link MAX_LAYERS} layers nest; deeper groups (or when no
  *   layer can be created) fall back to multiplying `globalAlpha` into each item.
  * - Images decode once per list ({@link loadDisplayListImages}, `createImageBitmap`); the crop
@@ -217,8 +218,51 @@ function transformBox(m: M, b: Box): Box {
 
 type Frame =
   | { kind: "state"; page: M }
-  | { kind: "layer"; parent: CanvasRenderingContext2D; opacity: number; page: M }
+  | { kind: "layer"; parent: CanvasRenderingContext2D; opacity: number; page: M; area: Area; origin: [number, number] }
   | { kind: "alpha"; page: M };
+
+/** Whole device pixels of the target. */
+interface Area { x: number; y: number; w: number; h: number }
+
+/** Alone in its group such an item is as transparent with the group's alpha as the group would be. */
+const ALONE: ReadonlySet<Item["kind"]> = new Set<Item["kind"]>(["fillRect", "strokeRect", "fillPath", "strokePath", "image"]);
+
+/**
+ * The device pixels that the opacity group begun by `items[at]` draws on, no more than `width` × `height`.
+ * `m` is the transform in force there. Null when it needs no layer: it shows nothing, or one item that is `ALONE`.
+ */
+function groupArea(items: readonly Item[], at: number, m: M, width: number, height: number): Area | null {
+  const outer: M[] = [];
+  let now = m;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  let drawn = 0;
+  let inner = false;
+  for (let i = at + 1; i < items.length; i++) {
+    const item = items[i];
+    if (item.kind === "pop") {
+      if (!outer.length) break;
+      now = outer.pop()!;
+    } else if (item.kind === "pushTransform" || item.kind === "pushClipRect" || item.kind === "pushClipPath" || item.kind === "pushOpacity") {
+      outer.push(now);
+      if (item.kind === "pushTransform") now = mul(now, affine(item.transform));
+      inner ||= item.kind === "pushOpacity";
+    } else {
+      const b = itemBox(item);
+      if (!b) continue;
+      const box = transformBox(now, b);
+      x0 = Math.min(x0, box[0]);
+      y0 = Math.min(y0, box[1]);
+      x1 = Math.max(x1, box[2]);
+      y1 = Math.max(y1, box[3]);
+      drawn += ALONE.has(item.kind) ? 1 : 2;
+    }
+  }
+  if (drawn === 0 || (drawn === 1 && !inner)) return null;
+  // Two pixels more for smoothed edges and hairlines.
+  const [left, top] = [Math.max(0, Math.floor(x0) - 2), Math.max(0, Math.floor(y0) - 2)];
+  const [w, h] = [Math.min(width, Math.ceil(x1) + 2) - left, Math.min(height, Math.ceil(y1) + 2) - top];
+  return w > 0 && h > 0 ? { x: left, y: top, w, h } : null;
+}
 
 function tracePath(ctx: CanvasRenderingContext2D, path: PathCmd[]): void {
   ctx.beginPath();
@@ -296,6 +340,25 @@ export function paintDisplayList(target: CanvasRenderingContext2D, list: Display
   let ctx = target;
   let page: M = IDENTITY;
   let layerDepth = 0;
+  /** Where the context's pixels begin on the target. */
+  let origin: [number, number] = [0, 0];
+  /** Layers that are composited, for the next group: a slide can have thousands of transparent shapes. */
+  const spare: CanvasRenderingContext2D[] = [];
+  const drop = (layer: CanvasRenderingContext2D) => void (attached && (layer.canvas as Partial<HTMLCanvasElement>).remove?.());
+  const layerFor = ({ w, h }: Area) => {
+    const i = spare.findIndex(({ canvas }) => canvas.width >= w && canvas.height >= h);
+    if (i < 0) {
+      // A larger one takes the place of one that was too small.
+      const small = spare.pop();
+      if (small) drop(small);
+      return createLayer(Math.max(w, small?.canvas.width ?? 0), Math.max(h, small?.canvas.height ?? 0));
+    }
+    const [layer] = spare.splice(i, 1);
+    layer.setTransform(1, 0, 0, 1, 0, 0);
+    layer.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
+    return layer;
+  };
+  const toLayer = (m: M): M => [m[0], m[1], m[2], m[3], m[4] - origin[0], m[5] - origin[1]];
 
   const visible = (item: Item) => {
     if (!view) return true;
@@ -330,9 +393,11 @@ export function paintDisplayList(target: CanvasRenderingContext2D, list: Display
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha *= f.opacity;
-      ctx.drawImage(layer.canvas, 0, 0);
+      origin = f.origin;
+      const { x, y, w, h } = f.area;
+      ctx.drawImage(layer.canvas, 0, 0, w, h, x - origin[0], y - origin[1], w, h);
       ctx.restore();
-      if (attached) (layer.canvas as Partial<HTMLCanvasElement>).remove?.();
+      spare.push(layer);
     } else {
       ctx.restore();
     }
@@ -346,7 +411,7 @@ export function paintDisplayList(target: CanvasRenderingContext2D, list: Display
   target.textAlign = "left";
   target.textBaseline = "alphabetic";
 
-  for (const item of list.items) {
+  for (const [i, item] of list.items.entries()) {
     switch (item.kind) {
       case "pushClipRect":
         stack.push({ kind: "state", page });
@@ -368,13 +433,15 @@ export function paintDisplayList(target: CanvasRenderingContext2D, list: Display
         page = mul(page, affine(item.transform));
         continue;
       case "pushOpacity": {
-        const layer = layerDepth < MAX_LAYERS ? createLayer(target.canvas.width, target.canvas.height) : null;
-        if (layer) {
-          stack.push({ kind: "layer", parent: ctx, opacity: item.opacity, page });
+        const area = layerDepth < MAX_LAYERS ? groupArea(list.items, i, mul(base, page), target.canvas.width, target.canvas.height) : null;
+        const layer = area && layerFor(area);
+        if (area && layer) {
+          stack.push({ kind: "layer", parent: ctx, opacity: item.opacity, page, area, origin });
+          origin = [area.x, area.y];
           layerDepth++;
           stats.layers++;
           ctx = layer;
-          ctx.setTransform(...mul(base, page));
+          ctx.setTransform(...toLayer(mul(base, page)));
           ctx.textAlign = "left";
           ctx.textBaseline = "alphabetic";
         } else {
@@ -416,7 +483,7 @@ export function paintDisplayList(target: CanvasRenderingContext2D, list: Display
         ctx.stroke();
         break;
       case "shadow": {
-        const m = mul(base, page);
+        const m = toLayer(mul(base, page));
         const ox = m[0] * item.dx + m[2] * item.dy;
         const oy = m[1] * item.dx + m[3] * item.dy;
         const blur = item.blur * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
@@ -459,6 +526,7 @@ export function paintDisplayList(target: CanvasRenderingContext2D, list: Display
     stats.drawn++;
   }
   while (stack.length > 0) pop();
+  spare.forEach(drop);
   target.restore();
   return stats;
 }

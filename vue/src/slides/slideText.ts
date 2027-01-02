@@ -8,7 +8,7 @@
 import { foldWithMap } from "../text/fold";
 import type { DocumentTarget } from "../document/host";
 import type { PptxSlideLayout, SlidePtRect, SlideTextInfo } from "./types";
-import { findOnPage } from "../text/find";
+import { findOnPage, type TextFound } from "../text/find";
 import { isAsk, selectionRects, type LinkedPages, type TextPlace } from "../text/lines";
 import { placeOf } from "../text/place";
 import { findOnSlide, findShape, linedSlide, onlyPieces, rangeRects as selRects, readingOrder, type LinedSlide } from "./slideSelection";
@@ -134,17 +134,21 @@ export function findInSlides(paragraphs: SlideParagraph[], query: string): Slide
   if (!needle) return [];
   const hits: SlideHit[] = [];
   // A slide is searched once, not once for each of its paragraphs.
-  const found = new Map<LinedSlide, Map<number, SlidePtRect[][]>>();
+  const found = new Map<LinedSlide, Map<number, TextFound[]>>();
   const search = (all: LinedSlide) => {
-    const of = new Map<number, SlidePtRect[][]>();
-    for (const { from, rects } of findOnPage(all.pages, all.texts, 0, query)) of.set(from.paragraph, [...(of.get(from.paragraph) ?? []), rects]);
+    const of = new Map<number, TextFound[]>();
+    for (const f of findOnPage(all.pages, all.texts, 0, query)) {
+      const list = of.get(f.from.paragraph);
+      if (list) list.push(f);
+      else of.set(f.from.paragraph, [f]);
+    }
     found.set(all, of);
     return of;
   };
   for (const p of paragraphs) {
     const all = p.linedSlide?.();
     if (all?.pieceOf.has(p.paragraph)) {
-      for (const rects of (found.get(all) ?? search(all)).get(p.paragraph) ?? []) hits.push({ slide: p.slide, shape: p.shape, rects });
+      for (const f of (found.get(all) ?? search(all)).get(p.paragraph) ?? []) hits.push({ slide: p.slide, shape: p.shape, get rects() { return f.rects; } });
       continue;
     }
     const text = p.chars.join("").replace(BREAKS, " ");
@@ -160,7 +164,7 @@ export function findInSlides(paragraphs: SlideParagraph[], query: string): Slide
       if (at < 0) break;
       const a = charAt[map[at]];
       const b = charAt[map[at + needle.length - 1]] + 1;
-      hits.push({ slide: p.slide, shape: p.shape, rects: rangeRects(p, a, b) });
+      hits.push({ slide: p.slide, shape: p.shape, get rects() { return rangeRects(p, a, b); } });
       from = at + needle.length;
     }
   }

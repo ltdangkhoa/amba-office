@@ -38,7 +38,7 @@ const STATE = ["fillStyle", "strokeStyle", "font", "globalAlpha", "letterSpacing
  * A recording 2D context (jsdom has no canvas): tracks save/restore depth, the transform, the
  * number of clips in force and the style state, and records every call with that state.
  */
-function recorder(name = "main", opts: { letterSpacing?: boolean } = {}) {
+function recorder(name = "main", opts: { letterSpacing?: boolean } = {}, width = 800, height = 600) {
   const calls: Call[] = [];
   let depth = 0;
   let maxNegative = 0;
@@ -71,7 +71,7 @@ function recorder(name = "main", opts: { letterSpacing?: boolean } = {}) {
       ...(Object.fromEntries(STATE.filter((k) => k in s).map((k) => [k, s[k]])) as object),
     } as Call);
   const ctx: Record<string, unknown> = {
-    canvas: { width: 800, height: 600, name },
+    canvas: { width, height, name },
     save() {
       saved.push({ ...s, m: [...(s.m as M)], dash: [...(s.dash as number[])] });
       depth++;
@@ -103,7 +103,7 @@ function recorder(name = "main", opts: { letterSpacing?: boolean } = {}) {
     },
     measureText: (t: string) => ({ width: [...t].length * 6 }),
   };
-  for (const op of ["beginPath", "rect", "moveTo", "lineTo", "quadraticCurveTo", "bezierCurveTo", "closePath", "fill", "stroke", "fillRect", "strokeRect", "fillText", "drawImage"]) {
+  for (const op of ["beginPath", "rect", "moveTo", "lineTo", "quadraticCurveTo", "bezierCurveTo", "closePath", "fill", "stroke", "fillRect", "strokeRect", "fillText", "drawImage", "clearRect"]) {
     ctx[op] = (...args: unknown[]) => record(op, args);
   }
   const proxy = new Proxy(ctx, {
@@ -133,8 +133,8 @@ function paint(list: DisplayList, opts: PaintOptions = {}, ctxOpts: { letterSpac
   const layers: Array<ReturnType<typeof recorder>> = [];
   const stats = paintDisplayList(main.ctx, list, {
     createLayer: (w, h) => {
-      const l = recorder(`layer${layers.length}`);
-      expect([w, h]).toEqual([800, 600]);
+      const l = recorder(`layer${layers.length}`, {}, w, h);
+      expect(w <= 800 && h <= 600).toBe(true);
       layers.push(l);
       return l.ctx;
     },
@@ -147,16 +147,28 @@ const list = (items: Item[], extra: Partial<DisplayList> = {}): DisplayList => (
   version: 1, width: 200, height: 200, fonts: [], images: [], items, regions: [], ...extra,
 });
 
+/** The list with each item in an opacity group drawn twice: one alone needs no layer. */
+const twice = (l: DisplayList): DisplayList => {
+  const open: string[] = [];
+  const items = l.items.flatMap((item) => {
+    if (item.kind === "pop") open.pop();
+    else if (item.kind.startsWith("push")) open.push(item.kind);
+    else if (open.includes("pushOpacity")) return [item, item];
+    return [item];
+  });
+  return { ...l, items };
+};
+
 /** Applies the recorded transform to a point. */
 const at = (c: Call, x: number, y: number) => [c.m[0] * x + c.m[2] * y + c.m[4], c.m[1] * x + c.m[3] * y + c.m[5]];
 
 describe("paintDisplayList", () => {
   it("replays the v1 golden with balanced state, clips before draws, and the base transform", () => {
-    const { main, layers, stats } = paint(golden("display_v1.bin"), { scale: 1.5, dpr: 2, origin: { x: 10, y: 20 } });
+    const { main, layers, stats } = paint(twice(golden("display_v1.bin")), { scale: 1, dpr: 1, origin: { x: 10, y: 20 } });
     expect(main.depth).toBe(0);
     expect(main.underflow).toBe(false);
     expect(main.of("save").length).toBe(main.of("restore").length);
-    expect(main.calls[1]).toMatchObject({ op: "setTransform", args: [3, 0, 0, 3, 20, 40] });
+    expect(main.calls[1]).toMatchObject({ op: "setTransform", args: [1, 0, 0, 1, 10, 20] });
     // The page background, then the clip rect, then everything inside it is drawn clipped.
     const fills = main.of("fillRect");
     expect(fills[0]).toMatchObject({ args: [0, 0, 595, 842], fillStyle: "#FFFFFF", clips: 0 });
@@ -213,7 +225,7 @@ describe("paintDisplayList", () => {
   });
 
   it("maps transforms, dashes, caps and joins onto the context", () => {
-    const { main, layers } = paint(golden("display_v1.bin"));
+    const { main, layers } = paint(twice(golden("display_v1.bin")));
     const t = main.of("transform");
     expect(t[0].args).toEqual([1, 0, 0, 1, 300, 400]);
     const stroke = main.of("stroke")[0];
@@ -226,19 +238,23 @@ describe("paintDisplayList", () => {
     expect(outline.m).toEqual([1, 0, 0, 1, 0, 0]);
     // The ellipse inside the opacity group went to the layer, with the transform in force.
     const curves = layers[0].of("bezierCurveTo");
-    expect(curves).toHaveLength(4);
-    expect(layers[0].calls[0]).toMatchObject({ op: "setTransform", args: [1, 0, 0, 1, 300, 400] });
+    expect(curves).toHaveLength(8);
+    const [, , , , , x, y] = main.of("drawImage")[0].args as number[];
+    expect(layers[0].calls[0]).toMatchObject({ op: "setTransform", args: [1, 0, 0, 1, 300 - x, 400 - y] });
     expect(layers[0].of("fill")[0]).toMatchObject({ args: ["nonzero"], fillStyle: "#0070C0" });
     expect(main.of("bezierCurveTo")).toHaveLength(0);
   });
 
   it("composites an opacity group once, at its pop, in device space with its opacity", () => {
-    const { main, layers } = paint(golden("display_v1.bin"));
+    const { main, layers } = paint(twice(golden("display_v1.bin")));
     const draws = main.of("drawImage");
     expect(draws).toHaveLength(1);
     expect(draws[0]).toMatchObject({ globalAlpha: 0.5, m: [1, 0, 0, 1, 0, 0], clips: 1 });
     expect((draws[0].args[0] as { name: string }).name).toBe("layer0");
-    expect(draws[0].args.slice(1)).toEqual([0, 0]);
+    // No larger than the ellipse (80 × 40 around (300, 400)) with its margin.
+    const [sx, sy, sw, sh, x, y, w, h] = draws[0].args.slice(1) as number[];
+    expect([sx, sy, sw, sh]).toEqual([0, 0, w, h]);
+    expect([x, y, w, h]).toEqual([257, 377, 86, 46]);
     // The stroke path after the group draws at full opacity on the main context.
     expect(main.of("stroke")[0].globalAlpha).toBe(1);
     expect(layers[0].depth).toBe(0);
@@ -249,7 +265,7 @@ describe("paintDisplayList", () => {
     for (let i = 0; i <= MAX_LAYERS; i++) items.push({ kind: "pushOpacity", opacity: 0.5 });
     items.push({ kind: "fillRect", rect: { x: 0, y: 0, w: 10, h: 10 }, color: 0xff0000ff });
     for (let i = 0; i <= MAX_LAYERS; i++) items.push({ kind: "pop" });
-    const { main, layers, stats } = paint(list(items));
+    const { main, layers, stats } = paint(twice(list(items)));
     expect(stats).toMatchObject({ layers: MAX_LAYERS, alphaGroups: 1 });
     const inner = layers[MAX_LAYERS - 1];
     expect(inner.of("fillRect")[0].globalAlpha).toBe(0.5);
@@ -262,6 +278,22 @@ describe("paintDisplayList", () => {
     expect(flat.stats).toMatchObject({ layers: 0, alphaGroups: MAX_LAYERS + 1 });
     expect(flat.main.of("fillRect")[0].globalAlpha).toBeCloseTo(0.5 ** (MAX_LAYERS + 1));
     expect(flat.main.depth).toBe(0);
+  });
+
+  it("makes no layer for a group of one shape, and one for thousands of groups of two", () => {
+    const shape: Item = { kind: "fillRect", rect: { x: 10, y: 10, w: 20, h: 20 }, color: 0xff0000ff };
+    const group = (...items: Item[]): Item[] => [{ kind: "pushOpacity", opacity: 0.5 }, ...items, { kind: "pop" }];
+    const one = paint(list(group(shape)));
+    expect(one.layers).toHaveLength(0);
+    expect(one.main.of("fillRect")[0].globalAlpha).toBe(0.5);
+    const many = paint(list(Array.from({ length: 5_000 }, () => group(shape, shape)).flat()));
+    expect(many.stats.layers).toBe(5_000);
+    expect(many.layers).toHaveLength(1);
+    expect(many.main.of("drawImage")).toHaveLength(5_000);
+    // Emptied before it is used again.
+    expect(many.layers[0].of("clearRect")).toHaveLength(4_999);
+    // A group beside the canvas.
+    expect(paint(list(group({ ...shape, rect: { x: 2_000, y: 0, w: 5, h: 5 } } as Item, { ...shape, rect: { x: 2_010, y: 0, w: 5, h: 5 } } as Item))).layers).toHaveLength(0);
   });
 
   it("draws decoded images with the crop as source rectangle, decoding once per list", async () => {
@@ -297,13 +329,13 @@ describe("paintDisplayList", () => {
     expect(top.stats.culled).toBeGreaterThan(0);
     expect(top.stats.drawn + top.stats.culled + top.stats.imagesSkipped).toBe(all.drawn + all.imagesSkipped);
     expect(top.main.of("fillText")).toHaveLength(2);
-    expect(top.layers[0].of("fill")).toHaveLength(0); // the ellipse at (300, 400)
+    expect(top.main.of("fill")).toHaveLength(0); // the ellipse at (300, 400)
     expect(top.main.of("stroke")).toHaveLength(0);
     // State items are never culled: depth stays balanced.
     expect(top.main.depth).toBe(0);
     // A viewport around the transformed ellipse keeps it and drops the text.
     const mid = paint(l, { viewport: { x: 280, y: 390, w: 40, h: 20 } });
-    expect(mid.layers[0].of("fill")).toHaveLength(1);
+    expect(mid.main.of("fill").map((c) => c.globalAlpha)).toContain(0.5);
     expect(mid.main.of("fillText")).toHaveLength(0);
   });
 

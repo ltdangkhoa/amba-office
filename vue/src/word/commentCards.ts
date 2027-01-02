@@ -20,9 +20,16 @@ const before = (a: [number, number], b: [number, number]) => a[0] - b[0] || a[1]
 export function commentThreads(list: DocxComment[] | undefined): CommentThread[] {
   const all = list ?? [];
   const ids = new Set(all.map((c) => c.id));
+  const replies = new Map<string, DocxComment[]>();
+  for (const c of all) {
+    if (!c.parent) continue;
+    const list = replies.get(c.parent);
+    if (list) list.push(c);
+    else replies.set(c.parent, [c]);
+  }
   const threads = all
     .filter((c) => !c.parent || !ids.has(c.parent))
-    .map((root) => ({ root, replies: all.filter((c) => c.parent === root.id), start: root.start, end: root.end ?? root.start }));
+    .map((root) => ({ root, replies: replies.get(root.id) ?? [], start: root.start, end: root.end ?? root.start }));
   return threads.sort((a, b) => (a.start && b.start ? before(a.start, b.start) : a.start ? -1 : b.start ? 1 : 0));
 }
 
@@ -54,6 +61,17 @@ export function stackCards(cards: { id: string; want: number; height: number }[]
     for (let i = 1; i < cards.length; i++) tops[i] = Math.max(tops[i], tops[i - 1] + cards[i - 1].height + gap);
   }
   return new Map(cards.map((c, i) => [c.id, tops[i]]));
+}
+
+/** A margin with no more cards than this has all of them in the page. */
+export const CARDS_ALL = 200;
+/** How far beside the view a card is in the page where there are more, px: a few views each way. */
+const CARDS_NEAR = 3_000;
+
+/** The threads whose cards are in the page: all of a few, else those near the view and the `active` one. */
+export function cardsNear(threads: CommentThread[], tops: Map<string, number>, scrollTop: number, active: string | null): CommentThread[] {
+  if (threads.length <= CARDS_ALL) return threads;
+  return threads.filter(({ root: { id } }) => id === active || Math.abs((tops.get(id) ?? 0) - scrollTop) < CARDS_NEAR);
 }
 
 /** A comment's date as the card shows it (day and time in the viewer's locale), "" without one. */

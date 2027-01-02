@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ref, shallowRef } from "vue";
 import type { WordHost } from "./port";
 import type { DocxComment, DocxPageLayout } from "./types";
-import { commentThreads, stackCards, threadAt } from "./commentCards";
+import { CARDS_ALL, cardsNear, commentThreads, stackCards, threadAt } from "./commentCards";
 import { useWordComments } from "./useWordComments";
 
 const addComment = vi.fn();
@@ -31,6 +31,19 @@ describe("commentThreads", () => {
     const t = commentThreads([c("9", null, null), c("3", [2, 0], [2, 4]), c("4", [2, 0], [2, 4], "3"), c("1", [0, 5], [1, 2])]);
     expect(t.map((x) => x.root.id)).toEqual(["1", "3", "9"]);
     expect(t[1].replies.map((r) => r.id)).toEqual(["4"]);
+  });
+
+  it("has 20,000 comments with 20,000 replies at once, and only the cards near the view in the page", () => {
+    const list = Array.from({ length: 20_000 }, (_, i) => [c(`${i}`, [i, 0], [i, 4]), c(`r${i}`, [i, 0], [i, 4], `${i}`)]).flat();
+    const from = performance.now();
+    const t = commentThreads(list);
+    expect(performance.now() - from).toBeLessThan(2_000);
+    expect([t.length, t[19_999].replies.map((r) => r.id)]).toEqual([20_000, ["r19999"]]);
+    const tops = new Map(t.map((th, i) => [th.root.id, i * 100]));
+    const near = cardsNear(t, tops, 500_000, "7").map((th) => th.root.id);
+    expect([near[0], near[1], near.at(-1), near.length]).toEqual(["7", "4971", "5029", 60]);
+    // A few are all there, however far away.
+    expect(cardsNear(t.slice(0, CARDS_ALL), tops, 500_000, null)).toHaveLength(CARDS_ALL);
   });
 
   it("finds the innermost thread at a place", () => {
@@ -79,7 +92,7 @@ function setup(locked = false) {
     editor,
     exclusive: (job) => job(),
     layout,
-    lists: ref(null),
+    lists: shallowRef(new Map()),
     selection: { sel: ref(null) } as never,
     textOf: () => null,
     fragmentsOf: () => [],

@@ -68,6 +68,7 @@ import { useSlidePlaces } from "./useSlidePlaces";
 import { useSlideSelection } from "./useSlideSelection";
 import { useSlideStrip } from "./useSlideStrip";
 import { paragraphsOf, resolveSlideTarget, slidePlainText, type SlideHit } from "./slideText";
+import { firstMarked, MARKS_MAX } from "../text/find";
 import { useSlideFind } from "./useSlideFind";
 import type { SlideTextKey } from "./slideMessages";
 
@@ -258,9 +259,10 @@ const marks = computed<SlideMark[]>(() => {
   const c = current.value;
   if (refHit.value?.slide === c) for (const rect of refHit.value.rects) out.push({ rect, kind: "ref" });
   if (refShape.value && refSlide.value === c) out.push({ rect: refShape.value, kind: "shape" });
-  hits.value.forEach((h, i) => {
-    if (h.slide === c) for (const rect of h.rects) out.push({ rect, kind: i === hitIndex.value ? "current" : "find" });
-  });
+  const now = hits.value[hitIndex.value];
+  const here = hits.value.filter((h) => h.slide === c);
+  const first = firstMarked(here.length, here.indexOf(now));
+  for (const h of here.slice(first, first + MARKS_MAX)) for (const rect of h.rects) out.push({ rect, kind: h === now ? "current" : "find" });
   const picked = objects.shapeById(objects.selectedShape.value);
   if (picked) out.push({ rect: picked.rect, kind: "shape" });
   out.push(...selection.marks.value, ...extras.marks.value, ...typing.marks.value);

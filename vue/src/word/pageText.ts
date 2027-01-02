@@ -4,6 +4,7 @@
  * looked up there. A page as the user sees it while a paragraph is typed in (`typedPage`) has lines of
  * its own, and a point on it is told from their boxes. Positions are page points (y down).
  */
+import { firstMarked, MARKS_MAX } from "../text/find";
 import { findAllText, normalizeText, type FindOptions } from "../text/quote";
 import type { DocxFragmentInfo, DocxPtRect } from "./types";
 import { caretOfPlace, placeOfCaret, type LineAt } from "./linedText";
@@ -263,11 +264,19 @@ function matchOf(pt: PageText, at: Array<Caret | null>, from: number, to: number
 
 /** Every occurrence of `query` on the page (case and whitespace runs folded), in reading order. */
 export function findOnPage(pt: PageText, query: string, opts: FindOptions = {}): PageMatch[] {
+  return matchesAround(pt, query, opts, -1, Infinity).map(({ match }) => match);
+}
+
+/** The matches to mark on the page with their numbers in reading order: all of them or, where there are more than
+ * `max`, those around number `current`. */
+export function matchesAround(pt: PageText, query: string, opts: FindOptions, current: number, max = MARKS_MAX): Array<{ match: PageMatch; n: number }> {
   const flat = flatten(pt);
-  const out: PageMatch[] = [];
-  for (const [from, to] of findAllText(flat.text, query, opts)) {
-    const m = matchOf(pt, flat.at, from, to);
-    if (m) out.push(m);
+  const found = findAllText(flat.text, query, opts);
+  const first = found.length > max ? firstMarked(found.length, current) : 0;
+  const out: Array<{ match: PageMatch; n: number }> = [];
+  for (const [from, to] of found.slice(first, first + max)) {
+    const match = matchOf(pt, flat.at, from, to);
+    if (match) out.push({ match, n: first + out.length });
   }
   return out;
 }

@@ -9,12 +9,13 @@
  * resolves or reopens a thread and deletes a comment: each is one write
  * (`docx_add_comment` …) and one undo step. A read-only file shows the cards without actions.
  */
-import { computed, ref, shallowReactive, shallowRef, watch, type Ref } from "vue";
+import { computed, ref, shallowReactive, shallowRef, triggerRef, watch, type Ref } from "vue";
 import type { WordTextKey } from "./wordMessages";
 import type { WordMenuRequest, WordMenuItem, WordCommentBox, WordHost, WordPort } from "./port";
 import type { DocxCommentResult, DocxFragmentInfo, DocxPageLayout, DocxRange } from "./types";
 import { placed } from "./placedEdit";
 import { rangeRects, type PageMark, type PageText } from "./pageText";
+import { MARKS_MAX } from "../text/find";
 import { paragraphLines } from "./paraOffset";
 import { tellPlace, type AimEnd } from "./caretAim";
 import { caretOfOffset } from "./useWordEditView";
@@ -36,7 +37,8 @@ export interface WordCommentsOptions {
   editor: ReturnType<typeof useWordEditor>;
   exclusive: (job: () => Promise<unknown>) => Promise<unknown>;
   layout: Ref<DocxPageLayout | null>;
-  lists: Ref<unknown>;
+  /** The pages that are decoded. */
+  lists: Ref<Map<number, unknown>>;
   selection: ReturnType<typeof useWordSelection>;
   textOf: (page: number) => PageText | null;
   fragmentsOf: (page: number) => DocxFragmentInfo[];
@@ -82,7 +84,7 @@ export function useWordComments(o: WordCommentsOptions) {
     if (last.key !== now.key) o.port.unsent?.().move({ kind: "comment", key: last.key, words: last.words }, { kind: "comment", key: now.key, words: now.words });
     Object.assign(last, now);
   }
-  const heights = ref<Record<string, number>>({});
+  const heights = shallowRef(new Map<string, number>());
 
   const canWrite = computed(() => ed.editable.value && !ed.locked.value);
   const visible = computed(() => shown.value && (threads.value.length > 0 || !!draft.value));
@@ -117,13 +119,15 @@ export function useWordComments(o: WordCommentsOptions) {
     items.sort((a, b) => (a.at && b.at ? a.at[0] - b.at[0] || a.at[1] - b.at[1] : a.at ? -1 : 1));
     for (const it of items) {
       last = want(it.at, last);
-      cards.push({ id: it.id, want: last, height: heights.value[it.id] ?? CARD_GUESS });
+      cards.push({ id: it.id, want: last, height: heights.value.get(it.id) ?? CARD_GUESS });
     }
     return stackCards(cards, CARD_GAP, d ? "draft" : active.value);
   });
 
   function measured(id: string, h: number) {
-    if (Math.abs((heights.value[id] ?? 0) - h) > 1) heights.value = { ...heights.value, [id]: h };
+    if (Math.abs((heights.value.get(id) ?? 0) - h) <= 1) return;
+    heights.value.set(id, h);
+    triggerRef(heights);
   }
 
   /** The boxes of the text `from`..`to` on `page`. By paragraph, line by line: a cell beside, or a header row drawn
@@ -141,22 +145,19 @@ export function useWordComments(o: WordCommentsOptions) {
 
   /** The highlighted ranges by page: the decoded ones. */
   const marks = computed(() => {
-    void o.lists.value;
     const l = o.layout.value;
     const out = new Map<number, PageMark[]>();
     if (!l || !visible.value) return out;
-    for (const th of threads.value) {
-      if (!th.start || !th.end || th.root.done) continue;
-      const kind = th.root.id === active.value ? ("commentActive" as const) : ("comment" as const);
-      const [first, last] = [th.start[0], th.end[0]];
-      const texts = paragraphTexts(l);
-      const pages = new Set<number>();
-      for (let p = first; p <= last; p++) texts.get(p)?.frags.forEach((f) => pages.add(f.page));
-      for (const page of pages) {
-        const list = out.get(page) ?? [];
-        for (const rect of commentRects(page, th.start, th.end)) list.push({ rect, kind });
-        out.set(page, list);
+    const open = threads.value.filter((th) => th.start && th.end && !th.root.done);
+    for (const page of o.lists.value.keys()) {
+      const on = [...new Set(o.fragmentsOf(page).map((f) => f.paragraph))];
+      const list: PageMark[] = [];
+      for (const th of open) {
+        const now = th.root.id === active.value;
+        if ((list.length >= MARKS_MAX && !now) || !on.some((p) => p >= th.start![0] && p <= th.end![0])) continue;
+        for (const rect of commentRects(page, th.start!, th.end!)) list.push({ rect, kind: now ? "commentActive" : "comment" });
       }
+      out.set(page, list);
     }
     return out;
   });

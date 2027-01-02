@@ -103,10 +103,19 @@ export function findInDocument(layout: DocxPageLayout, query: string, opts: Find
   const order = new Map(layout.fragments.map((f, i) => [f, i]));
   const hits: Array<DocHit & { k: number }> = [];
   for (const p of paragraphTexts(layout).values()) {
+    // Counted on from match to match: from the start of the text each time, a long one takes minutes.
+    let at = 0;
+    let cp = 0;
+    const count = (to: number) => {
+      cp += cpIndex(p.text.slice(at, to), to - at);
+      at = to;
+      return cp;
+    };
+    let f: DocxFragmentInfo | null = null;
     for (const [from, to] of findAllText(p.text, query, opts)) {
-      const start = cpIndex(p.text, from);
-      const end = cpIndex(p.text, to);
-      const f = fragmentAt(p, start);
+      const start = count(from);
+      const end = count(to);
+      if (!f || start < f.start || start >= f.end) f = fragmentAt(p, start);
       if (f) hits.push({ paragraph: p.paragraph, start, end, page: f.page, y: f.rect.y, k: order.get(f) ?? 0 });
     }
   }

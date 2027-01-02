@@ -8,7 +8,7 @@ import { computed, ref, watch } from "vue";
 import type { DocxPageLayout } from "./types";
 import type { FindOptions } from "../text/quote";
 import { findInDocument, type DocHit } from "./wordDoc";
-import { findOnPage, type PageText } from "./pageText";
+import { matchesAround, type PageText } from "./pageText";
 import type { PageMark } from "./pageText";
 
 export interface WordFindOptions {
@@ -61,16 +61,15 @@ export function useWordFind(o: WordFindOptions) {
     held = null;
   }
 
-  /** The find boxes of a page: every match, the current one marked. */
+  /** The find boxes of a page, the current one marked. */
   function marksFor(page: number): PageMark[] {
     const all = hits.value;
     if (!all.length) return [];
     const pt = o.textOf(page);
     if (!pt) return [];
-    const onPage = findOnPage(pt, query.value.trim(), options());
     const cur = all[index.value];
     const ordinal = cur && cur.page === page ? all.filter((h) => h.page === page).indexOf(cur) : -1;
-    return onPage.flatMap((m, i) => m.rects.map((rect) => ({ rect, kind: i === ordinal ? ("current" as const) : ("find" as const) })));
+    return matchesAround(pt, query.value.trim(), options(), ordinal).flatMap(({ match, n }) => match.rects.map((rect) => ({ rect, kind: n === ordinal ? ("current" as const) : ("find" as const) })));
   }
 
   return { open, query, index, hits, matchCase, wholeWord, options, next: () => go(1), prev: () => go(-1), hold, close, marksFor };

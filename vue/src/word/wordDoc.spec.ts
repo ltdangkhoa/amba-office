@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { DocxPageLayout } from "./types";
 import { cpIndex, findInDocument, paragraphTexts, resolveWordTarget } from "./wordDoc";
-import { caretAt, charAt, findOnPage, paragraphAt, wordAt, wordWithSpace, type Caret, type PageText } from "./pageText";
+import { caretAt, charAt, findOnPage, matchesAround, paragraphAt, wordAt, wordWithSpace, type Caret, type PageText } from "./pageText";
 import { textOnPage } from "./wordLines.testkit";
 import { CHAR_W, fakeDocument, fakeReport } from "./word.testkit";
 
@@ -28,6 +28,18 @@ describe("wordDoc", () => {
     expect(texts.get(1)?.text).toBe("Năm ");
     const hits = findInDocument(layout, "THU");
     expect(hits).toEqual([{ paragraph: 0, start: 6, end: 9, page: 1, y: 0 }]);
+  });
+
+  it("finds all of 200,000 matches in one paragraph, each on its page", () => {
+    const rect = { x: 0, y: 0, w: 100, h: 10 };
+    // A letter of two UTF-16 units before each match; 1,000 pieces on as many pages.
+    const fragments = Array.from({ length: 1_000 }, (_, k) => ({ paragraph: 0, page: k, rect, start: k * 400, end: k * 400 + 400, text: "𝐀b".repeat(200) }));
+    const layout: DocxPageLayout = { fileVersion: "1:1", pageCount: 1_000, pages: [], headings: [], paragraphCount: 1, truncated: false, fragments };
+    const from = performance.now();
+    const hits = findInDocument(layout, "b");
+    expect(performance.now() - from).toBeLessThan(5_000);
+    expect(hits).toHaveLength(200_000);
+    expect(hits[150_123]).toEqual({ paragraph: 0, start: 300_247, end: 300_248, page: 750, y: 0 });
   });
 
   it("counts code points, not UTF-16 units", () => {
@@ -59,6 +71,19 @@ describe("pageText", () => {
     expect(hits[0].rects[0].w).toBeCloseTo(3 * CHAR_W);
     expect(caretAt(pt, 72 + 3 * CHAR_W + 1, 72 + 18 + 9)).toEqual({ line: 1, index: 3 });
   });
+});
+
+it("marks the matches around the current one where a page has too many", () => {
+  const { layout, lists } = fakeDocument([{ text: "ab".repeat(30) }]);
+  const pt = textOnPage(layout, lists);
+  const numbers = (current: number) => matchesAround(pt, "b", {}, current, 30).map((m) => m.n);
+  expect(matchesAround(pt, "b", {}, 7, 30)[7].match).toEqual(findOnPage(pt, "b")[7]);
+  const many = fakeDocument([{ text: "b".repeat(5_000) }]);
+  const long = textOnPage(many.layout, many.lists);
+  const marked = (current: number) => matchesAround(long, "b", {}, current).map((m) => m.n);
+  expect([numbers(0).length, marked(-1)[0], marked(-1).length]).toEqual([30, 0, 2_000]);
+  expect([marked(2_500)[0], marked(2_500).length]).toEqual([1_500, 2_000]);
+  expect([marked(4_999)[0], marked(4_999).at(-1)]).toEqual([3_000, 4_999]);
 });
 
 describe("pageText: word/paragraph picks", () => {

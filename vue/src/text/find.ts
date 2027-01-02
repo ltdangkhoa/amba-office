@@ -14,8 +14,15 @@ const PICTURE = "\uFFFC";
 export interface TextFound {
   from: TextPlace;
   to: TextPlace;
-  rects: Rect[];
+  /** Worked out when asked for: a text can have 100,000 matches, and few are ever shown. */
+  readonly rects: Rect[];
 }
+
+/** So many matches of one page or slide are marked: each is an element of the page, and no page that is read has more. */
+export const MARKS_MAX = 2_000;
+
+/** The first of the matches that are marked: the ones around the current one where there are more than `MARKS_MAX`. */
+export const firstMarked = (count: number, current: number): number => Math.max(0, Math.min(current - MARKS_MAX / 2, count - MARKS_MAX));
 
 /** Every match on a page with its boxes, piece by piece. One that goes on over the end of a page or a column is not among them. */
 export function findOnPage(pages: LinkedPages, texts: PieceTexts, page: number, query: string, o: FindOptions = {}): TextFound[] {
@@ -42,8 +49,17 @@ export function findOnPage(pages: LinkedPages, texts: PieceTexts, page: number, 
     };
     return findAllText(text, query, o).flatMap(([a, b]) => {
       const [from, to] = [place(offsets[a], false), place(offsets[b - 1] + 1, true)];
-      const rects = from && to && selectionRects(pages, piece.story, from, to, page);
-      return rects && !isAsk(rects) ? [{ from, to, rects }] : [];
+      if (!from || !to) return [];
+      let known: Rect[] | undefined;
+      return [{
+        from,
+        to,
+        get rects() {
+          if (known) return known;
+          const rects = selectionRects(pages, piece.story, from, to, page);
+          return (known = isAsk(rects) ? [] : rects);
+        },
+      }];
     });
   });
 }

@@ -50,6 +50,8 @@ may break the API. Changes up to 0.3.0 are in the
 
 ### Changed
 
+- `paintDisplayList` makes an opacity layer no larger than what is drawn on it and uses it again for the next group; a group of one
+  shape or picture needs none. `createLayer` is called with such sizes, and a layer needs `clearRect`.
 - A sheet zoomed out paints much faster: text too small to read is a line in its place, and cells that are not loaded are painted as
   one area.
 

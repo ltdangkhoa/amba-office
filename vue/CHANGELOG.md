@@ -73,6 +73,9 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
 
 ### Fixed
 
+- A Word document with thousands of comments no longer hangs: beyond 200 threads, the margin has only the cards near the view in the page.
+- Find in a document or a deck with very many matches no longer hangs: a page marks at most 2,000, the ones around the current match.
+  The count, the steps and Replace all still take every match.
 - Slides: a slide that cannot be read is shown empty, with a notice, and the slides after it keep their numbers. New text:
   `slides_unreadable`.
 - Enter on the Cancel button of the "Sort…" dialog sorted. It presses the button now.

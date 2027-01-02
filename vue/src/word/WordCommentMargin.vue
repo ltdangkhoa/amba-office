@@ -46,7 +46,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Icon } from "../icon";
 import type { WordTextKey } from "./wordMessages";
 import { writableText } from "./typingModel";
-import { commentDate, type CommentThread } from "./commentCards";
+import { cardsNear, commentDate, type CommentThread } from "./commentCards";
 import type { CommentPlace } from "./commentPlace";
 
 const props = defineProps<{
@@ -106,14 +106,23 @@ watch(
   { immediate: true },
 );
 
+/** The cards in the page: a file can have 20,000 comments. */
+const cards = computed(() => cardsNear(props.threads, props.tops, props.scrollTop, props.active));
+
 const replyKey = ({ root }: CommentThread) => props.replies.keys.get(root.id) ?? root.id;
 const boxOf = (th: CommentThread): WordCommentBox => ({ kind: "reply", key: replyKey(th), author: th.root.author });
 const sendKey = (box: WordCommentBox) => `${file.key()} ${box.key}`;
 const replyOf = (th: CommentThread) => ({ text: unsent().read(boxOf(th)), sending: sending.has(sendKey(boxOf(th))) });
 const typeReply = (th: CommentThread, text: string) => unsent().keep(boxOf(th), text);
 
-const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver((es) => es.forEach((e) => emit("measured", (e.target as HTMLElement).dataset.card ?? "", (e.target as HTMLElement).offsetHeight))) : null;
 const watched = new Set<Element>();
+const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver((es) => es.forEach(({ target }) => measure(target as HTMLElement))) : null;
+function measure(el: HTMLElement) {
+  if (el.isConnected) return emit("measured", el.dataset.card ?? "", el.offsetHeight);
+  // Scrolled out of the page: its card keeps the height it had.
+  observer?.unobserve(el);
+  watched.delete(el);
+}
 function track(el: unknown) {
   if (el instanceof Element && observer && !watched.has(el)) {
     watched.add(el);
@@ -234,7 +243,7 @@ function menu(th: CommentThread, e: MouseEvent) {
         </div>
       </div>
       <div
-        v-for="th in threads"
+        v-for="th in cards"
         :key="th.root.id"
         :ref="track"
         class="wcm-card"
