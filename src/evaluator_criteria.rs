@@ -395,7 +395,8 @@ impl Parser<'_> {
                 Some(self.text_join(&args))
             }
             "LARGE" | "SMALL" | "PERCENTILE" | "PERCENTILE.INC" | "PERCENTILE.EXC" | "QUARTILE"
-            | "QUARTILE.INC" | "QUARTILE.EXC" | "RANK" | "RANK.EQ" | "RANK.AVG" => {
+            | "QUARTILE.INC" | "QUARTILE.EXC" | "RANK" | "RANK.EQ" | "RANK.AVG" | "TRIMMEAN"
+            | "PERCENTRANK" | "PERCENTRANK.INC" | "PERCENTRANK.EXC" => {
                 let Some(args) = self.criteria_args() else {
                     self.note(format!("{name}: arguments not understood"));
                     return Some(None);
@@ -414,7 +415,10 @@ impl Parser<'_> {
                 })
             }
             n if is_series(n)
-                || matches!(n, "FORECAST" | "FORECAST.LINEAR" | "XNPV" | "XIRR" | "MIRR") =>
+                || matches!(
+                    n,
+                    "FORECAST" | "FORECAST.LINEAR" | "TREND" | "XNPV" | "XIRR" | "MIRR"
+                ) =>
             {
                 let Some(args) = self.criteria_args() else {
                     self.note(format!("{name}: arguments not understood"));

@@ -10,6 +10,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Added
 
+- Calculated: `KURT`, `TRIMMEAN`, `PERCENTRANK`, `PERCENTRANK.INC`, `PERCENTRANK.EXC`, and `TREND` at one place.
 - `new_file::workbook`, `new_file::document` and `new_file::deck` make an empty `.xlsx`, `.docx` or `.pptx` file, without a title
   or an author.
 - `delimited::to_xlsx_named` converts a delimited file to a workbook whose sheet has the name given.

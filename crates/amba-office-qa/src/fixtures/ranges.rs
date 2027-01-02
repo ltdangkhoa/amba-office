@@ -291,7 +291,7 @@ pub fn replace_100k_xlsx(path: &Path) -> Result<(), XlsxError> {
 
 /// The number check (`x-kiemso`): sheet "BCĐKT" with amounts in C2:D6 and formulas whose saved
 /// results were typed by hand: three stale (C7 total, E3 difference, F2 label text), E4 within
-/// 0.005 of its value, F3 an unsupported function (`KURT`) the check cannot compute.
+/// 0.005 of its value, F3 an unsupported function (`FTEST`) the check cannot compute.
 pub fn kiemso_xlsx(path: &Path) -> Result<(), XlsxError> {
     let mut wb = Workbook::new();
     let s = wb.add_worksheet().set_name("BCĐKT")?;
@@ -322,7 +322,7 @@ pub fn kiemso_xlsx(path: &Path) -> Result<(), XlsxError> {
     s.write_formula_with_format(2, 4, f("=C3-D3", "0"), &money)?;
     s.write_formula(3, 4, f("=C4/D4", "1.07"))?;
     s.write_formula(1, 5, f("=B2&\" (\"&A2&\")\"", "Tiền"))?;
-    s.write_formula(2, 5, f("=KURT(A3,A2:A6,B2:B6)", "Tiền gửi"))?;
+    s.write_formula(2, 5, f("=FTEST(A3,A2:A6,B2:B6)", "Tiền gửi"))?;
     s.set_column_width(1, 18)?;
     s.set_column_width(5, 18)?;
     wb.save(path)

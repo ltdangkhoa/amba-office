@@ -876,7 +876,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool, by_hand: bool) -> EResult<RecalcS
             // would drop the spilled values on any edit of the workbook.
             let unknown = no_result(&grids[i], (r, c), valued[i].contains(&(r, c)));
             // One typed now that surely needs an array is one without a value too
-            // (`KURT(IF(A1:A9>2,B1:B9))`): stored plain, a spreadsheet takes one row of it.
+            // (`FTEST(IF(A1:A9>2,B1:B9))`): stored plain, a spreadsheet takes one row of it.
             let open = open_arrays.contains(&(r, c))
                 && !(spilled.is_some() || blocked || old.is_some() || known);
             let planned =

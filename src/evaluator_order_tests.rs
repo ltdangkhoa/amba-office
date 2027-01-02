@@ -200,3 +200,60 @@ fn large_numbers_that_differ_are_not_the_same() {
     ];
     check(cells, &[("=RANK(A1,A1:A3)", "2"), ("=RANK(A3,A1:A3)", "3")]);
 }
+
+#[test]
+fn a_mean_without_the_ends() {
+    let cells: Vec<(String, &str)> = (1..)
+        .zip(["4", "5", "6", "7", "2", "3", "4", "5", "1", "2", "3"])
+        .map(|(r, v)| (format!("A{r}"), v))
+        .collect();
+    let cells: Vec<(&str, &str)> = cells.iter().map(|(a, v)| (a.as_str(), *v)).collect();
+    check(
+        &cells,
+        &[
+            ("=ROUND(TRIMMEAN(A1:A11,0.2),3)", "3.778"),
+            ("=TRIMMEAN(A1:A10,0)", "3.9"),
+            ("=TRIMMEAN(A1:A4,0.5)", "5.5"),
+            ("=TRIMMEAN(A1:A11,1)", "-"),
+            ("=TRIMMEAN(A1:A11,1.5)", "#NUM! ?"),
+            ("=TRIMMEAN(A1:A11,-0.1)", "#NUM! ?"),
+            ("=TRIMMEAN(B1:B3,0.2)", "#NUM! ?"),
+            ("=TRIMMEAN(A1:A11)", "-"),
+        ],
+    );
+}
+
+#[test]
+fn ranks_as_a_share() {
+    let lists = [
+        (
+            "A",
+            &["13", "12", "11", "8", "4", "3", "2", "1", "1", "1"][..],
+        ),
+        ("B", &["1", "2", "3", "6", "6", "6", "7", "8", "9"][..]),
+    ];
+    let cells: Vec<(String, &str)> = lists
+        .iter()
+        .flat_map(|(c, v)| (1..).zip(*v).map(move |(r, v)| (format!("{c}{r}"), *v)))
+        .collect();
+    let cells: Vec<(&str, &str)> = cells.iter().map(|(a, v)| (a.as_str(), *v)).collect();
+    check(
+        &cells,
+        &[
+            ("=PERCENTRANK(A1:A10,2)", "0.333"),
+            ("=PERCENTRANK.INC(A1:A10,4)", "0.555"),
+            ("=PERCENTRANK.INC(A1:A10,8)", "0.666"),
+            ("=PERCENTRANK.INC(A1:A10,5)", "0.583"),
+            ("=PERCENTRANK.INC(A1:A10,1)", "0"),
+            ("=PERCENTRANK.INC(A1:A10,13)", "1"),
+            ("=PERCENTRANK.INC(A1:A10,8,1)", "0.6"),
+            ("=PERCENTRANK.EXC(B1:B9,7)", "0.7"),
+            ("=PERCENTRANK.EXC(B1:B9,5.43)", "0.381"),
+            ("=PERCENTRANK.EXC(B1:B9,5.43,1)", "0.3"),
+            ("=PERCENTRANK.EXC(B1:B9,10)", "#N/A ?"),
+            ("=PERCENTRANK(A1:A10,1.5)", "-"),
+            ("=PERCENTRANK(A1:A10,2,0)", "#NUM! ?"),
+            ("=PERCENTRANK(C1:C3,2)", "#NUM! ?"),
+        ],
+    );
+}

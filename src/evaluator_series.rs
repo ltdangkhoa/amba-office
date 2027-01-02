@@ -1,5 +1,5 @@
-//! Statistics of a list (`GEOMEAN`, `HARMEAN`, `AVEDEV`, `DEVSQ`, `MODE`, `SKEW`, `AVERAGEA` and its like,
-//! `STDEVP`, `VARP`), of two lists side by side (`CORREL`, `SLOPE`, `INTERCEPT`, `FORECAST`, `RSQ`, `STEYX`,
+//! Statistics of a list (`GEOMEAN`, `HARMEAN`, `AVEDEV`, `DEVSQ`, `MODE`, `SKEW`, `KURT`, `AVERAGEA` and its like,
+//! `STDEVP`, `VARP`), of two lists side by side (`CORREL`, `SLOPE`, `INTERCEPT`, `FORECAST`, `TREND` at one place, `RSQ`, `STEYX`,
 //! the covariances, `SUMXMY2` and its like), and payments on their dates (`XNPV`, `XIRR`, `MIRR`).
 //!
 //! Without a value, as it is not certain what a spreadsheet answers: two lists of different shapes, a
@@ -21,6 +21,7 @@ const OF_LISTS: &[&str] = &[
     "MODE.SNGL",
     "SKEW",
     "SKEW.P",
+    "KURT",
     "STDEVP",
     "VARP",
     "AVERAGEA",
@@ -107,6 +108,7 @@ impl Parser<'_> {
                 }
                 p.mean.0 + p.products / p.squares.1 * (x - p.mean.1)
             }
+            "TREND" => self.trend(args)?,
             n if OF_PAIRS.contains(&n) => {
                 let [a, b] = args else {
                     return self.unknown(&format!("{name}: wrong number of arguments"));
@@ -119,6 +121,26 @@ impl Parser<'_> {
             true => Some(Val::Num(out + 0.0)),
             false => self.unknown(&format!("{name}: a number too large")),
         }
+    }
+
+    /// `TREND(known_y's, known_x's, new_x)` at one place, on a line through one list of places.
+    fn trend(&mut self, args: &[Arg]) -> Option<f64> {
+        let [Arg::Range(ys), Arg::Range(xs), x] = args else {
+            return self.unknown("TREND: arguments not understood");
+        };
+        if matches!(x, Arg::Omitted) || (ys.rows, ys.cols) != (xs.rows, xs.cols) {
+            return self.unknown("TREND: several lists, or no new place");
+        }
+        let x = self.arg_value(x).and_then(|v| self.num(v))?;
+        let pairs = self.number_pairs("TREND", &args[0], &args[1])?;
+        if pairs.len() != ys.rows * ys.cols {
+            return self.excel_error_as("#VALUE!", "TREND of a cell that is no number");
+        }
+        let p = Pairs::of(&pairs);
+        if p.squares.1 == 0.0 {
+            return self.unknown("TREND from one place");
+        }
+        Some(p.mean.0 + p.products / p.squares.1 * (x - p.mean.1))
     }
 
     /// The numbers of the arguments. With `all`, a text of a range is 0 and a logical 1 or 0.
@@ -225,6 +247,17 @@ impl Parser<'_> {
                     return few(self, "#N/A");
                 };
                 x
+            }
+            "KURT" => {
+                let sum = squares(&v);
+                if v.len() < 4 || sum == 0.0 {
+                    return few(self, "#DIV/0!");
+                }
+                let mean = v.iter().sum::<f64>() / n;
+                let var = sum / (n - 1.0);
+                let fourth = v.iter().map(|x| (x - mean).powi(4)).sum::<f64>() / (var * var);
+                let few = (n - 2.0) * (n - 3.0);
+                n * (n + 1.0) / ((n - 1.0) * few) * fourth - 3.0 * (n - 1.0).powi(2) / few
             }
             _ => {
                 let sum = squares(&v);

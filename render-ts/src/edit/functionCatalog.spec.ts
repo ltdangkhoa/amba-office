@@ -30,7 +30,7 @@ function evaluatorFunctions(): Set<string> {
   for (const l of series.matchAll(/const OF_\w+: &\[&str\] = &\[([^\]]*)\]/g)) {
     for (const n of l[1].matchAll(/"([A-Z0-9.]+)"/g)) names.add(n[1]);
   }
-  for (const m of series.matchAll(/^ *"(XNPV|FORECAST)"[^=]*=>/gm)) for (const n of m[0].matchAll(/"([A-Z.]+)"/g)) names.add(n[1]);
+  for (const m of series.matchAll(/^ *"(XNPV|FORECAST|TREND)"[^=]*=>/gm)) for (const n of m[0].matchAll(/"([A-Z.]+)"/g)) names.add(n[1]);
   // `let_vars.rs` writes it out before the evaluator reads it.
   names.add("LET");
   return names;

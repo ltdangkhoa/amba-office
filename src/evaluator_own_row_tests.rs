@@ -258,7 +258,7 @@ fn the_form_a_new_formula_is_stored_in() {
                 "=\"A1:A5\"&A1",
                 "=MEDIAN(A1:A5)",
                 // Functions that are not calculated here, with ranges as they are.
-                "=KURT(A1:A5)",
+                "=FTEST(A1:A5)",
                 "=ROUND(STDEV(A1:A5)/SUM(A1:A5),2)",
                 "=RANK(A2,$A$1:$A$5)",
                 "=LARGE((A1:A5,B1:B5),1)",
@@ -305,7 +305,7 @@ fn the_form_a_new_formula_is_stored_in() {
                 "=INDEX(C2:C9,MATCH(1,(A2:A9=\"x\")*(B2:B9=\"y\"),0))",
                 "=RANK(SUM(A1:A5*B1:B5),C1:C5)",
                 // One value for certain, also of those that are not calculated here.
-                "=KURT(IF(A1:A5=\"x\",B1:B5))",
+                "=FTEST(IF(A1:A5=\"x\",B1:B5))",
                 "=MEDIAN(IF(A1:A5=\"x\",B1:B5))",
                 "=ROUND(STDEV.S(IF(A1:A5>2,B1:B5)),2)",
                 "=LARGE(A1:A5*B1:B5,1)",

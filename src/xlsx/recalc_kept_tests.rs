@@ -133,7 +133,7 @@ fn a_formula_put_back_has_its_saved_value_unless_there_is_a_sure_one() {
 /// An array formula put back has it too; beside a typed one a value is no saved one.
 #[test]
 fn an_array_formula_put_back_has_its_saved_value_unless_there_is_a_sure_one() {
-    let median = "KURT(IF($A$2:$A$10>5,$B$2:$B$10))";
+    let median = "FTEST(IF($A$2:$A$10>5,$B$2:$B$10))";
     let input = book(&[("D5", "><v>1</v>"), ("D6", "><v>1</v>")]);
     for (copy, value) in [(true, "<v>380</v>"), (false, "")] {
         let ops = json!([{ "op": "set_cells", "sheet": "S", "cells": [

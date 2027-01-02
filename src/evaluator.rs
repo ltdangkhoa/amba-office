@@ -431,8 +431,8 @@ pub enum StoredForm {
 
 /// How a formula, with A1 references, has to be stored in a new file to have the value that
 /// [`SheetGrid::set_formula`] gives it. A formula with a function that is not known here is plain as
-/// long as the function gets its ranges as they are (`KURT(A1:A9)`), and so is one that cannot be
-/// read. An array may have no value here: `KURT(IF(A1:A9>2,B1:B9))` has one result for certain,
+/// long as the function gets its ranges as they are (`FTEST(A1:A9)`), and so is one that cannot be
+/// read. An array may have no value here: `FTEST(IF(A1:A9>2,B1:B9))` has one result for certain,
 /// which this crate does not calculate.
 pub fn stored_form(raw: &str) -> StoredForm {
     if !raw.contains([':', '#', '(']) {

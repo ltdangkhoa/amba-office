@@ -34,7 +34,7 @@ enum Takes {
 enum Kept {
     /// None: the place is one of a function that is known.
     No,
-    /// Those with a range that is all there is in the place: `KURT(A1:A3)`.
+    /// Those with a range that is all there is in the place: `FTEST(A1:A3)`.
     Alone,
     /// All: a function that is not known, among arrays (`SUMPRODUCT(N(A1:A3>2))`).
     All,
@@ -83,7 +83,7 @@ const AGGREGATES: &[&str] = &[
     "MEDIAN", "STDEV", "STDEV.S", "STDEV.P", "VAR", "VAR.S", "VAR.P", "SUMSQ",
 ];
 
-/// Statistics (`super::series`, and `KURT`, which is not calculated here) that make one value of all they
+/// Statistics (`super::series`, and `FTEST`, which is not calculated here) that make one value of all they
 /// are given.
 const ONE_VALUE: &[&str] = &[
     "MODE",
@@ -104,6 +104,8 @@ const ONE_VALUE: &[&str] = &[
     "SKEW",
     "SKEW.P",
     "KURT",
+    "FTEST",
+    "F.TEST",
     "CORREL",
     "PEARSON",
     "RSQ",
@@ -129,11 +131,13 @@ const ONE_OF_FIRST: &[&str] = &[
     "QUARTILE.INC",
     "QUARTILE.EXC",
     "TRIMMEAN",
+    "ZTEST",
+    "Z.TEST",
 ];
 
 /// Whether a function is known here, but not calculated.
 pub(crate) fn is_not_calculated(name: &str) -> bool {
-    matches!(name, "KURT" | "TRIMMEAN")
+    matches!(name, "FTEST" | "F.TEST" | "ZTEST" | "Z.TEST")
 }
 
 /// Functions that give one value whatever ranges they are given, beside [`AGGREGATES`] and those of
@@ -257,7 +261,9 @@ impl Frame<'_> {
             ("SUMPRODUCT", _) | ("INDEX", 0) | ("LOOKUP", 1 | 2) => WHOLE,
             (n, _) if ARRAY_FNS.contains(&n) => WHOLE,
             (n, _) if AGGREGATES.contains(&n) || is_series(n) => lookup,
-            ("FORECAST" | "FORECAST.LINEAR", 1 | 2) => lookup,
+            ("FORECAST" | "FORECAST.LINEAR", 1 | 2) | ("TREND", 0 | 1) => lookup,
+            ("PERCENTRANK" | "PERCENTRANK.INC" | "PERCENTRANK.EXC", 0) => lookup,
+            ("PERCENTRANK" | "PERCENTRANK.INC" | "PERCENTRANK.EXC" | "TREND", _) => value,
             ("XNPV", 1 | 2) | ("XIRR", 0 | 1) | ("MIRR", 0) => lookup,
             ("FORECAST" | "FORECAST.LINEAR" | "XNPV" | "XIRR" | "MIRR", _) => value,
             // `AGGREGATE(14,6,B2:B9/(A2:A9="x"),1)` calculates with arrays, as `SUMPRODUCT` does.
@@ -280,7 +286,7 @@ impl Frame<'_> {
             ("NPV", 1..) | ("IRR", 0) => lookup,
             ("NPV" | "IRR", _) => value,
             // Not calculated here.
-            ("TRIMMEAN", _) => unknown,
+            ("ZTEST" | "Z.TEST", _) => unknown,
             (n, k) if ONE_OF_FIRST.contains(&n) => match k {
                 0 => lookup,
                 _ => value,

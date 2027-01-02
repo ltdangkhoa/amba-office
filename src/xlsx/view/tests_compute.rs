@@ -79,7 +79,7 @@ fn book() -> Vec<u8> {
         r#"<row r="5">{}{}</row><row r="6">{}</row><row r="7">{}{}</row></sheetData>"#,
         f("B5", "SUM(B2:B4)"),
         f("C5", "'04_GTGT'!E5"),
-        f("B6", "KURT($A2,'04_GTGT'!$A$2:$A$13,'04_GTGT'!$E$2:$E$13)"),
+        f("B6", "FTEST($A2,'04_GTGT'!$A$2:$A$13,'04_GTGT'!$E$2:$E$13)"),
         s("A7", "04/2023"),
         f(
             "C7",
@@ -145,7 +145,7 @@ fn uncached_formulas_show_values_computed_by_amba() {
     let b6 = rec.cell(5, 1).unwrap();
     assert_eq!(b6.value, CellValue::Error(NOT_COMPUTED));
     let why = rec.computed_cell(5, 1).unwrap().note.clone().unwrap();
-    assert!(why.contains("KURT"), "{why}");
+    assert!(why.contains("FTEST"), "{why}");
     // A lookup that finds nothing is Excel's #N/A, as Excel shows it.
     assert_eq!(rec.cell(6, 2).unwrap().value, CellValue::Error("#N/A"));
 
@@ -179,7 +179,7 @@ fn tiles_carry_the_computed_cells() {
     let b2 = tile.computed.iter().find(|c| (c.0, c.1) == (1, 1)).unwrap();
     assert_eq!(b2.2, "");
     let b6 = tile.computed.iter().find(|c| (c.0, c.1) == (5, 1)).unwrap();
-    assert!(b6.2.contains("KURT"), "{}", b6.2);
+    assert!(b6.2.contains("FTEST"), "{}", b6.2);
     let cell = tile
         .cells
         .iter()
