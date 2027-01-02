@@ -80,7 +80,7 @@ export function paintFrame(ctx: Ctx2D, f: FrameInput): PaintStats {
   ctx.fillStyle = palette.paper;
   ctx.fillRect(0, 0, view.width, view.height);
   const stats: PaintStats = { cells: 0, texts: 0, placeholders: 0 };
-  const opts = { geo, source: f.source, measure: f.measure, palette, showFormulas: f.showFormulas, computedMarks: f.computedMarks, numberTextMarks: f.numberTextMarks, editing: f.editing, state: { font: "" } };
+  const opts = { geo, source: f.source, measure: f.measure, palette, showFormulas: f.showFormulas, computedMarks: f.computedMarks, numberTextMarks: f.numberTextMarks, editing: f.editing, state: { font: "" }, scale: f.dpr };
   const regions = geo.regions(view);
   for (const reg of regions) paintRegion(ctx, reg, opts, stats);
   if (f.find) paintFindMarks(ctx, geo, regions, f.find, palette);

@@ -48,6 +48,15 @@ may break the API. Changes up to 0.3.0 are in the
 - `Axis.anyHidden`: whether a stretch of rows or columns has a hidden one.
 - `TableEdit.takeBack`: a table gives back the columns it took by itself, with the names they were given.
 
+### Changed
+
+- A sheet zoomed out paints much faster: text too small to read is a line in its place, and cells that are not loaded are painted as
+  one area.
+
+### Fixed
+
+- Thousands of merges as high as the sheet no longer hold up the grid or fill the memory: only their rows in view are read.
+
 ## [0.6.1] - 2026-12-28
 - New charts: `createChartCreate` draws a chart of the selected cells with one undo step, `chartPlace` says where it lies. The transport
   has the optional `addChart`.

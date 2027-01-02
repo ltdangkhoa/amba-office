@@ -53,6 +53,31 @@ function paintCorner(ctx: Ctx2D, x0: number, y0: number, color: string) {
   for (let i = 0; i < 5; i++) ctx.fillRect(x0 + 1, y0 + 1 + i, 5 - i, 1);
 }
 
+/** Text lower than this many device pixels is a line in its place: nobody reads it, and a sheet zoomed out has 100,000. */
+const READABLE_PX = 3.2;
+
+/** The place and about the width of text that is too small to read, without measuring it. */
+function paintTinyText(ctx: Ctx2D, ref: CellRef, text: string, span: Span, X: (c: number) => number, Y: (r: number) => number, o: PaintOptions, reg: Region, stats: PaintStats) {
+  if (span.lastCol < reg.c0 || span.col > reg.c1) return;
+  const s = ref.style;
+  const size = fontPx(s.fontSize || 11);
+  const x0 = X(span.col) + CELL_PAD;
+  const room = X(span.lastCol + 1) - CELL_PAD - x0;
+  const y0 = Y(span.row);
+  const y1 = Y(span.lastRow + 1);
+  if (room <= 0 || y1 - y0 <= 1) return;
+  const w = Math.min(room, text.length * size * 0.5);
+  const h = hAlignOf(ref, o.showFormulas);
+  const x = h === "right" ? x0 + room - w : h === "center" ? x0 + (room - w) / 2 : x0;
+  // The low letters of the line: half its height, at half the weight.
+  const line = size * LINE_HEIGHT;
+  const top = s.vAlign === "top" ? y0 + 1 : s.vAlign === "bottom" ? y1 - 2 - line : (y0 + y1 - line) / 2;
+  const color = ref.cell.color ?? s.fontColor;
+  ctx.fillStyle = cssColor(((((color ?? 0xff) & 0xffffff00) >>> 0) | 0x80) >>> 0);
+  ctx.fillRect(x, Math.max(y0, top + size * 0.3), w, Math.min(size * 0.5, y1 - y0));
+  stats.texts++;
+}
+
 export function paintText(
   ctx: Ctx2D,
   ref: CellRef,
@@ -70,6 +95,7 @@ export function paintText(
   const asFormula = !!o.showFormulas && !!ref.cell.formula;
   let text = cellText(ref, o.showFormulas);
   if (!text) return;
+  if (fontPx(s.fontSize || 11) * (o.scale ?? 1) < READABLE_PX && s.rotation === 0) return paintTinyText(ctx, ref, text, span, X, Y, o, reg, stats);
   // Of the whole cell: each wrapped line and each part between blanks follows it.
   const rtl = baseDirection(text) === "rtl";
   // Blanks of `_x` and `?`: laid out as wide as their characters, drawn as nothing.

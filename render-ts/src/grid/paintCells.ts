@@ -92,6 +92,8 @@ export interface PaintOptions {
   editing?: { row: number; col: number } | null;
   /** The context's current font (set only when it changes; reset by `save`/`restore`). */
   state: { font: string };
+  /** Device pixels to a pixel of the sheet. Default: 1. */
+  scale?: number;
 }
 
 export interface PaintStats {
@@ -123,15 +125,32 @@ export function paintRegion(ctx: Ctx2D, reg: Region, o: PaintOptions, stats: Pai
   for (let c = reg.c0; c <= reg.c1; c++) if (geo.cols.size(c) > 0) cols.push(c);
 
   // Loading placeholders: whole cells whose tile is not there yet.
+  // One area for the rows that miss the same columns: zoomed out there are millions of cells.
   ctx.fillStyle = palette.placeholder;
+  let missing: number[] = [];
+  let from = 0;
+  const fillMissing = (to: number) => {
+    for (let i = 0; i < missing.length; i += 2) ctx.fillRect(X(missing[i]), from, X(missing[i + 1] + 1) - X(missing[i]), to - from);
+  };
   for (const r of rows) {
+    /** First and last column of each stretch. */
+    const now: number[] = [];
+    let open = false;
     for (const c of cols) {
-      if (!source.loaded(r, c)) {
-        ctx.fillRect(X(c), Y(r), geo.cols.size(c), geo.rows.size(r));
+      const gone = !source.loaded(r, c);
+      if (gone) {
         stats.placeholders++;
+        if (open) now[now.length - 1] = c;
+        else now.push(c, c);
       }
+      open = gone;
     }
+    if (now.length === missing.length && now.every((c, i) => c === missing[i])) continue;
+    fillMissing(Y(r));
+    missing = now;
+    from = Y(r);
   }
+  if (rows.length > 0) fillMissing(Y(rows[rows.length - 1] + 1));
 
   // Gridlines on the right and bottom pixel of each cell.
   if (geo.showGridLines) {
@@ -202,9 +221,9 @@ export function paintRegion(ctx: Ctx2D, reg: Region, o: PaintOptions, stats: Pai
     source.forRow(r, reg.c0, reg.c1, (ref) => paintBorders(ctx, ref, r, ref.cell.col, X, Y, geo.mergeAt(r, ref.cell.col), palette));
   }
   for (const m of merges) {
-    // A merge's edges come from its edge cells, which may sit outside the region's rows.
-    for (let r = m.firstRow; r <= m.lastRow; r++) {
-      if (r >= reg.r0 && r <= reg.r1) continue;
+    // The edge of the row above or below the region reaches a pixel into it.
+    for (const r of [reg.r0 - 1, reg.r1 + 1]) {
+      if (r < m.firstRow || r > m.lastRow) continue;
       source.forRow(r, Math.max(m.firstCol, reg.c0), Math.min(m.lastCol, reg.c1), (ref) => paintBorders(ctx, ref, r, ref.cell.col, X, Y, m, palette));
     }
   }

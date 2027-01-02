@@ -66,6 +66,8 @@ export type Hit =
 
 export const HEADER_HEIGHT = 20;
 const BUCKET = 32;
+/** A merge over more buckets is not listed in each: a sheet can have thousands that are a million rows high. */
+const TALL = 64;
 
 /** Blank rows and columns shown past the content, so the sheet does not end at its data. */
 export const PAD_ROWS = 30;
@@ -106,6 +108,7 @@ export class SheetGeometry {
   readonly looseRows: number;
   readonly looseCols: number;
   private readonly buckets = new Map<number, Merge[]>();
+  private readonly tall: Merge[] = [];
   /** The last bucket holding a merge (-1: none): a whole-column range reads no further. */
   private lastBucket = -1;
 
@@ -142,6 +145,10 @@ export class SheetGeometry {
     this.headerW = o.headerW ?? Math.max(36, String(o.rows.count).length * 7 + 16);
     for (const m of this.merges) {
       if (m.firstRow === m.lastRow && m.firstCol === m.lastCol) continue;
+      if ((m.lastRow - m.firstRow) / BUCKET > TALL) {
+        this.tall.push(m);
+        continue;
+      }
       for (let b = Math.floor(m.firstRow / BUCKET); b <= Math.floor(m.lastRow / BUCKET); b++) {
         const list = this.buckets.get(b);
         if (list) list.push(m);
@@ -225,20 +232,17 @@ export class SheetGeometry {
 
   /** The merge holding (row, col), if any (single-cell merges are ignored). */
   mergeAt(row: number, col: number): Merge | null {
-    const list = this.buckets.get(Math.floor(row / BUCKET));
-    if (!list) return null;
-    for (const m of list) {
-      if (row >= m.firstRow && row <= m.lastRow && col >= m.firstCol && col <= m.lastCol) return m;
-    }
-    return null;
+    const holds = (m: Merge) => row >= m.firstRow && row <= m.lastRow && col >= m.firstCol && col <= m.lastCol;
+    return this.buckets.get(Math.floor(row / BUCKET))?.find(holds) ?? this.tall.find(holds) ?? null;
   }
 
   /** Merges intersecting the rectangle. */
   mergesIn(r0: number, r1: number, c0: number, c1: number): Merge[] {
-    const seen = new Set<Merge>();
+    const meets = (m: Merge) => m.lastRow >= r0 && m.firstRow <= r1 && m.lastCol >= c0 && m.firstCol <= c1;
+    const seen = new Set<Merge>(this.tall.filter(meets));
     for (let b = Math.floor(r0 / BUCKET), end = Math.min(Math.floor(r1 / BUCKET), this.lastBucket); b <= end; b++) {
       for (const m of this.buckets.get(b) ?? []) {
-        if (m.lastRow >= r0 && m.firstRow <= r1 && m.lastCol >= c0 && m.firstCol <= c1) seen.add(m);
+        if (meets(m)) seen.add(m);
       }
     }
     return [...seen];
