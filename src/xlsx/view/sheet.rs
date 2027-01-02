@@ -26,7 +26,9 @@ use crate::evaluator::Val;
 use crate::numfmt::{number_in_text, FormatOptions, TypedNumber};
 use crate::xlsx::auto_filter::AutoFilter;
 use crate::xlsx::cf_graphics::{stats_cache, StatsCache};
-use crate::xlsx::cond_format::{parse_conditional_formats, CellLookup, ConditionalFormat};
+use crate::xlsx::cond_format::{
+    parse_conditional_formats, CellLookup, ConditionalFormat, RuleCell, RuleCells,
+};
 
 #[path = "autosize.rs"]
 mod autosize;
@@ -267,6 +269,8 @@ pub struct ViewSheet {
     cf: OnceLock<Vec<ConditionalFormat>>,
     /// The values of each conditional-format block, for the rules over a whole range.
     cf_stats: OnceLock<StatsCache>,
+    /// The cells their formulas have read.
+    rule_cells: RuleCells,
     /// Tables and pivot tables with a style (X2P-F3), set when the workbook loads the sheet.
     pub(super) areas: Vec<crate::xlsx::table_style::StyleArea>,
     /// The Excel tables of the sheet, set when the workbook loads the sheet.
@@ -322,6 +326,7 @@ impl ViewSheet {
             number_text_ignored: Vec::new(),
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
+            rule_cells: RuleCells::default(),
             areas: Vec::new(),
             tables: Vec::new(),
             print_xml: Vec::new(),
@@ -569,6 +574,7 @@ impl ViewSheet {
             auto_filter: self.auto_filter.clone(),
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
+            rule_cells: RuleCells::default(),
             areas: self.areas.clone(),
             tables: self.tables.clone(),
             print_xml: self.print_xml.clone(),
@@ -938,11 +944,13 @@ impl ViewSheet {
     /// The values the conditional formats go by are gathered again.
     pub(super) fn forget_formats(&mut self) {
         self.cf_stats = OnceLock::new();
+        self.rule_cells.forget();
     }
 
-    /// Whether a conditional format is for a period such as the last seven days.
+    /// Whether a conditional format is for a period such as the last seven days, or asks what day it is.
     pub(super) fn has_period_formats(&self) -> bool {
         crate::xlsx::size_patch::find(&self.cf_xml, b"timePeriod", 0).is_some()
+            || crate::clock::may_be_asked(&self.cf_xml)
     }
 
     /// The cell at (row, col), if the file has one.
@@ -1014,6 +1022,38 @@ impl CellLookup for ViewSheet {
                 CellValue::Empty => {}
             }
         }
+    }
+
+    fn for_each_cell(
+        &self,
+        r: &crate::xlsx::cond_format::CellRange,
+        f: &mut dyn FnMut(u32, u32, RuleCell),
+    ) {
+        let rows = r.first_row.saturating_sub(1)..r.last_row;
+        let cols = r.first_col.saturating_sub(1)..r.last_col;
+        for c in self.cells.window(rows, cols) {
+            let formula = c.formula != NO_FORMULA;
+            let computed = self.computed_of(&c);
+            let value = match computed {
+                // It says why it has no value.
+                Some(k) if k.note.is_some() => CellValue::Empty,
+                Some(k) => k.value(),
+                None => self.value_of(c.value),
+            };
+            let cell = match value {
+                CellValue::Number(n) => RuleCell::Value(Val::Num(n), formula),
+                CellValue::Bool(b) => RuleCell::Value(Val::Bool(b), formula),
+                CellValue::Text(t) => RuleCell::Value(Val::Text(t.to_string()), formula),
+                CellValue::Error(e) => RuleCell::Error(e.to_string()),
+                CellValue::Empty if formula => RuleCell::Unknown,
+                CellValue::Empty => continue,
+            };
+            f(c.row + 1, c.col + 1, cell);
+        }
+    }
+
+    fn rule_cells(&self) -> Option<&RuleCells> {
+        Some(&self.rule_cells)
     }
 }
 

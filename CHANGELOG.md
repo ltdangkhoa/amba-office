@@ -14,6 +14,11 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - Calculated: `OFFSET` and `INDIRECT`. What they read is known only when they are calculated, so they are
   calculated at every edit, after the cells they may read. A name in the text of `INDIRECT`, its `R1C1` style
   and distances that are an array have no value.
+- Formulas of conditional formats and data validation take ranges and every function that is calculated
+  (`COUNTIF($A$2:$A$90,$A2)>1`, `$B2>AVERAGE($B:$B)`, `MOD(ROW(),2)=0`, `$C2<TODAY()`), those of data validation other sheets and names as well.
+  A number alone is an answer too. Without a certain value, and with `OFFSET`, `INDIRECT`, `SUBTOTAL` or `RAND`, a conditional format shows nothing and a
+  value is not checked. A sheet keeps the cells its rules have read until a value changes; other implementors of
+  `cond_format::CellLookup` can do the same (`rule_cells`) and say which cells have a formula without a value (`for_each_cell`).
 - `new_file::workbook`, `new_file::document` and `new_file::deck` make an empty `.xlsx`, `.docx` or `.pptx` file, without a title
   or an author.
 - `delimited::to_xlsx_named` converts a delimited file to a workbook whose sheet has the name given.
@@ -101,6 +106,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A conditional format that compares a cell with a value is not shown for a cell with an error, which counted as a text.
 - A shape that shows a cell and a form control that is linked to one follow it when rows, columns or cells are inserted, deleted
   or moved, when its sheet is renamed, and on a copy of their sheet. Before, they could show or write another cell.
 - A cell with data bars and icons by conditional formats shows both, and a colour scale that counts before another rule's fill is

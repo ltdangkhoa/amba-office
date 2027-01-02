@@ -81,6 +81,7 @@ mod related;
 mod rename_name;
 pub mod replace;
 mod row_height;
+pub(crate) mod rule_cells;
 pub mod scope;
 pub mod shared;
 pub mod sheet_tabs;

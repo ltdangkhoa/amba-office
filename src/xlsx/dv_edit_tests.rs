@@ -24,6 +24,8 @@ fn book() -> Vec<u8> {
     let t = wb.add_worksheet().set_name("T").unwrap();
     t.write(0, 0, "Đỏ").unwrap();
     t.write(1, 0, "Xanh").unwrap();
+    wb.define_name("Colours", "=T!$A$1:$A$2").unwrap();
+    wb.define_name("Firsts", "=S!$A$1:$A$6").unwrap();
     wb.save_to_buffer().unwrap()
 }
 
@@ -139,9 +141,49 @@ fn typed_values_are_checked() {
     assert_eq!(check(own.clone(), "2"), Some(true));
     assert_eq!(check(own, "1"), Some(false));
     // What is not calculated here is not decided.
-    let far = json!({ "kind": "custom", "formula1": "COUNTIF($D$1:$D$9,D1)=1" });
+    let far = json!({ "kind": "custom", "formula1": "RAND()>0" });
     assert_eq!(check(far, "2"), None);
     // The bound is in an empty cell.
     let open = json!({ "kind": "whole", "operator": "greaterThan", "formula1": "$H$1" });
     assert_eq!(check(open, "-5"), Some(true));
+}
+
+/// The value is tried in its cell for formulas over ranges, other sheets and names as well.
+#[test]
+fn typed_values_are_checked_with_ranges() {
+    let b = book();
+    // D2; a rule of D1:D9 is written for D1.
+    let check = |formula: &str, typed: &str| {
+        let rule = json!({ "kind": "custom", "formula1": formula });
+        allows(&set(&b, "D1:D9", rule), 1, 3, typed)
+    };
+    // A1:A6 is 0 to 5, B1:B6 10 to 15.
+    for (formula, typed, want) in [
+        ("COUNTIF($A$1:$A$6,D1)=0", "3", Some(false)),
+        ("COUNTIF($A$1:$A$6,D1)=0", "6", Some(true)),
+        // With itself once.
+        ("COUNTIF($A$1:$D$9,D1)=1", "12", Some(false)),
+        ("COUNTIF($A$1:$D$9,D1)=1", "99", Some(true)),
+        ("SUM($D$1:$D$9)<=100", "100", Some(true)),
+        ("SUM($D$1:$D$9)<=100", "101", Some(false)),
+        ("ISNUMBER(D1)", "x", Some(false)),
+        ("AND(LEN(D1)=3,LEFT(D1)=\"a\")", "abc", Some(true)),
+        ("AND(LEN(D1)=3,LEFT(D1)=\"a\")", "abcd", Some(false)),
+        ("WEEKDAY(D1,2)<6", "3/1/2026", Some(false)),
+        ("WEEKDAY(D1,2)<6", "5/1/2026", Some(true)),
+        ("COUNTIF(T!$A$1:$A$9,D1)>0", "xanh", Some(true)),
+        ("COUNTIF(T!$A$1:$A$9,D1)>0", "tím", Some(false)),
+        ("COUNTIF(Colours,D1)>0", "Đỏ", Some(true)),
+        ("COUNTIF(Colours,D1)>0", "tím", Some(false)),
+        ("COUNTIF(Firsts,D1)=0", "3", Some(false)),
+        ("COUNTIF(Nowhere!$A$1:$A$9,D1)>0", "x", None),
+        ("COUNTIF(Nothing,D1)>0", "x", None),
+    ] {
+        assert_eq!(check(formula, typed), want, "{formula} with {typed}");
+    }
+    let most =
+        json!({ "kind": "whole", "operator": "lessThanOrEqual", "formula1": "MAX($B$1:$B$6)" });
+    let b = set(&b, "D1:D9", most);
+    assert_eq!(allows(&b, 1, 3, "15"), Some(true));
+    assert_eq!(allows(&b, 1, 3, "16"), Some(false));
 }

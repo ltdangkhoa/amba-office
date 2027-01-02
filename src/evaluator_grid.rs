@@ -315,6 +315,12 @@ impl SheetGrid {
     }
 
     pub(super) fn begin_budget(&mut self, deadline: Instant) {
+        self.more_budget(deadline);
+        self.index.begin();
+    }
+
+    /// The budget for a formula over the same cells as the one before.
+    pub(super) fn more_budget(&mut self, deadline: Instant) {
         self.budget = EvalBudget {
             #[cfg(test)]
             earlier: self.all_steps(),
@@ -322,7 +328,6 @@ impl SheetGrid {
             deadline: Some(deadline),
             exhausted: false,
         };
-        self.index.begin();
     }
 
     /// Counts one unit of work; false once the step or time budget is spent.

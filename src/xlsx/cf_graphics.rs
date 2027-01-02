@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::{indexed, Rgba};
 use crate::evaluator::Val;
-use crate::xlsx::cond_format::{eval_operand, CellLookup, CfKind, CfRule, ConditionalFormat};
+use crate::xlsx::cond_format::{CellLookup, CfKind, CfRule, ConditionalFormat};
+use crate::xlsx::rule_cells::eval;
 use crate::xlsx::style_table::Theme;
 use crate::xlsx::tile_extras::Graphic;
 
@@ -292,7 +293,7 @@ impl RangeStats {
 fn threshold(c: &Cfvo, s: &RangeStats, anchor: (u32, u32), cells: &dyn CellLookup) -> Option<f64> {
     let number = || match c.val.trim().parse::<f64>() {
         Ok(n) => Some(n),
-        Err(_) => match eval_operand(&c.val, anchor, anchor.0, anchor.1, cells)? {
+        Err(_) => match eval(&c.val, anchor, anchor.0, anchor.1, cells)? {
             Val::Num(n) => Some(n),
             _ => None,
         },

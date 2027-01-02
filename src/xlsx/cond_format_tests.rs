@@ -64,9 +64,9 @@ fn parses_blocks_and_marks_support() {
             vec![true, true],
             vec![true],
             vec![true],
-            vec![false, true],
+            vec![true, true],
             vec![true, true, true],
-            vec![false, false],
+            vec![false, true],
             vec![false]
         ]
     );
@@ -119,8 +119,8 @@ fn cell_is_rules() {
     assert_eq!(matching_dxfs(&f, 4, 1, &l), Vec::<u32>::new());
     // Text is greater than any number.
     assert_eq!(matching_dxfs(&f, 6, 1, &l), vec![0]);
-    // Case-insensitive text equality; the unsupported MOD(ROW()) rule is skipped.
-    assert_eq!(matching_dxfs(&f, 2, 6, &l), vec![4]);
+    // Case-insensitive text equality; ROW() is the row of the cell.
+    assert_eq!(matching_dxfs(&f, 2, 6, &l), vec![3, 4]);
     // Relative operand I1 moves with the cell: H2 < I2.
     assert_eq!(matching_dxfs(&f, 2, 8, &l), vec![5]);
     // H3 = 25 is outside -1..I3*2 (20).
@@ -180,8 +180,8 @@ fn expression_rules() {
     // Second range of the block: $B/$C are absolute columns, rows move from anchor B2.
     assert_eq!(matching_dxfs(&f, 3, 4, &l), vec![2]);
     assert_eq!(matching_dxfs(&f, 4, 2, &l), Vec::<u32>::new());
-    // A bare reference that is not a comparison is unsupported; so is a cross-sheet one.
-    assert_eq!(matching_dxfs(&f, 1, 10, &l), Vec::<u32>::new());
+    // Any number but 0 is a yes; another sheet is not read.
+    assert_eq!(matching_dxfs(&f, 1, 10, &l), vec![9]);
     let rule = &f[1].rules[0];
     assert_eq!(rule.evaluate(f[1].anchor(), 3, 2, &l), Some(true));
     // A colour scale is no yes-or-no rule.

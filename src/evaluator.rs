@@ -558,6 +558,27 @@ pub fn evaluate_formula_value(formula: &str, grid: &mut SheetGrid) -> Option<Val
     v
 }
 
+/// The value of a rule's `formula` for the cell `at` (row and column from 1). `None` when it has none that is
+/// certain, or is an array. Ranges are read as arrays, as rules do it. `new`: the cells of `grid` are
+/// not those of the last call; otherwise its indexes are still good.
+pub(crate) fn evaluate_rule(
+    formula: &str,
+    at: (usize, usize),
+    grid: &mut SheetGrid,
+    new: bool,
+) -> Option<Val> {
+    let deadline = Instant::now() + EVAL_TIME_BUDGET;
+    match new {
+        true => grid.begin_budget(deadline),
+        false => grid.more_budget(deadline),
+    }
+    grid.circular = false;
+    let mut visited = HashSet::new();
+    let (v, _, _, array) = evaluate_formula_internal(formula, Some(at), None, grid, &mut visited);
+    let several = array.is_some_and(|a| a.rows * a.cols > 1);
+    v.filter(|_| !several && !grid.circular)
+}
+
 /// Whether every sign of `formula` is read here: false for an array in braces, a reference to
 /// several sheets, a whole row, two ranges side by side and the like. What stands in brackets is
 /// not judged.
@@ -682,6 +703,7 @@ mod open;
 #[path = "evaluator_parser.rs"]
 mod parser;
 
+pub(crate) use criteria::own_row::is_not_calculated;
 use criteria::{own_row, spill};
 #[cfg(test)]
 use parser::general;

@@ -176,6 +176,7 @@ impl ViewSheet {
             number_text_ignored: self.number_text_ignored.clone(),
             cf: OnceLock::new(),
             cf_stats: OnceLock::new(),
+            rule_cells: Default::default(),
             areas: self.areas.clone(),
             tables: self.tables.clone(),
             // A cell splice never changes the sheet's <autoFilter>.

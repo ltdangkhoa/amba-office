@@ -4,11 +4,10 @@
 //! Each rule keeps its type; the ones this module can evaluate are marked
 //! [`CfRule::supported`]:
 //!
-//! - `cellIs` with any operator, when its operands are constants, cell references or simple
-//!   formulas;
-//! - `expression` when the formula is a simple comparison: cell references (no ranges, no
-//!   other sheets), constants, arithmetic, comparisons and `AND`/`OR`/`NOT` and a few
-//!   scalar functions. It is evaluated with [`crate::evaluator`];
+//! - `cellIs` with any operator and `expression`, when their formulas have only what
+//!   [`crate::evaluator`] calculates from the cells of this sheet: no names, no other sheets, no
+//!   `OFFSET`, `INDIRECT`, `SUBTOTAL` or `RAND`. Ranges are read as arrays, and a formula without a
+//!   certain value formats nothing;
 //! - `containsText`, `notContainsText`, `beginsWith`, `endsWith`, `containsBlanks`,
 //!   `notContainsBlanks`, `containsErrors`, `notContainsErrors` and `timePeriod`;
 //! - the rules over the whole range (`top10`, `aboveAverage`, `duplicateValues`,
@@ -23,21 +22,19 @@
 //! first, honouring `stopIfTrue`.
 
 use crate::evaluator::decimal::same_number;
-use std::collections::HashSet;
-
 use chrono::NaiveDate;
 
-use crate::verifier::refs::{self, RefEdit};
+use crate::verifier::refs;
 use crate::verifier::xml::{parse, El};
 use serde::{Deserialize, Serialize};
 
-use crate::a1::parse_cell_ref;
 use crate::clock::LocalTime;
-use crate::evaluator::{evaluate_formula_value, SheetGrid, Val};
-use crate::formula_tokens::{tokenize, Token};
+use crate::evaluator::Val;
 use crate::xlsx::cf_graphics::{
     cell_match, is_error, period_days, serial_date, stats_cache, text_of, CfScale, RangeStats,
 };
+use crate::xlsx::rule_cells::{eval, is_read, moment};
+pub use crate::xlsx::rule_cells::{RuleCell, RuleCells};
 use crate::xlsx::style_table::Theme;
 
 /// A rectangle of cells, 1-based and inclusive.
@@ -280,6 +277,34 @@ pub trait CellLookup {
     fn for_each_in(&self, r: &CellRange, f: &mut dyn FnMut(Val)) {
         walk_cells(self, r, f)
     }
+
+    /// Calls `f` with the row, the column (from 1) and what a formula takes of each cell of `r` that is not
+    /// empty. The default walks the rectangle through [`CellLookup::value`] (at most a million
+    /// cells), where the text of an error is one.
+    fn for_each_cell(&self, r: &CellRange, f: &mut dyn FnMut(u32, u32, RuleCell)) {
+        walk(self, r, &mut |row, col, v| {
+            if let Some(cell) = RuleCell::of(v) {
+                f(row, col, cell);
+            }
+        })
+    }
+
+    /// [`CellLookup::for_each_cell`] of another sheet, by its name in lower case; false when it is not
+    /// known, and a formula that reads it has no value.
+    fn for_each_outside(
+        &self,
+        _sheet: &str,
+        _r: &CellRange,
+        _f: &mut dyn FnMut(u32, u32, RuleCell),
+    ) -> bool {
+        false
+    }
+
+    /// Where the cells stay that the rules have read, so that each is read once. Only for values that
+    /// do not change as long as the store is the same. `None`: they are read for each formula.
+    fn rule_cells(&self) -> Option<&RuleCells> {
+        None
+    }
 }
 
 impl<F: Fn(u32, u32) -> Val> CellLookup for F {
@@ -290,6 +315,10 @@ impl<F: Fn(u32, u32) -> Val> CellLookup for F {
 
 /// Walks `r` cell by cell through [`CellLookup::value`] (at most a million cells).
 pub(crate) fn walk_cells<C: CellLookup + ?Sized>(cells: &C, r: &CellRange, f: &mut dyn FnMut(Val)) {
+    walk(cells, r, &mut |_, _, v| f(v));
+}
+
+fn walk<C: CellLookup + ?Sized>(cells: &C, r: &CellRange, f: &mut dyn FnMut(u32, u32, Val)) {
     let mut left = 1_000_000u32;
     for row in r.first_row..=r.last_row {
         for col in r.first_col..=r.last_col {
@@ -299,7 +328,7 @@ pub(crate) fn walk_cells<C: CellLookup + ?Sized>(cells: &C, r: &CellRange, f: &m
             left -= 1;
             let v = cells.value(row, col);
             if !matches!(v, Val::Empty) {
-                f(v);
+                f(row, col, v);
             }
         }
     }
@@ -461,9 +490,9 @@ fn rule(r: &El, x14: bool) -> CfRule {
                         | CfOperator::BeginsWith
                         | CfOperator::EndsWith
                 ) && formulas.len() >= need
-                    && formulas.iter().all(|f| simple(f, false))
+                    && formulas.iter().all(|f| is_read(f, false))
             }
-            CfKind::Expression { formula } => simple(formula, true),
+            CfKind::Expression { formula } => is_read(formula, false),
             // Any day will do, but for the first: there is none before it.
             CfKind::TimePeriod { period } => period_days(period, NaiveDate::default()).is_some(),
             CfKind::Other { .. } => false,
@@ -484,125 +513,6 @@ fn rule(r: &El, x14: bool) -> CfRule {
 fn flag(e: &El, k: &str, default: bool) -> bool {
     e.get(k)
         .map_or(default, |v| v == "1" || v.eq_ignore_ascii_case("true"))
-}
-
-/// Functions an expression rule may call.
-const FUNCTIONS: &[&str] = &[
-    "AND",
-    "OR",
-    "NOT",
-    "ABS",
-    "INT",
-    "ROUND",
-    "ROUNDDOWN",
-    "MOD",
-    "LEN",
-    "TRIM",
-    "LOWER",
-    "VALUE",
-    "MIN",
-    "MAX",
-];
-
-/// A formula this module can evaluate: single-cell references on this sheet, constants,
-/// operators and [`FUNCTIONS`]. `comparison` additionally requires a comparison or a
-/// logical function (what an `expression` rule tests).
-pub(crate) fn simple(formula: &str, comparison: bool) -> bool {
-    let Ok(toks) = tokenize(formula) else {
-        return false;
-    };
-    if toks.is_empty() {
-        return false;
-    }
-    let mut logical = false;
-    for (i, t) in toks.iter().enumerate() {
-        match t {
-            Token::Colon | Token::Unread(_) => return false,
-            Token::Ident(name) => {
-                let call = toks.get(i + 1) == Some(&Token::LParen);
-                let up = name.to_ascii_uppercase();
-                if call {
-                    if !FUNCTIONS.contains(&up.as_str()) {
-                        return false;
-                    }
-                    logical |= matches!(up.as_str(), "AND" | "OR" | "NOT");
-                } else if up != "TRUE"
-                    && up != "FALSE"
-                    && (name.contains('!') || parse_cell_ref(name).is_none())
-                {
-                    return false;
-                }
-            }
-            Token::Eq | Token::NotEq | Token::Lt | Token::LtEq | Token::Gt | Token::GtEq => {
-                logical = true
-            }
-            _ => {}
-        }
-    }
-    !comparison || logical
-}
-
-/// Evaluates an operand formula as written for `anchor`, moved to `(row, col)`.
-pub(crate) fn eval_operand(
-    formula: &str,
-    anchor: (u32, u32),
-    row: u32,
-    col: u32,
-    cells: &dyn CellLookup,
-) -> Option<Val> {
-    eval(formula, anchor, row, col, cells)
-}
-
-/// Evaluates `formula` as written for `anchor`, moved to `(row, col)`.
-fn eval(
-    formula: &str,
-    anchor: (u32, u32),
-    row: u32,
-    col: u32,
-    cells: &dyn CellLookup,
-) -> Option<Val> {
-    let f = formula.trim().trim_start_matches('=');
-    if let Ok(n) = f.parse::<f64>() {
-        return Some(Val::Num(n));
-    }
-    let moved = refs::edit_formula(
-        f,
-        &RefEdit::Translate {
-            drow: row as i64 - anchor.0 as i64,
-            dcol: col as i64 - anchor.1 as i64,
-        },
-        None,
-    );
-    let toks = tokenize(&moved).ok()?;
-    if let [Token::StringLit(s)] = toks.as_slice() {
-        return Some(Val::Text(s.clone()));
-    }
-    let mut grid = SheetGrid::new();
-    grid.date1904 = cells.date1904();
-    let mut seen = HashSet::new();
-    for t in &toks {
-        if let Token::Ident(name) = t {
-            if let Some((c, r)) = parse_cell_ref(name) {
-                if seen.insert((r, c)) {
-                    match cells.value(r as u32, c as u32) {
-                        Val::Num(n) => grid.set_number(r, c, n),
-                        Val::Text(s) => grid.set_text(r, c, s),
-                        Val::Bool(b) => grid.set_bool(r, c, b),
-                        Val::Empty => {
-                            grid.max_row = grid.max_row.max(r);
-                            grid.max_col = grid.max_col.max(c);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if let [Token::Ident(name)] = toks.as_slice() {
-        if let Some((c, r)) = parse_cell_ref(name) {
-            return Some(cells.value(r as u32, c as u32));
-        }
-    }
-    evaluate_formula_value(&moved, &mut grid)
 }
 
 /// Excel's comparison for conditional formats: numbers sort before text before logicals,
@@ -651,6 +561,9 @@ impl CfRule {
             CfKind::CellIs { operator, formulas } => {
                 use std::cmp::Ordering::{Greater, Less};
                 let v = cells.value(row, col);
+                if is_error(&v) {
+                    return Some(false);
+                }
                 let a = eval(&formulas[0], anchor, row, col, cells)?;
                 let ord = compare(&v, &a);
                 Some(match operator {
@@ -702,15 +615,8 @@ impl CfRule {
                 let Val::Num(n) = cells.value(row, col) else {
                     return Some(false);
                 };
-                // The day of the values shown. A preview pins today (no clock or time zone read);
-                // everyone else asks the local clock.
-                let today = if let Some(clock) = cells.clock() {
-                    clock.date()
-                } else if crate::preview::guard::in_scope() {
-                    crate::preview::guard::today()
-                } else {
-                    chrono::Local::now().date_naive()
-                };
+                // The day of the values shown.
+                let today = moment(cells).date();
                 let (a, b) = period_days(period, today)?;
                 let n = match cells.date1904() {
                     true => n + crate::evaluator::DAYS_TO_1904 as f64,

@@ -12,15 +12,17 @@ use quick_xml::events::Event;
 
 use super::sheet::CellRange;
 use super::xml::{attr, bool_attr, xml_reader};
-use super::{CellValue, ViewSheet, ViewWorkbook};
+use super::{compute::AllTables, CellValue, ViewSheet, ViewWorkbook};
+use crate::clock::LocalTime;
 use crate::evaluator::decimal::same_number;
 use crate::evaluator::Val;
 use crate::numfmt::{
     self, builtin_code, typed_number, FormatOptions, InputClass, Locale, NumFormat, Value,
 };
-use crate::xlsx::cond_format::{eval_operand, simple, CellLookup, CfOperator};
+use crate::xlsx::cond_format::{CellLookup, CfOperator, RuleCell};
 use crate::xlsx::dv_edit::{DataKind, DataRule};
-use crate::xlsx::{fmt_num, EResult};
+use crate::xlsx::rule_cells::{eval, is_read};
+use crate::xlsx::{fmt_num, sheet_key, EResult};
 
 /// Most values one dropdown offers.
 pub const MAX_LIST_ITEMS: usize = 10_000;
@@ -295,6 +297,9 @@ fn list_rule(rules: &[SheetRule], row: u32, col: u32) -> Option<&DataRule> {
 
 /// A sheet in which one cell has the value that is typed into it.
 struct WithTyped<'a> {
+    workbook: &'a ViewWorkbook,
+    /// The place of the sheet in the workbook.
+    index: usize,
     sheet: &'a ViewSheet,
     /// 1-based.
     at: (u32, u32),
@@ -311,6 +316,48 @@ impl CellLookup for WithTyped<'_> {
 
     fn date1904(&self) -> bool {
         self.sheet.date1904()
+    }
+
+    fn clock(&self) -> Option<LocalTime> {
+        self.sheet.clock()
+    }
+
+    fn for_each_cell(
+        &self,
+        r: &crate::xlsx::cond_format::CellRange,
+        f: &mut dyn FnMut(u32, u32, RuleCell),
+    ) {
+        self.sheet.for_each_cell(r, &mut |row, col, cell| {
+            if (row, col) != self.at {
+                f(row, col, cell);
+            }
+        });
+        if r.contains(self.at.0, self.at.1) {
+            if let Some(cell) = RuleCell::of(self.value.clone()) {
+                f(self.at.0, self.at.1, cell);
+            }
+        }
+    }
+
+    fn for_each_outside(
+        &self,
+        sheet: &str,
+        r: &crate::xlsx::cond_format::CellRange,
+        f: &mut dyn FnMut(u32, u32, RuleCell),
+    ) -> bool {
+        let sheets = self.workbook.sheets.iter();
+        let Some(index) = sheets.clone().position(|s| sheet_key(&s.name) == sheet) else {
+            return false;
+        };
+        if index == self.index {
+            self.for_each_cell(r, f);
+            return true;
+        }
+        let Ok(other) = self.workbook.sheet_at(index) else {
+            return false;
+        };
+        other.for_each_cell(r, f);
+        true
     }
 }
 
@@ -366,18 +413,23 @@ impl ViewWorkbook {
         };
         let view = self.sheet_at(index)?;
         let cells = WithTyped {
+            workbook: self,
+            index,
             sheet: &view,
             at: (row + 1, col + 1),
             value,
         };
         let anchor = (ranges[0].first_row + 1, ranges[0].first_col + 1);
-        let eval = |f: &str, test: bool| {
-            let sure = simple(f, test);
-            sure.then(|| eval_operand(f, anchor, row + 1, col + 1, &cells))
+        let tables = AllTables::of(self);
+        let names = self.names(&tables);
+        let value_of = |f: &str| {
+            let f = names.resolve(f, sheet);
+            let read = is_read(&f, true);
+            read.then(|| eval(&f, anchor, row + 1, col + 1, &cells))
                 .flatten()
         };
         if rule.kind == DataKind::Custom {
-            return Ok(match eval(&rule.formula1, true) {
+            return Ok(match value_of(&rule.formula1) {
                 Some(Val::Bool(b)) => Some(b),
                 Some(Val::Num(n)) => Some(n != 0.0),
                 _ => None,
@@ -397,7 +449,7 @@ impl ViewWorkbook {
         let two = matches!(rule.operator, CfOperator::Between | CfOperator::NotBetween);
         let mut bounds = [f64::NAN; 2];
         for (b, f) in bounds.iter_mut().zip([&rule.formula1, &rule.formula2]) {
-            match eval(f, false) {
+            match value_of(f) {
                 Some(Val::Num(n)) => *b = n,
                 // Excel allows anything while the cell that holds a bound is empty.
                 Some(Val::Empty) if rule.allow_blank => return Ok(Some(true)),
