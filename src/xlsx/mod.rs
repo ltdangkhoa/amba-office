@@ -54,6 +54,7 @@ pub mod kept_runs;
 mod legacy_pivots;
 #[cfg(not(feature = "legacy"))]
 mod legacy_pivots_off;
+mod linked;
 pub(crate) mod manual;
 mod move_objects;
 pub mod move_refs;

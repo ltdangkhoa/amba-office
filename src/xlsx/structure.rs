@@ -540,6 +540,10 @@ impl Workbook {
             let ctx = s.name.clone();
             for e in d.root.els_mut().filter(|e| e.local() != "sheetData") {
                 changed |= rewrite_object_formulas(e, edit, &ctx, None);
+                if matches!(e.local(), "controls" | "oleObjects" | "AlternateContent") {
+                    let follow = |t: &str| refs::edit_formula(t, edit, Some(&ctx));
+                    changed |= super::linked::rewrite(e, &follow);
+                }
                 e.walk_mut(&mut |x| {
                     if x.local() == "hyperlink" {
                         if let Some(loc) = x.get("location").map(String::from) {
@@ -614,6 +618,7 @@ impl Workbook {
                 self.touch(&part);
             }
         }
+        self.move_links(edit)?;
         self.rewrite_pivot_sources(edit)?;
         self.move_legacy_pivots(edit)
     }

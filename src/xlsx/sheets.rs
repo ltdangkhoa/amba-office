@@ -472,6 +472,10 @@ impl Workbook {
                         }
                     });
                 }
+                if matches!(kind.as_str(), "drawing" | "vmlDrawing") {
+                    let own = |t: &str| crate::verifier::refs::edit_formula(t, rename, None);
+                    super::linked::rewrite(&mut d.root, &own);
+                }
                 self.docs.insert(new_part.clone(), d);
                 self.touch(&new_part);
             }

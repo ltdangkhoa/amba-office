@@ -92,6 +92,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A shape that shows a cell and a form control that is linked to one follow it when rows, columns or cells are inserted, deleted
+  or moved, when its sheet is renamed, and on a copy of their sheet. Before, they could show or write another cell.
 - A cell with data bars and icons by conditional formats shows both, and a colour scale that counts before another rule's fill is
   shown in its place. `CellMatch` and `PaintedCell` have the new field `bar`, `CellMatch` also `before_fill`.
 - Conditional formats for dates of yesterday, the last 7 days, last week or last month are shown.

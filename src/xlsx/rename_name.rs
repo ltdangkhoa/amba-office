@@ -3,22 +3,12 @@
 
 use std::collections::BTreeSet;
 
+use super::linked;
 use super::names::{name_key, Renamed};
 use super::scope::{EditScope, Obj};
 use super::{sheet_key, EResult, Workbook, WORKBOOK};
 use crate::verifier::refs;
 use crate::verifier::xml::El;
-
-/// Attributes of shapes and form controls that hold a formula.
-const LINKED: [&str; 7] = [
-    "textlink",
-    "fmlaLink",
-    "fmlaRange",
-    "fmlaTxbx",
-    "fmlaGroup",
-    "linkedCell",
-    "listFillRange",
-];
 
 impl Workbook {
     /// The `rename_defined_name` op.
@@ -169,6 +159,11 @@ impl Workbook {
         if changed {
             self.touch(part);
         }
+        for linked in self.linked_parts(part)? {
+            if in_elements(&mut self.doc(&linked)?.root, edit, own) {
+                self.touch(&linked);
+            }
+        }
         for rel in self.rels_of(part)? {
             if !self.has_part(&rel.target) {
                 continue;
@@ -177,9 +172,6 @@ impl Workbook {
                 "table" if in_elements(&mut self.doc(&rel.target)?.root, edit, own) => {
                     self.touch(&rel.target);
                     scope.object(sheet, Obj::Tables);
-                }
-                "ctrlProp" if in_elements(&mut self.doc(&rel.target)?.root, edit, own) => {
-                    self.touch(&rel.target);
                 }
                 "drawing" => {
                     if in_elements(&mut self.doc(&rel.target)?.root, edit, own) {
@@ -213,7 +205,7 @@ fn in_elements(e: &mut El, edit: &Renamed<'_>, own: Option<&str>) -> bool {
                 | "formula2"
                 | "calculatedColumnFormula"
                 | "totalsRowFormula"
-        );
+        ) || linked::TEXTS.contains(&x.local());
         if is_formula {
             if let Some(n) = edit.in_formula(&x.text(), own) {
                 x.set_text(&n);
@@ -221,7 +213,7 @@ fn in_elements(e: &mut El, edit: &Renamed<'_>, own: Option<&str>) -> bool {
             }
         }
         let place = (x.local() == "hyperlink").then_some("location");
-        for attr in LINKED.into_iter().chain(place) {
+        for attr in linked::ATTRS.into_iter().chain(place) {
             let new = x.get(attr).and_then(|t| edit.in_formula(t, own));
             if let Some(n) = new {
                 x.set(attr, &n);
