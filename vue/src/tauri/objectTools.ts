@@ -17,6 +17,8 @@ export function useObjectTools(office: Office, shell: SheetShell<SheetTab>, plac
     geometry: grid.geometry,
     view: grid.view,
     charts: grid.charts,
+    ranges: () => sel.ranges.value,
+    region: shell.region,
     sheetNames: () => shell.tabs.names.value,
     repaint: () => grid.schedule(),
   });

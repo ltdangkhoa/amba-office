@@ -829,129 +829,138 @@ impl Workbook {
         kind: &str,
         scope: &mut EditScope,
     ) -> EResult<String> {
-        let (group, grouping, bar_dir) = family(kind).ok_or_else(|| {
-            format!(
-                "unknown chart type '{kind}' (use {})",
-                CHART_TYPES.join(", ")
-            )
-        })?;
-        let name = self.edit_chart(sheet, anchor, scope, |root, p| {
-            let plot = root
-                .child_mut("chart")
-                .and_then(|c| c.child_mut("plotArea"))
-                .ok_or("the chart part has no plot area")?;
-            let groups: Vec<El> = plot
-                .els()
-                .filter(|e| ALL_GROUPS.contains(&e.local()))
-                .cloned()
-                .collect();
-            if let Some(g) = groups.iter().find(|g| !GROUPS.contains(&g.local())) {
-                return Err(format!(
-                    "the type of a chart with a {} cannot be changed",
-                    g.local()
-                ));
-            }
-            let first = groups.first().ok_or("the chart has no plot")?;
-            let series: Vec<El> = groups
-                .iter()
-                .flat_map(|g| g.els().filter(|e| e.local() == "ser"))
-                .map(|s| convert_series(p, s, group))
-                .collect();
-            if series.is_empty() {
-                return Err("the chart has no series".into());
-            }
-            let labels = first.child("dLbls").cloned();
-            let old_ids: Vec<String> = first
-                .els()
-                .filter(|e| e.local() == "axId")
-                .filter_map(|e| e.get("val").map(str::to_string))
-                .collect();
-            let scatter = group == "scatterChart";
-            let horizontal = bar_dir == Some("bar");
-            let needs_axes = !matches!(group, "pieChart" | "doughnutChart");
-
-            // Axes: keep the first group's pair, retagged and placed for the new kind.
-            let mut axes: Vec<El> = Vec::new();
-            if needs_axes {
-                let pair: Vec<El> = old_ids
-                    .iter()
-                    .filter_map(|id| {
-                        plot.els()
-                            .find(|a| AXES.contains(&a.local()) && ax_id(a).as_deref() == Some(id))
-                            .cloned()
-                    })
-                    .collect();
-                let usable = pair.len() == 2 && pair.iter().all(|a| a.local() != "serAx");
-                if usable {
-                    // The category-like one is X: for a pair of value axes, the first.
-                    let xi = pair.iter().position(|a| a.local() != "valAx").unwrap_or(0);
-                    let mut x = pair[xi].clone();
-                    let mut y = pair[1 - xi].clone();
-                    retag_axis(p, &mut x, if scatter { "valAx" } else { "catAx" }, scatter);
-                    retag_axis(p, &mut y, "valAx", scatter);
-                    if let Some(cb) = y.child_mut("crossBetween") {
-                        cb.set("val", if scatter { "midCat" } else { "between" });
-                    }
-                    let (xp, yp) = if horizontal { ("l", "b") } else { ("b", "l") };
-                    set_ax_pos(&mut x, xp);
-                    set_ax_pos(&mut y, yp);
-                    axes = vec![x, y];
-                } else {
-                    axes = p.frag(&default_axes(("50010001", "50010002"), scatter, horizontal))?;
-                }
-            }
-            let ids: Vec<String> = axes.iter().filter_map(ax_id).collect();
-
-            let mut g = p.el(group);
-            if let Some(dir) = bar_dir {
-                g.children.push(Node::El(p.val("barDir", dir)));
-            }
-            if matches!(group, "barChart" | "lineChart" | "areaChart") {
-                g.children.push(Node::El(p.val("grouping", grouping)));
-            }
-            if scatter {
-                g.children
-                    .push(Node::El(p.val("scatterStyle", "lineMarker")));
-            }
-            let vary = matches!(group, "pieChart" | "doughnutChart");
-            g.children
-                .push(Node::El(p.val("varyColors", if vary { "1" } else { "0" })));
-            g.children.extend(series.into_iter().map(Node::El));
-            if let Some(l) = labels {
-                g.children.push(Node::El(l));
-            }
-            match group {
-                "barChart" => {
-                    g.children.push(Node::El(p.val("gapWidth", "150")));
-                    if grouping != "clustered" {
-                        g.children.push(Node::El(p.val("overlap", "100")));
-                    }
-                }
-                "lineChart" => g.children.push(Node::El(p.val("marker", "1"))),
-                "pieChart" => g.children.push(Node::El(p.val("firstSliceAng", "0"))),
-                "doughnutChart" => {
-                    g.children.push(Node::El(p.val("firstSliceAng", "0")));
-                    g.children.push(Node::El(p.val("holeSize", "50")));
-                }
-                _ => {}
-            }
-            for id in &ids {
-                g.children.push(Node::El(p.val("axId", id)));
-            }
-
-            // The new group where the first one was; old groups and axes go.
-            let at = plot
-                .children
-                .iter()
-                .position(|n| matches!(n, Node::El(e) if ALL_GROUPS.contains(&e.local())))
-                .unwrap_or(plot.children.len());
-            remove_children(plot, ALL_GROUPS);
-            remove_children(plot, AXES);
-            let at = at.min(plot.children.len());
-            let new: Vec<Node> = std::iter::once(g).chain(axes).map(Node::El).collect();
-            plot.children.splice(at..at, new);
-            Ok(())
-        })?;
+        let name = self.edit_chart(sheet, anchor, scope, |root, p| set_type(root, p, kind))?;
         Ok(format!("{name}: chart {anchor} is now {kind}"))
     }
+}
+
+/// Puts every series of the chart `root` in one plot group of `kind`, with the axes it needs.
+fn set_type(root: &mut El, p: &Prefixes, kind: &str) -> EResult<()> {
+    let (group, grouping, bar_dir) = family(kind).ok_or_else(|| {
+        format!(
+            "unknown chart type '{kind}' (use {})",
+            CHART_TYPES.join(", ")
+        )
+    })?;
+    let plot = root
+        .child_mut("chart")
+        .and_then(|c| c.child_mut("plotArea"))
+        .ok_or("the chart part has no plot area")?;
+    let groups: Vec<El> = plot
+        .els()
+        .filter(|e| ALL_GROUPS.contains(&e.local()))
+        .cloned()
+        .collect();
+    if let Some(g) = groups.iter().find(|g| !GROUPS.contains(&g.local())) {
+        return Err(format!(
+            "the type of a chart with a {} cannot be changed",
+            g.local()
+        ));
+    }
+    let first = groups.first().ok_or("the chart has no plot")?;
+    let series: Vec<El> = groups
+        .iter()
+        .flat_map(|g| g.els().filter(|e| e.local() == "ser"))
+        .map(|s| convert_series(p, s, group))
+        .collect();
+    if series.is_empty() {
+        return Err("the chart has no series".into());
+    }
+    let labels = first.child("dLbls").cloned();
+    let old_ids: Vec<String> = first
+        .els()
+        .filter(|e| e.local() == "axId")
+        .filter_map(|e| e.get("val").map(str::to_string))
+        .collect();
+    let scatter = group == "scatterChart";
+    let horizontal = bar_dir == Some("bar");
+    let needs_axes = !matches!(group, "pieChart" | "doughnutChart");
+
+    // Axes: keep the first group's pair, retagged and placed for the new kind.
+    let mut axes: Vec<El> = Vec::new();
+    if needs_axes {
+        let pair: Vec<El> = old_ids
+            .iter()
+            .filter_map(|id| {
+                plot.els()
+                    .find(|a| AXES.contains(&a.local()) && ax_id(a).as_deref() == Some(id))
+                    .cloned()
+            })
+            .collect();
+        let usable = pair.len() == 2 && pair.iter().all(|a| a.local() != "serAx");
+        if usable {
+            // The category-like one is X: for a pair of value axes, the first.
+            let xi = pair.iter().position(|a| a.local() != "valAx").unwrap_or(0);
+            let mut x = pair[xi].clone();
+            let mut y = pair[1 - xi].clone();
+            retag_axis(p, &mut x, if scatter { "valAx" } else { "catAx" }, scatter);
+            retag_axis(p, &mut y, "valAx", scatter);
+            if let Some(cb) = y.child_mut("crossBetween") {
+                cb.set("val", if scatter { "midCat" } else { "between" });
+            }
+            let (xp, yp) = if horizontal { ("l", "b") } else { ("b", "l") };
+            set_ax_pos(&mut x, xp);
+            set_ax_pos(&mut y, yp);
+            axes = vec![x, y];
+        } else {
+            axes = p.frag(&default_axes(("50010001", "50010002"), scatter, horizontal))?;
+        }
+    }
+    let ids: Vec<String> = axes.iter().filter_map(ax_id).collect();
+
+    let mut g = p.el(group);
+    if let Some(dir) = bar_dir {
+        g.children.push(Node::El(p.val("barDir", dir)));
+    }
+    if matches!(group, "barChart" | "lineChart" | "areaChart") {
+        g.children.push(Node::El(p.val("grouping", grouping)));
+    }
+    if scatter {
+        g.children
+            .push(Node::El(p.val("scatterStyle", "lineMarker")));
+    }
+    let vary = matches!(group, "pieChart" | "doughnutChart");
+    g.children
+        .push(Node::El(p.val("varyColors", if vary { "1" } else { "0" })));
+    g.children.extend(series.into_iter().map(Node::El));
+    if let Some(l) = labels {
+        g.children.push(Node::El(l));
+    }
+    match group {
+        "barChart" => {
+            g.children.push(Node::El(p.val("gapWidth", "150")));
+            if grouping != "clustered" {
+                g.children.push(Node::El(p.val("overlap", "100")));
+            }
+        }
+        "lineChart" => g.children.push(Node::El(p.val("marker", "1"))),
+        "pieChart" => g.children.push(Node::El(p.val("firstSliceAng", "0"))),
+        "doughnutChart" => {
+            g.children.push(Node::El(p.val("firstSliceAng", "0")));
+            g.children.push(Node::El(p.val("holeSize", "50")));
+        }
+        _ => {}
+    }
+    for id in &ids {
+        g.children.push(Node::El(p.val("axId", id)));
+    }
+
+    // The new group where the first one was; old groups and axes go.
+    let at = plot
+        .children
+        .iter()
+        .position(|n| matches!(n, Node::El(e) if ALL_GROUPS.contains(&e.local())))
+        .unwrap_or(plot.children.len());
+    remove_children(plot, ALL_GROUPS);
+    remove_children(plot, AXES);
+    let at = at.min(plot.children.len());
+    let new: Vec<Node> = std::iter::once(g).chain(axes).map(Node::El).collect();
+    plot.children.splice(at..at, new);
+    Ok(())
+}
+
+/// [`set_type`] for a chart part just made.
+pub(super) fn retype(root: &mut El, kind: &str) -> EResult<()> {
+    let p = prefixes(root);
+    set_type(root, &p, kind)
 }

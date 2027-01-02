@@ -29,6 +29,25 @@ describe("useSheetDrawings", () => {
     expect(t.said.at(-1)).toEqual(["canvas_deleted", { what: "Object 0" }]);
   });
 
+  it("draws a new chart of the selected cells, selects it when it shows, and takes it back", async () => {
+    const t = await objectTools();
+    expect(t.drawings.chart.insertOptions().map((c) => c.value).slice(0, 2)).toEqual(["column", "column_stacked"]);
+    t.drawings.chart.runBar("insertChart", "line");
+    await flushPromises();
+    const [call, sheet, chart] = t.sent[0] as [string, string, { ranges: unknown; type: string; place: { firstCol: number; lastCol: number } }];
+    expect([call, sheet, chart.type]).toEqual(["addChart", "Data", "line"]);
+    expect(chart.ranges).toEqual([{ firstRow: 0, firstCol: 0, lastRow: 6, lastCol: 2 }]);
+    // Beside the filled cells around the one that is selected.
+    expect(chart.place.firstCol).toBe(3);
+    t.charts.value = [...t.charts.value!, { ...CHART, anchor: 3, id: 9, from: { ...CHART.from, row: 14 } }];
+    await flushPromises();
+    expect(t.drawings.selected.value?.anchor).toBe(3);
+    await t.editor.undo();
+    expect(t.sent.at(-1)!.slice(0, 2)).toEqual(["revertOwnerEdit", "r1"]);
+    const viewer = await objectTools({ addChart: undefined });
+    expect(viewer.drawings.chart.insertOptions()).toEqual([]);
+  });
+
   it("changes a chart from the bar and from its menu, and keeps it selected after the reload", async () => {
     const t = await objectTools();
     t.pick(CHART);

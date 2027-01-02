@@ -230,6 +230,11 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
   }
 
   // ─── Selection and pointer ───
+  /** The filled cells around a cell of the shown sheet. */
+  const region = async (row: number, col: number) => {
+    const sheet = sheetName();
+    return sheet ? host.region(sheet, row, col) : null;
+  };
   const sel = useSheetSelection({
     geometry,
     cellLoaded: grid.cellLoaded,
@@ -244,10 +249,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
       const at = grid.cellAt(row, col);
       return !!at && at.cell.value.kind !== "empty";
     },
-    region: async (row, col) => {
-      const sheet = sheetName();
-      return sheet ? host.region(sheet, row, col) : null;
-    },
+    region,
   });
   watch(
     () => sel.range.value,
@@ -613,6 +615,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
   });
 
   return {
+    region,
     host,
     /** The file is only shown (`viewer` of the port); its sheet tabs show with `navigator`. */
     viewing,

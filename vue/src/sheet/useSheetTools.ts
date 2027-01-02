@@ -34,7 +34,7 @@ export interface SheetToolsOptions {
   names?: Pick<SheetNames, "offered" | "show">;
   sort?: SheetSort;
   filter?: SheetFilter;
-  chart?: Pick<SheetChartTools, "barControls" | "runBar">;
+  chart?: Pick<SheetChartTools, "barControls" | "runBar"> & Partial<Pick<SheetChartTools, "insertOptions">>;
   numberCheck?: Pick<SheetNumberCheck, "checkable" | "running" | "run">;
   /** Refreshes every pivot of the sheet (`fileAction` of `useSheetPivot`); null on a sheet without one. */
   refreshPivots?: MaybeRefOrGetter<ReturnType<SheetPivot["fileAction"]>>;
@@ -126,9 +126,13 @@ export function useSheetTools(o: SheetToolsOptions) {
     o.condFormat?.offered() ? [{ kind: "menu", id: "condFormat", icon: "mdi:table-star", label: office("cf_title"), options: o.condFormat.menu(office), disabled: off.value, fold: 35 }] : [],
     [...pick([["cellStyle", 20], ["clear", 10]]), ...entry("clearContents", 10)],
   ];
+  function newChart(): ToolCommand[] {
+    const options = o.chart?.insertOptions?.() ?? [];
+    return options.length ? [{ kind: "menu", id: "insertChart", icon: "mdi:chart-box-outline", label: t("canvas_chart_insert"), options, disabled: off.value, fold: 65 }] : [];
+  }
   const insert = (): ToolCommand[][] => [
     [...list("insertCells", "mdi:table-row-plus-after", t("sheet_tool_insert"), 90, off.value), ...list("deleteCells", "mdi:table-row-remove", t("sheet_tool_delete"), 80, off.value)],
-    [...entry("table", 70), ...entry("pivot", 60)],
+    [...entry("table", 70), ...entry("pivot", 60), ...newChart()],
     [...entry("comment", 50), ...entry("link", 50)],
   ];
   const data = (): ToolCommand[][] => {

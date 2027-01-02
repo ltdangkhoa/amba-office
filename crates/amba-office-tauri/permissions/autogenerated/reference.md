@@ -6,6 +6,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 
 #### This default permission set includes the following:
 
+- `allow-add-chart`
 - `allow-accept-numbers`
 - `allow-calculate`
 - `allow-cell-allows`
@@ -144,6 +145,32 @@ Enables the accept_numbers command without any pre-configured scope.
 <td>
 
 Denies the accept_numbers command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-add-chart`
+
+</td>
+<td>
+
+Enables the add_chart command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-add-chart`
+
+</td>
+<td>
+
+Denies the add_chart command without any pre-configured scope.
 
 </td>
 </tr>

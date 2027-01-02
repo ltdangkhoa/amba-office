@@ -303,6 +303,7 @@ export const sheet: SheetMessages = {
   canvas_chart_data: "Chọn dữ liệu",
   canvas_chart_data_label: "Vùng của chuỗi",
   canvas_chart_data_tip: "Các ô mà chuỗi dữ liệu đọc. Gõ B2:B6; thêm nhãn danh mục sau dấu chấm phẩy (B2:B6; A2:A6); với chuỗi khác, gõ số thứ tự trước (2 = C2:C6).",
+  canvas_chart_insert: "Biểu đồ",
   canvas_chart_legend_bottom: "Phía dưới",
   canvas_chart_legend_left: "Bên trái",
   canvas_chart_legend_menu: "Chú giải",

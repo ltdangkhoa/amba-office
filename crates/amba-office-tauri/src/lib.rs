@@ -303,6 +303,7 @@ impl Builder {
                 tables::change_table_command,
                 objects::change_object_command,
                 objects::edit_chart_command,
+                objects::add_chart_command,
                 links::open_link_command,
                 notes::notes_command,
                 notes::edit_note_command,

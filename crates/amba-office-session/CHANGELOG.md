@@ -25,6 +25,7 @@ may break the API.
   `Session::cell_rule` reads it, and `Session::cell_allows` checks what is typed against it.
 - `plan_names`: the defined names of a workbook as they are typed in a locale, and the change of one as edits.
 - `Session::copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file.
+- `plan_charts`: a new chart of selected cells. Its series, their names and their categories are read from the cells as Excel does.
 
 ### Changed
 

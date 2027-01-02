@@ -260,6 +260,7 @@ export type SheetTextKey =
   | "canvas_chart_data_tip"
   | "canvas_chart_legend_menu"
   | "canvas_chart_legend_tip"
+  | "canvas_chart_insert"
   | "canvas_chart_none"
   | "canvas_chart_range_invalid"
   | "canvas_chart_title_edit"
@@ -390,7 +391,7 @@ export type SheetEditTransport = Required<
   /** For `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetNumberText`, `useSheetCondFormat`, `useSheetDataValidation`, `useSheetNames`, `useSheetResize` and `useSheetStats`. In the same way. */
   Pick<EditTransport, "readCellFormat" | "previewNumberFormat" | "format" | "freeze" | "hideLines" | "numberText" | "condFormats" | "editCondFormats" | "setValidation" | "readNames" | "editName" | "resize" | "resizeDefault"> &
   /** For `useSheetDrawings` and `useSheetCellActions`. In the same way. */
-  Pick<EditTransport, "moveDrawing" | "deleteDrawing" | "setDrawingLink" | "editChart" | "readNotes" | "editNote"> &
+  Pick<EditTransport, "moveDrawing" | "deleteDrawing" | "setDrawingLink" | "editChart" | "addChart" | "readNotes" | "editNote"> &
   /** For `useSheetPivot`, `useSheetPivotCreate` and `useSheetPivotFields`. In the same way. */
   Pick<EditTransport, "listPivots" | "refreshPivot" | "createPivot" | "pivotPanel" | "editPivot"> &
   /** For `useSheetTidy`. In the same way. */

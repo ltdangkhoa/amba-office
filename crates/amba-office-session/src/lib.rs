@@ -28,7 +28,7 @@
 //!   [`Session::apply_ops`]: a paste or a cut and paste ([`plan_paste`]), the
 //!   fill handle ([`plan_fill`]), cells that are emptied ([`plan_clear`]),
 //!   numbers stored as text ([`plan_number_text`]), conditional formats ([`plan_cond_formats`]),
-//!   data validation ([`plan_validation`]), defined names ([`plan_names`]), rows, columns and cells
+//!   data validation ([`plan_validation`]), defined names ([`plan_names`]), new charts ([`plan_charts`]), rows, columns and cells
 //!   that come and go ([`plan_structure`]), changes of the sheet tabs ([`plan_sheets`]), sorting
 //!   ([`plan_sort`]), filters ([`plan_filter`]), tables ([`plan_tables`]), pivot tables
 //!   ([`plan_pivots`]), charts, pictures and shapes ([`plan_objects`]), and notes and links
@@ -162,6 +162,7 @@ pub mod plan_replace;
 pub mod tidy;
 
 // Sorting, filters and tables.
+pub mod plan_charts;
 pub mod plan_filter;
 pub mod plan_names;
 pub mod plan_sort;

@@ -7,6 +7,7 @@ dialogs to open and save. The page names a file by an id. It can open one by its
 allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 """
 permissions = [
+  "allow-add-chart",
   "allow-accept-numbers",
   "allow-calculate",
   "allow-cell-allows",

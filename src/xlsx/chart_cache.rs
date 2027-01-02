@@ -13,6 +13,13 @@ use super::{fmt_num, parse_range, EResult, Workbook};
 /// Most cells cached for one reference (a larger range keeps no cache).
 const MAX_CACHE_CELLS: u64 = 100_000;
 
+/// The stored values of a range, and the number format of its first number.
+#[derive(Default)]
+struct Cells {
+    values: Vec<Stored>,
+    format: Option<String>,
+}
+
 /// A stored cell value.
 enum Stored {
     Number(f64),
@@ -33,7 +40,7 @@ fn split_ref(reference: &str) -> Option<(String, &str)> {
 
 impl Workbook {
     /// The stored values of a sheet-qualified range, row-major; `None` when it cannot be read.
-    fn stored_cells(&mut self, reference: &str, sst: &[String]) -> Option<Vec<Stored>> {
+    fn stored_cells(&mut self, reference: &str, sst: &[String]) -> Option<Cells> {
         let (sheet, range) = split_ref(reference)?;
         let (a, b) = parse_range(range).ok()?;
         if u64::from(b.row - a.row + 1) * u64::from(b.col - a.col + 1) > MAX_CACHE_CELLS {
@@ -42,6 +49,7 @@ impl Workbook {
         let part = self.sheet_part(&sheet).ok()?;
         let root = &self.doc(&part).ok()?.root;
         let mut out = Vec::new();
+        let mut style: Option<u32> = None;
         for r in a.row..=b.row {
             for c in a.col..=b.col {
                 let Some(cell) = find_cell(root, r, c) else {
@@ -68,13 +76,24 @@ impl Workbook {
                     }
                     (Some("str" | "e"), Some(v)) => Stored::Text(v),
                     (_, Some(v)) => match v.trim().parse::<f64>() {
-                        Ok(n) if n.is_finite() => Stored::Number(n),
+                        Ok(n) if n.is_finite() => {
+                            style.get_or_insert_with(|| {
+                                cell.get("s").and_then(|s| s.parse().ok()).unwrap_or(0)
+                            });
+                            Stored::Number(n)
+                        }
                         _ => Stored::Text(v),
                     },
                 });
             }
         }
-        Some(out)
+        let format = style.filter(|s| *s > 0);
+        let format = format.and_then(|s| self.num_format_of(s).ok());
+        Some(Cells {
+            values: out,
+            // A built-in format without a code of its own.
+            format: format.filter(|f| !f.starts_with("builtin")),
+        })
     }
 
     /// Gives every `c:numRef` / `c:strRef` of a chart part without a cache one built from the
@@ -94,7 +113,7 @@ impl Workbook {
             return Ok(());
         }
         let sst = super::recalc::sst_texts(self)?;
-        let mut cells: HashMap<String, Vec<Stored>> = HashMap::new();
+        let mut cells: HashMap<String, Cells> = HashMap::new();
         for f in refs {
             if let std::collections::hash_map::Entry::Vacant(slot) = cells.entry(f) {
                 let v = self.stored_cells(slot.key(), &sst).unwrap_or_default();
@@ -116,9 +135,10 @@ impl Workbook {
                     {
                         continue;
                     }
-                    let Some(vals) = e.child("f").and_then(|f| cells.get(f.text().trim())) else {
+                    let Some(found) = e.child("f").and_then(|f| cells.get(f.text().trim())) else {
                         continue;
                     };
+                    let vals = &found.values;
                     let prefix = e
                         .name
                         .split_once(':')
@@ -132,7 +152,7 @@ impl Workbook {
                     if e.local() == "numRef" && !numeric {
                         e.name = format!("{prefix}strRef");
                     }
-                    e.children.push(Node::El(cache(&prefix, vals, numeric)));
+                    e.children.push(Node::El(cache(&prefix, found, numeric)));
                 }
             }
         });
@@ -141,13 +161,15 @@ impl Workbook {
 }
 
 /// A `c:numCache` (`numeric`) or `c:strCache` of `vals`.
-fn cache(prefix: &str, vals: &[Stored], numeric: bool) -> El {
+fn cache(prefix: &str, cells: &Cells, numeric: bool) -> El {
+    let vals = &cells.values;
+    let format = cells.format.as_deref().unwrap_or("General");
     let mut c = El::new(&format!(
         "{prefix}{}",
         if numeric { "numCache" } else { "strCache" }
     ));
     if numeric {
-        c = c.with_child(El::new(&format!("{prefix}formatCode")).with_text("General"));
+        c = c.with_child(El::new(&format!("{prefix}formatCode")).with_text(format));
     }
     c = c
         .with_child(El::new(&format!("{prefix}ptCount")).with_attr("val", &vals.len().to_string()));

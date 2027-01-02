@@ -45,6 +45,8 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
   every kind, before only against lists, and `SheetValidationList` shows the input message of the selected cell. A host of its own gives
   `edit.readCellRule`, `edit.cellAllows` and `edit.setValidation`, uses `useSheetDataValidation` and shows `DataValidationDialog`. New
   texts: all that begin with `dv_`, and `canvas_validation_refused`.
+- Sheets: new charts. "Chart" in the tab Insert draws one of 15 types of the selected cells, or of the filled cells around one cell, and
+  selects it. A host of its own gives `edit.addChart`, and `ranges` to `useSheetDrawings`. New text: `canvas_chart_insert`.
 - Sheets: defined names. The name box shows the name of the selected cells, lists the names, goes to a typed name or range, and gives
   the selected cells a new name. "Names" in the tab Data lists them with what they stand for, and adds, changes and deletes them, one
   undo step each; formulas follow a changed name. Names are offered while a formula is typed. A host of its own gives `edit.readNames`

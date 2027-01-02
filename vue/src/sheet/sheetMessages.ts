@@ -310,6 +310,7 @@ export const sheetMessages: SheetMessages = {
   canvas_chart_data: "Select data",
   canvas_chart_data_label: "Series range",
   canvas_chart_data_tip: "The cells a series reads. Type B2:B6; add the category labels after a semicolon (B2:B6; A2:A6); start with a number for another series (2 = C2:C6).",
+  canvas_chart_insert: "Chart",
   canvas_chart_legend_bottom: "Bottom",
   canvas_chart_legend_left: "Left",
   canvas_chart_legend_menu: "Legend",

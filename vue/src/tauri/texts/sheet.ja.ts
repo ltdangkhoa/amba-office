@@ -303,6 +303,7 @@ export const sheet: SheetMessages = {
   canvas_chart_data: "データの選択",
   canvas_chart_data_label: "系列の範囲",
   canvas_chart_data_tip: "系列が読み取るセルです。B2:B6 のように入力し、項目ラベルはセミコロンの後に続けます (B2:B6; A2:A6)。別の系列は番号から始めます (2 = C2:C6)。",
+  canvas_chart_insert: "グラフ",
   canvas_chart_legend_bottom: "下",
   canvas_chart_legend_left: "左",
   canvas_chart_legend_menu: "凡例",

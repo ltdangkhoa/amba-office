@@ -45,6 +45,8 @@ may break the API. Changes up to 0.3.0 are in the
 - `TableEdit.takeBack`: a table gives back the columns it took by itself, with the names they were given.
 
 ## [0.6.1] - 2026-12-28
+- New charts: `createChartCreate` draws a chart of the selected cells with one undo step, `chartPlace` says where it lies. The transport
+  has the optional `addChart`.
 
 ### Fixed
 

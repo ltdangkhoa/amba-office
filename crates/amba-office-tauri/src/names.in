@@ -29,6 +29,7 @@
     "deck_table",
     "default_size",
     "edit_cells",
+    "add_chart",
     "edit_chart",
     "edit_cond_formats",
     "edit_name",

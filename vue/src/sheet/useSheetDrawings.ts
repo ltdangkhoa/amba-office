@@ -9,11 +9,11 @@
  * selected again.
  *
  * What the host cannot write is not shown: without `moveDrawing` and `deleteDrawing` objects can
- * only be selected, without `editChart` a chart has no tools, without `setDrawingLink` there are no
+ * only be selected, without `editChart` a chart has no tools, without `addChart` none is inserted, without `setDrawingLink` there are no
  * link entries.
  */
 import { computed, onUnmounted, shallowRef, watch, type Ref } from "vue";
-import { chartOrigin, createChartEdit, createDrawingEdit, drawingAt, drawingLinkAt, type EditWriter, type GridChart, type SheetGeometry, type ViewState } from "amba-office-render";
+import { chartOrigin, createChartCreate, createChartEdit, createDrawingEdit, drawingAt, drawingLinkAt, type CellRect, type EditWriter, type GridChart, type SheetGeometry, type ViewState } from "amba-office-render";
 import type { SheetEditTransport, SheetFileInfo, SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import { sheetQuestions, type SheetQuestions } from "./sheetQuestions";
 import { useSheetChartTools } from "./useSheetChartTools";
@@ -27,10 +27,14 @@ export interface SheetDrawingsOptions {
   /** The shown sheet's drawings, in paint order. */
   charts: Readonly<Ref<GridChart[]>>;
   /** The host's writes of the shown file. */
-  edit: Pick<SheetEditTransport, "moveDrawing" | "deleteDrawing" | "setDrawingLink" | "editChart" | "revertOwnerEdit">;
+  edit: Pick<SheetEditTransport, "moveDrawing" | "deleteDrawing" | "setDrawingLink" | "editChart" | "addChart" | "revertOwnerEdit">;
   /** With `key`, a drag, a question or a dialog that was open is refused once another file is shown. */
   file: Pick<SheetFileInfo, "binaryExt"> & Partial<Pick<SheetFileInfo, "key">>;
   sheetName: () => string | undefined;
+  /** The selected cells, which a new chart shows; without it there is no "Chart" to insert. */
+  ranges?: () => readonly CellRect[];
+  /** The filled cells around a cell, which a new chart of one cell shows and lies beside. */
+  region?: (row: number, col: number) => Promise<CellRect | null>;
   /** The names of the workbook's sheets, for the link dialog. */
   sheetNames?: () => readonly string[];
   text: (key: SheetTextKey, params?: SheetTextParams) => string;
@@ -77,7 +81,18 @@ export function useSheetDrawings(o: SheetDrawingsOptions) {
   const canEdit = () => o.editor.editable.value && !o.editor.readOnly.value && !o.editor.editing.value && !o.editor.saving.value;
   const chartEdit = createChartEdit({ transport: { editChart: (...write) => o.edit.editChart!(...write), revertOwnerEdit }, writer, sheetName: o.sheetName, fileMark: mark, canEdit, notify: (key) => o.notify(key, undefined, true) });
   /** The chart a chart write keeps selected through the reload it causes. */
-  let keep: { anchor: number; sheet: string | undefined } | null = null;
+  let keep: { is: (anchor: number) => boolean; sheet: string | undefined } | null = null;
+  const chartCreate = createChartCreate({
+    transport: { addChart: (...write) => o.edit.addChart!(...write), revertOwnerEdit },
+    writer,
+    sheetName: o.sheetName,
+    ranges: () => o.ranges?.() ?? [],
+    region: async (row, col) => (await o.region?.(row, col)) ?? null,
+    geometry: () => o.geometry.value,
+    view: () => o.view.value,
+    canEdit,
+    notify: (key) => o.notify(key, undefined, true),
+  });
   const chart = useSheetChartTools({
     selected: () => selected.value,
     edit: chartEdit,
@@ -85,7 +100,18 @@ export function useSheetDrawings(o: SheetDrawingsOptions) {
     sheetName: o.sheetName,
     canEdit,
     file: o.file,
-    keep: (anchor) => (keep = { anchor, sheet: o.sheetName() }),
+    keep: (anchor) => (keep = { is: (a) => a === anchor, sheet: o.sheetName() }),
+    insert: {
+      offered: () => !!o.edit.addChart && !!o.ranges,
+      /** The new chart is the one that was not there before: it is selected when it shows. */
+      async add(type) {
+        const before = new Set(o.charts.value.map((c) => c.anchor));
+        keep = { is: (a) => !before.has(a), sheet: o.sheetName() };
+        const done = await chartCreate.add(type);
+        if (!done) keep = null;
+        return done;
+      },
+    },
     ask: o.ask ?? sheetQuestions(),
     text: o.text,
     notify: o.notify,
@@ -122,7 +148,7 @@ export function useSheetDrawings(o: SheetDrawingsOptions) {
     const k = keep;
     keep = null;
     link.close();
-    const again = k && k.sheet === o.sheetName() ? all.find((c) => c.anchor === k.anchor && c.kind === "chart") : undefined;
+    const again = k && k.sheet === o.sheetName() ? all.find((c) => k.is(c.anchor) && c.kind === "chart") : undefined;
     if (again) reselect(again);
     else core.clear();
   });

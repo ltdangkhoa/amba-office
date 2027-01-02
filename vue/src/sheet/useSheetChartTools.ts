@@ -89,6 +89,8 @@ export interface SheetChartToolsOptions {
   file: Pick<SheetFileInfo, "binaryExt">;
   /** Keeps the chart at `anchor` selected across the reload its write causes. */
   keep: (anchor: number) => void;
+  /** Draws a new chart of the selected cells. */
+  insert?: { offered: () => boolean; add: (type: ChartTypeName) => Promise<boolean> };
   ask: Pick<SheetQuestions, "prompt">;
   text: (key: SheetTextKey, params?: SheetTextParams) => string;
   notify: (key: SheetTextKey, params?: SheetTextParams, warn?: boolean) => void;
@@ -257,8 +259,17 @@ export function useSheetChartTools(o: SheetChartToolsOptions) {
     ];
   }
 
+  /** The types of a new chart of the selected cells; none where the host draws no charts. */
+  const insertOptions = (): FormatOption[] =>
+    o.insert?.offered() ? CHART_TYPE_NAMES.map((type) => ({ value: type, label: typeLabel(type), ...(TYPE_ICONS[type] ? { icon: TYPE_ICONS[type] } : {}) })) : [];
+
   /** Runs a bar control; true when it was a chart control. */
   function runBar(id: string, value?: string): boolean {
+    if (id === "insertChart") {
+      const type = CHART_TYPE_NAMES.find((t) => t === value);
+      if (type && o.insert?.offered()) void o.insert.add(type);
+      return true;
+    }
     const c = chart();
     if (!c || !offered() || !id.startsWith("chart-")) return false;
     run(c, id, value);
@@ -271,7 +282,7 @@ export function useSheetChartTools(o: SheetChartToolsOptions) {
     return c && offered() ? menuItems(c) : null;
   };
 
-  return { menuItems, selectedMenu, barControls, runBar, run, chart };
+  return { menuItems, selectedMenu, barControls, insertOptions, runBar, run, chart };
 }
 
 export type SheetChartTools = ReturnType<typeof useSheetChartTools>;

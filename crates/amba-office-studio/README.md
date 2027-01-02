@@ -18,7 +18,7 @@ Spreadsheets:
 | Copy, cut and paste with formats and merged cells, up to 200,000 cells at once; clear cells | |
 | Notes: write, change, answer, resolve and delete them; web links, mail links and links to a place in the file: set, follow with ⌘-click / Ctrl-click, change and remove them | Notes and links of cells in `.xls` files |
 | Pivot tables in `.xlsx` and `.xlsm` files: make one from the cells around the active one, move its fields, group dates and numbers, refresh one or all of the sheet | Pivot tables with calculated fields and some other features, which are only shown: the menu says why |
-| Pictures, shapes and charts: move, resize and delete them, and set, change, follow or remove their link; a chart's title, type, data, legend and axis titles in `.xlsx` and `.xlsm` files | Pictures, shapes and charts in `.xlsb` files, which are only shown |
+| Pictures, shapes and charts: move, resize and delete them, and set, change, follow or remove their link; a new chart of the selected cells; a chart's title, type, data, legend and axis titles in `.xlsx` and `.xlsm` files | Pictures, shapes and charts in `.xlsb` files, which are only shown |
 | Undo with ⌘Z / Ctrl+Z, redo with ⌘⇧Z / Ctrl+Y | Undo, Redo and Copy in the Mac's Edit menu for cells: the menu offers them only for the text of an open cell |
 | Data validation: set and cleared, typed values checked, the list of a cell to pick from | |
 | Names for cells, numbers and formulas: made in the name box or the list of names, used in formulas, changed with the formulas that use them, and gone to | Names that the file hides |

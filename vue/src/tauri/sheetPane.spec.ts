@@ -65,7 +65,7 @@ describe("the toolbar over the sheet", () => {
     await open({}, FORMAT);
     const [home, insert, data, view] = shown();
     expect(home).toMatch(/^home: undo redo painter .*bold italic underline .*clear clearContents$/);
-    expect(insert).toBe("insert: insertCells deleteCells table pivot comment link");
+    expect(insert).toBe("insert: insertCells deleteCells table pivot insertChart comment link");
     expect(data).toBe("data: sort filter dataValidation names studio-check-numbers");
     expect(view).toBe("view: canvas-zoom freeze studio-export-pdf");
     await by("studio-find").trigger("click");

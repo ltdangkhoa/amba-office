@@ -997,7 +997,8 @@ pub enum Op {
     AddChart {
         /// Sheet the chart is drawn on.
         sheet: String,
-        /// Chart type (JSON `type`): `column` (default), `bar`, `line`, `area` or `pie`.
+        /// Chart type (JSON `type`), one of [`CHART_TYPES`](super::chart_edit::CHART_TYPES); default
+        /// `column`.
         #[serde(rename = "type", default = "column_kind")]
         kind: String,
         /// Chart title; empty (default) for none.
@@ -1008,7 +1009,7 @@ pub enum Op {
         /// Size as (columns, rows) of cells; default (8, 15).
         #[serde(default)]
         size: Option<(u32, u32)>,
-        /// 1–32 data series.
+        /// 1–255 data series.
         series: Vec<SeriesSpec>,
     },
     /// The title of a chart on a sheet (the owner's chart tools). The chart is the

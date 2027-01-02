@@ -31,6 +31,7 @@ It goes with the next `amba-office-vue`: update both together.
   `allow-names` and `allow-edit-name`.
 - The command `sort` also takes further columns, `then`, for the rows that are equal in the first.
 - The command `copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file. Its permission is `allow-copy-as-ods`.
+- The command `add_chart` draws a new chart of cells. Its permission is `allow-add-chart`.
 
 ### Changed
 

@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
   CellShift,
-  ChartEditRequest,
+  ChartEditRequest, NewChart,
   CellRule,
   CondFormatChange,
   CondRule,
@@ -359,6 +359,7 @@ export const commands = {
   changeTable: (id: string, sheet: string, table: string, change: TableChange, base: string) => office<SpreadsheetStructureResult>("change_table", { id, sheet, table, change, base }),
   /** `anchor`: the place of the object among those of its sheet. */
   changeObject: (id: string, sheet: string, anchor: number, change: ObjectChange, base: string) => office<SpreadsheetStructureResult>("change_object", { id, sheet, anchor, change, base }),
+  addChart: (id: string, sheet: string, chart: NewChart, base: string) => office<SpreadsheetStructureResult>("add_chart", { id, sheet, chart, base }),
   editChart: (id: string, sheet: string, anchor: number, edit: ChartEditRequest, base: string) => office<SpreadsheetStructureResult>("edit_chart", { id, sheet, anchor, edit, base }),
   /** Opens a web or mail address outside the app; any other is refused. */
   openLink: (address: string) => office<void>("open_link", { address }),

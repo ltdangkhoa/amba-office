@@ -584,6 +584,15 @@ export type ChartEditRequest =
   | { op: "set_chart_legend"; position: ChartLegendPosition | null }
   | { op: "set_axis_title"; axis: "category" | "value"; text: string | null };
 
+/** A chart to draw from cells of a sheet. */
+export interface NewChart {
+  /** The cells it shows; one cell stands for the filled cells around it. Several ranges have the same rows or the same columns. */
+  ranges: SheetRange[];
+  type: ChartTypeName;
+  /** The cells it lies over. */
+  place: SheetRange;
+}
+
 /** The crate op (JSON object) of `edit` on the chart at index `anchor` of `sheet`'s drawing. */
 export function chartEditOp(sheet: string, anchor: number, edit: ChartEditRequest): Record<string, unknown> {
   return { ...edit, sheet, anchor };
@@ -1004,6 +1013,8 @@ export interface EditTransport {
    * anchor, edit)`. `.xls` and `.xlsb` refuse it.
    */
   editChart?(sheet: string, anchor: number, edit: ChartEditRequest, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /** Draws a new chart of cells of `sheet` as one owner edit; it lies over the sheet's other objects. `.xls` and `.xlsb` refuse it. */
+  addChart?(sheet: string, chart: NewChart, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /** Lists the pivots of the file, where each sits and whether it can be refreshed (reads only). */
   listPivots?(): Promise<PivotList>;
   /** Refreshes the pivot `name` of `sheet`, or every pivot of `sheet` (`name` null; `sheet` "" for the workbook). */

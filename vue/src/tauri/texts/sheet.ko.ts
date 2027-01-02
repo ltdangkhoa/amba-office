@@ -303,6 +303,7 @@ export const sheet: SheetMessages = {
   canvas_chart_data: "데이터 선택",
   canvas_chart_data_label: "계열 범위",
   canvas_chart_data_tip: "계열이 읽는 셀입니다. B2:B6처럼 입력하고, 항목 레이블은 세미콜론 뒤에 붙입니다(B2:B6; A2:A6). 다른 계열은 번호로 시작합니다(2 = C2:C6).",
+  canvas_chart_insert: "차트",
   canvas_chart_legend_bottom: "아래쪽",
   canvas_chart_legend_left: "왼쪽",
   canvas_chart_legend_menu: "범례",

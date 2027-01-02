@@ -513,6 +513,7 @@ export {
   type SpreadsheetFindPage,
   type SpreadsheetWorkbookFindPage,
   type ChartEditRequest,
+  type NewChart,
   type ChartEditTransport,
   type ChartLegendPosition,
   type ChartTypeName,
@@ -1081,6 +1082,7 @@ export {
   type DrawingKeyAction,
   type DrawingNoticeKey,
 } from "./edit/drawingEdit.js";
+export { chartPlace, createChartCreate, type ChartCreate, type ChartCreateOptions } from "./edit/chartCreate.js";
 export { CHART_TYPE_NAMES, createChartEdit, type ChartEdit, type ChartEditOptions, type ShownChartEdit } from "./edit/chartEdit.js";
 export {
   createDrawingPointer,

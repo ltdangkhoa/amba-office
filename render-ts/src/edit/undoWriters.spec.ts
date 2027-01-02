@@ -8,6 +8,7 @@ import { createCellActions } from "./cellActions.js";
 import { createCellEditor } from "./cellEditor.js";
 import { createCellFormat } from "./cellFormat.js";
 import { createCellReplace } from "./replaceCells.js";
+import { createChartCreate } from "./chartCreate.js";
 import { createChartEdit } from "./chartEdit.js";
 import { createDrawingEdit } from "./drawingEdit.js";
 import { createEditHistory } from "./editHistory.js";
@@ -181,6 +182,7 @@ const WRITERS: Record<string, { records: number; commands: Record<string, (c: Ct
   },
   cellFormat: { records: 1, commands: { "a format": (c) => createCellFormat(c.o).run("bold") } },
   chartEdit: { records: 1, commands: { "a chart title": (c) => createChartEdit(c.o).setTitle(0, "T") } },
+  chartCreate: { records: 1, commands: { "a new chart": (c) => createChartCreate({ ...(c.o as object), ranges: () => [cell] } as never).add("column") } },
   drawingEdit: {
     records: 1,
     commands: { "a moved drawing": (c) => createDrawingEdit(c.o).place(drawing as never, { x: 10, y: 10, w: 40, h: 40 } as never) },
@@ -383,6 +385,7 @@ describe("a cut whose cells a step moves or changes", () => {
     ["a table grown elsewhere", false, (c) => createTableEdit(inTable("T", { lastRow: 5 })(c)).expand("T", 6, 1)],
     ["a fill next to it", false, (c) => createFillHandle(c.o).fill(cell, { ...cell, firstRow: 2, lastRow: 2 }, false)],
     ["a chart title", false, WRITERS.chartEdit.commands["a chart title"]],
+    ["a new chart", false, WRITERS.chartCreate.commands["a new chart"]],
     ["a row height", false, WRITERS.resizeFlow.commands["a row height"]],
     ["hidden rows", false, WRITERS.hideLines.commands["hidden rows"]],
     ["texts made numbers", false, WRITERS.numberText.commands["texts made numbers"]],

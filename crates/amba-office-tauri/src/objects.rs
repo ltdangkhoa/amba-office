@@ -2,12 +2,13 @@
 
 use amba_office::xlsx::drawing_edit::Placement;
 use amba_office::xlsx::view::DrawingLink;
+use amba_office_session::plan_charts::{chart_of_cells, NewChart};
 use amba_office_session::plan_objects::{chart_op, DrawingChange};
 use amba_office_session::{Actor, Version, WriteMeta};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::changes::{apply, Saved};
+use crate::changes::{apply, change, Saved};
 use crate::edits::{writing, TOOL};
 use crate::{blocking, App, Office, Result};
 
@@ -66,6 +67,25 @@ pub fn edit_chart(
 ) -> Result<Saved> {
     let op = chart_op(sheet, anchor, edit)?;
     Ok(Saved::from(&apply(s, id, &[op], base)?))
+}
+
+/// Draws a new chart of cells of `sheet`.
+pub fn add_chart(s: &Office, id: &str, sheet: &str, chart: &NewChart, base: &str) -> Result<Saved> {
+    let done = change(s, id, base, |wb| {
+        Ok((vec![chart_of_cells(wb, sheet, chart)?], ()))
+    })?;
+    Ok(done.0)
+}
+
+#[tauri::command(async, rename = "add_chart")]
+pub async fn add_chart_command(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    chart: NewChart,
+    base: String,
+) -> Result<Saved> {
+    blocking(app, move |s| add_chart(s, &id, &sheet, &chart, &base)).await
 }
 
 /// Moves, resizes, deletes or links a picture, shape, group or chart.

@@ -22,6 +22,7 @@ use crate::looks::{
     calculate, cell_format, default_size, edit_cond_formats, edit_name, format, freeze, hide_lines,
     number_preview, number_text, resize, set_validation, HideLines, NumberText, Resized, Sizes,
 };
+use crate::objects::add_chart;
 use crate::views::{region, stats, Cell};
 use crate::Result;
 
@@ -232,6 +233,12 @@ const KINDS: &[(&str, Change)] = &[
         let change = json!({ "change": "add", "name": "Rate", "refersTo": "0,5", "on": "Data" });
         let change = serde_json::from_value(change).unwrap();
         edit_name(&d.office, id, change, Locale::ViVn, base)
+    }),
+    ("a new chart", |d, id, base| {
+        let chart =
+            json!({ "ranges": [area(0, 0, 9, 1)], "type": "column", "place": area(3, 3, 18, 10) });
+        let chart = serde_json::from_value(chart).unwrap();
+        add_chart(&d.office, id, "Data", &chart, base)
     }),
     ("calculate", |d, id, base| calculate(&d.office, id, base)),
     ("freeze", |d, id, base| {

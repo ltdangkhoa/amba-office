@@ -52,9 +52,12 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `RecalcStats::values_wait` say that a workbook is calculated by hand and that formulas may have an old value.
 - `stop::Stop` also ends an edit (`edit_xlsx_bytes`) and its check (`verify_xlsx_edit`): the parts being read, the formulas
   being calculated and the check stop soon after it says so, and nothing of the result is given.
+- `add_chart` makes every type of `CHART_TYPES`: stacked and 100% ones, doughnut and scatter too, with up to 255 series.
 
 ### Changed
 
+- The axes of a chart made by `add_chart` show numbers and dates in the format of their cells. Before, the values were always `#,##0`, so
+  that 25% was 0, and dates were numbers.
 - A workbook that is set to manual calculation (`calcMode="manual"`) is treated as such: an edit calculates only the formulas
   it writes and those without a value. The others keep theirs until `Op::Calculate`. Every edit calculated them before.
 - **Breaking:** `Op::SortRange` has the new field `then`. `SortSpec` has `keys` in place of `key_col` and `descending`, and is no

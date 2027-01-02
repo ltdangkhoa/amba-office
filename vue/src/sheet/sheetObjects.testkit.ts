@@ -49,7 +49,7 @@ export const PANEL = {
   notice: null,
 } as unknown as PivotPanel;
 
-const WRITES = ["moveDrawing", "deleteDrawing", "setDrawingLink", "editChart", "editNote", "clearContents", "refreshPivot", "createPivot", "editPivot", "revertOwnerEdit", "writeCells"] as const;
+const WRITES = ["moveDrawing", "deleteDrawing", "setDrawingLink", "editChart", "addChart", "editNote", "clearContents", "refreshPivot", "createPivot", "editPivot", "revertOwnerEdit", "writeCells"] as const;
 
 /** `over` replaces calls of the host; `undefined` takes one away. */
 export async function objectTools(over: Partial<Record<keyof SheetEditTransport, unknown>> = {}, name = "one.xlsx") {
@@ -113,6 +113,8 @@ export async function objectTools(over: Partial<Record<keyof SheetEditTransport,
       ...base,
       charts: charts as never,
       sheetNames: () => ["Data", "Other"],
+      ranges: () => [several.value ?? { firstRow: active.value.row, lastRow: active.value.row, firstCol: active.value.col, lastCol: active.value.col }],
+      region: async () => ({ firstRow: 0, firstCol: 0, lastRow: 6, lastCol: 2 }),
       repaint: () => {},
       ask: { prompt: async (q) => (asked.push(q), (await answers.shift()) ?? null) },
     });

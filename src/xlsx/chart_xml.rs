@@ -3,6 +3,7 @@
 use crate::verifier::refs;
 use crate::verifier::xml::{self, El, Node};
 
+use super::chart_edit::{retype, CHART_TYPES};
 use super::objects::AFTER_CF;
 use super::{insert_ordered, EResult, Workbook, NS_REL};
 
@@ -12,7 +13,11 @@ pub struct Series {
     pub values: String,
 }
 
-pub const KINDS: &[&str] = &["column", "bar", "line", "area", "pie"];
+/// The kinds [`chart`] writes; the others of [`CHART_TYPES`] are made from a chart of columns.
+const KINDS: &[&str] = &["column", "bar", "line", "area", "pie"];
+
+/// Most series of a chart, as in Excel.
+const MOST_SERIES: usize = 255;
 
 fn esc(s: &str) -> String {
     crate::xml_chars::clean(s)
@@ -39,11 +44,15 @@ pub fn chart(kind: &str, title: &str, series: &[Series]) -> String {
     let mut sers = String::new();
     for (i, s) in series.iter().enumerate() {
         let color = PALETTE[i % PALETTE.len()];
-        let look = match kind {
+        let look = match kind.split('_').next().unwrap_or(kind) {
             "line" => format!(
                 r#"<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="none"/></c:marker>"#
             ),
-            "pie" => String::new(),
+            "pie" | "doughnut" => String::new(),
+            // Points without a line between them.
+            "scatter" => format!(
+                r#"<c:spPr><a:ln w="19050"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="5"/><c:spPr><a:solidFill><a:srgbClr val="{color}"/></a:solidFill></c:spPr></c:marker>"#
+            ),
             "area" => {
                 format!(r#"<c:spPr><a:solidFill><a:srgbClr val="{color}"/></a:solidFill></c:spPr>"#)
             }
@@ -91,7 +100,7 @@ pub fn chart(kind: &str, title: &str, series: &[Series]) -> String {
         String::new()
     } else {
         format!(
-            r##"<c:catAx><c:axId val="50010001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="{cat_pos}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:crossAx val="50010002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx><c:valAx><c:axId val="50010002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="{val_pos}"/><c:majorGridlines/><c:numFmt formatCode="#,##0" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="50010001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>"##
+            r##"<c:catAx><c:axId val="50010001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="{cat_pos}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:crossAx val="50010002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx><c:valAx><c:axId val="50010002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="{val_pos}"/><c:majorGridlines/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="50010001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>"##
         )
     };
     let title_xml = if title.is_empty() {
@@ -135,14 +144,14 @@ impl Workbook {
         rows: u32,
         series: &[Series],
     ) -> EResult<()> {
-        if !KINDS.contains(&kind) {
+        if !CHART_TYPES.contains(&kind) {
             return Err(format!(
                 "unknown chart type '{kind}' (use {})",
-                KINDS.join(", ")
+                CHART_TYPES.join(", ")
             ));
         }
-        if series.is_empty() || series.len() > 32 {
-            return Err("a chart needs 1–32 series".into());
+        if series.is_empty() || series.len() > MOST_SERIES {
+            return Err(format!("a chart needs 1–{MOST_SERIES} series"));
         }
         for s in series {
             if !s.values.contains('!') {
@@ -157,6 +166,9 @@ impl Workbook {
         let (ci, chart_part) = self.next_part("xl/charts/chart", ".xml");
         let mut root = xml::parse(chart(kind, title, series).as_bytes())?.root;
         self.fill_chart_caches(&mut root)?;
+        if !KINDS.contains(&kind) {
+            retype(&mut root, kind)?;
+        }
         self.put_new(&chart_part, root);
         self.add_content_type(
             &chart_part,
