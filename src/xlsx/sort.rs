@@ -216,15 +216,33 @@ pub fn looks_like_header(first: &[SortValue], second: &[SortValue]) -> bool {
         .any(|(a, b)| matches!(a, SortValue::Text(_)) && matches!(b, SortValue::Number(_)))
 }
 
+/// The colour a level of a sort goes by: the rows whose cell shows it come first, the others after
+/// them as they were.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SortColor {
+    /// The colour of the fill; otherwise that of the text.
+    pub cell: bool,
+    /// The colour as `FFEB9C`, or [`NO_COLOR`](super::filter_criteria::NO_COLOR).
+    pub color: String,
+    /// The rows, from 1, whose cell in the column shows the colour. The edit does not know what a
+    /// conditional format paints, so whoever plans the sort lists them.
+    #[serde(default)]
+    pub rows: Vec<u32>,
+}
+
 /// One level of a sort: a column and its direction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SortKey {
     /// The column, 0-based on the sheet.
     pub col: u32,
-    /// Largest first.
+    /// Largest first; with a `color`, its rows last.
     #[serde(default)]
     pub descending: bool,
+    /// Goes by a colour instead of the values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<SortColor>,
 }
 
 /// The most levels a sort has, as in Excel.

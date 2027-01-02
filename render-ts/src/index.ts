@@ -484,6 +484,8 @@ export {
   type FilterValues,
   type SheetFiltersState,
   type SheetTableState,
+  type SortColor,
+  type SortColors,
   type SortKey,
   type SortPlan,
   type SortTransport,

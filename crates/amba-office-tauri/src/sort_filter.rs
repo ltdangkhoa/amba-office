@@ -1,12 +1,14 @@
 //! Sorting and filtering: `.xlsx` and `.xlsm` only, which is asked before anything else.
 
 use amba_office::numfmt::Locale;
-use amba_office::xlsx::sort::{Rect, SortKey};
+use amba_office::xlsx::sort::{Rect, SortColor, SortKey};
 use amba_office::xlsx::view::ViewWorkbook;
 use amba_office_session::plan_filter::{
     filter_op, filter_values, sheet_filters, Day, FilterAction, FilterValues, SheetFilters,
 };
-use amba_office_session::plan_sort::{check_sortable, sort_op_by, sort_plan, SortPlan};
+use amba_office_session::plan_sort::{
+    check_sortable, sort_colors, sort_op_by, sort_plan, SortColors, SortPlan,
+};
 use amba_office_session::{Actor, Version, WriteMeta};
 use serde::Deserialize;
 
@@ -30,6 +32,9 @@ pub struct Sort {
     pub range: Rect,
     pub key_col: u32,
     pub descending: bool,
+    /// Goes by a colour instead of the values.
+    #[serde(default)]
+    pub color: Option<SortColor>,
     #[serde(default)]
     pub then: Vec<SortKey>,
     /// The first row stays where it is.
@@ -58,15 +63,31 @@ pub fn plan(
     })
 }
 
+/// The colours that the column `col` of a sort of `range` can go by.
+pub fn colors(
+    s: &Office,
+    id: &str,
+    sheet: &str,
+    range: Rect,
+    header: bool,
+    col: u32,
+) -> Result<SortColors> {
+    sortable(s, id)?;
+    s.session.with_workbook(&s.files.target(id)?, |wb| {
+        Ok(sort_colors(wb, sheet, range, header, col)?)
+    })
+}
+
 pub fn sort(s: &Office, id: &str, sheet: &str, by: Sort, base: &str) -> Result<Saved> {
     sortable(s, id)?;
     let mut keys = vec![SortKey {
         col: by.key_col,
         descending: by.descending,
+        color: by.color,
     }];
-    keys.extend(&by.then);
-    let done = change(s, id, base, |_| {
-        let op = sort_op_by(sheet, by.range, &keys, by.header)?;
+    keys.extend(by.then);
+    let done = change(s, id, base, |wb| {
+        let op = sort_op_by(wb, sheet, by.range, &keys, by.header)?;
         Ok((vec![op], ()))
     })?;
     Ok(done.0)
@@ -85,6 +106,18 @@ pub async fn sort_plan_command(
         plan(s, &id, &sheet, selection, at, s.locale(locale))
     })
     .await
+}
+
+#[tauri::command(async, rename = "sort_colors")]
+pub async fn sort_colors_command(
+    app: App<'_>,
+    id: String,
+    sheet: String,
+    range: Rect,
+    header: bool,
+    col: u32,
+) -> Result<SortColors> {
+    blocking(app, move |s| colors(s, &id, &sheet, range, header, col)).await
 }
 
 #[tauri::command(async, rename = "sort")]

@@ -227,9 +227,12 @@ pub struct PageSetupSpec {
 pub struct SortThen {
     /// The column, letters.
     pub key: String,
-    /// Largest first (Z→A).
+    /// Largest first (Z→A); with a `color`, its rows last.
     #[serde(default)]
     pub descending: bool,
+    /// Goes by a colour instead of the values.
+    #[serde(default)]
+    pub color: Option<super::sort::SortColor>,
 }
 
 /// One edit op, tagged by its JSON `op` field in snake_case (`SetCells` is
@@ -498,9 +501,12 @@ pub enum Op {
         range: String,
         /// The key column, letters.
         key: String,
-        /// Largest first (Z→A).
+        /// Largest first (Z→A); with a `color`, its rows last.
         #[serde(default)]
         descending: bool,
+        /// Goes by a colour instead of the values.
+        #[serde(default)]
+        color: Option<super::sort::SortColor>,
         /// Further levels: rows equal in `key` go by the first of these, and so on.
         #[serde(default)]
         then: Vec<SortThen>,

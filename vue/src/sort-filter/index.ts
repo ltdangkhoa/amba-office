@@ -29,6 +29,7 @@ export {
   type SortChoice,
   type SortDialogPort,
   type SortDialogState,
+  type SortByColor,
   type SortLevel,
   type SortRange,
 } from "./sortFilter";

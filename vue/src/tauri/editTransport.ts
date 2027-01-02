@@ -93,7 +93,8 @@ export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "er
   if (format === "xlsx" || format === "xlsm") {
     edit.planSort = (sheet, selection, row, col, locale) => worded(commands.sortPlan(id, sheet, plain(selection), { row, col }, locale ?? usual()));
     edit.sort = (sheet, range, keyCol, descending, header, base) => worded(commands.sort(id, sheet, { range: plain(range), keyCol, descending, header }, base));
-    edit.sortLevels = (sheet, range, [first, ...then], header, base) => worded(commands.sort(id, sheet, { range: plain(range), keyCol: first.col, descending: first.descending, then, header }, base));
+    edit.sortLevels = (sheet, range, [first, ...then], header, base) => worded(commands.sort(id, sheet, { range: plain(range), keyCol: first.col, descending: first.descending, color: first.color, then, header }, base));
+    edit.readSortColors = (sheet, range, header, col) => worded(commands.sortColors(id, sheet, plain(range), header, col));
     edit.readCellRule = (sheet, row, col, locale) => worded(commands.cellRule(id, sheet, { row, col }, locale ?? usual()));
     edit.cellAllows = (sheet, row, col, value, locale) => worded(commands.cellAllows(id, sheet, { row, col }, value, locale ?? usual()));
     edit.setValidation = (sheet, range, rule, base) => worded(commands.setValidation(id, sheet, range, rule, base, usual()));

@@ -12,6 +12,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { Icon } from "../icon";
 import { useOfficeI18n } from "../i18n";
 import FilterRuleForm from "./FilterRuleForm.vue";
+import ColorSwatch from "./ColorSwatch.vue";
 import type { FilterColumn, FilterRule, FilterRuleModel, FilterValues } from "./sortFilter";
 
 const props = defineProps<{
@@ -66,7 +67,6 @@ const colorRows = computed(() => {
   return [row(true, props.values?.fills), row(false, props.values?.inks)].filter((r) => r.colors.length);
 });
 const isOwnColor = (cell: boolean, color: string) => props.column?.color?.cell === cell && props.column.color.color === color;
-const colorName = (cell: boolean, color: string) => (color !== "none" ? `#${color}` : t(cell ? "filter_color_none" : "filter_color_auto"));
 
 const hasRule = computed(() => !!(props.column?.color || props.column?.custom || props.column?.top10 || props.column?.dynamic));
 
@@ -291,23 +291,15 @@ const BTN_PRIMARY = "primary ao:bg-primary ao:text-white ao:border-primary";
       <div v-for="row in colorRows" :key="row.label" class="fp-colors ao:flex ao:items-start ao:gap-[6px] ao:py-[3px] ao:px-[4px]" role="group" :aria-label="row.label">
         <Icon :icon="row.cell ? 'mdi:format-color-fill' : 'mdi:format-color-text'" width="16" :title="row.label" />
         <div class="ao:flex ao:flex-wrap ao:gap-[4px]">
-          <button
+          <ColorSwatch
             v-for="c in row.colors"
             :key="c"
-            type="button"
-            class="fp-color ao:h-[18px] ao:min-w-[18px] ao:px-[4px] ao:text-[11px] ao:border ao:rounded-[4px]"
-            :class="isOwnColor(row.cell, c) ? 'ao:border-primary ao:ring-1 ao:ring-primary' : 'ao:border-border'"
-            :style="c === 'none' ? undefined : { backgroundColor: `#${c}` }"
+            :cell="row.cell"
+            :color="c"
+            :chosen="isOwnColor(row.cell, c)"
             data-testid="canvas-filter-color"
-            :data-cell="row.cell"
-            :data-color="c"
-            :aria-pressed="isOwnColor(row.cell, c)"
-            :title="colorName(row.cell, c)"
-            :aria-label="colorName(row.cell, c)"
             @click="emit('color', row.cell, c)"
-          >
-            {{ c === "none" ? colorName(row.cell, c) : "" }}
-          </button>
+          />
         </div>
       </div>
       <div v-if="other" :class="NOTE" data-testid="canvas-filter-other">{{ otherNote ?? t("filter_other") }}</div>

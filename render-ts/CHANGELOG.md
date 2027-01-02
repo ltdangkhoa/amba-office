@@ -19,6 +19,8 @@ may break the API. Changes up to 0.3.0 are in the
   `createNumberText` turns them into numbers or ignores them. The transport has the optional `numberText`.
 - `createSortRange` sorts by several columns: `SortSpec.then`, and `SortDialog.maxKeys` for the dialog. It needs the optional
   `sortLevels` of the transport.
+- `createSortRange` sorts by a colour of the fills or the texts: `color` of `SortSpec` and `SortKey`, and `colors`, which asks the
+  optional `readSortColors` of the transport what a column offers.
 - Filters by a part of a text: the kind `text` of `filterRuleDraft` and `filterRuleOf` with `FILTER_TEXT_OPS`, and the mode
   `between` for numbers and dates.
 - Filters by dates: `FilterValues.days` lists the days of a column, `filterDateGroups` turns ticked days into whole years, months

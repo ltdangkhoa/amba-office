@@ -88,6 +88,7 @@ allows it in Rust (`Builder::allow_folder`, `Builder::allow`).
 - `allow-sheet-delete-preview`
 - `allow-shift-cells`
 - `allow-sort`
+- `allow-sort-colors`
 - `allow-sort-plan`
 - `allow-spills`
 - `allow-stats`
@@ -2252,6 +2253,32 @@ Enables the sort command without any pre-configured scope.
 <td>
 
 Denies the sort command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:allow-sort-colors`
+
+</td>
+<td>
+
+Enables the sort_colors command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`amba-office-tauri:deny-sort-colors`
+
+</td>
+<td>
+
+Denies the sort_colors command without any pre-configured scope.
 
 </td>
 </tr>

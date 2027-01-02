@@ -80,6 +80,8 @@ export const parts: OfficeMessages = {
   sort_remove_level: "이 기준 삭제",
   sort_col: "{col} 열",
   sort_order: "순서",
+  sort_color_top: "{what}을 위로",
+  sort_color_bottom: "{what}을 아래로",
   sort_has_header: "첫 행이 머리글임",
   sort_ok: "정렬",
   dv_title: "데이터 유효성 검사",

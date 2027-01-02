@@ -3,7 +3,7 @@
 // choices, Esc / Cancel cancelling, and vi strings.
 import { describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { provideOfficeI18n } from "../i18n";
 import SortDialog from "./SortDialog.vue";
 import type { SortDialogPort, SortDialogState } from "./sortFilter";
@@ -78,6 +78,42 @@ describe("SortDialog", () => {
     const one = mount(SortDialog, { props: { sort: port() } });
     expect(one.find('[data-testid="canvas-sort-add"]').exists()).toBe(false);
     one.unmount();
+  });
+
+  it("offers a column's colours, which may be chosen more than once, before its values", async () => {
+    const p = port({ maxKeys: 64 });
+    const gold = { fills: ["FFC000", "none", "00B050"], inks: [] as string[] };
+    p.colors = vi.fn(async (col: number) => (col === 2 ? gold : { fills: [], inks: [] }));
+    const w = mount(SortDialog, { props: { sort: p }, attachTo: document.body });
+    await flushPromises();
+    expect(options(w, "canvas-sort-order")).toEqual(["Sort A → Z", "Sort Z → A", "Fill colour: top", "Fill colour: bottom"]);
+    const swatches = (level: number) => w.findAll(`[data-testid="canvas-sort-color"][data-level="${level}"]`);
+    expect(swatches(0)).toHaveLength(0);
+    await w.get('[data-testid="canvas-sort-order"]').setValue("fill false");
+    expect(swatches(0).map((b) => [b.attributes("data-color"), b.attributes("aria-pressed")])).toEqual([["FFC000", "true"], ["none", "false"], ["00B050", "false"]]);
+
+    await w.get('[data-testid="canvas-sort-add"]').trigger("click");
+    await w.get('[data-testid="canvas-sort-then-col"]').setValue("2");
+    await flushPromises();
+    await w.get('[data-testid="canvas-sort-then-order"]').setValue("fill true");
+    expect(swatches(1)[2].attributes("aria-pressed")).toBe("true");
+    await swatches(1)[1].trigger("click");
+    await w.get('[data-testid="canvas-sort-ok"]').trigger("click");
+    expect(p.confirm).toHaveBeenLastCalledWith({
+      keyCol: 2,
+      descending: false,
+      color: { cell: true, color: "FFC000" },
+      then: [{ col: 2, descending: true, color: { cell: true, color: "none" } }],
+      header: true,
+    });
+    expect(p.colors).toHaveBeenCalledTimes(2);
+
+    // Another column has none of them: the level goes by its values again.
+    await w.get('[data-testid="canvas-sort-col"]').setValue("3");
+    await flushPromises();
+    expect(swatches(0)).toHaveLength(0);
+    expect((w.get('[data-testid="canvas-sort-order"]').element as HTMLSelectElement).value).toBe("false");
+    w.unmount();
   });
 
   it("Esc and Cancel cancel; keys stay in the dialog", async () => {

@@ -254,16 +254,27 @@ export interface SortDialogState {
   maxKeys?: number;
 }
 
+/** The colour of a fill (`cell`) or of a text: `FFEB9C`, or `none`. */
+export interface SortByColor {
+  cell: boolean;
+  color: string;
+}
+
 /** A further column to sort by. */
 export interface SortLevel {
   col: number;
+  /** Largest first; with a `color`, its rows last. */
   descending: boolean;
+  /** The column goes by this colour instead of its values. */
+  color?: SortByColor;
 }
 
 /** The user's choices in the dialog. */
 export interface SortChoice {
   keyCol: number;
   descending: boolean;
+  /** `keyCol` goes by this colour instead of its values. */
+  color?: SortByColor;
   /** The further columns, when there are any: rows equal in `keyCol` go by the first of them, and so on. */
   then?: SortLevel[];
   header: boolean;
@@ -272,6 +283,8 @@ export interface SortChoice {
 /** The "Sort…" dialog the view draws (it is mounted while `dialog` is set). */
 export interface SortDialogPort {
   dialog: ReadonlyValue<SortDialogState | null>;
+  /** The colours of the fills and of the texts a column offers, as `FFEB9C` or `none`; without it, or with null, none are offered. */
+  colors?(col: number, header: boolean): Promise<{ fills: string[]; inks: string[] } | null>;
   confirm(choice: SortChoice): unknown;
   cancel(): unknown;
 }

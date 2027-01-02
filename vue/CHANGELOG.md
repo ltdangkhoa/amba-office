@@ -33,6 +33,9 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
 - Sheets: "Sort…" sorts by several columns, each with its order, up to 64. `SortDialog` offers them when its port has `maxKeys`
   over 1, and then gives `then` to `confirm`; a host of its own gives `edit.sortLevels`. New texts: `sort_then_by`,
   `sort_add_level`, `sort_remove_level`.
+- Sheets: "Sort…" also sorts by a colour of the fills or the texts, on top or at the bottom, where the port of `SortDialog`
+  has `colors`; a host of its own gives `edit.readSortColors`. New texts: `sort_color_top`, `sort_color_bottom`.
+- Sheets: the bubble of a cell's note no longer lies over the open list of a filter.
 - Sheets: the filter list shows dates by year, month and day. `FilterPopover` has the optional prop `checkedDays` and gives the
   ticked days as the fourth argument of `ok`. New texts: `filter_date_open`, `filter_date_close`.
 - Sheets: the filter list offers the colours of a column, of the fills and of the texts. `FilterPopover` has the optional prop

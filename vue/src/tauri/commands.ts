@@ -31,6 +31,8 @@ import type {
   SheetOp,
   SheetRange,
   SheetTabList,
+  SortColor,
+  SortColors,
   SortKey,
   SortPlan,
   SpreadsheetArea,
@@ -143,6 +145,8 @@ export interface Sort {
   range: SheetRange;
   keyCol: number;
   descending: boolean;
+  /** `keyCol` goes by this colour instead of its values. */
+  color?: SortColor;
   /** Rows equal in `keyCol` go by these, one after the other. */
   then?: readonly SortKey[];
   header: boolean;
@@ -349,6 +353,8 @@ export const commands = {
   /** What a sort works on: the selection, or the cells around `at`; null when there is nothing to sort. */
   sortPlan: (id: string, sheet: string, selection: SheetRange, at: { row: number; col: number }, locale: OfficeLocale) =>
     office<SortPlan | null>("sort_plan", { id, sheet, selection, at, locale }),
+  /** The colours that column `col` of a sort of `range` can go by. */
+  sortColors: (id: string, sheet: string, range: SheetRange, header: boolean, col: number) => office<SortColors>("sort_colors", { id, sheet, range, header, col }),
   sort: (id: string, sheet: string, sort: Sort, base: string) => office<SpreadsheetStructureResult>("sort", { id, sheet, sort, base }),
   /** The sheet's own filter and those of its tables. */
   filters: (id: string, sheet: string) => office<SheetFiltersState>("filters", { id, sheet }),

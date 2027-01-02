@@ -10,6 +10,8 @@
 //!   and one-row conditional formats and validations (`sort_objects`);
 //! - inside an autofilter (the sheet's or a table's own), hidden (filtered-out) rows stay
 //!   where they are and only the shown rows are sorted;
+//! - a level by a colour puts the rows listed with it first (or last) and leaves the others in
+//!   their order;
 //! - inside an Excel table, only its data rows move and the table's sort state is written
 //!   (`table_sort`).
 //!
@@ -272,11 +274,26 @@ impl Workbook {
             .collect();
         let place: HashMap<u32, usize> = rows.iter().enumerate().map(|(i, x)| (*x, i)).collect();
         let mut values = vec![vec![SortValue::Blank; rows.len()]; spec.keys.len()];
+        for (key, level) in spec.keys.iter().zip(&mut values) {
+            let Some(color) = &key.color else { continue };
+            // Without the colour is the greater of the two.
+            level.fill(SortValue::Bool(true));
+            for at in color
+                .rows
+                .iter()
+                .filter_map(|n| place.get(&n.checked_sub(1)?))
+            {
+                level[*at] = SortValue::Bool(false);
+            }
+        }
         for row in d.root.child("sheetData").iter().flat_map(|sd| sd.els()) {
             let Some(&at) = row_num(row).and_then(|n| place.get(&n)) else {
                 continue;
             };
             for (key, level) in spec.keys.iter().zip(&mut values) {
+                if key.color.is_some() {
+                    continue;
+                }
                 if let Some(c) = row.els().find(|c| col_of(c) == Some(key.col)) {
                     level[at] = value_of(c, &sst);
                 }

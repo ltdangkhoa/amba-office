@@ -24,7 +24,7 @@ export interface SheetSortOptions {
   /** `saving` is written too: a quick sort is busy from the click on. */
   editor: Omit<SheetStructureEditor, "saving"> & { saving: Ref<boolean> };
   /** The host's reads and writes of the shown file. */
-  edit: Pick<SheetEditTransport, "planSort" | "sort" | "sortLevels" | "revertOwnerEdit">;
+  edit: Pick<SheetEditTransport, "planSort" | "sort" | "sortLevels" | "readSortColors" | "revertOwnerEdit">;
   /** With `key`, a write that waited for an answer is refused once another file is shown. */
   file: Pick<SheetFileInfo, "has"> & Partial<Pick<SheetFileInfo, "key">>;
   sheetName: () => string | undefined;
@@ -46,6 +46,9 @@ export function useSheetSort(o: SheetSortOptions) {
       sort: (...write) => o.edit.sort!(...write),
       get sortLevels() {
         return o.edit.sortLevels?.bind(o.edit);
+      },
+      get readSortColors() {
+        return o.edit.readSortColors?.bind(o.edit);
       },
       revertOwnerEdit: (id, base) => o.edit.revertOwnerEdit(id, base),
     },
@@ -73,7 +76,7 @@ export function useSheetSort(o: SheetSortOptions) {
     return core.menu().map((m) => ({ id: m.id, label: o.text(m.labelKey), icon: m.icon, disabled: m.disabled, run: m.run }));
   }
 
-  return { dialog, plan: core.plan, run: core.run, quick: core.quick, custom: core.custom, confirm: core.confirm, cancel: core.cancel, refused: core.refused, menuItems, canEdit: core.canEdit, offered };
+  return { dialog, plan: core.plan, run: core.run, quick: core.quick, custom: core.custom, colors: core.colors, confirm: core.confirm, cancel: core.cancel, refused: core.refused, menuItems, canEdit: core.canEdit, offered };
 }
 
 export type SheetSort = ReturnType<typeof useSheetSort>;

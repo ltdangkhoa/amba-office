@@ -238,10 +238,26 @@ export interface SortPlan {
   headers: string[];
 }
 
-/** One level of a sort: a column of the sheet, from 0, and its direction. */
+/** The colour of a fill (`cell`) or of a text that a sort goes by: `FFEB9C`, or `none`. */
+export interface SortColor {
+  cell: boolean;
+  color: string;
+}
+
+/** The colours a column offers to sort by, of the fills and of the texts; empty when there is no choice. */
+export interface SortColors {
+  fills: string[];
+  inks: string[];
+}
+
+/**
+ * One level of a sort: a column of the sheet, from 0, and its direction. With a `color` the rows that
+ * show it come first, or last when `descending`, and the others keep their order.
+ */
 export interface SortKey {
   col: number;
   descending: boolean;
+  color?: SortColor;
 }
 
 /** A comparison of a custom filter (the XML `operator` names). */
@@ -944,9 +960,15 @@ export interface EditTransport {
   sort?(sheet: string, range: SheetRange, keyCol: number, descending: boolean, header: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /**
    * `sort` by several columns: rows equal in the first of `keys` go by the second, and so on. Called
-   * with two keys or more; without it the "Sort…" dialog offers one column.
+   * with two keys or more, or with a key that goes by a colour; without it the "Sort…" dialog offers
+   * one column and no colours.
    */
   sortLevels?(sheet: string, range: SheetRange, keys: readonly SortKey[], header: boolean, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /**
+   * The colours that column `col` shows in the rows a sort of `range` moves (reads only); without it
+   * the "Sort…" dialog offers no colours.
+   */
+  readSortColors?(sheet: string, range: SheetRange, header: boolean, col: number): Promise<SortColors>;
   /** Reads every filter of `sheet`: its AutoFilter and its Excel tables (reads only). */
   readFilters?(sheet: string): Promise<SheetFiltersState>;
   /** The shown values of column `col` of the sheet's filter, or of the Excel table `table`'s (reads only). */
@@ -1055,7 +1077,7 @@ export type StructureTransport = Required<Pick<EditTransport, "changeStructure" 
 /** A transport with the notes, links and clear contents (the cell actions'). */
 export type CellActionsTransport = Required<Pick<EditTransport, "readNotes" | "editNote" | "clearContents" | "revertOwnerEdit">>;
 /** A transport with the sort plan and the sort (the sort's). */
-export type SortTransport = Required<Pick<EditTransport, "planSort" | "sort" | "revertOwnerEdit">> & Pick<EditTransport, "sortLevels">;
+export type SortTransport = Required<Pick<EditTransport, "planSort" | "sort" | "revertOwnerEdit">> & Pick<EditTransport, "sortLevels" | "readSortColors">;
 /** A transport with the filter reads and writes (the AutoFilter's). */
 export type AutoFilterTransport = Required<Pick<EditTransport, "readFilters" | "readFilterValues" | "filter" | "revertOwnerEdit">>;
 /** A transport with the validation list read (list validation's; it writes through the cell editor). */

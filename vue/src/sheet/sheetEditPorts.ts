@@ -387,7 +387,7 @@ export type SheetEditTransport = Required<
   /** For `useSheetStructure`, the spill guard and clearing cells. A host without them leaves them out. */
   Partial<Pick<EditTransport, "changeStructure" | "shiftCells" | "readSpills" | "clearContents">> &
   /** For `useSheetSort`, `useSheetFilter`, `useSheetReplace` and `useSheetNumberCheck`. A host without the calls of a tool does not show it. */
-  Pick<EditTransport, "planSort" | "sort" | "sortLevels" | "readFilters" | "readFilterValues" | "filter" | "replaceFind" | "replace" | "numberCheck" | "acceptRecalculated"> &
+  Pick<EditTransport, "planSort" | "sort" | "sortLevels" | "readSortColors" | "readFilters" | "readFilterValues" | "filter" | "replaceFind" | "replace" | "numberCheck" | "acceptRecalculated"> &
   /** For `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetNumberText`, `useSheetCondFormat`, `useSheetDataValidation`, `useSheetNames`, `useSheetResize` and `useSheetStats`. In the same way. */
   Pick<EditTransport, "readCellFormat" | "previewNumberFormat" | "format" | "freeze" | "hideLines" | "numberText" | "condFormats" | "editCondFormats" | "setValidation" | "readNames" | "editName" | "resize" | "resizeDefault"> &
   /** For `useSheetDrawings` and `useSheetCellActions`. In the same way. */
@@ -555,6 +555,7 @@ export const SHEET_READS: Partial<Record<keyof SheetEditTransport, true>> = {
   numberCheck: true,
   pivotPanel: true,
   planSort: true,
+  readSortColors: true,
   previewFill: true,
   previewNumberFormat: true,
   previewSheetDelete: true,

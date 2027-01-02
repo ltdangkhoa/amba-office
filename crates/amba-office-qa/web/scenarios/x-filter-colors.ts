@@ -1,11 +1,12 @@
 /**
- * Filters by the colour of a fill and of a text, against the real app, on the synthetic
+ * Filters and sorts by the colour of a fill and of a text, against the real app, on the synthetic
  * `filter-colors-xlsx` (sheet "Công nợ": Khách, Nợ in the rows 2 to 7; row 3 is yellow by a
  * conditional format). Every check reads the file on disk.
  */
-import { click, clickAt, frames, press, testId, waitFor } from "../dom";
+import { menuItem } from "../cellMenu";
+import { byTestId, click, clickAt, frames, press, testId, typeInto, waitFor } from "../dom";
 import { fileBytes, officeVerify, openFromTree, projectWith, sameBytes, zipPart } from "../files";
-import { clickCell, grid, gridKey, nextVersion, version, viewerRoot } from "../grid";
+import { cellPoint, clickCell, displayed, grid, gridKey, nextVersion, version, viewerRoot } from "../grid";
 import type { Harness, StepContext } from "../harness";
 import type { Scenario } from "../scenario";
 
@@ -13,7 +14,7 @@ const FILE = "desk/Cong-no.xlsx";
 
 const scenario: Scenario = {
   ref: "x-filter-colors",
-  title: "Filter by colour",
+  title: "Filter and sort by colour",
   async run(h: Harness) {
     const p = await projectWith(h, "Filter colours QA", [["filter-colors-xlsx", FILE]]);
     const abs = p.abs(FILE);
@@ -69,6 +70,64 @@ const scenario: Scenario = {
       await sees(s, "2,3,4,6,7", "red");
       for (let i = 0; i < 3; i++) await written(`undo ${i + 1}`, () => gridKey("z", { meta: true }));
       s.check(sameBytes(await fileBytes(abs), first), "the file is as it was opened");
+    });
+
+    const menuOn = async (row: number, col: number, id: string) => {
+      await clickCell(row, col);
+      const at = cellPoint(row, col);
+      grid().el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, clientX: at.x, clientY: at.y, button: 2, buttons: 2 }));
+      click(await menuItem(id));
+      await frames(2);
+    };
+    const people = async () => {
+      const cells = await displayed({ projectId: p.project.id, path: FILE, sheet: "Công nợ" }, 1, 0, 6, 1);
+      return [2, 3, 4, 5, 6, 7].map((r) => cells.get(`A${r}`)?.text).join(" ");
+    };
+
+    await h.step("x-filter-colors-3", "Sort by colour", "Right-click B2, Sort…: the order offers the fills and the texts. Choose the fill colour at the bottom: yellow is chosen. Add a level by Nợ, the text colour on top, then Sort: K4 (red), K5, K6 and then the yellow K1, K2, K3. One ⌘Z brings the file back.", async (s) => {
+      await menuOn(1, 1, "sort-custom");
+      const dialog = await testId("canvas-sort-dialog", document, 8000);
+      const pick = async (id: string, value: string) => {
+        const select = (await testId(id, dialog)) as HTMLSelectElement;
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        await frames(2);
+      };
+      const order = (await testId("canvas-sort-order", dialog)) as HTMLSelectElement;
+      await waitFor(() => order.options.length === 6, "the colours in the order", 8000);
+      await pick("canvas-sort-order", "fill true");
+      const chosen = (level: number) => dialog.querySelector<HTMLElement>(`[data-testid="canvas-sort-color"][data-level="${level}"][aria-pressed="true"]`)?.dataset.color;
+      s.check(chosen(0) === "FFFF00", `the first colour is chosen: ${chosen(0)}`);
+      click(await testId("canvas-sort-add", dialog));
+      await frames(2);
+      await pick("canvas-sort-then-col", "1");
+      await waitFor(() => (byTestId("canvas-sort-then-order", dialog) as HTMLSelectElement).options.length === 6, "the colours of the level", 8000);
+      await pick("canvas-sort-then-order", "text false");
+      s.check(chosen(1) === "FF0000", `the red text is chosen: ${chosen(1)}`);
+      await s.shot("sort");
+      await written("the sort", async () => click(await testId("canvas-sort-ok", dialog)));
+      const got = await people();
+      s.check(got === "K4 K5 K6 K1 K2 K3", `the rows are ${got}`);
+      const v = await officeVerify(abs);
+      s.check(v.problems.length === 0, `the file is sound${v.problems.length ? ` (${v.problems.join("; ")})` : ""}`);
+      await written("undo", () => gridKey("z", { meta: true }));
+      s.check(sameBytes(await fileBytes(abs), first), "one undo brings the file back");
+    });
+
+    await h.step("x-filter-colors-4", "A note does not lie over the filter", "Write a note on B2 and turn the filter on: its bubble shows. Press the button of Nợ: the list is open and the bubble is gone. Esc: the bubble is back.", async (s) => {
+      await menuOn(1, 1, "comment");
+      await waitFor(() => byTestId("canvas-note-dialog", root()), "the note", 5000);
+      typeInto(byTestId("canvas-note-text", root()) as HTMLInputElement, "Ask again in May");
+      await written("the note", async () => click(await testId("canvas-note-save", root())));
+      await clickCell(1, 1);
+      await written("the filter turned on", () => press("L", { ctrl: true, shift: true }, grid().el));
+      await waitFor(() => byTestId("canvas-note-popover", root()), "the bubble", 5000);
+      await openList();
+      s.check(!byTestId("canvas-note-popover", root()), "no bubble over the list");
+      await s.shot("note and filter");
+      press("Escape", {}, document.activeElement as HTMLElement);
+      await waitFor(() => byTestId("canvas-note-popover", root()), "the bubble again", 5000);
+      s.check(!byTestId("canvas-filter-popover", root()), "the list is closed");
     });
   },
 };

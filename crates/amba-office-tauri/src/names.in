@@ -81,6 +81,7 @@
     "sheet_delete_preview",
     "shift_cells",
     "sort",
+    "sort_colors",
     "sort_plan",
     "spills",
     "stats",

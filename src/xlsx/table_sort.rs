@@ -11,6 +11,7 @@
 use crate::opc::insert_ordered;
 use crate::verifier::xml::{El, Node};
 
+use super::filter_criteria::NO_COLOR;
 use super::sort::{Rect, SortKey};
 use super::sort_apply::SortSpec;
 use super::{EResult, Workbook};
@@ -94,6 +95,14 @@ impl Workbook {
         t: &TableSort,
         keys: &[SortKey],
     ) -> EResult<()> {
+        let formats = keys
+            .iter()
+            .map(|k| {
+                let Some(c) = &k.color else { return Ok(None) };
+                let color = (c.color != NO_COLOR).then_some(c.color.as_str());
+                self.filter_dxf(c.cell, color).map(Some)
+            })
+            .collect::<EResult<Vec<_>>>()?;
         let d = self.doc(&t.part)?;
         let root = &mut d.root;
         root.children
@@ -103,7 +112,7 @@ impl Workbook {
                 .retain(|n| !matches!(n, Node::El(e) if e.local() == "sortState"));
         }
         let mut state = El::new("sortState").with_attr("ref", &t.body.to_a1());
-        for key in keys {
+        for (key, format) in keys.iter().zip(formats) {
             let mut cond = El::new("sortCondition");
             if key.descending {
                 cond.set("descending", "1");
@@ -113,6 +122,10 @@ impl Workbook {
                 last_col: key.col,
                 ..t.body
             };
+            if let (Some(color), Some(format)) = (&key.color, format) {
+                cond.set("sortBy", if color.cell { "cellColor" } else { "fontColor" });
+                cond.set("dxfId", &format.to_string());
+            }
             cond.set("ref", &col.to_a1());
             state = state.with_child(cond);
         }

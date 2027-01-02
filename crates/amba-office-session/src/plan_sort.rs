@@ -8,17 +8,21 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use amba_office::color::Rgba;
 use amba_office::numfmt::Locale;
 use amba_office::verifier::refs::col_to_letters;
+use amba_office::xlsx::filter_criteria::NO_COLOR;
 use amba_office::xlsx::ops::{Op, SortThen};
 use amba_office::xlsx::paint::paint_cell;
 use amba_office::xlsx::sort::{
     current_region, looks_like_header, Rect, SortKey, SortValue, MAX_SORT_KEYS,
 };
 use amba_office::xlsx::style_table::StyleTable;
+use amba_office::xlsx::view::filter_plan::filter_cell;
 use amba_office::xlsx::view::{ViewSheet, ViewWorkbook};
 use serde::Serialize;
 
+use crate::plan_filter::Colors;
 use crate::sheet::unreadable;
 use crate::SessionError;
 
@@ -178,6 +182,82 @@ pub fn region_at(wb: &ViewWorkbook, sheet: &str, row: u32, col: u32) -> Result<R
     ))
 }
 
+/// The colours a sort can go by.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct SortColors {
+    /// The colours of the fills, as `FFEB9C`, and `none` for cells without one; empty when all are the same.
+    pub fills: Vec<String>,
+    /// The colours of the texts likewise; `none` is the automatic colour.
+    pub inks: Vec<String>,
+}
+
+/// The colours the cells of column `col` (from 0 on the sheet) show in the rows a sort of `range`
+/// moves. `header`: its first row stays and does not count.
+pub fn sort_colors(
+    wb: &ViewWorkbook,
+    sheet: &str,
+    range: Rect,
+    header: bool,
+    col: u32,
+) -> Result<SortColors, SessionError> {
+    let s = sheet_of(wb, sheet)?;
+    let table = wb.style_table(Locale::default()).map_err(unreadable)?;
+    let (mut fills, mut inks) = (Colors::default(), Colors::default());
+    for row in rows_of(&s, range, header) {
+        let cell = filter_cell(&table, &s, row, col);
+        fills.add(cell.fill);
+        if !cell.text.trim().is_empty() {
+            inks.add(cell.ink);
+        }
+    }
+    Ok(SortColors {
+        fills: fills.listed(false),
+        inks: inks.listed(false),
+    })
+}
+
+/// The rows of `range` with something in them, without its header row.
+fn rows_of(s: &ViewSheet, range: Rect, header: bool) -> std::ops::RangeInclusive<u32> {
+    let last = s.value_range().map_or(0, |v| v.last_row);
+    range.first_row + u32::from(header)..=range.last_row.min(last)
+}
+
+/// `keys` with the rows that show the colour of each key that goes by one.
+fn with_rows(
+    wb: &ViewWorkbook,
+    sheet: &str,
+    range: Rect,
+    header: bool,
+    keys: &[SortKey],
+) -> Result<Vec<SortKey>, SessionError> {
+    let mut keys = keys.to_vec();
+    if keys.iter().all(|k| k.color.is_none()) {
+        return Ok(keys);
+    }
+    let s = sheet_of(wb, sheet)?;
+    let table = wb.style_table(Locale::default()).map_err(unreadable)?;
+    for key in &mut keys {
+        let Some(by) = &mut key.color else { continue };
+        let wanted = if by.color == NO_COLOR {
+            None
+        } else {
+            Some(Rgba::from_hex(&by.color).ok_or_else(|| {
+                SessionError::invalid("sort_color", "the colour of a sort is not one")
+            })?)
+        };
+        by.rows = rows_of(&s, range, header)
+            .filter(|row| {
+                let cell = filter_cell(&table, &s, *row, key.col);
+                wanted == if by.cell { cell.fill } else { cell.ink }
+            })
+            .map(|row| row + 1)
+            .collect();
+    }
+    Ok(keys)
+}
+
 /// The operation that sorts `range` of `sheet` by column `key_col` (from 0, on the sheet).
 /// `header` keeps the first row where it is. The sheet is checked when the operation is applied.
 pub fn sort_op(
@@ -190,17 +270,29 @@ pub fn sort_op(
     let key = SortKey {
         col: key_col,
         descending,
+        color: None,
     };
-    sort_op_by(sheet, range, &[key], header)
+    op_of(sheet, range, &[key], header)
 }
 
-/// [`sort_op`] by several columns: rows equal in the first of `keys` go by the second, and so on.
+/// [`sort_op`] by several columns: rows equal in the first of `keys` go by the second, and so on. A
+/// key with a colour goes by what the cells of `wb` show; its `rows` are found here.
 pub fn sort_op_by(
+    wb: &ViewWorkbook,
     sheet: &str,
     range: Rect,
     keys: &[SortKey],
     header: bool,
 ) -> Result<Op, SessionError> {
+    op_of(
+        sheet,
+        range,
+        &with_rows(wb, sheet, range, header, keys)?,
+        header,
+    )
+}
+
+fn op_of(sheet: &str, range: Rect, keys: &[SortKey], header: bool) -> Result<Op, SessionError> {
     let inside = |k: &SortKey| (range.first_col..=range.last_col).contains(&k.col);
     let (Some((first, then)), true) = (keys.split_first(), keys.len() <= MAX_SORT_KEYS) else {
         return Err(SessionError::invalid(
@@ -219,11 +311,13 @@ pub fn sort_op_by(
         range: range.to_a1(),
         key: col_to_letters(first.col),
         descending: first.descending,
+        color: first.color.clone(),
         then: then
             .iter()
             .map(|k| SortThen {
                 key: col_to_letters(k.col),
                 descending: k.descending,
+                color: k.color.clone(),
             })
             .collect(),
         header,

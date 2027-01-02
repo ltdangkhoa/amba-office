@@ -80,6 +80,8 @@ export const parts: OfficeMessages = {
   sort_remove_level: "このレベルを削除",
   sort_col: "{col} 列",
   sort_order: "順序",
+  sort_color_top: "{what}を上に",
+  sort_color_bottom: "{what}を下に",
   sort_has_header: "先頭行を見出しとして使う",
   sort_ok: "並べ替え",
   dv_title: "データの入力規則",

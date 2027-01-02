@@ -290,6 +290,37 @@ describe("createSortRange", () => {
     expect(notices).toEqual([]);
   });
 
+  it("goes by a colour where the host sorts by levels, and asks for the colours of the dialog's block", async () => {
+    const { sort, calls, transport } = setup();
+    await sort.custom();
+    expect(await sort.colors(2, true)).toBeNull();
+    const color = { cell: true, color: "FFC000" };
+    await sort.confirm({ keyCol: 2, descending: false, color, header: true });
+    expect(calls.sorts).toEqual([]);
+
+    const sent: unknown[] = [];
+    transport.sortLevels = async (sheet, range, keys, header, base) => {
+      sent.push([sheet, range, keys, header, base]);
+      return { fileVersion: "v9", revisionId: "rev9", recalculated: 0 };
+    };
+    transport.readSortColors = async (sheet, range, header, col) => {
+      if (col === 0) throw new Error("gone");
+      sent.push([sheet, range, header, col]);
+      return { fills: ["FFC000", "none"], inks: [] };
+    };
+    expect(await sort.colors(2, true)).toBeNull();
+    await sort.custom();
+    expect(sort.state().dialog?.maxKeys).toBe(64);
+    expect(await sort.colors(2, true)).toEqual({ fills: ["FFC000", "none"], inks: [] });
+    expect(await sort.colors(0, true)).toBeNull();
+    await sort.confirm({ keyCol: 2, descending: false, color, header: true });
+    expect(sent).toEqual([
+      ["KQKD", rect(0, 0, 9, 2), true, 2],
+      ["KQKD", rect(0, 0, 9, 2), [{ col: 2, descending: false, color }], true, "v1"],
+    ]);
+    expect(calls.sorts).toEqual([]);
+  });
+
   it("the menu has A→Z, Z→A and Sort…, greyed out while a write saves; none when not editable", async () => {
     const { sort, history, calls, g } = setup();
     const m = sort.menu();

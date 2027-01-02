@@ -89,6 +89,7 @@ permissions = [
   "allow-sheet-delete-preview",
   "allow-shift-cells",
   "allow-sort",
+  "allow-sort-colors",
   "allow-sort-plan",
   "allow-spills",
   "allow-stats",

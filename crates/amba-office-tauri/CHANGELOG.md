@@ -25,6 +25,7 @@ It goes with the next `amba-office-vue`: update both together.
 - The command `hide_lines` hides rows or columns, or shows them again. Its permission is `allow-hide-lines`.
 - The command `number_text` turns numbers that are stored as text into numbers, or has them marked no more. Its permission is
   `allow-number-text`.
+- The command `sort_colors` lists the colours that a column can be sorted by. Its permission is `allow-sort-colors`.
 - The commands `cond_formats` and `edit_cond_formats` read and change the conditional formats of a sheet. Their permissions are
   `allow-cond-formats` and `allow-edit-cond-formats`.
 - The commands `cell_rule`, `cell_allows` and `set_validation` read the data validation of a cell, check what is typed against it, and

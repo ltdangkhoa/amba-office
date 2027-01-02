@@ -29,6 +29,9 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   rows and columns and shows them again with the size they had. Formulas with `SUBTOTAL` or `AGGREGATE` are calculated again.
 - `Op::SortRange` sorts by several columns: `"then": [{"key": "C", "descending": true}]` orders the rows that are equal in `key`.
   In code: `SortSpec::keys`, `sort::sort_order_by`. A table keeps them all in its sort state.
+- A level of a sort may go by a colour of the fills or the texts instead of the values, put on top or at the bottom:
+  `"color": {"cell": true, "color": "FFEB9C", "rows": [2, 5]}` of `Op::SortRange`, where `rows` are those whose cell shows it.
+  In code: `SortKey::color`. `SortKey` is no longer `Copy`.
 - Filters by dates: `FilterColumn::dates` and `SheetFilterChange::Set { dates }` hold whole years, months, days and times
   (`filter_criteria::DateGroup`), which were kept and not evaluated before. A filter by a cell with a date keeps the date, not its text.
 - Filters by the colour of the fill or text: `FilterColumn::color` and `SheetFilterChange::Color`. Cells pass by the colour they

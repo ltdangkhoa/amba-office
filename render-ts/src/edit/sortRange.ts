@@ -20,7 +20,7 @@
 import type { OfficeLocale } from "./numberLocale.js";
 import { busyNow } from "./busyNow.js";
 import type { CellRect } from "../grid/geometry.js";
-import type { SheetRange, SortKey, SortPlan, SortTransport } from "./editTransport.js";
+import type { SheetRange, SortColor, SortColors, SortKey, SortPlan, SortTransport } from "./editTransport.js";
 import type { EditWriter } from "./pasteFlow.js";
 import { cellsPlace, placeHolds, placeLostKey, type PlaceLostKey, type WritePlace } from "./writePlace.js";
 
@@ -29,6 +29,8 @@ export interface SortSpec {
   range: SheetRange;
   keyCol: number;
   descending: boolean;
+  /** `keyCol` goes by this colour instead of its values. */
+  color?: SortColor;
   then?: readonly SortKey[];
   header: boolean;
 }
@@ -156,6 +158,8 @@ export interface SortRange {
   quick(descending: boolean): Promise<boolean>;
   /** Opens the "Sort…" dialog on the planned block. */
   custom(): Promise<void>;
+  /** The colours the open dialog's column `col` offers; null when the host sorts by none. */
+  colors(col: number, header: boolean): Promise<SortColors | null>;
   /** The dialog's OK with its choices; the dialog closes. */
   confirm(choice: SortChoice): Promise<void>;
   /** Closes the dialog without a write. */
@@ -210,8 +214,8 @@ export function createSortRange(o: SortRangeOptions): SortRange {
       return false;
     }
     let sentOn = "";
-    const keys = [{ col: spec.keyCol, descending: spec.descending }, ...(spec.then ?? [])];
-    const several = keys.length > 1;
+    const keys: SortKey[] = [{ col: spec.keyCol, descending: spec.descending, ...(spec.color ? { color: spec.color } : {}) }, ...(spec.then ?? [])];
+    const several = keys.length > 1 || !!spec.color;
     if (several && !o.transport.sortLevels) return false;
     const call = (base: string) =>
       several ? o.transport.sortLevels!(sheet, spec.range, keys, spec.header, base) : o.transport.sort(sheet, spec.range, spec.keyCol, spec.descending, spec.header, base);
@@ -273,7 +277,20 @@ export function createSortRange(o: SortRangeOptions): SortRange {
     if (!p) return;
     if (!placeHolds(o, at)) return o.notify(placeLostKey(o, at), undefined, true);
     dialogAt = at;
-    setDialog({ range: p.range, keyCol: sortKeyCol(p.range, col), descending: false, header: p.header, headers: p.headers, maxKeys: o.transport.sortLevels ? Math.min(MAX_SORT_KEYS, p.range.lastCol - p.range.firstCol + 1) : 1 });
+    setDialog({ range: p.range, keyCol: sortKeyCol(p.range, col), descending: false, header: p.header, headers: p.headers, maxKeys: maxKeys(p.range) });
+  }
+
+  /** A column counts once by its values, and once more for each of its colours. */
+  function maxKeys(range: SheetRange): number {
+    if (!o.transport.sortLevels) return 1;
+    return o.transport.readSortColors ? MAX_SORT_KEYS : Math.min(MAX_SORT_KEYS, range.lastCol - range.firstCol + 1);
+  }
+
+  async function colors(col: number, header: boolean): Promise<SortColors | null> {
+    const d = s.dialog;
+    const sheet = dialogAt?.sheet;
+    if (!d || !sheet || !o.transport.sortLevels || !o.transport.readSortColors) return null;
+    return o.transport.readSortColors(sheet, d.range, header, col).catch(() => null);
   }
 
   async function confirm(choice: SortChoice) {
@@ -311,6 +328,7 @@ export function createSortRange(o: SortRangeOptions): SortRange {
     run,
     quick,
     custom,
+    colors,
     confirm,
     cellsChanged,
     cancel() {

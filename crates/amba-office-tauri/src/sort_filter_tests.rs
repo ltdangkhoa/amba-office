@@ -106,6 +106,14 @@ const KINDS: &[(&str, &str, &[u32], Change)] = &[
     ("sort a table", "Listed", &[], |d, id, base| {
         sorted(d, id, "Listed", base)
     }),
+    ("sort by a colour", "Plain", &[], |d, id, base| {
+        let by = json!({ "cell": false, "color": "none" });
+        let then = json!([{ "col": 1, "descending": true }]);
+        let by = json!({ "range": rect(0, 0, 4, 2), "keyCol": 1, "descending": false, "color": by,
+            "then": then, "header": true });
+        let by: Sort = serde_json::from_value(by).unwrap();
+        sort(&d.office, id, "Plain", by, base)
+    }),
     ("filter on", "Plain", &[], |d, id, base| {
         filtered(d, id, "Plain", turn_on(), base)
     }),

@@ -1,6 +1,8 @@
 //! The block a sort takes, the sort written and undone, and what is refused.
 
-use rust_xlsxwriter::{Table, Workbook};
+use rust_xlsxwriter::{ConditionalFormatCell, ConditionalFormatCellRule, Format, Table, Workbook};
+
+use amba_office::xlsx::sort::SortColor;
 
 use super::*;
 use crate::test_store::{refusal, Desk};
@@ -174,8 +176,13 @@ fn refusals_have_their_code_and_text() {
 #[test]
 fn a_sort_by_several_columns_names_them_in_order() {
     let range = Rect::parse("B2:D9").unwrap();
-    let key = |col, descending| SortKey { col, descending };
-    let op = sort_op_by("Data", range, &[key(3, true), key(1, false)], true).unwrap();
+    let key = |col, descending| SortKey {
+        col,
+        descending,
+        color: None,
+    };
+    let wb = ViewWorkbook::from_bytes(book()).unwrap();
+    let op = sort_op_by(&wb, "Data", range, &[key(3, true), key(1, false)], true).unwrap();
     let Op::SortRange {
         key: first,
         descending,
@@ -188,6 +195,7 @@ fn a_sort_by_several_columns_names_them_in_order() {
     let b = SortThen {
         key: "B".into(),
         descending: false,
+        color: None,
     };
     assert_eq!((first.as_str(), descending, then), ("D", true, vec![b]));
     for keys in [
@@ -196,8 +204,139 @@ fn a_sort_by_several_columns_names_them_in_order() {
         vec![key(1, false); 65],
     ] {
         assert_eq!(
-            refusal(sort_op_by("Data", range, &keys, true)).0,
+            refusal(sort_op_by(&wb, "Data", range, &keys, true)).0,
             "sort_column"
         );
     }
+}
+
+/// `Owed`: names in A, amounts in B2:B7. The rows 2 and 4 are yellow, row 3 is by a conditional format,
+/// row 5 has a red text, the rows 6 and 7 are plain. `Listed`: the same in a table.
+fn colored() -> Vec<u8> {
+    let mut wb = Workbook::new();
+    let plain = Format::new();
+    let yellow = Format::new().set_background_color(0xFFFF00);
+    let red = Format::new().set_font_color(0xFF0000);
+    for name in ["Owed", "Listed"] {
+        let s = wb.add_worksheet().set_name(name).unwrap();
+        s.write_string(0, 0, "Name").unwrap();
+        s.write_string(0, 1, "Sum").unwrap();
+        let rows = [
+            (10.0, &yellow),
+            (60.0, &plain),
+            (20.0, &yellow),
+            (30.0, &red),
+            (40.0, &plain),
+            (45.0, &plain),
+        ];
+        for (r, (sum, format)) in (1..).zip(rows) {
+            s.write_string(r, 0, format!("n{}", r + 1)).unwrap();
+            s.write_number_with_format(r, 1, sum, format).unwrap();
+        }
+        let over = ConditionalFormatCell::new()
+            .set_rule(ConditionalFormatCellRule::GreaterThan(50))
+            .set_format(&yellow);
+        s.add_conditional_format(1, 1, 6, 1, &over).unwrap();
+        if name == "Listed" {
+            let t = Table::new().set_name("Sums");
+            s.add_table(0, 0, 6, 1, &t).unwrap();
+        }
+    }
+    wb.save_to_buffer().unwrap()
+}
+
+fn by_color(cell: bool, color: &str, descending: bool) -> SortKey {
+    let color = Some(SortColor {
+        cell,
+        color: color.into(),
+        rows: vec![],
+    });
+    SortKey {
+        col: 1,
+        descending,
+        color,
+    }
+}
+
+/// The names of `sheet` after a sort of it by `keys`.
+fn names_after(d: &Desk, sheet: &str, keys: &[SortKey]) -> String {
+    let wb = ViewWorkbook::from_bytes(d.bytes()).unwrap();
+    let op = sort_op_by(&wb, sheet, rect(0, 6, 0, 1), keys, true).unwrap();
+    let base = Precondition::Version(d.version());
+    let (options, meta) = (OpsOptions::default(), WriteMeta::new(&Actor::Owner, "grid"));
+    let out = d.session.apply_ops(&d.target, &[op], &base, options, &meta);
+    out.unwrap();
+    let wb = ViewWorkbook::from_bytes(d.bytes()).unwrap();
+    let s = wb.sheet(sheet).unwrap();
+    let text = |r| match value_at(&s, r, 0) {
+        SortValue::Text(t) => t,
+        other => panic!("{other:?}"),
+    };
+    (1..7).map(text).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_sort_by_a_colour_puts_what_shows_it_at_one_end() {
+    let value = SortKey {
+        col: 1,
+        descending: true,
+        color: None,
+    };
+    let yellow = |bottom| by_color(true, "FFFF00", bottom);
+    for (keys, want) in [
+        (vec![yellow(false)], "n2 n3 n4 n5 n6 n7"),
+        (vec![yellow(true)], "n5 n6 n7 n2 n3 n4"),
+        (vec![by_color(false, "FF0000", false)], "n5 n2 n3 n4 n6 n7"),
+        (vec![by_color(true, "none", false)], "n5 n6 n7 n2 n3 n4"),
+        // Two colours of one column, then its values.
+        (
+            vec![yellow(false), by_color(false, "FF0000", true), value],
+            "n3 n4 n2 n7 n6 n5",
+        ),
+    ] {
+        let d = Desk::new("a.xlsx", colored());
+        assert_eq!(names_after(&d, "Owed", &keys), want, "{keys:?}");
+    }
+}
+
+#[test]
+fn a_table_keeps_the_colour_it_is_sorted_by() {
+    let d = Desk::new("a.xlsx", colored());
+    let keys = [
+        by_color(true, "FFFF00", true),
+        by_color(false, "FF0000", false),
+    ];
+    assert_eq!(names_after(&d, "Listed", &keys), "n5 n6 n7 n2 n3 n4");
+    let mut package = amba_office::verifier::package::Package::open(d.bytes()).unwrap();
+    let table = package.read_str("xl/tables/table1.xml").unwrap();
+    for by in [
+        r#"<sortCondition descending="1" sortBy="cellColor" dxfId=""#,
+        r#"<sortCondition sortBy="fontColor" dxfId=""#,
+    ] {
+        assert!(table.contains(by), "{table}");
+    }
+    // The same sort again changes nothing.
+    let before = d.bytes();
+    names_after(&d, "Listed", &keys);
+    assert!(d.bytes() == before);
+}
+
+#[test]
+fn the_colours_of_a_column_are_offered_when_there_is_a_choice() {
+    let wb = ViewWorkbook::from_bytes(colored()).unwrap();
+    let of = |range, col| sort_colors(&wb, "Owed", range, true, col).unwrap();
+    let all = of(rect(0, 6, 0, 1), 1);
+    assert_eq!(all.fills, ["FFFF00", "none"]);
+    assert_eq!(all.inks, ["none", "FF0000"]);
+    assert_eq!(of(rect(0, 6, 0, 1), 0), SortColors::default());
+    // Rows far below the data cost nothing.
+    assert_eq!(of(rect(0, 1_048_575, 0, 1), 1), all);
+}
+
+#[test]
+fn a_colour_that_is_none_is_refused() {
+    let wb = ViewWorkbook::from_bytes(colored()).unwrap();
+    let keys = [by_color(true, "sunny", false)];
+    let refused = refusal(sort_op_by(&wb, "Owed", rect(0, 6, 0, 1), &keys, true));
+    assert_eq!(refused.0, "sort_color");
 }

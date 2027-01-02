@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-sort-colors"
+description = "Enables the sort_colors command without any pre-configured scope."
+commands.allow = ["sort_colors"]
+
+[[permission]]
+identifier = "deny-sort-colors"
+description = "Denies the sort_colors command without any pre-configured scope."
+commands.deny = ["sort_colors"]

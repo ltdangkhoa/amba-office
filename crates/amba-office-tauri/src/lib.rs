@@ -295,6 +295,7 @@ impl Builder {
                 looks::calculate_command,
                 looks::freeze_command,
                 sort_filter::sort_plan_command,
+                sort_filter::sort_colors_command,
                 sort_filter::sort_command,
                 sort_filter::filters_command,
                 sort_filter::filter_values_command,

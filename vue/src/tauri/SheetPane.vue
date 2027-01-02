@@ -257,7 +257,7 @@ const { stats, visible, shown: shownStats, toggle, copied } = useSheetStats({
           data-testid="canvas-numcheck-mark"
           :data-cell="mark.key"
         ></span>
-        <NoteLayer :cut="cutBoxes" :corners="cells.corners.value" :popover="cells.popover.value" :view-width="grid.view.value.width" />
+        <NoteLayer :cut="cutBoxes" :corners="cells.corners.value" :popover="filter.popover.value ? null : cells.popover.value" :view-width="grid.view.value.width" />
         <ResizeGuide :guide="resize.guide.value" />
       </template>
       <template #dock><PivotFieldPanel v-if="pivots.fields.state.value" :fields="pivots.fields" @done="shell.focusGrid()" /></template>

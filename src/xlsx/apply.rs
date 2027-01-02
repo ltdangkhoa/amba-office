@@ -639,6 +639,7 @@ impl Workbook {
                 range,
                 key,
                 descending,
+                color,
                 then,
                 header,
             } => {
@@ -646,12 +647,16 @@ impl Workbook {
                 let part = self.sheet_part(&name)?;
                 let r = super::sort::Rect::parse(range)
                     .ok_or_else(|| format!("bad range '{range}'"))?;
-                let first = (key, *descending);
+                let first = (key, *descending, color);
                 let keys = std::iter::once(first)
-                    .chain(then.iter().map(|t| (&t.key, t.descending)))
-                    .map(|(key, descending)| {
-                        let col = col_index(key)?;
-                        Ok(super::sort::SortKey { col, descending })
+                    .chain(then.iter().map(|t| (&t.key, t.descending, &t.color)))
+                    .map(|(key, descending, color)| {
+                        let (col, color) = (col_index(key)?, color.clone());
+                        Ok(super::sort::SortKey {
+                            col,
+                            descending,
+                            color,
+                        })
                     })
                     .collect::<EResult<_>>()?;
                 let spec = super::sort_apply::SortSpec {

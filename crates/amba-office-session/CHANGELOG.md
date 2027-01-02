@@ -17,7 +17,8 @@ may break the API.
 - `SheetInfo::values_wait`: the workbook is calculated by hand and formulas may show an old value until `Op::Calculate`.
 - `Session::hide_lines` hides rows or columns, or shows them again with the size they had. Rows that a filter hides
   stay hidden; when there are only those it is refused with `filtered_rows`.
-- `plan_sort::sort_op_by` sorts by several columns.
+- `plan_sort::sort_op_by` sorts by several columns, each by its values or by a colour its cells show, a conditional format's
+  too. `plan_sort::sort_colors` lists the colours of a column.
 - `plan_number_text`: numbers that are stored as text become numbers, or are noted in the file as meant so.
 - `plan_cond_formats`: the conditional formats of a sheet in the order in which they count, with their values and formulas as
   typed in a locale, and the change of them as an edit.

@@ -256,17 +256,17 @@ pub fn sheet_filters(wb: &ViewWorkbook, sheet: &str) -> Result<SheetFilters, Ses
 
 /// The colours met in a column, in order.
 #[derive(Default)]
-struct Colors(Vec<Option<Rgba>>);
+pub(crate) struct Colors(Vec<Option<Rgba>>);
 
 impl Colors {
-    fn add(&mut self, c: Option<Rgba>) {
+    pub(crate) fn add(&mut self, c: Option<Rgba>) {
         if !self.0.contains(&c) && self.0.len() < MAX_FILTER_COLORS {
             self.0.push(c);
         }
     }
 
     /// Their names; none when there is no choice, unless the column filters by them (`used`).
-    fn listed(self, used: bool) -> Vec<String> {
+    pub(crate) fn listed(self, used: bool) -> Vec<String> {
         if self.0.len() < 2 && !used {
             return vec![];
         }
