@@ -27,6 +27,9 @@ pub struct SlideInfo {
     pub notes: String,
     /// A slide show leaves it out.
     pub hidden: bool,
+    /// The file has no slide here that can be read; it is shown empty.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unreadable: bool,
     /// Its own shapes, in drawing order.
     pub shapes: Vec<SlideShapeInfo>,
     /// Its empty text placeholders.
@@ -266,6 +269,7 @@ impl SlideInfo {
             title: s.title.clone(),
             notes: s.notes.clone(),
             hidden: s.hidden,
+            unreadable: s.unreadable,
             shapes: shapes.collect(),
             placeholders: placeholders.collect(),
             digest: digest.to_string(),

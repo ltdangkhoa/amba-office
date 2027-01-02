@@ -88,9 +88,9 @@ fn a_deck_nested_too_deep_is_refused() {
         };
         let fonts = FontLibrary::bundled();
         layout_pptx(&with(240), &fonts, &SlideOptions::default()).unwrap();
-        // A slide that cannot be read is left out, as one with broken XML is.
+        // An empty slide keeps its place.
         let shown = layout_pptx(&with(DEEP / 4), &fonts, &SlideOptions::default()).unwrap();
-        assert_eq!(shown.slides.len(), 0);
+        assert!(shown.slides[0].unreadable);
         assert!(crate::pptx::shape_states::shape_states(&with(DEEP / 4)).is_err());
     });
 }

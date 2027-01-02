@@ -19,6 +19,8 @@ export interface SlideInfo {
   notes: string;
   /** Hidden in a slide show; still shown here. */
   hidden: boolean;
+  /** The file has no slide here that can be read; it is shown empty. */
+  unreadable?: boolean;
   /** The slide's top-level shapes, in drawing order. */
   shapes: SlideShapeInfo[];
   /** The slide's empty text placeholders; absent in older cached layouts. */

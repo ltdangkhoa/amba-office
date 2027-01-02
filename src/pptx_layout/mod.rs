@@ -330,6 +330,10 @@ pub struct Slide {
     pub index: u32,
     /// The slide is hidden in a slide show (`show="0"`); it is drawn all the same.
     pub hidden: bool,
+    /// The file has no part for the slide, or one that cannot be read: an empty slide stands for it, so
+    /// that the others keep their place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreadable: bool,
     /// The title placeholder's text (empty when the slide has none).
     pub title: String,
     /// The speaker notes (paragraphs joined by line breaks).
@@ -486,13 +490,12 @@ fn layout_pptx_parts(
         .child("sldIdLst")
         .map(|l| {
             l.els()
-                .filter_map(|s| {
-                    s.attrs
-                        .iter()
-                        .find(|(k, _)| k.ends_with(":id"))
-                        .map(|(_, v)| v.clone())
+                // One without a part keeps its place too.
+                .map(|s| {
+                    let rid = s.attrs.iter().find(|(k, _)| k.ends_with(":id"));
+                    let part = rid.and_then(|(_, v)| targets.get(v.as_str()));
+                    part.map(|t| t.to_string()).unwrap_or_default()
                 })
-                .filter_map(|rid| targets.get(rid.as_str()).map(|t| t.to_string()))
                 .collect()
         })
         .unwrap_or_default();
@@ -510,6 +513,20 @@ fn layout_pptx_parts(
             break;
         }
         let Some(slide) = pkg.root(part) else {
+            let mut b = DisplayListBuilder::new(width, height);
+            b.fill_rect(Rect::new(0.0, 0.0, width, height), Rgba::WHITE);
+            slides.push(Slide {
+                index: i as u32,
+                hidden: false,
+                unreadable: true,
+                title: String::new(),
+                notes: String::new(),
+                list: b.finish(),
+                texts: Vec::new(),
+                lines: options.lines.then(|| LineCollector::default().finish()),
+                shapes: Vec::new(),
+                placeholders: Vec::new(),
+            });
             continue;
         };
         let layout_part = pkg.target_of_kind(part, "slideLayout");
@@ -620,6 +637,7 @@ fn layout_pptx_parts(
         slides.push(Slide {
             index: i as u32,
             hidden: slide.get("show") == Some("0"),
+            unreadable: false,
             title,
             notes,
             list,

@@ -83,6 +83,7 @@ export const slides: SlideMessages = {
   slides_help_placeholders: "비어 있는 \"…추가하려면 클릭\" 상자를 클릭해 입력합니다. 첫 글자와 함께 상자가 파일에 기록됩니다. 슬라이드를 마우스 오른쪽 버튼으로 클릭해 \"텍스트 상자 추가\"(또는 도구 모음 버튼)를 선택하면 그 위치에 새 텍스트 상자가 추가됩니다. 흐린 안내 문구는 이 화면에만 보이며 파일이나 PDF에는 들어가지 않습니다.",
   slides_help_typing: "텍스트를 더블클릭(또는 Enter, F2)하면 제자리에서 편집합니다. Enter는 새 단락, Shift+Enter는 줄바꿈, Esc로 종료. 저장마다 실행 취소 한 단계(⌘Z).",
   slides_hidden: "숨김",
+  slides_unreadable: "이 슬라이드는 손상되어 읽을 수 없습니다",
   slides_insert: "삽입",
   slides_insert_chart: "차트",
   slides_insert_chart_tip: "샘플 데이터(3개 항목 × 2개 계열)로 차트를 삽입합니다. 차트를 마우스 오른쪽 버튼으로 클릭 → “데이터 편집…”에서 숫자를 입력하세요.",

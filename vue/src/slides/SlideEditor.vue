@@ -598,6 +598,7 @@ defineExpose({ ...extras.exposed, view: handle, selection, current, go, zoom, sc
     <SlideHeldBar v-if="!viewing" :held="typing.held.value" :notify="edits.notify" @save="typing.saveHeld" @discard="typing.discardHeld" />
     <SlideHeldBar v-if="!viewing" :held="notes.held.value" notes :notify="edits.notify" @save="notes.saveHeld" @discard="notes.discardHeld" />
     <ViewerNotice v-if="copyFailed" :text="t('office_kept_copy_failed')" />
+    <ViewerNotice v-if="info?.unreadable" :text="t('slides_unreadable')" />
 
     <div class="ao:flex ao:grow ao:min-h-0">
       <SlideThumbStrip

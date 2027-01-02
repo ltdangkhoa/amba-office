@@ -10,6 +10,7 @@ may break the API.
 
 ### Added
 
+- `SlideInfo::unreadable`: the file has no slide there that can be read; it is shown empty.
 - Filters by dates: `FilterAction::Set { dates }` takes whole years, months and days.
 - Filters by colour: `FilterValues::fills` and `inks` list the colours of a column, `FilterAction::Color` filters by one.
 - Filters by icon: `FilterValues::icons` and `FilterAction::Icon`.

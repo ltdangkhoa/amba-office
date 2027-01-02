@@ -132,6 +132,16 @@ describe("what a viewer shows", () => {
 });
 
 describe("the handle", () => {
+  it.each([true, false])("says that a slide cannot be read (viewer: %s)", async (viewer) => {
+    deck = await openDeck({ slides: [{ title: "One" }, { title: "", unreadable: true }], port: { viewer } });
+    const notice = () => deck!.w.find("[data-testid='viewer-notice']");
+    expect(notice().exists()).toBe(false);
+    const { view } = deck.w.findComponent(SlideEditor).vm as unknown as { view: OfficeView };
+    view.parts.go(1);
+    await deck.settle();
+    expect(notice().text()).toBe("slides_unreadable");
+  });
+
   it("tells and sets the zoom and the slide", async () => {
     const e = await open(true);
     const heard = vi.fn();

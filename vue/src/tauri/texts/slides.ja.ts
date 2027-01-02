@@ -83,6 +83,7 @@ export const slides: SlideMessages = {
   slides_help_placeholders: "空の「クリックして…を追加」枠をクリックして入力します。最初の文字と同時に枠がファイルに書き込まれます。スライドを右クリックして「テキストボックスを追加」(またはツールバーのボタン)で、その位置に新しいテキストボックスを追加できます。薄い案内文はこの画面だけに表示され、ファイルや PDF には入りません。",
   slides_help_typing: "テキストをダブルクリック (または Enter、F2) でその場で編集。Enter で新しい段落、Shift+Enter で改行、Esc で終了。保存ごとに元に戻す 1 ステップ (⌘Z)。",
   slides_hidden: "非表示",
+  slides_unreadable: "このスライドは壊れているため読み込めません",
   slides_insert: "挿入",
   slides_insert_chart: "グラフ",
   slides_insert_chart_tip: "サンプルデータ（3 項目 × 2 系列）のグラフを挿入します。グラフを右クリック →「データを編集…」で数値を入力できます。",

@@ -73,6 +73,8 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
 
 ### Fixed
 
+- Slides: a slide that cannot be read is shown empty, with a notice, and the slides after it keep their numbers. New text:
+  `slides_unreadable`.
 - Enter on the Cancel button of the "Sort…" dialog sorted. It presses the button now.
 - While a cell was typed over, its old text still showed beside and under the editor where it ran over the cells next to it.
 

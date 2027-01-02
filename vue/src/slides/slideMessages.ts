@@ -86,6 +86,7 @@ export const slideMessages = {
   slides_help_placeholders: "Click an empty \"Click to add…\" box to type in it; the box is written to the file with your first text. Right-click the slide and choose \"Add text box\" (or use the toolbar button) to add a new text box at that point. The faint prompts show only in this view, never in the file or the PDF.",
   slides_help_typing: "Double-click (or Enter, F2) on text to edit it in place; Enter starts a new paragraph, Shift+Enter breaks the line, Esc leaves. Each save is one undo step (⌘Z).",
   slides_hidden: "Hidden",
+  slides_unreadable: "This slide is damaged and cannot be read",
   slides_insert: "Insert",
   slides_insert_chart: "Chart",
   slides_insert_chart_tip: "Inserts a chart with sample data, 3 categories × 2 series. Right-click the chart → “Edit data…” to enter your numbers.",

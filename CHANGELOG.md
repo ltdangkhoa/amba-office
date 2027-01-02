@@ -116,6 +116,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A slide that the file names and that cannot be read was left out of the deck, and the slides after it took other numbers
+  than an edit has for them. An empty slide keeps its place now, and `Slide::unreadable` says so.
 - A file whose XML is nested thousands of elements deep ended the stack of the thread that read or edited it, and with
   it the process. A part is read at most 256 elements deep now, as it was for a preview already, and is refused above.
 - A calculation whose time was over between two sheets did not say so, and its formulas without a value were not named as waiting.

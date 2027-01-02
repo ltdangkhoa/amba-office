@@ -20,6 +20,7 @@ export interface FakeSlide {
   body?: string[];
   notes?: string;
   hidden?: boolean;
+  unreadable?: boolean;
   /** A picture shape (id 90, at x 600–900, y 200–400) with no text. */
   picture?: boolean;
   /** A chart shape (id 91, at x 60–360, y 300–500) with no text. */
@@ -127,6 +128,7 @@ export function fakeDeck(slides: FakeSlide[], fileVersion = "1:100"): { layout: 
         title: s.title,
         notes: s.notes ?? "",
         hidden: !!s.hidden,
+        unreadable: s.unreadable,
         // The title is shape 2 ("Title 1"), each body paragraph its own text box (3, 4, …).
         shapes: texts
           .filter((t) => t.slide === i)

@@ -83,6 +83,7 @@ export const slides: SlideMessages = {
   slides_help_placeholders: "Bấm vào ô trống \"Bấm để thêm…\" để gõ chữ; ô được ghi vào file cùng với chữ đầu tiên. Bấm chuột phải trên slide và chọn \"Thêm hộp chữ\" (hoặc dùng nút trên thanh công cụ) để thêm hộp chữ mới tại điểm đó. Dòng nhắc mờ chỉ hiện trong khung xem này, không có trong file hay bản PDF.",
   slides_help_typing: "Nhấp đúp (hoặc Enter, F2) vào chữ để sửa trực tiếp trên slide; Enter xuống đoạn mới, Shift+Enter ngắt dòng, Esc để thoát. Mỗi lần lưu là một bước hoàn tác (⌘Z).",
   slides_hidden: "Đang ẩn",
+  slides_unreadable: "Slide này bị hỏng, không đọc được",
   slides_insert: "Chèn",
   slides_insert_chart: "Biểu đồ",
   slides_insert_chart_tip: "Chèn biểu đồ với dữ liệu mẫu 3 nhóm × 2 dãy. Bấm chuột phải vào biểu đồ → “Sửa dữ liệu…” để nhập số của bạn.",
