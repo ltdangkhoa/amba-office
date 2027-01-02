@@ -265,8 +265,9 @@ fn a_value_that_is_not_sure_stays_and_is_marked() {
         // Surely an error now, and perhaps one.
         ("D2", "><f>1/(A1-46096)</f><v>2</v>"),
         ("E2", "><f>MATCH(A1,C5:C7,0)</f><v>1</v>"),
-        // Not calculated here, and may read the cell.
+        // What it reads is found in a text; a name is not calculated here, and may be the cell.
         ("A3", r#"><f>INDIRECT("A1")</f><v>46000</v>"#),
+        ("E3", r#"><f>INDIRECT("Name")</f><v>46000</v>"#),
         ("B3", "><f>PROB(1,C5:C7,D5:D7)</f><v>3</v>"),
         // Reads itself.
         ("C3", "><f>D3+A1</f><v>1</v>"),
@@ -282,8 +283,8 @@ fn a_value_that_is_not_sure_stays_and_is_marked() {
         ["6?", "92192", NOT_COMPUTED, "2?", "1?"]
     );
     assert_eq!(
-        shown(&wb, "S", &["A3", "B3", "C3", "D3"]),
-        ["46000?", "3", "1?", "1?"]
+        shown(&wb, "S", &["A3", "B3", "C3", "D3", "E3"]),
+        ["46096", "3", "1?", "1?", "46000?"]
     );
     let sheet = wb.sheet("S").unwrap();
     let noted: Vec<bool> = (0..5)
@@ -592,4 +593,19 @@ fn subtotals_are_not_counted_twice() {
     assert_eq!(shown(&wb, "S", &["A1", "B1", "B2"]), ["96", "101", "101"]);
     let all = shown(&wb, "T", &["A1", "A2", "A3", "A4"]);
     assert_eq!(all, ["101", "101", "98", "2"]);
+}
+
+/// The view reads only the rows that the formulas name: not so where they find their cells.
+#[test]
+fn cells_that_a_formula_finds_are_read() {
+    let wb = open(
+        &book(&[page(&[
+            ("A1", "><f>TODAY()</f><v>46000</v>"),
+            ("B1", "><f>OFFSET(A1,30,0)+A1*0</f><v>7</v>"),
+            ("C1", r#"><f>INDIRECT("A"&amp;31)+A1*0</f><v>7</v>"#),
+            ("A31", "><v>7</v>"),
+        ])]),
+        noon(),
+    );
+    assert_eq!(shown(&wb, "S", &["A1", "B1", "C1"]), ["46096", "7", "7"]);
 }

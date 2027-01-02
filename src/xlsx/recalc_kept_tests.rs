@@ -252,7 +252,9 @@ fn an_attribute_that_was_there_goes_only_with_a_sure_value() {
         ("D4", "><f>NOW()</f><v>46000</v>"),
         ("D5", r#"><f ca="1">A5*2</f><v>10</v>"#),
         ("D6", r#"><f ca="1">PROB(A5,A2:A10)</f><v>5</v>"#),
-        ("D7", r#"><f ca="1">SUM(OFFSET(A2,1,0))</f><v>3</v>"#),
+        ("D7", r#"><f ca="1">SUM(OFFSET(A2,1,0))</f><v>9</v>"#),
+        ("D8", r#"><f ca="1">SUM(OFFSET(A2,Rows,0))</f><v>9</v>"#),
+        ("D9", "><f>SUM(OFFSET(A2,Rows,0))</f><v>9</v>"),
     ]);
     let xml = part_text(&set(&input, "A5", 7), SHEET);
     for cell in [
@@ -260,7 +262,9 @@ fn an_attribute_that_was_there_goes_only_with_a_sure_value() {
         "<f>NOW()</f><v>46000</v>",
         "<f>A5*2</f><v>14</v>",
         r#"<f ca="1">PROB(A5,A2:A10)</f><v>5</v>"#,
-        r#"<f ca="1">SUM(OFFSET(A2,1,0))</f>"#,
+        "<f>SUM(OFFSET(A2,1,0))</f><v>3</v>",
+        r#"<c r="D8"><f ca="1">SUM(OFFSET(A2,Rows,0))</f><v>9</v>"#,
+        r#"<c r="D9"><f ca="1">SUM(OFFSET(A2,Rows,0))</f><v>9</v>"#,
     ] {
         assert!(xml.contains(cell), "{cell}: {xml}");
     }

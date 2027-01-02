@@ -438,7 +438,9 @@ pub fn stored_form(raw: &str) -> StoredForm {
     if !raw.contains([':', '#', '(']) {
         return StoredForm::Plain;
     }
-    tokenize(raw).map_or(StoredForm::Plain, |t| own_row::stored_form(&t))
+    tokenize(raw).map_or(StoredForm::Plain, |t| {
+        own_row::stored_form(&moving::as_ranges(t))
+    })
 }
 
 /// Whether it is certain what a formula that is stored plain in the cell `at` (row and column from 1)
@@ -466,29 +468,12 @@ fn evaluate_formula_internal(
         Ok(_) => return (None, Some("empty formula".into()), None, None),
         Err(e) => return (None, Some(e), None, None),
     };
+    let tokens = moving::references(tokens, at, grid, visited);
     let tokens = match plain {
         Some(at) => own_row::one_value(tokens, at),
         None => tokens,
     };
-    let mut parser = Parser {
-        tokens: &tokens,
-        pos: 0,
-        leftovers: HashSet::new(),
-        last_leftover: None,
-
-        at,
-        grid,
-        visited,
-        error_value: false,
-        error_kind: None,
-        sure: false,
-        missed: false,
-        gap: false,
-        gap_elements: Vec::new(),
-        doubt: !is_plain(&tokens),
-        issue: None,
-        scratch: Vec::new(),
-    };
+    let mut parser = Parser::new(&tokens, at, grid, visited);
     let mut array = None;
     let v = if spill::is_dynamic(&tokens) {
         let lone = spill::is_lone_xlookup(&tokens);
@@ -636,6 +621,9 @@ pub fn format_formula_result(val: f64) -> String {
 
 #[path = "evaluator_criteria.rs"]
 mod criteria;
+
+#[path = "evaluator_moving.rs"]
+mod moving;
 
 #[path = "evaluator_functions.rs"]
 mod functions;

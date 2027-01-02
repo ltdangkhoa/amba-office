@@ -118,12 +118,12 @@ const VOLATILE: [&str; 7] = [
 /// Functions whose precedents are computed at evaluation.
 const DYNAMIC: [&str; 2] = ["INDIRECT", "OFFSET"];
 
-/// Whether `formula` calls a function that a spreadsheet calculates again on every occasion, and
-/// for which it writes the attribute `ca` itself.
+/// Whether `formula` calls a function with another value on every occasion, for which a spreadsheet writes
+/// the attribute `ca` itself. It does so for `OFFSET` and `INDIRECT` too, but these have a value that holds:
+/// calculated here they lose the attribute, as any other formula, and one that is kept has it.
 pub(crate) fn is_volatile(formula: &str) -> bool {
     calls(formula, |name| {
-        let is = |f: &&str| name.eq_ignore_ascii_case(f);
-        VOLATILE.iter().chain(&DYNAMIC).any(is)
+        VOLATILE.iter().any(|f| name.eq_ignore_ascii_case(f))
     })
 }
 
@@ -617,12 +617,19 @@ mod tests {
             "NOW()",
             "1+today()",
             "_xlfn.RANDARRAY(2)",
-            "SUM(OFFSET(A1,1,0))",
-            "IF(A1=\"a\"\"(\",1,INDIRECT(\"B\"&2))",
+            "IF(A1=\"a\"\"(\",1,RAND()*2)",
         ] {
             assert!(is_volatile(f), "{f}");
         }
-        for f in ["\"NOW(\"", "'NOW('!A1", "KNOWNOW()", "SUM(A1)", "NOW", ""] {
+        for f in [
+            "SUM(OFFSET(A1,1,0))",
+            "\"NOW(\"",
+            "'NOW('!A1",
+            "KNOWNOW()",
+            "SUM(A1)",
+            "NOW",
+            "",
+        ] {
             assert!(!is_volatile(f), "{f}");
         }
     }

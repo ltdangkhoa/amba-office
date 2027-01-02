@@ -118,7 +118,7 @@ impl Times {
 pub(super) struct Calls {
     /// `TODAY` or `NOW`, itself or by a defined name.
     pub time: bool,
-    /// It may read cells beside those it names: `SUMIF` with a short sum range, `A1#`.
+    /// It may read cells beside those it names: `SUMIF` with a short sum range, `OFFSET`, `A1#`.
     beside: bool,
     /// It may leave subtotals out: `SUBTOTAL` and `AGGREGATE`, or a defined name.
     subtotal: bool,
@@ -188,9 +188,11 @@ fn calls_of(calls: &mut Calls, open: &mut Option<OpenRead>, is: impl Fn(&str) ->
     } else if is("SUBTOTAL") || is("AGGREGATE") {
         calls.subtotal = true;
     } else if is("INDIRECT") {
+        calls.beside = true;
         *open = Some(OpenRead::Anywhere);
-    } else if is("OFFSET") && open.is_none() {
-        *open = Some(OpenRead::Near);
+    } else if is("OFFSET") {
+        calls.beside = true;
+        open.get_or_insert(OpenRead::Near);
     }
 }
 

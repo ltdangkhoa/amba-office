@@ -433,6 +433,10 @@ impl Parser<'_> {
                 };
                 Some(self.lookup_in_line(&args))
             }
+            // Where it is certain, the reference stands in its place (`super::moving`).
+            "OFFSET" | "INDIRECT" => {
+                Some(self.unknown(&format!("{name}: which cells it reads is not certain")))
+            }
             "ROW" | "COLUMN" => Some(self.place(name)),
             "ROWS" | "COLUMNS" => Some(self.rows_cols(name)),
             "CONCAT" => {

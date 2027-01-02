@@ -181,12 +181,19 @@ fn a_formula_to_be_calculated_is_marked_unless_it_is_volatile() {
         "INDIRECT(\"A1\")",
         "RAND()*2",
     ] {
+        let moves = f.contains("OFFSET") || f.contains("INDIRECT");
         let volatile = |ca: &str| {
             format!(
                 r#"<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><f{ca}>{f}</f><v>2</v></c><c r="C1"><f>B1</f><v>2</v></c><c r="D1"><f>A1</f><v>1</v></c></row></sheetData>"#
             )
         };
         let with = seen(volatile(r#" ca="1""#), true);
+        if moves {
+            // An edit takes the attribute away with a new value.
+            assert_eq!(with, ["B1", "C1"], "{f}");
+            assert!(seen(volatile(""), true).is_empty(), "{f}");
+            continue;
+        }
         assert_eq!(with, seen(volatile(""), true), "{f}");
     }
 }

@@ -422,6 +422,40 @@ fn what_a_formula_reads_beyond_its_text_is_seen() {
     assert_eq!(out.recalc.evaluated, 0);
 }
 
+/// A chain down column A of `Data`, each cell one more than the one above, and the formula on `Own`.
+fn chain_and(formula: &str) -> Vec<u8> {
+    let mut wb = Writer::new();
+    let ws = wb.add_worksheet().set_name("Data").unwrap();
+    ws.write(0, 0, 1.0).unwrap();
+    for i in 1..9 {
+        ws.write_formula(i, 0, &*format!("A{i}+1")).unwrap();
+        ws.write(i, 2, 0.0).unwrap();
+    }
+    ws.write(0, 4, "Data").unwrap();
+    let ws = wb.add_worksheet().set_name("Own").unwrap();
+    ws.write_formula(0, 0, formula).unwrap();
+    ws.write_formula(0, 1, "A1*2").unwrap();
+    let ws = wb.add_worksheet().set_name("Apart").unwrap();
+    ws.write(0, 0, "Data!A9").unwrap();
+    ws.write_formula(1, 0, "INDIRECT(A1)+1").unwrap();
+    calculated(wb)
+}
+
+#[test]
+fn a_formula_that_finds_its_cells_waits_for_them() {
+    for formula in [
+        "SUM(Data!A5:INDEX(Data!C1:C9,9))",
+        "OFFSET(Data!A1,8,0)",
+        "SUM(OFFSET(Data!A1,5,0,3))",
+        "SUM(INDIRECT(\"Data!A7:A9\"))",
+        "SUM(OFFSET(Data!A1,0,0,Data!A5))",
+    ] {
+        let book = chain_and(formula);
+        let out = edit(&book, set("Data", "A1", json!(3)));
+        assert_current(&out.bytes, formula);
+    }
+}
+
 #[test]
 #[ignore = "measures times, in a release build"]
 fn times_of_a_linked_workbook() {

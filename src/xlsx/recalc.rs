@@ -355,9 +355,13 @@ pub(super) fn date_value(wb: &mut Workbook, v: Option<&str>) -> EResult<Option<f
     Ok(Some(n).filter(|n| !of_1904 && *n >= 61.0))
 }
 
-/// The sheets that a formula names. One that names several at once (`Jan:Mar!A1`) may read any.
+/// The sheets that a formula names. One that names several at once (`Jan:Mar!A1`) may read any, and so may
+/// `INDIRECT`, which takes the name from a text.
 /// `seen`: the names found before, with their place in `keys`.
 fn read_sheets(f: &str, keys: &[String], seen: &mut HashMap<String, Option<usize>>) -> Vec<usize> {
+    if super::deps::calls(f, |name| name.eq_ignore_ascii_case("INDIRECT")) {
+        return (0..keys.len()).collect();
+    }
     if !f.contains('!') {
         return vec![];
     }

@@ -58,7 +58,7 @@ pub(crate) fn base_name(n: &str) -> &str {
 /// Cheap test before tokenizing: could this formula spill?
 pub(crate) fn may_spill(raw: &str) -> bool {
     if raw.contains(':') || raw.contains('#') {
-        return super::super::tokenize(raw).is_ok_and(|t| is_dynamic(&t));
+        return fills(raw);
     }
     let up = raw.to_ascii_uppercase();
     [
@@ -80,10 +80,17 @@ pub(crate) fn may_spill(raw: &str) -> bool {
         "WRAPCOLS",
         "EXPAND",
         "TEXTSPLIT",
+        "OFFSET",
+        "INDIRECT",
     ]
     .iter()
     .any(|f| up.contains(f))
-        && super::super::tokenize(raw).is_ok_and(|t| is_dynamic(&t))
+        && fills(raw)
+}
+
+fn fills(raw: &str) -> bool {
+    let tokens = super::super::tokenize(raw).map(super::super::moving::as_ranges);
+    tokens.is_ok_and(|t| is_dynamic(&t))
 }
 
 /// Whether an array can be the result of the formula: an array function, a range, `A1#`

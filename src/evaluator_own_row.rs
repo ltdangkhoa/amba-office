@@ -343,7 +343,7 @@ fn is_call(tokens: &[Token], open: usize) -> bool {
 }
 
 /// Behind the parenthesis that closes the one at `open`, and whether a comma separates parts of it.
-fn closed(tokens: &[Token], open: usize) -> (usize, bool) {
+pub(crate) fn closed(tokens: &[Token], open: usize) -> (usize, bool) {
     let (mut depth, mut comma) = (0usize, false);
     for (i, t) in tokens.iter().enumerate().skip(open) {
         match t {
@@ -362,7 +362,7 @@ fn closed(tokens: &[Token], open: usize) -> (usize, bool) {
 }
 
 /// The argument that begins at `from`.
-fn argument(tokens: &[Token], from: usize) -> &[Token] {
+pub(crate) fn argument(tokens: &[Token], from: usize) -> &[Token] {
     let mut depth = 0usize;
     let ends = |t: &Token| {
         match t {
@@ -380,7 +380,7 @@ fn argument(tokens: &[Token], from: usize) -> &[Token] {
 
 /// Whether a part of a formula is one value for certain: its ranges are all given to functions that
 /// make one of them.
-fn is_one(part: &[Token]) -> bool {
+pub(crate) fn is_one(part: &[Token]) -> bool {
     let ident = |i: usize| matches!(part.get(i), Some(Token::Ident(_)));
     // `ROWS($1:3)`: rows are counted.
     let counted = |colon: usize| {

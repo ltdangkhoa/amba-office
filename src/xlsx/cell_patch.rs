@@ -1283,7 +1283,12 @@ fn follow(
             }
         }
     }
-    let plan = Rounds { graph, first };
+    let plan = Rounds {
+        graph,
+        first,
+        // This path takes no formula whose inputs are not in its text.
+        moving: vec![],
+    };
     Some(Reached { plan, here, far })
 }
 

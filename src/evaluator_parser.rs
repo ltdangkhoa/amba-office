@@ -50,6 +50,33 @@ pub(super) struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
+    /// Reads `tokens` from the first on, for a formula in the cell `at`.
+    pub(super) fn new(
+        tokens: &'a [Token],
+        at: Option<(usize, usize)>,
+        grid: &'a mut SheetGrid,
+        visited: &'a mut HashSet<(usize, usize)>,
+    ) -> Self {
+        Parser {
+            tokens,
+            pos: 0,
+            leftovers: HashSet::new(),
+            last_leftover: None,
+            at,
+            grid,
+            visited,
+            error_value: false,
+            error_kind: None,
+            sure: false,
+            missed: false,
+            gap: false,
+            gap_elements: Vec::new(),
+            doubt: !super::is_plain(tokens),
+            issue: None,
+            scratch: Vec::new(),
+        }
+    }
+
     pub(super) fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.pos)
     }

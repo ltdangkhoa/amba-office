@@ -341,7 +341,11 @@ pub(super) struct Edit<'a> {
 /// The formulas on each sheet that read a changed name, before names are replaced in them.
 pub(super) fn reading_names(cells: &[SheetCells], changed: &BTreeSet<String>) -> Vec<Vec<Cell>> {
     let of = |s: &SheetCells| {
-        let read = s.formulas.iter().filter(|(_, f, ..)| uses_any(f, changed));
+        // `INDIRECT` finds a name in a text.
+        let any = |f: &str| {
+            uses_any(f, changed) || deps::calls(f, |name| name.eq_ignore_ascii_case("INDIRECT"))
+        };
+        let read = s.formulas.iter().filter(|(_, f, ..)| any(f));
         read.map(|(at, ..)| *at).collect()
     };
     match changed.is_empty() {
@@ -492,6 +496,9 @@ pub(in crate::xlsx) struct Plan {
     pub(in crate::xlsx) graph: Graph,
     /// The formulas of the first round.
     pub(in crate::xlsx) first: Vec<usize>,
+    /// Those that may read other cells than they name (`OFFSET`): calculated again after every round that
+    /// came to another value.
+    pub(in crate::xlsx) moving: Vec<usize>,
 }
 
 /// After so many rounds all that is left is calculated at once.
@@ -524,9 +531,15 @@ impl Plan {
             if last {
                 break;
             }
+            let changed = !other.is_empty();
             let other = other.into_iter();
             let other = other.map(|(sheet, (r, c))| (sheet, (r as u32 - 1, c as u32 - 1)));
             next = graph.reading(other);
+            if changed {
+                next.extend(&self.moving);
+                next.sort_unstable();
+                next.dedup();
+            }
             if graph.steps > MAX_STEPS {
                 return None;
             }
@@ -555,6 +568,7 @@ fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Again> {
     // Those with an error or nothing for a value, which are calculated at every edit, and those of
     // this edit.
     let (mut unvalued, mut typed) = (vec![], vec![]);
+    let mut moving = vec![];
     for (i, s) in cells.iter().enumerate().filter(|(i, _)| edit.sheets[*i]) {
         let blocks: HashMap<Cell, Span> = s.blocks.iter().map(|b| (b.at, b.span)).collect();
         let renamed: HashSet<Cell> = edit.renamed[i].iter().copied().collect();
@@ -578,6 +592,9 @@ fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Again> {
             let id = links.add(i, *at, &info, place);
             links.all[id].fills = range.or_else(|| blocks.get(at).copied());
             links.all[id].spills = range.is_some();
+            if info.dynamic_refs {
+                moving.push(id);
+            }
             if changed.contains(at) {
                 // One typed now may fill cells that nothing filled before.
                 if stored_form(f) != StoredForm::Plain {
@@ -623,6 +640,10 @@ fn follow(edit: &Edit, cells: &[SheetCells]) -> Option<Again> {
     Some(Again {
         all: vec![false; cells.len()],
         cells: out,
-        rounds: (!circle).then_some(Plan { graph, first }),
+        rounds: (!circle).then_some(Plan {
+            graph,
+            first,
+            moving,
+        }),
     })
 }
