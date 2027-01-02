@@ -1012,6 +1012,10 @@ impl Workbook {
                 scope.names.insert(self.name_key(name, sheet.as_deref())?);
                 Ok(format!("defined name {name} = {refers_to}"))
             }
+            Op::RenameDefinedName { name, to, sheet } => {
+                self.rename_defined_name(name, to, sheet.as_deref(), scope)?;
+                Ok(format!("defined name {name} is now {to}"))
+            }
             Op::DeleteDefinedName { name, sheet } => {
                 let key = self.name_key(name, sheet.as_deref())?;
                 self.delete_defined_name(name, sheet.as_deref())?;

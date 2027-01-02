@@ -75,8 +75,10 @@ const fieldStyle = computed(() => (open.value ? point.editorStyle(editorView.lay
       :help="shell.helpInToolbar.value ? '' : shell.editHelp.value"
       :lock-shown-elsewhere="host.lockShownElsewhere()"
       :has-chips="hasChips"
+      :names="shell.nameBox"
       :text="text"
       @goto="shell.goTo"
+      @named="shell.focusGrid"
       @key="shell.onBarKey"
     >
       <template #chips><slot name="chips"></slot></template>

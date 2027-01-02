@@ -77,6 +77,7 @@ pub mod print;
 pub mod read;
 pub mod recalc;
 mod related;
+mod rename_name;
 pub mod replace;
 mod row_height;
 pub mod scope;

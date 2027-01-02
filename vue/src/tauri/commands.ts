@@ -8,6 +8,8 @@ import type {
   CondFormatChange,
   CondRule,
   DataRule,
+  NameChange,
+  NameItem,
   DrawingLinkInput,
   DrawingPlacement,
   FilterAction,
@@ -320,6 +322,8 @@ export const commands = {
     office<boolean | null>("cell_allows", { id, sheet, at, value, locale }),
   setValidation: (id: string, sheet: string, range: string, rule: DataRule | null, base: string, locale: OfficeLocale) =>
     office<SpreadsheetStructureResult>("set_validation", { id, sheet, range, rule, base, locale }),
+  names: (id: string, locale: OfficeLocale) => office<NameItem[]>("names", { id, locale }),
+  editName: (id: string, change: NameChange, base: string, locale: OfficeLocale) => office<SpreadsheetStructureResult>("edit_name", { id, change, base, locale }),
   editCondFormats: (id: string, sheet: string, change: CondFormatChange, base: string, locale: OfficeLocale) =>
     office<SpreadsheetStructureResult>("edit_cond_formats", { id, sheet, change, base, locale }),
   shiftCells: (id: string, sheet: string, area: SheetRange, shift: CellShift, base: string) => office<SpreadsheetStructureResult>("shift_cells", { id, sheet, area, shift, base }),

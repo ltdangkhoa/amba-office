@@ -30,6 +30,7 @@ export function useObjectTools(office: Office, shell: SheetShell<SheetTab>, plac
     activeSheetIndex: shell.activeSheetIndex,
     ready: shell.ready,
     select: (row, col) => sel.select(row, col),
+    selectRect: (cells) => sel.selectFrom(cells),
     reveal: shell.reveal,
     openUrl,
     pointAt: shell.pointAt,

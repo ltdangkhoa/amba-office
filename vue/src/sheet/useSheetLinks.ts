@@ -12,7 +12,7 @@
  * tab bar's (`useSheetTabs`).
  */
 import { getCurrentInstance, onBeforeUnmount, watch, type Ref } from "vue";
-import { lettersToCol, type GridChart, type SheetDrawingLink } from "amba-office-render";
+import { lettersToCol, type CellRect, type GridChart, type SheetDrawingLink } from "amba-office-render";
 import type { SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 
 type Hit = { drawing: GridChart; link: SheetDrawingLink } | null;
@@ -32,6 +32,8 @@ export interface SheetLinksOptions {
   /** Resolves once the active sheet's layout is loaded. */
   ready: () => Promise<void>;
   select: (row: number, col: number) => void;
+  /** Selects a whole range, for a place of several cells. */
+  selectRect?: (cells: CellRect) => void;
   reveal: (row: number, col: number) => void;
   /** Opens a web address. The address comes from the file: the host checks it. */
   openUrl: (url: string) => void | Promise<void>;
@@ -49,8 +51,8 @@ export interface SheetLinksOptions {
 }
 
 export function useSheetLinks(o: SheetLinksOptions) {
-  /** A place in the file: the sheet (null: this one) and the cell. */
-  async function jumpTo(sheet: string | null, row: number, col: number) {
+  /** A place in the file: the sheet (null: this one) and the cell, or all of `cells`. */
+  async function jumpTo(sheet: string | null, row: number, col: number, cells?: CellRect) {
     if (sheet !== null) {
       const tabs = o.tabs();
       const i = tabs.findIndex((s) => s.name.toLowerCase() === sheet.toLowerCase());
@@ -61,7 +63,8 @@ export function useSheetLinks(o: SheetLinksOptions) {
         await o.ready();
       }
     }
-    o.select(row, col);
+    if (cells && o.selectRect) o.selectRect(cells);
+    else o.select(row, col);
     o.reveal(row, col);
   }
 

@@ -1,5 +1,5 @@
 //! Edits after which every formula has the value it had, so that nothing is calculated: a sheet's frozen
-//! rows and columns, ignored error marks, hidden columns, hidden rows unless a formula leaves them out, and the name of a sheet,
+//! rows and columns, ignored error marks, hidden columns, hidden rows unless a formula leaves them out, and the name of a sheet or of cells,
 //! unless something reads it as a text.
 
 use super::scope::saved_values_hold;
@@ -14,6 +14,8 @@ const BY_NAME: [&str; 4] = ["indirect", "cell(", "sheet(", "formulatext"];
 /// Whether no formula has another value after `ops`. To be asked before they are applied.
 pub(crate) fn keep_all_values(wb: &mut Workbook, ops: &[Op]) -> EResult<bool> {
     let (mut names, mut rows_hide) = (vec![], false);
+    // A name that a formula asked for in vain, and now finds.
+    let mut found: Vec<String> = vec![];
     for op in ops {
         match op {
             Op::SetFreeze { .. }
@@ -30,6 +32,7 @@ pub(crate) fn keep_all_values(wb: &mut Workbook, ops: &[Op]) -> EResult<bool> {
                 }
                 names.push(name.to_lowercase());
             }
+            Op::RenameDefinedName { to, .. } => found.push(to.to_lowercase()),
             _ => return Ok(false),
         }
     }
@@ -44,7 +47,7 @@ pub(crate) fn keep_all_values(wb: &mut Workbook, ops: &[Op]) -> EResult<bool> {
     if rows_hide && wb.may_read_hidden_rows()? {
         return Ok(false);
     }
-    if names.is_empty() {
+    if names.is_empty() && found.is_empty() {
         return Ok(true);
     }
     // A reference to a sheet that was missing finds the one that takes its name.
@@ -67,7 +70,7 @@ pub(crate) fn keep_all_values(wb: &mut Workbook, ops: &[Op]) -> EResult<bool> {
         };
         let text = text.to_lowercase();
         let has = |word: &str| text.contains(word);
-        if BY_NAME.into_iter().any(has) || taken.iter().flatten().any(|n| has(n)) {
+        if BY_NAME.into_iter().any(has) || taken.iter().flatten().chain(&found).any(|n| has(n)) {
             return Ok(false);
         }
     }

@@ -28,6 +28,7 @@ mod head;
 mod hit;
 mod layout;
 pub(in crate::xlsx) mod live;
+mod named;
 mod notes;
 mod outdated;
 mod parsed;
@@ -873,6 +874,7 @@ fn parse_workbook(bytes: &[u8], rels: &[Rel]) -> EResult<BookInfo> {
                     name: attr(&e, b"name").unwrap_or_default(),
                     local_sheet: attr(&e, b"localSheetId").and_then(|v| v.parse().ok()),
                     value: String::new(),
+                    hidden: bool_attr(&e, b"hidden"),
                 });
             }
             Ok(Event::Text(t)) if name.is_some() => {

@@ -8,4 +8,5 @@ export {
   type FormulaHintListPort,
   type FormulaRun,
   type FormulaSigPart,
+  type NameBoxPort,
 } from "./formulaBar";

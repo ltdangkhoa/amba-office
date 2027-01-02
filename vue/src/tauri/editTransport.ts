@@ -97,6 +97,8 @@ export function editTransport(office: Pick<Office, "file" | "locale" | "t" | "er
     edit.readCellRule = (sheet, row, col, locale) => worded(commands.cellRule(id, sheet, { row, col }, locale ?? usual()));
     edit.cellAllows = (sheet, row, col, value, locale) => worded(commands.cellAllows(id, sheet, { row, col }, value, locale ?? usual()));
     edit.setValidation = (sheet, range, rule, base) => worded(commands.setValidation(id, sheet, range, rule, base, usual()));
+    edit.readNames = (locale) => worded(commands.names(id, locale ?? usual()));
+    edit.editName = (change, base) => worded(commands.editName(id, change, base, usual()));
     edit.condFormats = (sheet) => worded(commands.condFormats(id, sheet, usual()));
     edit.editCondFormats = (sheet, change, base) => worded(commands.editCondFormats(id, sheet, change, base, usual()));
     edit.readFilters = (sheet) => worded(commands.filters(id, sheet));

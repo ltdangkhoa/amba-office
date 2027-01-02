@@ -37,6 +37,8 @@ export function useSheetFormulaHints(o: {
   sheet?: () => string | undefined;
   file?: () => string;
   tables?: () => readonly HintTable[] | null | undefined;
+  /** The defined names a formula of the shown sheet can use. */
+  names?: () => readonly string[] | null | undefined;
 }) {
   const draft = o.editor.draft;
 
@@ -81,6 +83,7 @@ export function useSheetFormulaHints(o: {
       });
     },
     tables: o.tables ? allTables : undefined,
+    names: o.names,
   });
   // The model's state, mirrored: a new object after every change.
   const state = shallowRef(model.state());

@@ -29,6 +29,7 @@ import {
   selectionRanges,
   selectAll as selectAllIn,
   selectAxis as selectAxisIn,
+  selectKeepingActive,
   selectRect as selectRectIn,
   selectSheet as selectSheetIn,
   toggleCell as toggleCellIn,
@@ -103,6 +104,11 @@ export function useSheetSelection(o: {
   /** Selects `r`; `keep` keeps the earlier ranges (a drag after ⌘-click, a ⌘-click on a header). */
   function selectRect(r: CellRect, keep = false) {
     apply(selectRectIn(o.geometry.value, state(), r, keep));
+  }
+
+  /** Selects `r` with its first cell active, as going to a place does. */
+  function selectFrom(r: CellRect) {
+    apply(selectKeepingActive(o.geometry.value, { ...state(), active: { row: r.firstRow, col: r.firstCol } }, r));
   }
 
   /** ⌘-click on a header: `r` becomes a new last range beside the others. */
@@ -188,5 +194,5 @@ export function useSheetSelection(o: {
     return true;
   }
 
-  return { active, anchor, range, ranges, usedRange, usedRanges, extra, isRange, select, selectRect, addRect, toggleCell, selectSheet, selectAll, move, moveToEdge, dataEdge, handleKey };
+  return { active, anchor, range, ranges, usedRange, usedRanges, extra, isRange, select, selectRect, selectFrom, addRect, toggleCell, selectSheet, selectAll, move, moveToEdge, dataEdge, handleKey };
 }

@@ -21,6 +21,7 @@ Spreadsheets:
 | Pictures, shapes and charts: move, resize and delete them, and set, change, follow or remove their link; a chart's title, type, data, legend and axis titles in `.xlsx` and `.xlsm` files | Pictures, shapes and charts in `.xlsb` files, which are only shown |
 | Undo with ⌘Z / Ctrl+Z, redo with ⌘⇧Z / Ctrl+Y | Undo, Redo and Copy in the Mac's Edit menu for cells: the menu offers them only for the text of an open cell |
 | Data validation: set and cleared, typed values checked, the list of a cell to pick from | |
+| Names for cells, numbers and formulas: made in the name box or the list of names, used in formulas, changed with the formulas that use them, and gone to | Names that the file hides |
 | See which cells a formula spilled into, and which values the app computed because the file has none | |
 | Find and replace, in one sheet or the whole workbook (replace in `.xlsx` and `.xlsm` files); zoom, sum and count of a selection | |
 | Tables in `.xlsx` and `.xlsm` files: make one, let it grow as you type, add and delete its rows and columns, its options, resize it, turn it into plain cells | |

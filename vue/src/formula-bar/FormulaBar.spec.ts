@@ -193,6 +193,36 @@ describe("FormulaBar", () => {
     expect(x.find("[data-testid='formula-name-input']").exists()).toBe(false);
   });
 
+  it("with names: shows the name of the selection, lists the names and takes a typed one", async () => {
+    const went: string[] = [];
+    const names = { shown: { value: "Sales" }, names: { value: ["Rate", "Sales", "Sales_2"] }, go: (text: string) => text !== "a b" && !!went.push(text) };
+    const x = bar({ navigable: true, names });
+    const open = () => x.get("[data-testid='formula-name-box']").trigger("click");
+    const input = () => x.get<HTMLInputElement>("[data-testid='formula-name-input']");
+    const list = () => x.findAll("[data-testid='formula-name-option']").map((o) => o.text());
+    expect(x.get("[data-testid='formula-name-box']").text()).toBe("Sales");
+    await open();
+    expect(list()).toEqual(["Rate", "Sales", "Sales_2"]);
+    await input().setValue("sal");
+    expect(list()).toEqual(["Sales", "Sales_2"]);
+    await input().trigger("keydown", { key: "ArrowUp" });
+    await input().trigger("keydown", { key: "Enter" });
+    await open();
+    await input().setValue("a b");
+    await input().trigger("keydown", { key: "Enter" });
+    expect(input().classes()).toContain("bad");
+    await input().setValue("B2:C4");
+    await input().trigger("keydown", { key: "Enter" });
+    await open();
+    await x.findAll("[data-testid='formula-name-option']")[0].trigger("click");
+    await open();
+    await input().setValue("b2");
+    await input().trigger("keydown", { key: "Enter" });
+    expect(went).toEqual(["Sales_2", "B2:C4", "Rate"]);
+    expect(x.emitted("named")).toHaveLength(3);
+    expect(x.emitted("goto")).toEqual([[1, 1]]);
+  });
+
   it("speaks Vietnamese", () => {
     const Host = defineComponent({
       setup() {

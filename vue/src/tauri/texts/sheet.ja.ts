@@ -358,6 +358,7 @@ export const sheet: SheetMessages = {
   canvas_link_removed: "リンクを削除しました (⌘Z で元に戻す)",
   canvas_link_saved: "リンクを保存しました (⌘Z で元に戻す)",
   canvas_link_sheet_hidden: "シート「{sheet}」は非表示です",
+  canvas_name_no_cells: "名前 {name} はセルを参照していません",
   canvas_link_sheet_missing: "このファイルにシート「{sheet}」はありません",
   canvas_menu_comment: "コメント",
   canvas_menu_comment_edit: "コメントを編集",

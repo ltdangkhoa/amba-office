@@ -365,6 +365,7 @@ export const sheetMessages: SheetMessages = {
   canvas_link_removed: "Link removed (⌘Z to undo)",
   canvas_link_saved: "Link saved (⌘Z to undo)",
   canvas_link_sheet_hidden: "Sheet '{sheet}' is hidden",
+  canvas_name_no_cells: "The name {name} stands for no cells",
   canvas_link_sheet_missing: "There is no sheet '{sheet}' in this file",
   canvas_menu_comment: "Comment",
   canvas_menu_comment_edit: "Edit comment",

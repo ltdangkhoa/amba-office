@@ -15,6 +15,7 @@ import type { SheetCondFormat } from "./useSheetCondFormat";
 import type { SheetDataValidation } from "./useSheetDataValidation";
 import type { SheetFilter } from "./useSheetFilter";
 import type { SheetFormat } from "./useSheetFormat";
+import type { SheetNames } from "./useSheetNames";
 import type { SheetNumberCheck } from "./useSheetNumberCheck";
 import type { SheetPdfExport } from "./useSheetPdfExport";
 import type { SheetPivot } from "./useSheetPivot";
@@ -30,6 +31,7 @@ export interface SheetToolsOptions {
   menuItems?: () => SheetMenuItem[];
   condFormat?: Pick<SheetCondFormat, "offered" | "menu" | "runBar">;
   dataValidation?: Pick<SheetDataValidation, "offered" | "show">;
+  names?: Pick<SheetNames, "offered" | "show">;
   sort?: SheetSort;
   filter?: SheetFilter;
   chart?: Pick<SheetChartTools, "barControls" | "runBar">;
@@ -134,7 +136,10 @@ export function useSheetTools(o: SheetToolsOptions) {
     const name = t("sheet_tool_refresh_pivots");
     return [
       commands(sortFilter?.barControls() ?? []).map((c) => ({ ...c, disabled: off.value, fold: 90 })),
-      o.dataValidation?.offered() ? [{ kind: "button", id: "dataValidation", icon: "mdi:form-dropdown", label: office("dv_title"), disabled: off.value, fold: 55 }] : [],
+      [
+        ...(o.dataValidation?.offered() ? [{ kind: "button" as const, id: "dataValidation", icon: "mdi:form-dropdown", label: office("dv_title"), disabled: off.value, fold: 55 }] : []),
+        ...(o.names?.offered() ? [{ kind: "button" as const, id: "names", icon: "mdi:tag-text-outline", label: office("nm_title"), disabled: off.value, fold: 52 }] : []),
+      ],
       [
         ...(o.numberCheck?.checkable() ? [{ kind: "button" as const, id: "checkNumbers", icon: "mdi:calculator-variant-outline", label: t("sheet_tool_check_numbers"), disabled: o.numberCheck.running.value, fold: 60 }] : []),
         ...(pivots ? [{ kind: "button" as const, id: "refreshPivots", icon: "mdi:table-refresh", label: pivots.disabled ? `${name} · ${pivots.title}` : name, disabled: pivots.disabled, fold: 70 }] : []),
@@ -182,6 +187,7 @@ export function useSheetTools(o: SheetToolsOptions) {
     if (ENTRIES[id]) return runEntry(ENTRIES[id], value);
     if (o.condFormat?.runBar(id, value)) return;
     if (id === "dataValidation") return void o.dataValidation?.show();
+    if (id === "names") return void o.names?.show();
     if (!o.chart?.runBar(id, value) && !sortFilter?.runBar(id, value)) void o.format?.run(id, value);
   }
 

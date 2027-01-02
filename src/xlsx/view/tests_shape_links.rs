@@ -248,21 +248,25 @@ fn locations_parse_quotes_names_and_bare_cells() {
             name: "Local".into(),
             local_sheet: Some(0),
             value: "Sheet1!$D$9".into(),
+            ..Default::default()
         },
         DefinedName {
             name: "Local".into(),
             local_sheet: None,
             value: "Other!A1".into(),
+            ..Default::default()
         },
         DefinedName {
             name: "Constant".into(),
             local_sheet: None,
             value: "42".into(),
+            ..Default::default()
         },
         DefinedName {
             name: "Bare".into(),
             local_sheet: None,
             value: "$A$1".into(),
+            ..Default::default()
         },
     ];
     let cx = LinkContext {

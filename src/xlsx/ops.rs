@@ -795,6 +795,17 @@ pub enum Op {
         #[serde(default)]
         sheet: Option<String>,
     },
+    /// Gives a defined name another name. Every formula that uses it follows: cells, other names, tables,
+    /// conditional formats, data validation, links, charts, pivot sources and linked shapes.
+    RenameDefinedName {
+        /// The name (case-insensitive).
+        name: String,
+        /// Its new name. Refused when a name or a table on any sheet is called so.
+        to: String,
+        /// Sheet of a sheet-local name; `None` for a workbook-wide name.
+        #[serde(default)]
+        sheet: Option<String>,
+    },
     /// Deletes a defined name.
     DeleteDefinedName {
         /// The name (case-insensitive).

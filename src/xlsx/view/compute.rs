@@ -101,7 +101,7 @@ impl<'a> AllTables<'a> {
         }
     }
 
-    fn get(&self) -> &[TableRefs] {
+    pub(super) fn get(&self) -> &[TableRefs] {
         self.read.get_or_init(|| self.wb.all_tables())
     }
 

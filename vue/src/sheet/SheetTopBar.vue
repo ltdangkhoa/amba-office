@@ -7,7 +7,7 @@
  * "Read-only" is the one chip with text: the user can act on it.
  */
 import { computed } from "vue";
-import { FormulaBar } from "../formula-bar";
+import { FormulaBar, type NameBoxPort } from "../formula-bar";
 import { HelpTip } from "../help-tip";
 import type { SheetTextKey, SheetTextParams } from "./sheetEditPorts";
 import type { SheetEditor } from "./useSheetEditor";
@@ -29,10 +29,12 @@ const props = defineProps<{
   lockShownElsewhere?: boolean;
   /** The host has chips of its own: the box shows for them alone too. */
   hasChips?: boolean;
+  /** The defined names, for the name box. */
+  names?: NameBoxPort;
   /** The host's texts. */
   text: (key: SheetTextKey, params?: SheetTextParams) => string;
 }>();
-const emit = defineEmits<{ (e: "goto", row: number, col: number): void; (e: "key", ev: KeyboardEvent): void }>();
+const emit = defineEmits<{ (e: "goto", row: number, col: number): void; (e: "named"): void; (e: "key", ev: KeyboardEvent): void }>();
 
 const lock = computed(() => props.editor.locked.value && !props.lockShownElsewhere);
 const busy = computed(() => props.editor.editable.value && !props.editor.locked.value && props.editor.readOnly.value);
@@ -41,10 +43,10 @@ const busy = computed(() => props.editor.editable.value && !props.editor.locked.
 <template>
   <div class="canvas-topbar ao:flex ao:items-stretch ao:shrink-0 ao:min-w-0">
     <FormulaBar
-      class="ao:grow ao:min-w-0" :coordinate="coordinate" :value="value" :dimmed="dimmed" navigable
+      class="ao:grow ao:min-w-0" :coordinate="coordinate" :value="value" :dimmed="dimmed" navigable :names="names"
       :editable="editor.editable.value && !editor.readOnly.value" :editing="!!editor.editing.value" :runs="point.runs.value" :list-open="hints.open.value" :checking="editor.checking.value"
       @begin="editor.open(undefined, 'bar')" @input="(v: string) => (editor.draft.value = v)" @key="(e: KeyboardEvent) => emit('key', e)"
-      @pointer="editor.onEditorPointer" @blur="editor.onEditorBlur" @commit="editor.commit(null)" @cancel="editor.cancel()" @goto="(r: number, c: number) => emit('goto', r, c)"
+      @pointer="editor.onEditorPointer" @blur="editor.onEditorBlur" @commit="editor.commit(null)" @cancel="editor.cancel()" @goto="(r: number, c: number) => emit('goto', r, c)" @named="emit('named')"
     />
     <div v-if="lock || busy || help || frozenLoose || hasChips" class="canvas-chips ao:flex ao:items-center ao:gap-1.5 ao:pr-3 ao:bg-card ao:border-b ao:border-border ao:shrink-0" data-testid="canvas-chips">
       <span v-if="lock" class="canvas-readonly" data-testid="canvas-locked">{{ text("office_locked") }}</span>

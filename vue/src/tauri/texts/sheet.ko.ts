@@ -358,6 +358,7 @@ export const sheet: SheetMessages = {
   canvas_link_removed: "링크를 제거했습니다 (⌘Z로 실행 취소)",
   canvas_link_saved: "링크를 저장했습니다 (⌘Z로 실행 취소)",
   canvas_link_sheet_hidden: "'{sheet}' 시트가 숨겨져 있습니다",
+  canvas_name_no_cells: "이름 {name}은(는) 셀을 가리키지 않습니다",
   canvas_link_sheet_missing: "이 파일에 '{sheet}' 시트가 없습니다",
   canvas_menu_comment: "댓글",
   canvas_menu_comment_edit: "댓글 편집",

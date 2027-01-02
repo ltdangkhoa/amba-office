@@ -566,6 +566,13 @@ fn intent_one(run: &mut Run, op: &Op) {
             }
             run.push(tg);
         }
+        Op::RenameDefinedName { name, to, sheet } => {
+            let mut tg = t(K::DefinedName)
+                .arg("name", name.clone())
+                .arg("to", to.clone());
+            tg.sheet = sheet.as_deref().map(|s| run.name(s));
+            run.push(tg);
+        }
         Op::DeleteDefinedName { name, sheet } => {
             let mut tg = t(K::DefinedName)
                 .arg("name", name.clone())

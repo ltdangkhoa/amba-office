@@ -10,6 +10,7 @@ use amba_office_session::plan_cond_formats::{cond_format_op, cond_rules, CondRul
 use amba_office_session::plan_format::{
     check_format, plan_format, preview_code, read_format, FormatAction,
 };
+use amba_office_session::plan_names::{names_ops, NameChange, NameItem};
 use amba_office_session::plan_number_text::{plan_ignore_number_texts, plan_to_numbers};
 use amba_office_session::plan_sizes::{
     check_sizes, default_size_op, plan_default_size, shown_heights, ColSize, RowSize,
@@ -485,4 +486,47 @@ pub async fn freeze_command(
     base: String,
 ) -> Result<Saved> {
     blocking(app, move |s| freeze(s, &id, &sheet, rows, cols, &base)).await
+}
+
+/// The defined names of the workbook, in alphabetical order.
+pub fn names(s: &Office, id: &str, locale: Locale) -> Result<Vec<NameItem>> {
+    let t = s.files.target(id)?;
+    s.session.with_workbook(&t, |wb| {
+        Ok(amba_office_session::plan_names::names(wb, locale)?)
+    })
+}
+
+#[tauri::command(async, rename = "names")]
+pub async fn names_command(
+    app: App<'_>,
+    id: String,
+    locale: Option<Locale>,
+) -> Result<Vec<NameItem>> {
+    blocking(app, move |s| names(s, &id, s.locale(locale))).await
+}
+
+/// Adds, changes or deletes a defined name.
+pub fn edit_name(
+    s: &Office,
+    id: &str,
+    to: NameChange,
+    locale: Locale,
+    base: &str,
+) -> Result<Saved> {
+    let done = change(s, id, base, |wb| Ok((names_ops(wb, to, locale)?, ())))?;
+    Ok(done.0)
+}
+
+#[tauri::command(async, rename = "edit_name")]
+pub async fn edit_name_command(
+    app: App<'_>,
+    id: String,
+    change: NameChange,
+    base: String,
+    locale: Option<Locale>,
+) -> Result<Saved> {
+    blocking(app, move |s| {
+        edit_name(s, &id, change, s.locale(locale), &base)
+    })
+    .await
 }

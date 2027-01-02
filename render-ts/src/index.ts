@@ -280,6 +280,7 @@ export { describeFunction, findFunction, FUNCTION_CATALOG, parseArg, type FnArg,
 export {
   applyColumnCompletion,
   applyCompletion,
+  applyNameCompletion,
   applyTableCompletion,
   argContext,
   columnCompletionAt,
@@ -993,6 +994,18 @@ export {
   type DataValidationOptions,
   type DataValidationTransport,
 } from "./edit/dataValidation.js";
+export {
+  canBeName,
+  createDefinedNames,
+  findName,
+  nameOfCells,
+  typedPlace,
+  type DefinedNamesEdit,
+  type DefinedNamesOptions,
+  type DefinedNamesTransport,
+  type NameChange,
+  type NameItem,
+} from "./edit/definedNames.js";
 export {
   COND_AVERAGES,
   COND_LOOKS,

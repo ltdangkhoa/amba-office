@@ -6,6 +6,8 @@
 import { parseArg, type FnEntry } from "./functionCatalog.js";
 
 const WORD = /[A-Za-z0-9_.]/;
+/** The same for a name of the workbook, which takes the letters of every language. */
+const NAME_CHAR = /[\p{L}\p{M}\p{N}_.\\]/u;
 /** A name may start after these (after `=`, an operator, `(`, a separator). */
 const BEFORE_NAME = new Set(["=", "(", ",", ";", "+", "-", "*", "/", "^", "&", "<", ">"]);
 
@@ -31,15 +33,15 @@ function quotedAt(draft: string, pos: number): boolean {
 export function completionAt(draft: string, caret: number): Completion | null {
   if (!draft.startsWith("=") || caret < 2 || caret > draft.length) return null;
   let start = caret;
-  while (start > 1 && WORD.test(draft[start - 1])) start--;
+  while (start > 1 && NAME_CHAR.test(draft[start - 1])) start--;
   const prefix = draft.slice(start, caret);
-  if (!/^[A-Za-z][A-Za-z0-9_.]*$/.test(prefix)) return null;
+  if (!/^[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*$/u.test(prefix)) return null;
   let i = start - 1;
   while (i > 0 && draft[i] === " ") i--;
   if (!BEFORE_NAME.has(draft[i])) return null;
   if (quotedAt(draft, start)) return null;
   let end = caret;
-  while (end < draft.length && WORD.test(draft[end])) end++;
+  while (end < draft.length && NAME_CHAR.test(draft[end])) end++;
   return { prefix, start, end };
 }
 
@@ -140,7 +142,7 @@ export interface HintTable {
 
 /** A row of the hint list: a function, or (with `kind`) a table name or a table's column. */
 export interface HintEntry extends FnEntry {
-  kind?: "table" | "column";
+  kind?: "table" | "column" | "name";
 }
 
 /** The unfinished column name after `Table[` (or `Table[@`) before the caret, and its span. */
@@ -173,6 +175,7 @@ export function columnCompletionAt(draft: string, caret: number): ColumnCompleti
   return { table, prefix: draft.slice(start, caret), start, end };
 }
 
+const nameEntry = (name: string): HintEntry => ({ name, args: [], en: "Name", vi: "Tên", kind: "name" });
 const tableEntry = (name: string): HintEntry => ({ name, args: [], en: "Table", vi: "Bảng", kind: "table" });
 
 /** Tables whose name starts with `prefix`, then those that contain it (case-insensitive). */
@@ -195,16 +198,25 @@ export function matchTableColumns(prefix: string, table: HintTable, limit = 8): 
   return [...starts, ...has].slice(0, limit).map((c) => ({ name: c, args: [], en: `Column of ${table.name}`, vi: `Cột của ${table.name}`, kind: "column" as const }));
 }
 
-/** Functions and tables for a name being typed: names that start with it first (functions, then
- * tables, which always keep their place), then those that contain it; at most `limit`. */
-export function matchNames(prefix: string, catalog: readonly FnEntry[], tables: readonly HintTable[], limit = 8): HintEntry[] {
+/** Functions, tables and defined names (`names`) for a name being typed: a defined name typed whole first, then what
+ * starts with the text (functions, then the workbook's own, which always keep their place), then what contains it; at
+ * most `limit`. */
+export function matchNames(prefix: string, catalog: readonly FnEntry[], tables: readonly HintTable[], limit = 8, names: readonly string[] = []): HintEntry[] {
   const p = prefix.toUpperCase();
   const fns = matchFunctions(prefix, catalog, catalog.length);
-  const tbl = matchTables(prefix, tables, limit);
+  const named = p ? names.filter((n) => n.toUpperCase().includes(p)).map(nameEntry) : [];
+  const whole = named.filter((e) => e.name.toUpperCase() === p);
+  if (whole.length) return [...whole, ...matchNames(prefix, catalog, tables, limit - 1, names.filter((n) => n.toUpperCase() !== p))].slice(0, limit);
+  const tbl = [...named, ...matchTables(prefix, tables, limit)];
   const first = (e: FnEntry) => e.name.toUpperCase().startsWith(p);
-  const tblStarts = tbl.filter(first);
+  const tblStarts = tbl.filter(first).slice(0, limit);
   const starts = [...fns.filter(first).slice(0, Math.max(0, limit - tblStarts.length)), ...tblStarts];
   return [...starts, ...fns.filter((e) => !first(e)), ...tbl.filter((e) => !first(e))].slice(0, limit);
+}
+
+/** The draft after choosing the defined name `name`, the caret after it. */
+export function applyNameCompletion(draft: string, c: Completion, name: string): { draft: string; caret: number } {
+  return { draft: draft.slice(0, c.start) + name + draft.slice(c.end), caret: c.start + name.length };
 }
 
 /** The draft after choosing table `name` for a name completion: `Name[`, the caret after `[`. */

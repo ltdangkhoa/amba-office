@@ -32,6 +32,9 @@ may break the API. Changes up to 0.3.0 are in the
   typed values against rules of every kind and has the input message of the active cell in its state (`message`); its option
   `defaultMessage` is told whether the value was refused by a list. The transport has the optional `readCellRule`, `cellAllows` and
   `setValidation`.
+- Defined names: `createDefinedNames` reads the names of a workbook and adds, changes or deletes one; `findName`, `nameOfCells`,
+  `typedPlace` and `canBeName` are for a name box. The transport has the optional `readNames` and `editName`. With the option `names`,
+  `createFormulaHintList` offers them in a formula, and a formula name may have letters of every language.
 - `TileCell.bar`: the data bar of a cell that has an icon too, drawn under it.
 - `createAutoFilter` has `clearAll`, `reapply` and `filterByCell`, with an entry each in `menu()`, and sends the new kinds
   `clearAll`, `reapply` and `cellValue` of `FilterAction`. **A transport that reads the kinds itself must know them.** New label

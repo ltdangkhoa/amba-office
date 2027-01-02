@@ -499,6 +499,12 @@
 .ao\:w-\[130px\] {
   width: 130px;
 }
+.ao\:w-\[140px\] {
+  width: 140px;
+}
+.ao\:w-\[220px\] {
+  width: 220px;
+}
 .ao\:w-\[248px\] {
   width: 248px;
 }
@@ -531,6 +537,9 @@
 }
 .ao\:max-w-\[96\%\] {
   max-width: 96%;
+}
+.ao\:max-w-\[140px\] {
+  max-width: 140px;
 }
 .ao\:max-w-\[160px\] {
   max-width: 160px;

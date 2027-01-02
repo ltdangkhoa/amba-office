@@ -9,6 +9,7 @@
  */
 import type { CondFormatChange, CondRule } from "./condFormat.js";
 import type { CellRule, DataRule } from "./dataValidation.js";
+import type { NameChange, NameItem } from "./definedNames.js";
 import type { NumberLocale, OfficeLocale } from "./numberLocale.js";
 import type { SheetCellPoint } from "../grid/sheetDrawings.js";
 import type { PasteStyle, SpreadsheetArea, SpreadsheetPasteCell } from "./pasteTypes.js";
@@ -961,6 +962,10 @@ export interface EditTransport {
   cellAllows?(sheet: string, row: number, col: number, value: string, locale?: OfficeLocale): Promise<boolean | null>;
   /** Gives the cells of `range` (A1 areas) one rule in place of theirs, or none (op `set_data_validation`). */
   setValidation?(sheet: string, range: string, rule: DataRule | null, baseVersion: string): Promise<SpreadsheetStructureResult>;
+  /** The defined names of the workbook, in alphabetical order (reads only). */
+  readNames?(locale?: OfficeLocale): Promise<NameItem[]>;
+  /** Adds, changes or deletes a defined name (ops `set_defined_name`, `rename_defined_name`, `delete_defined_name`). */
+  editName?(change: NameChange, baseVersion: string): Promise<SpreadsheetStructureResult>;
   /** The format of cell (row, col) of `sheet` (0-based) for the format bar (reads only). */
   readCellFormat?(sheet: string, row: number, col: number, locale?: OfficeLocale): Promise<SpreadsheetCellFormat>;
   /** Applies `action` to every area (0-based, inclusive) of `sheet` as one owner edit. */

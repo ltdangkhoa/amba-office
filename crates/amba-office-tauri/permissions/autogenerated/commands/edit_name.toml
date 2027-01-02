@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-edit-name"
+description = "Enables the edit_name command without any pre-configured scope."
+commands.allow = ["edit_name"]
+
+[[permission]]
+identifier = "deny-edit-name"
+description = "Denies the edit_name command without any pre-configured scope."
+commands.deny = ["edit_name"]

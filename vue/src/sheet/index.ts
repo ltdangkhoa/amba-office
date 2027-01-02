@@ -35,6 +35,8 @@ export { useSheetCalculate } from "./useSheetCalculate";
 export { useSheetNumberText, type SheetNumberText, type SheetNumberTextOptions } from "./useSheetNumberText";
 export * from "./cond-format";
 export * from "./data-validation";
+export * from "./names";
+export { useSheetNames, type SheetNames, type SheetNamesOptions } from "./useSheetNames";
 export { useSheetDataValidation, type SheetDataValidation, type SheetDataValidationOptions } from "./useSheetDataValidation";
 export { useSheetCondFormat, type SheetCondFormat, type SheetCondFormatOptions } from "./useSheetCondFormat";
 export { useSheetHideLines, type SheetHideLines, type SheetHideLinesOptions } from "./useSheetHideLines";

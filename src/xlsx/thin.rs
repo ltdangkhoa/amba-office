@@ -652,6 +652,8 @@ fn named_cells(
             | Op::SetLinesHidden { .. }
             | Op::SetPageSetup { .. }
             | Op::SetTabColor { .. }
+            | Op::SetDefinedName { .. }
+            | Op::DeleteDefinedName { .. }
             | Op::RenameSheet { .. } => {}
             _ => return None,
         }

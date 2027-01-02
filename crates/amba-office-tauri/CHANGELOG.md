@@ -27,6 +27,8 @@ It goes with the next `amba-office-vue`: update both together.
   `allow-cond-formats` and `allow-edit-cond-formats`.
 - The commands `cell_rule`, `cell_allows` and `set_validation` read the data validation of a cell, check what is typed against it, and
   set or clear it. Their permissions are `allow-cell-rule`, `allow-cell-allows` and `allow-set-validation`.
+- The commands `names` and `edit_name` read the defined names of a workbook, and add, change or delete one. Their permissions are
+  `allow-names` and `allow-edit-name`.
 - The command `sort` also takes further columns, `then`, for the rows that are equal in the first.
 - The command `copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file. Its permission is `allow-copy-as-ods`.
 

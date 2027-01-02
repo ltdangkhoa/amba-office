@@ -246,6 +246,13 @@ struct Word<'a> {
 /// The words of `formula` that are no function, cell, logical, table or part of another file; none
 /// when it has variables of its own (`LET`, `LAMBDA`).
 fn words(formula: &str) -> Vec<Word<'_>> {
+    scan(formula, false)
+}
+
+/// [`words`]; with `all` those of a formula with variables too (a file writes its variables as `_xlpm.x`, never like a
+/// name), names that are called like a function, and the names of `[0]!Rate`, this workbook, whose sheet
+/// is then an empty text.
+fn scan(formula: &str, all: bool) -> Vec<Word<'_>> {
     let b = formula.as_bytes();
     let word_end = |from: usize| {
         let rest = b.get(from..).unwrap_or_default();
@@ -277,6 +284,11 @@ fn words(formula: &str) -> Vec<Word<'_>> {
                 i = if is_sheet { word_end(end + 1) } else { end };
             }
             // A table's column, or another file and what is named of it.
+            b'[' if all && formula[i..].starts_with("[0]!") => {
+                sheet = Some((i, String::new()));
+                i += 4;
+                continue;
+            }
             b'[' => {
                 i = word_end(after_brackets(b, i));
                 if b.get(i) == Some(&b'!') {
@@ -307,7 +319,7 @@ fn words(formula: &str) -> Vec<Word<'_>> {
                     continue;
                 }
                 let next = next_sign(end);
-                if next == Some(b'(') {
+                if next == Some(b'(') && !all {
                     let up = name.to_ascii_uppercase();
                     let plain = up.trim_start_matches("_XLFN.").trim_start_matches("_XLWS.");
                     if matches!(plain, "LET" | "LAMBDA") {
@@ -388,6 +400,132 @@ pub(super) fn after_brackets(b: &[u8], from: usize) -> usize {
         i += 1;
     }
     b.len()
+}
+
+/// Another name for a defined name.
+pub(super) struct Renamed<'a> {
+    pub from: &'a str,
+    pub to: &'a str,
+    /// The sheet it is local to.
+    pub local: Option<&'a str>,
+    /// For a name of the workbook: the sheets ([`sheet_key`]) with a name of their own that is called the same.
+    pub hidden_on: BTreeSet<String>,
+    /// It stands for a `LAMBDA`, so it is called like a function.
+    pub called: bool,
+}
+
+impl Renamed<'_> {
+    /// `formula` of the sheet `own` with the new name; `None` when it does not use the name.
+    pub(super) fn in_formula(&self, formula: &str, own: Option<&str>) -> Option<String> {
+        let key = name_key(self.from);
+        let own = own.map(sheet_key);
+        let local = self.local.map(sheet_key);
+        let b = formula.as_bytes();
+        let mut out = String::new();
+        let mut done = 0;
+        for w in scan(formula, true) {
+            if name_key(w.name) != key {
+                continue;
+            }
+            let next = b[w.to..].iter().find(|c| !c.is_ascii_whitespace());
+            if next == Some(&b'(') && !self.called {
+                continue;
+            }
+            let on = match &w.sheet {
+                Some(s) if s.is_empty() => None,
+                Some(s) => Some(sheet_key(s)),
+                None => own.clone(),
+            };
+            let meant = match &local {
+                Some(l) => on.as_ref() == Some(l),
+                None => !on.is_some_and(|s| self.hidden_on.contains(&s)),
+            };
+            if meant {
+                out.push_str(&formula[done..w.to - w.name.len()]);
+                out.push_str(self.to);
+                done = w.to;
+            }
+        }
+        (done > 0).then(|| out + &formula[done..])
+    }
+}
+
+/// `formula` as a name can hold it, the same in every cell: each reference with its sheet, `sheet` where it
+/// has none, and with `$` before its columns and rows.
+pub fn with_fixed_references(formula: &str, sheet: &str) -> String {
+    let b = formula.as_bytes();
+    let area_end = |from: usize| {
+        let more = |c: &&u8| in_name(**c) || **c == b':';
+        from + b[from..].iter().take_while(more).count()
+    };
+    let corner = |c: &str| -> Option<String> {
+        let bare = c.replace('$', "").to_ascii_uppercase();
+        let letters = bare.bytes().take_while(u8::is_ascii_alphabetic).count();
+        let (col, row) = bare.split_at(letters);
+        let digits = !row.is_empty() && row.bytes().all(|d| d.is_ascii_digit());
+        let read = match (col.is_empty(), row.is_empty()) {
+            (false, false) => parse_cell_ref(&bare).is_some(),
+            (false, true) => parse_col_ref(&bare).is_some(),
+            (true, _) => digits,
+        };
+        let sign = |t: &str| {
+            if t.is_empty() {
+                String::new()
+            } else {
+                format!("${t}")
+            }
+        };
+        read.then(|| sign(col) + &sign(row))
+    };
+    let area = |word: &str| -> Option<String> {
+        match word.split_once(':') {
+            None => corner(word).filter(|_| parse_cell_ref(&word.replace('$', "")).is_some()),
+            Some((a, z)) => {
+                let kind = |c: &str| {
+                    (
+                        c.contains(|c: char| c.is_alphabetic()),
+                        c.contains(|c: char| c.is_ascii_digit()),
+                    )
+                };
+                if kind(a) != kind(z) {
+                    return None;
+                }
+                Some(format!("{}:{}", corner(a)?, corner(z)?))
+            }
+        }
+    };
+    let quoted = format!("'{}'!", sheet.replace('\'', "''"));
+    let mut out = String::new();
+    let (mut i, mut has_sheet) = (0, false);
+    while i < b.len() {
+        let from = i;
+        match b[i] {
+            b'"' | b'\'' => i = after_quotes(b, i),
+            b'[' => i = after_brackets(b, i),
+            b'#' => {
+                i += 1;
+                let of_error = |c: &&u8| c.is_ascii_alphanumeric() || b"/!?_".contains(c);
+                i += b[i..].iter().take_while(of_error).count();
+            }
+            c if in_name(c) => {
+                i = area_end(i);
+                let word = &formula[from..i];
+                let free = !matches!(b.get(i), Some(b'(' | b'!' | b'['));
+                if let Some(fixed) = area(word).filter(|_| free) {
+                    if !has_sheet {
+                        out.push_str(&quoted);
+                    }
+                    out.push_str(&fixed);
+                    has_sheet = false;
+                    continue;
+                }
+            }
+            _ => i += 1,
+        }
+        out.push_str(&formula[from..i]);
+        has_sheet = b[i - 1] == b'!' && b[from] != b'#';
+    }
+    out
 }
 
 #[cfg(test)]

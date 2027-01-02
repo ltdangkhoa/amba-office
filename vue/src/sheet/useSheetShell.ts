@@ -28,6 +28,7 @@ import { useSheetKept } from "./useSheetKept";
 import type { SheetSpill } from "./useSheetSpill";
 import { useSheetCalculate } from "./useSheetCalculate";
 import { useSheetKeys } from "./useSheetKeys";
+import type { SheetNames } from "./useSheetNames";
 import { useSheetNotice } from "./useSheetNotice";
 import { useSheetOverlayBoxes } from "./useSheetOverlayBoxes";
 import { useSheetPalette } from "./useSheetPalette";
@@ -65,6 +66,8 @@ export interface SheetTools {
   keys?: { hideLines?: Keys; validation?: Keys & Partial<Pick<ListValidation, "follow">>; sortFilter?: Keys; drawings?: Keys; spill?: Keys & Partial<Pick<SheetSpill, "ranges">>; cellActions?: Keys; editOps?: Keys };
   /** The replace row; while it is open the find box searches through it. */
   replace?: CellReplacePort & { key: Readonly<Ref<string>>; search: (query: string) => Promise<FindAnswer> };
+  /** The defined names: for the name box, and offered in a formula. */
+  names?: Pick<SheetNames, "box" | "names">;
   validate?: SheetEditorOptions["validate"];
   replayResize?: SheetEditorOptions["replayResize"];
   /** The selected picture, shape or chart. */
@@ -356,7 +359,7 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     reveal,
     pointAt,
   });
-  const hints = useSheetFormulaHints({ editor, input: editorView.input, locale: () => host.locale(), sheet: sheetName, file: file.key, tables: () => grid.layout.value?.tables });
+  const hints = useSheetFormulaHints({ editor, input: editorView.input, locale: () => host.locale(), sheet: sheetName, file: file.key, tables: () => grid.layout.value?.tables, names: () => tools.names?.names.value.map((n) => n.name) });
   const canWrite = () => editor.editable.value && !editor.readOnly.value;
   const fill = useSheetFillHandle({
     edit,
@@ -659,6 +662,9 @@ export function useSheetShell<S extends { name: string }>(o: SheetShellOptions<S
     onHover: (cell: GridCell | null) => tools.hover?.(cell),
     onClick: (e: MouseEvent, cell: GridCell | null) => void (pointer.linkTookClick() || tools.click?.(e, cell)),
     attach,
+    get nameBox() {
+      return tools.names?.box;
+    },
     get replace() {
       return tools.replace;
     },

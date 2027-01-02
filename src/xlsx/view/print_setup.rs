@@ -266,7 +266,8 @@ impl PageSetup {
 }
 
 /// A defined name of the workbook (`definedNames/definedName`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DefinedName {
     /// The name (`_xlnm.Print_Area` for the print area).
     pub name: String,
@@ -274,4 +275,6 @@ pub struct DefinedName {
     pub local_sheet: Option<usize>,
     /// The formula text, for example `'Báo cáo'!$A$1:$H$40`.
     pub value: String,
+    /// Kept from the lists of a spreadsheet, which formulas may still use.
+    pub hidden: bool,
 }

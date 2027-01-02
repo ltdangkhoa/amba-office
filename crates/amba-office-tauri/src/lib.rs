@@ -289,6 +289,8 @@ impl Builder {
                 looks::cond_formats_command,
                 looks::edit_cond_formats_command,
                 looks::set_validation_command,
+                looks::names_command,
+                looks::edit_name_command,
                 looks::calculate_command,
                 looks::freeze_command,
                 sort_filter::sort_plan_command,

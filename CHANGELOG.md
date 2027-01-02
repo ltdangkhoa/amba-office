@@ -27,6 +27,10 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - `ViewWorkbook::data_rule` reads the rule of a cell, of any kind, and `data_rule_allows` tells whether it allows what is typed:
   whole numbers, numbers, dates, times, text lengths, lists and simple formulas. It says `None` when it cannot tell.
   `view::parse_data_rules` reads all those of a sheet.
+- `Op::RenameDefinedName` (`{"op": "rename_defined_name", "name": "Rate", "to": "Tax"}`) gives a defined name another name in the whole
+  file: formulas, other names, conditional formats, data validation, links, tables, charts, pivot sources and controls. In code:
+  `Workbook::rename_defined_name`. `ViewWorkbook::named_cells` tells which cells a name stands for, and
+  `names::with_fixed_references` writes typed references as a name keeps them.
 - A filter is cleared whole, applied again on the values the cells have now, and set by what a cell shows:
   `filter_plan::SheetFilterChange::ClearAll`, `Reapply` and `CellValue`, which turns a filter on where there is none.
   `filter_plan::plan_table_filter` plans every change for the filter of a table.
@@ -56,6 +60,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 - **Breaking:** `Op::SortRange` has the new field `then`. `SortSpec` has `keys` in place of `key_col` and `descending`, and is no
   longer `Copy`.
 - **Breaking:** `FilterColumn` and `SheetFilterChange::Set` have the new field `dates`, `FilterColumn` also `color`, `FilterCell` `fill` and `ink`.
+- **Breaking:** `view::DefinedName` has the new field `hidden` and is `#[non_exhaustive]`.
 - **Breaking:** `SheetFilterChange` has new variants and is `#[non_exhaustive]`.
 - **Breaking:** `RecalcStats` has the new field `values_wait` and is `#[non_exhaustive]`: read its fields, or start from
   `RecalcStats::default()`.

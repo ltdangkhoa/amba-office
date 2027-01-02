@@ -17,6 +17,7 @@ import { describeFunction, findFunction, FUNCTION_CATALOG, type FnEntry } from "
 import {
   applyColumnCompletion,
   applyCompletion,
+  applyNameCompletion,
   applyTableCompletion,
   argContext,
   columnCompletionAt,
@@ -98,6 +99,8 @@ export interface FormulaHintListOptions {
    * (choosing one inserts `Name[`), and inside `Name[` its columns (choosing one inserts `Col]`).
    */
   tables?: () => readonly HintTable[] | null | undefined;
+  /** The defined names a formula of the shown sheet can use, offered with the functions. */
+  names?: () => readonly string[] | null | undefined;
 }
 
 export interface FormulaHintList {
@@ -148,8 +151,8 @@ export function createFormulaHintList(o: FormulaHintListOptions): FormulaHintLis
       return t ? matchTableColumns(cc.prefix, t) : [];
     }
     const c = completion();
-    if (!c || !o.tables) return hintMatches(c, catalog);
-    return matchNames(c.prefix, catalog, tables());
+    if (!c || (!o.tables && !o.names)) return hintMatches(c, catalog);
+    return matchNames(c.prefix, catalog, tables(), undefined, o.names?.() ?? []);
   };
   const open = () => hintListOpen(matches(), s.dismissed, ed.draft());
 
@@ -163,7 +166,7 @@ export function createFormulaHintList(o: FormulaHintListOptions): FormulaHintLis
     const cc = f?.kind === "column" ? columnCompletion() : null;
     const c = cc ? null : completion();
     if (!f || (!c && !cc)) return false;
-    const out = cc ? applyColumnCompletion(ed.draft(), cc, f.name) : f.kind === "table" ? applyTableCompletion(ed.draft(), c!, f.name) : applyCompletion(ed.draft(), c!, f.name);
+    const out = cc ? applyColumnCompletion(ed.draft(), cc, f.name) : f.kind === "table" ? applyTableCompletion(ed.draft(), c!, f.name) : f.kind === "name" ? applyNameCompletion(ed.draft(), c!, f.name) : applyCompletion(ed.draft(), c!, f.name);
     ed.setDraft(out.draft);
     set({ caret: out.caret });
     o.placeCaret(out.caret);
@@ -182,6 +185,8 @@ export function createFormulaHintList(o: FormulaHintListOptions): FormulaHintLis
       case "Tab":
       case "Enter":
         if (e.shiftKey) return false;
+        // A defined name that is there already has nothing to add: the key ends the formula.
+        if (matches()[s.index]?.kind === "name" && matches()[s.index].name.toUpperCase() === completion()?.prefix.toUpperCase()) return false;
         e.preventDefault();
         return accept();
       case "Escape":

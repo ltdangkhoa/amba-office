@@ -124,8 +124,21 @@ fn overlaps(a: &str, b: &str) -> bool {
     }
 }
 
+/// `R`, `C`, `R2`, `RC`, `R1C1`: a reference in the other way to write one.
+fn is_r1c1(name: &str) -> bool {
+    let up = name.to_ascii_uppercase();
+    let digits = |t: &str| t.bytes().all(|d| d.is_ascii_digit());
+    match up.strip_prefix('R') {
+        Some(rest) => match rest.split_once('C') {
+            Some((row, col)) => digits(row) && digits(col),
+            None => digits(rest),
+        },
+        None => up.strip_prefix('C').is_some_and(digits),
+    }
+}
+
 /// Checks Excel's rules for a defined or table name: starts with a letter, `_` or `\`;
-/// then letters, digits, `_`, `.` or `\`; at most 255 bytes; not a cell address nor `R`/`C`.
+/// then letters, digits, `_`, `.` or `\`; at most 255 bytes; not a cell address, nor one like `R1C1`.
 pub fn validate_name(name: &str) -> EResult<()> {
     let first_ok = name
         .chars()
@@ -134,9 +147,7 @@ pub fn validate_name(name: &str) -> EResult<()> {
     let rest_ok = name
         .chars()
         .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '\\'));
-    let is_ref = refs::parse_cell(&name.to_ascii_uppercase()).is_some()
-        || name.eq_ignore_ascii_case("r")
-        || name.eq_ignore_ascii_case("c");
+    let is_ref = refs::parse_cell(&name.to_ascii_uppercase()).is_some() || is_r1c1(name);
     if name.len() > 255 || !first_ok || !rest_ok || is_ref {
         return Err(format!("'{name}' is not a valid defined name"));
     }

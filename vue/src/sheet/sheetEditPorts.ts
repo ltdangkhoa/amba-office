@@ -289,6 +289,7 @@ export type SheetTextKey =
   | "canvas_dlink_web"
   | "canvas_link_sheet_hidden"
   | "canvas_link_sheet_missing"
+  | "canvas_name_no_cells"
   | "canvas_structure_cancel"
   // Cleaning the file, and the PDF dialog.
   | "canvas_tidy"
@@ -386,8 +387,8 @@ export type SheetEditTransport = Required<
   Partial<Pick<EditTransport, "changeStructure" | "shiftCells" | "readSpills" | "clearContents">> &
   /** For `useSheetSort`, `useSheetFilter`, `useSheetReplace` and `useSheetNumberCheck`. A host without the calls of a tool does not show it. */
   Pick<EditTransport, "planSort" | "sort" | "sortLevels" | "readFilters" | "readFilterValues" | "filter" | "replaceFind" | "replace" | "numberCheck" | "acceptRecalculated"> &
-  /** For `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetNumberText`, `useSheetCondFormat`, `useSheetDataValidation`, `useSheetResize` and `useSheetStats`. In the same way. */
-  Pick<EditTransport, "readCellFormat" | "previewNumberFormat" | "format" | "freeze" | "hideLines" | "numberText" | "condFormats" | "editCondFormats" | "setValidation" | "resize" | "resizeDefault"> &
+  /** For `useSheetFormat`, `useSheetFreeze`, `useSheetHideLines`, `useSheetNumberText`, `useSheetCondFormat`, `useSheetDataValidation`, `useSheetNames`, `useSheetResize` and `useSheetStats`. In the same way. */
+  Pick<EditTransport, "readCellFormat" | "previewNumberFormat" | "format" | "freeze" | "hideLines" | "numberText" | "condFormats" | "editCondFormats" | "setValidation" | "readNames" | "editName" | "resize" | "resizeDefault"> &
   /** For `useSheetDrawings` and `useSheetCellActions`. In the same way. */
   Pick<EditTransport, "moveDrawing" | "deleteDrawing" | "setDrawingLink" | "editChart" | "readNotes" | "editNote"> &
   /** For `useSheetPivot`, `useSheetPivotCreate` and `useSheetPivotFields`. In the same way. */
@@ -561,6 +562,7 @@ export const SHEET_READS: Partial<Record<keyof SheetEditTransport, true>> = {
   readCellFormat: true,
   readFilters: true,
   readFilterValues: true,
+  readNames: true,
   readNotes: true,
   readSelectionStats: true,
   readSpills: true,

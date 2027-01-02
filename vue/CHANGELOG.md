@@ -45,6 +45,11 @@ Needs the next `amba-office-tauri` for the editors of `amba-office-vue/tauri`: u
   every kind, before only against lists, and `SheetValidationList` shows the input message of the selected cell. A host of its own gives
   `edit.readCellRule`, `edit.cellAllows` and `edit.setValidation`, uses `useSheetDataValidation` and shows `DataValidationDialog`. New
   texts: all that begin with `dv_`, and `canvas_validation_refused`.
+- Sheets: defined names. The name box shows the name of the selected cells, lists the names, goes to a typed name or range, and gives
+  the selected cells a new name. "Names" in the tab Data lists them with what they stand for, and adds, changes and deletes them, one
+  undo step each; formulas follow a changed name. Names are offered while a formula is typed. A host of its own gives `edit.readNames`
+  and `edit.editName`, passes what `useSheetNames` returns as the tool `names` of the shell, and shows `NameManagerDialog`. New texts:
+  all that begin with `nm_`, `formula_bar_name_go` and `canvas_name_no_cells`.
 - Sheets: a text column has "Text filters…" (contains, begins with, ends with and their opposites), and number and date filters
   have "Between". The menu of the cells filters by the cell's value, applies the filter again and clears all of it, one undo step
   each. `FilterRuleModel` has the optional `textOps`. New texts: `filter_text`, `filter_mode_between`, `filter_rule_from`,

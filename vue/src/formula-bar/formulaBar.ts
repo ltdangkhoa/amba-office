@@ -54,6 +54,16 @@ export interface FormulaHintListPort {
   accept(i: number): unknown;
 }
 
+/** The defined names of a workbook, for the name box. */
+export interface NameBoxPort {
+  /** The name of just the selected cells; null for none: their address shows. */
+  shown: ReadonlyValue<string | null>;
+  /** The names that stand for cells, offered in a list. */
+  names: ReadonlyValue<readonly string[]>;
+  /** Goes to what was typed (a name, or a place that is no single cell) or gives the selected cells that name; false when it is neither. */
+  go(text: string): boolean;
+}
+
 const MAX_COL = 16_384;
 const MAX_ROW = 1_048_576;
 

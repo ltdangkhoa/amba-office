@@ -358,6 +358,7 @@ export const sheet: SheetMessages = {
   canvas_link_removed: "Đã gỡ liên kết (⌘Z để hoàn tác)",
   canvas_link_saved: "Đã lưu liên kết (⌘Z để hoàn tác)",
   canvas_link_sheet_hidden: "Sheet '{sheet}' đang ẩn",
+  canvas_name_no_cells: "Tên {name} không chỉ tới ô nào",
   canvas_link_sheet_missing: "Không còn sheet '{sheet}' trong file",
   canvas_menu_comment: "Bình luận",
   canvas_menu_comment_edit: "Sửa bình luận",

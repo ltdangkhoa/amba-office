@@ -6,13 +6,13 @@
  * host's draft (`input`), Enter/Tab/F4/Esc (and ↑/↓ while a function list is open) go to the
  * host (`key`), as does every key while the committed text is `checking`; ✓/✗ commit or cancel, a blur is reported for the host to judge. The chevron
  * grows it to five lines; its bottom edge drags to any height. `navigable`: the Name box takes a
- * typed address (`goto`, 0-based).
+ * typed address (`goto`, 0-based), and with `names` the names of the workbook, which it lists.
  */
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import { Icon } from "../icon";
 import { useOfficeI18n } from "../i18n";
 import { cn } from "../lib/cn";
-import { parseCellAddress, type FormulaRun } from "./formulaBar";
+import { parseCellAddress, type FormulaRun, type NameBoxPort } from "./formulaBar";
 
 const props = withDefaults(
   defineProps<{
@@ -29,8 +29,10 @@ const props = withDefaults(
     checking?: boolean;
     /** The text is the anchor formula of a spill, not this cell's own (shown greyed, as in Excel). */
     dimmed?: boolean;
+    /** The defined names of the workbook. */
+    names?: NameBoxPort;
   }>(),
-  { editable: false, editing: false, navigable: false, runs: null, listOpen: false, checking: false, dimmed: false },
+  { editable: false, editing: false, navigable: false, runs: null, listOpen: false, checking: false, dimmed: false, names: undefined },
 );
 const emit = defineEmits<{
   /** A focus in the box of an editable cell: start the edit session. */
@@ -46,6 +48,8 @@ const emit = defineEmits<{
   (e: "cancel"): void;
   /** A typed address: 0-based row and column. */
   (e: "goto", row: number, col: number): void;
+  /** The name box took a name or a range (`names.go`). */
+  (e: "named"): void;
 }>();
 
 const { t } = useOfficeI18n();
@@ -118,32 +122,62 @@ const naming = ref(false);
 const nameInput = ref<HTMLInputElement | null>(null);
 const nameDraft = ref("");
 const nameBad = ref(false);
+const shownName = computed(() => props.names?.shown.value ?? props.coordinate);
+/** All the names until something is typed, then those that contain it. */
+const nameTyped = ref(false);
+const nameAt = ref(-1);
+const offered = computed(() => {
+  const all = props.names?.names.value ?? [];
+  const text = nameTyped.value ? nameDraft.value.trim().toLowerCase() : "";
+  return text ? all.filter((n) => n.toLowerCase().includes(text)) : all;
+});
+const nameList = ref<HTMLElement | null>(null);
+/** Under the field, in viewport pixels: the row itself is clipped. */
+const nameListAt = ref({ left: "0px", top: "0px" });
 
 function startNaming() {
   if (!props.navigable) return;
-  nameDraft.value = props.coordinate;
+  nameDraft.value = shownName.value;
   nameBad.value = false;
+  nameTyped.value = false;
+  nameAt.value = -1;
   naming.value = true;
   void nextTick(() => {
+    const r = nameInput.value?.getBoundingClientRect();
+    if (r) nameListAt.value = { left: `${r.left}px`, top: `${r.bottom + 2}px` };
     nameInput.value?.focus();
     nameInput.value?.select();
   });
 }
+function onNameInput() {
+  nameTyped.value = true;
+  nameAt.value = -1;
+}
+function takeName(name: string) {
+  const at = parseCellAddress(name);
+  if (!at && !props.names?.go(name)) {
+    nameBad.value = true;
+    return;
+  }
+  naming.value = false;
+  if (at) emit("goto", at[1] - 1, at[0] - 1);
+  else emit("named");
+}
 
 function onNameKey(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === "Escape") {
     e.preventDefault();
     naming.value = false;
     emit("cancel");
+  } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && offered.value.length) {
+    e.preventDefault();
+    const n = offered.value.length;
+    nameAt.value = e.key === "ArrowDown" ? (nameAt.value + 1) % n : (Math.max(nameAt.value, 0) + n - 1) % n;
+    void nextTick(() => nameList.value?.children[nameAt.value]?.scrollIntoView?.({ block: "nearest" }));
   } else if (e.key === "Enter") {
     e.preventDefault();
-    const at = parseCellAddress(nameDraft.value);
-    if (!at) {
-      nameBad.value = true;
-      return;
-    }
-    naming.value = false;
-    emit("goto", at[1] - 1, at[0] - 1);
+    takeName(offered.value[nameAt.value] ?? nameDraft.value);
   }
 }
 
@@ -155,6 +189,8 @@ const COORD =
   "cell-coord-box ao:font-mono ao:font-semibold ao:bg-muted ao:border ao:border-solid ao:text-foreground ao:text-[0.8rem] ao:min-w-[48px] ao:h-[28px] ao:shrink-0";
 const COORD_BOX = `${COORD} ao:flex ao:items-center ao:justify-center ao:px-2 ao:py-0.5 ao:rounded-[8px] ao:border-border ao:select-none`;
 const COORD_INPUT = `${COORD} cell-coord-input ao:w-[72px] ao:py-0 ao:px-[6px] ao:rounded-[4px] ao:outline-none ao:select-text`;
+const NAME_LIST =
+  "ao:fixed ao:z-[60] ao:m-0 ao:p-[3px] ao:list-none ao:w-[220px] ao:max-h-[240px] ao:overflow-y-auto ao:text-[13px] ao:bg-card ao:text-foreground ao:border ao:border-border ao:rounded-[6px] ao:[box-shadow:0_6px_20px_rgb(0_0_0/18%)]";
 const BTN =
   "formula-btn ao:inline-flex ao:items-center ao:justify-center ao:shrink-0 ao:w-[24px] ao:h-[28px] ao:rounded-[4px] ao:text-muted-foreground ao:hover:bg-muted";
 /** The box and its coloured mirror share the text metrics, so the runs sit under the letters. */
@@ -175,8 +211,8 @@ const rootClass = computed(() =>
     expanded.value && "expanded",
   ),
 );
-const nameInputClass = computed(() => cn(COORD_INPUT, nameBad.value ? "bad ao:border-warning" : "ao:border-primary"));
-const nameBoxClass = computed(() => cn(COORD_BOX, props.navigable && "navigable ao:cursor-text"));
+const nameInputClass = computed(() => cn(COORD_INPUT, props.names && "ao:w-[140px]", nameBad.value ? "bad ao:border-warning" : "ao:border-primary"));
+const nameBoxClass = computed(() => cn(COORD_BOX, "ao:max-w-[140px]", props.navigable && "navigable ao:cursor-text"));
 const BTN_PLAIN = cn(BTN, "ao:hover:text-foreground");
 const BTN_OK = cn(BTN, "ok ao:hover:text-success");
 const wrapperClass = computed(() => cn("formula-input-wrapper ao:relative ao:grow ao:min-w-0", colored.value && "colored"));
@@ -208,6 +244,7 @@ const inputClass = computed(() =>
       spellcheck="false"
       autocomplete="off"
       :aria-label="t('formula_bar_address')"
+      @input="onNameInput"
       @keydown.stop="onNameKey"
       @blur="naming = false"
     />
@@ -215,11 +252,23 @@ const inputClass = computed(() =>
       v-else
       :class="nameBoxClass"
       data-testid="formula-name-box"
-      :title="navigable ? t('formula_bar_address_go') : t('formula_bar_address')"
+      :title="navigable ? t(names ? 'formula_bar_name_go' : 'formula_bar_address_go') : t('formula_bar_address')"
       @click="startNaming"
     >
-      {{ props.coordinate }}
+      <span class="ao:truncate">{{ shownName }}</span>
     </div>
+    <ul v-if="naming && offered.length" ref="nameList" :class="NAME_LIST" :style="nameListAt" role="listbox" :aria-label="t('nm_title')" data-testid="formula-name-list">
+      <li
+        v-for="(n, i) in offered"
+        :key="n"
+        role="option"
+        :aria-selected="i === nameAt"
+        :class="['ao:px-2 ao:py-[3px] ao:truncate ao:cursor-pointer ao:hover:bg-muted', i === nameAt && 'ao:bg-muted']"
+        data-testid="formula-name-option"
+        @mousedown.prevent
+        @click="takeName(n)"
+      >{{ n }}</li>
+    </ul>
 
     <!-- ✗ / ✓ while a cell is being edited, as in Excel -->
     <template v-if="props.editing">

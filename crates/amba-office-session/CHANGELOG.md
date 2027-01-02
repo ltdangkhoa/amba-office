@@ -23,6 +23,7 @@ may break the API.
   typed in a locale, and the change of them as an edit.
 - `plan_validation`: the data validation of a cell as it is typed in a locale, and the change of it as an edit.
   `Session::cell_rule` reads it, and `Session::cell_allows` checks what is typed against it.
+- `plan_names`: the defined names of a workbook as they are typed in a locale, and the change of one as edits.
 - `Session::copy_as_ods` saves a `.csv` or `.tsv` file as a new `.ods` file.
 
 ### Changed
