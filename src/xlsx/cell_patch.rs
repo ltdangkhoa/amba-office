@@ -1566,6 +1566,7 @@ fn collect_results(
             }
         }
     }
+    stats.out_of_time = grid.out_of_time();
     for &(r, c) in evals.keys() {
         let (r1, c1) = (r as usize + 1, c as usize + 1);
         if grid.spills.contains_key(&(r1, c1)) || grid.formula_error(r1, c1) == Some("#SPILL!") {
@@ -1586,6 +1587,7 @@ fn collect_results(
         }
         if written.contains(&(r, c)) {
             stats.unresolved_total += 1;
+            stats.unresolved_errors += usize::from(errors.contains_key(&(r, c)));
             let at = format!("{name}!{}", cell_name(r, c));
             if stats.unresolved.len() < 5 {
                 stats.unresolved.push(match grid.issues.get(&(r1, c1)) {

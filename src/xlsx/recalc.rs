@@ -50,6 +50,10 @@ pub struct RecalcStats {
     /// `true` when the workbook was too large (over 2,000,000 cells), or its evaluation ran out of time
     /// over an array that has no value here, and nothing was written; Excel still recalculates on open.
     pub skipped: bool,
+    /// The time was over before every formula had its turn: those without a new value are calculated when a
+    /// spreadsheet opens the file.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub out_of_time: bool,
     /// The workbook is calculated by hand, and formulas keep a value that may not be the one of their
     /// cells now: [`Op::Calculate`](super::ops::Op::Calculate) calculates them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -61,6 +65,10 @@ pub struct RecalcStats {
     /// How many formulas the batch wrote got no local value.
     #[serde(skip_serializing_if = "is_zero")]
     pub unresolved_total: usize,
+    /// How many of them have their error as their value in the file (`#N/A` of a lookup that finds nothing):
+    /// the others have none until a spreadsheet calculates them.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub unresolved_errors: usize,
     /// Functions the evaluator does not know, met in those formulas.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unsupported: Vec<String>,
@@ -808,6 +816,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool, by_hand: bool) -> EResult<RecalcS
         if grids.iter().any(SheetGrid::out_of_time) {
             return Ok(RecalcStats {
                 skipped: true,
+                out_of_time: true,
                 values_wait: by_hand || wb.calculate,
                 spilled: cleared,
                 ..Default::default()
@@ -821,6 +830,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool, by_hand: bool) -> EResult<RecalcS
     // No error is sure when a sheet has a circular reference: another one may have taken it from there.
     let circular = grids.iter().any(|g| g.circular);
     let late = grids.iter().any(SheetGrid::out_of_time);
+    stats.out_of_time = late;
     for (i, s) in sheets.iter().enumerate() {
         if targets[i].is_empty() {
             continue;
@@ -916,6 +926,7 @@ fn recalc_with(wb: &mut Workbook, whole: bool, by_hand: bool) -> EResult<RecalcS
             }
             if whole || written.contains(&(r, c)) {
                 stats.unresolved_total += 1;
+                stats.unresolved_errors += usize::from(errors.contains_key(&(r, c)));
                 let (r1, c1) = (r as usize + 1, c as usize + 1);
                 let at = format!("{}!{}", s.name, super::cell_name(r, c));
                 if stats.unresolved.len() < MAX_UNRESOLVED {
@@ -1282,6 +1293,19 @@ mod tests {
             Some("unsupported function NOSUCH")
         );
         assert_eq!(why_not(&g, (2_000, 1), false), None);
+    }
+
+    /// The sheet that is read has its turn after the one that reads it, and then the time is over.
+    #[test]
+    fn a_formula_that_waits_for_another_sheet_when_the_time_is_over_says_so() {
+        let mut first = SheetGrid::named("First");
+        first.set_formula(1, 1, "=Second!A1+1".into(), None);
+        let mut second = SheetGrid::named("Second");
+        second.set_formula(1, 1, "=1+1".into(), None);
+        let mut grids = [first, second];
+        crate::evaluator::evaluate_workbook_until(&mut grids, std::time::Instant::now());
+        assert!(grids[0].out_of_time() && !grids[1].out_of_time());
+        assert_eq!(why_not(&grids[0], (1, 1), true), Some(OUT_OF_TIME));
     }
 
     #[test]

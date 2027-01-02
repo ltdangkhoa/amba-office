@@ -356,7 +356,13 @@ pub(crate) fn evaluate_workbook_until(sheets: &mut [SheetGrid], deadline: Instan
             g.evaluate_all_until(deadline);
         }
         let after: usize = sheets.iter().map(SheetGrid::uncached_formulas).sum();
-        if after == 0 || (pass > 0 && after == before) || Instant::now() > deadline {
+        if after == 0 || (pass > 0 && after == before) {
+            break;
+        }
+        if Instant::now() > deadline {
+            // Another pass might have given them a value.
+            let waiting = sheets.iter_mut().filter(|g| g.uncached_formulas() > 0);
+            waiting.for_each(|g| g.budget.exhausted = true);
             break;
         }
     }

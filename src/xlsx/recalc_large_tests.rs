@@ -249,6 +249,8 @@ fn no_formula_of_a_ledger_keeps_its_old_value() {
     // The error of a lookup that finds nothing is written, and named all the same.
     assert!(counts.missed > 20, "{counts:?}");
     assert_eq!(stats.unresolved_total, 1 + counts.missed);
+    assert_eq!(stats.unresolved_errors, counts.missed);
+    assert!(!stats.out_of_time);
     assert_eq!(stats.updated, counts.all - 1);
     assert_eq!((1..=10).map(|i| old_values(&whole, i)).sum::<usize>(), 1);
     // An edit calculates the sheet it changes and the one that reads it.
@@ -301,4 +303,49 @@ fn times_of_a_large_ledger() {
     println!("edit_xlsx_bytes {:?}", t.elapsed());
     let old = old_values(&out, 1) + old_values(&out, 2);
     println!("{old} formulas of the two sheets calculated keep their old value");
+}
+
+/// Edits in a workbook with many formulas that find what they read while they are calculated.
+#[test]
+#[ignore = "measures times, in a release build"]
+fn times_of_many_moving_formulas() {
+    let plain = |r: u32| format!("A{r}*2");
+    let offset = |r: u32| format!("OFFSET($A$1,{r}-1,0)*2");
+    let indirect = |_: u32| "INDIRECT(\"A\"&ROW())*2".to_string();
+    let sum = |r: u32| format!("SUM(OFFSET(A{r},0,0,5,1))");
+    let chain = |r: u32| match r {
+        1 => "A1".to_string(),
+        r => format!("OFFSET(C{r},-1,0)+A{r}"),
+    };
+    let kinds: [(&str, &dyn Fn(u32) -> String); 5] = [
+        ("plain", &plain),
+        ("offset", &offset),
+        ("indirect", &indirect),
+        ("sum", &sum),
+        ("chain", &chain),
+    ];
+    for rows in [5_000u32, 50_000] {
+        for (name, formula) in &kinds {
+            let mut wb = Writer::new();
+            let ws = wb.add_worksheet().set_name("Data").unwrap();
+            for r in 1..=rows {
+                ws.write_number(r - 1, 0, f64::from(r)).unwrap();
+                let f = Formula::new(formula(r)).set_result("1");
+                ws.write_formula(r - 1, 2, f).unwrap();
+            }
+            let (book, _) = recalc_package(wb.save_to_buffer().unwrap()).unwrap();
+            for cell in ["A3", "E1"] {
+                let ops = serde_json::json!([{ "op": "set_cells", "sheet": "Data",
+                    "cells": [{ "ref": cell, "value": 7 }] }]);
+                let ops = parse_ops(&ops).unwrap();
+                let t = Instant::now();
+                let out = crate::edit::edit_xlsx_bytes(&book, &ops).unwrap();
+                println!(
+                    "{rows} {name} {cell}: {:?}, {} bytes",
+                    t.elapsed(),
+                    out.bytes.len()
+                );
+            }
+        }
+    }
 }

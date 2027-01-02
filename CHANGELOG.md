@@ -71,6 +71,8 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
   `RecalcStats::values_wait` say that a workbook is calculated by hand and that formulas may have an old value.
 - `stop::Stop` also ends an edit (`edit_xlsx_bytes`) and its check (`verify_xlsx_edit`): the parts being read, the formulas
   being calculated and the check stop soon after it says so, and nothing of the result is given.
+- `RecalcStats::out_of_time` says that the time was over before every formula had its turn, and
+  `unresolved_errors` how many of the formulas without a value have their error in the file.
 - `add_chart` makes every type of `CHART_TYPES`: stacked and 100% ones, doughnut and scatter too, with up to 255 series.
 
 ### Changed
@@ -114,6 +116,7 @@ minor version may break the API; see [docs/POLICY.md](docs/POLICY.md).
 
 ### Fixed
 
+- A calculation whose time was over between two sheets did not say so, and its formulas without a value were not named as waiting.
 - A list of data validation whose range is not fixed (`A2:A9` and not `$A$2:$A$9`) moves with the cell that has it.
 - A conditional format that compares a cell with a value is not shown for a cell with an error, which counted as a text.
 - A shape that shows a cell and a form control that is linked to one follow it when rows, columns or cells are inserted, deleted
